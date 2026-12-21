@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#7d3440">
+<title>Emira Works</title>
+<meta name="claude:search" content="An illustrated virtual office with three rooms of desks and seated characters, each one a role on a small AI team. Tap a room tab or swipe to move between rooms, tap a person to see their profile, current assignment and latest result, then assign a task and copy it to send to an agent. Arabic interface with English role names, built mobile-first like a cozy office sim or team dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f7ede0,#16131a);--ink:light-dark(#1f1a1e,#f4ece3);--soft:light-dark(#6b5f63,#b9adb0);
+--card:light-dark(#fffaf4,#221d26);--line:light-dark(#e6d6c3,#38303d);--accent:#e4573d;--accent-ink:#fff;
+--sky1:light-dark(#8fd0ec,#0f1834);--sky2:light-dark(#fde3b8,#2c2350);--city:light-dark(#b9c6d3,#232041);--lit:light-dark(#dfe7ee,#ffd98a);
+--floor1:light-dark(#e3c7a2,#3a2e2a);--floor2:light-dark(#cfae86,#2a211f);--glow:light-dark(.18,.38)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+bdi.en,.en{font-family:"IBM Plex Sans Arabic",system-ui,sans-serif}
+header{background:#7d3440;color:#fff7ef;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px))}
+.top{max-width:1240px;margin:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+h1{font-size:clamp(30px,7vw,44px);line-height:1.05;margin:0;font-weight:700}
+h1 small{display:block;font-size:15px;font-weight:500;opacity:.85;margin-top:4px}
+.wf{font-size:13px;border:1px dashed #ffd7c9;border-radius:99px;padding:5px 12px;color:#ffe9e1}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px))}
+.tabs{max-width:1240px;margin:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.tab{border:0;border-radius:14px;min-height:52px;padding:6px 4px;background:var(--card);line-height:1.25;font-weight:600;font-size:15px;box-shadow:inset 0 0 0 1px var(--line)}
+.tab small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.tab[aria-selected=true]{background:var(--r);color:#fff;box-shadow:none}
+.tab[aria-selected=true] small{color:#fff;opacity:.85}
+main{max-width:1240px;margin:auto}
+.rooms{display:flex;align-items:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.rooms::-webkit-scrollbar{display:none}
+.room{flex:0 0 100%;scroll-snap-align:center;padding:14px max(12px,env(safe-area-inset-right,0px)) 6px max(12px,env(safe-area-inset-left,0px))}
+.scene{position:relative;border-radius:22px;overflow:hidden;background:var(--r);box-shadow:0 10px 30px -14px rgba(40,20,20,.45)}
+.scene svg{display:block;width:100%;height:auto}
+.rname{position:absolute;top:10px;inset-inline-start:10px;background:rgba(0,0,0,.38);color:#fff;border-radius:10px;padding:3px 10px;font-size:13px;font-weight:600;pointer-events:none}
+.plate{position:absolute;border:0;border-radius:10px;background:var(--card);color:var(--ink);padding:5px 6px 6px;text-align:center;line-height:1.2;box-shadow:0 3px 0 rgba(0,0,0,.18);display:flex;flex-direction:column;align-items:center;gap:1px}
+.plate b{font-size:13.5px;font-weight:700;direction:ltr}
+.plate span{font-size:13px;color:var(--soft)}
+.plate i{position:absolute;top:-5px;inset-inline-end:-5px;width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--card)}
+.plate.wfon i{background:#2f9e74}
+.who{cursor:pointer}
+.hand{animation:type 1.1s ease-in-out infinite alternate}
+.hand.b{animation-delay:.55s}
+.steam{animation:steam 3s ease-in-out infinite}
+@keyframes type{to{transform:translateY(-1.6px)}}
+@keyframes steam{0%{opacity:0;transform:translateY(2px)}50%{opacity:.7}100%{opacity:0;transform:translateY(-6px)}}
+@media (prefers-reduced-motion:reduce){.hand,.steam{animation:none}.rooms{scroll-behavior:auto}}
+.hint{font-size:13px;color:var(--soft);text-align:center;margin:8px 16px 0}
+.roster{padding:10px max(12px,env(safe-area-inset-right,0px)) 28px max(12px,env(safe-area-inset-left,0px))}
+.roster h2{font-size:20px;margin:6px 4px 10px;line-height:1.2}
+.list{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.row{display:flex;gap:12px;align-items:center;width:100%;text-align:start;border:0;border-radius:16px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);padding:10px 12px;min-height:64px}
+.row svg{flex:none;width:44px;height:44px;border-radius:50%;background:var(--r)}
+.row div{flex:1}
+.row b{display:block;direction:ltr;text-align:end;font-size:16px;line-height:1.25}
+.row span{display:block;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:13px;border-radius:99px;padding:2px 10px;line-height:1.5;white-space:nowrap}
+.tag.man{border:1px dashed var(--soft);color:var(--soft)}
+.tag.st{background:light-dark(#f2e3d2,#332a33);color:var(--ink)}
+.tag.run{background:#2463b8;color:#fff}.tag.done{background:#2f9e74;color:#fff}
+.wfnote{margin:0 4px;font-size:13px;color:var(--soft)}
+/* sheet */
+.veil{position:fixed;inset:0;background:rgba(20,10,15,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.veil.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:21;inset-inline:0;bottom:0;max-height:90%;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);border-radius:24px 24px 0 0;transform:translateY(105%);transition:transform .25s ease;padding:0 max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));max-width:640px;margin:auto}
+.sheet.on{transform:none}
+@media (prefers-reduced-motion:reduce){.sheet,.veil{transition:none}}
+.grab{position:sticky;top:0;background:var(--bg);padding:10px 0 6px;display:flex;justify-content:space-between;align-items:center;z-index:1}
+.grab::before{content:"";position:absolute;top:6px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:9px;background:var(--line)}
+.x{border:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:12px;min-height:44px;padding:0 14px}
+.pro{display:flex;gap:14px;align-items:center;margin:4px 0 10px}
+.pro svg{flex:none;width:76px;height:76px;border-radius:20px;background:var(--r)}
+.pro h3{margin:0;font-size:24px;line-height:1.1;direction:ltr;text-align:end}
+.pro p{margin:3px 0 0;color:var(--soft);font-size:15px}
+.about{margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;padding:0;list-style:none}
+.chips li{font-size:13px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:99px;padding:3px 10px}
+.box{background:var(--card);border-radius:18px;box-shadow:inset 0 0 0 1px var(--line);padding:14px;margin-bottom:12px}
+.box h4{margin:0 0 8px;font-size:15px;color:var(--soft);font-weight:600;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.box .t{font-size:18px;font-weight:700;line-height:1.3;margin:0 0 6px}
+.box .d{white-space:pre-wrap;margin:0 0 8px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--soft)}
+.empty{color:var(--soft);margin:0}
+.res{white-space:pre-wrap;margin:0;font-size:15px}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.btn{border:0;border-radius:14px;min-height:48px;padding:8px 12px;font-weight:600;background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+.btn.p{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+.btn.w{grid-column:1/-1}
+.btn:disabled{opacity:.45}
+form label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}
+input,textarea,select{width:100%;font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:11px 12px;min-height:46px}
+textarea{min-height:110px;resize:vertical}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fine{font-size:13px;color:var(--soft);margin:8px 0 0}
+details{margin-bottom:12px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.hist li{background:var(--card);border-radius:12px;padding:8px 12px;font-size:14px;box-shadow:inset 0 0 0 1px var(--line)}
+.toast{position:fixed;z-index:30;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translate(-50%,140%);background:var(--ink);color:var(--bg);border-radius:14px;padding:8px 8px 8px 14px;display:flex;gap:10px;align-items:center;font-size:15px;transition:transform .2s;max-width:calc(100% - 24px)}
+.toast.on{transform:translate(-50%,0);visibility:visible}
+.toast:not(.on){visibility:hidden;transition:transform .2s,visibility 0s .2s}
+.toast button{border:0;background:var(--accent);color:#fff;border-radius:10px;min-height:40px;padding:0 14px;font-weight:600}
+.toast button[hidden]{display:none}
+@media (min-width:1000px){
+ .rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:0}
+ .room{padding-inline:8px}
+ .scene{outline:3px solid transparent;transition:outline-color .2s}
+ .room.cur .scene{outline-color:var(--accent)}
+ .hint{display:none}
+ .sheet{inset-inline:auto 24px;bottom:24px;border-radius:24px;max-height:calc(100% - 48px);width:480px}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="top">
+  <h1>إميرا ووركس <small><bdi class="en">Emira Works</bdi> · مكتبك الافتراضي</small></h1>
+  <span class="wf" id="wf">لا يوجد سير عمل متصل · المتابعة يدوية</span>
+ </div>
+</header>
+<nav aria-label="الغرف">
+ <div class="tabs" role="tablist" id="tabs"></div>
+</nav>
+<main>
+ <div class="rooms" id="rooms"></div>
+ <p class="hint">اسحب يمينًا أو يسارًا للتنقل بين الغرف، أو اضغط على أي موظف.</p>
+ <section class="roster" aria-labelledby="rh">
+  <h2 id="rh">فريق الغرفة</h2>
+  <div class="list" id="list"></div>
+  <p class="wfnote" id="wfnote">المهام هنا محفوظة على جهازك فقط وتُتابَع يدويًا. حالتا <bdi>Running</bdi> و<bdi>Completed</bdi> تظهران فقط عندما يُبلغ عنهما سير عمل متصل.</p>
+ </section>
+</main>
+
+<div class="veil" id="veil"></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="pname" aria-hidden="true">
+ <div class="grab"><span></span><button class="x" id="close" type="button">إغلاق</button></div>
+ <div id="sbody"></div>
+</section>
+<div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="undo" type="button" hidden>تراجع</button></div>
+
+<script>
+{
+const KEY='emira-works:v1';
+const rooms=[
+ {id:'executive',ar:'المكتب التنفيذي',en:'Executive Office',wall:'#7d3440',wall2:'#6a2b36',H:390,seats:[[95,262],[265,262]]},
+ {id:'business',ar:'تطوير الأعمال',en:'Business Development',wall:'#1f6b73',wall2:'#195a61',H:490,seats:[[90,240],[270,240],[180,392]]},
+ {id:'lab',ar:'مختبر CMON',en:'CMON Lab',wall:'#3b3f86',wall2:'#31356f',H:490,seats:[[90,240],[270,240],[90,392],[270,392]]}
+];
+const skins=['#f1c9a5','#d9a27a','#b97a56','#8d5a3b','#f6d7bd','#a8693f'];
+const people=[
+ {id:'executive-secretary',room:'executive',en:'Executive Secretary',ar:'سكرتير تنفيذي',about:'ينظّم جدولك ومراسلاتك، ويحوّل كل طلب إلى المختص المناسب في الفريق.',focus:['التقويم والمواعيد','المراسلات','المتابعة'],look:{s:4,h:'bun',hc:'#2b1d17',c:'#e4573d',g:1}},
+ {id:'travel-analyst',room:'executive',en:'Travel Analyst',ar:'محلل سفر',about:'يقارن خيارات السفر والإقامة على أساس السعر الإجمالي الفعلي، شاملًا الضرائب والرسوم وشروط الإلغاء.',focus:['الفنادق','الطيران','شروط الإلغاء'],look:{s:1,h:'ghutra',hc:'#1b1b1b',c:'#2f6fb0'}},
+ {id:'market-analyst',room:'business',en:'Market Analyst',ar:'محلل سوق',about:'يدرس حجم السوق والمنافسين والاتجاهات، ويلخّصها في نتائج قابلة للقرار.',focus:['حجم السوق','المنافسون','الاتجاهات'],look:{s:0,h:'long',hc:'#6b3b1f',c:'#f0b429'}},
+ {id:'commercial-analyst',room:'business',en:'Commercial Analyst',ar:'محلل تجاري',about:'يبني نماذج التسعير والإيرادات، ويقيّم جدوى الصفقات وهوامشها.',focus:['التسعير','الإيرادات','الهوامش'],look:{s:3,h:'short',hc:'#141414',c:'#7d3440',g:1}},
+ {id:'demand-validation-analyst',room:'business',en:'Demand Validation Analyst',ar:'محلل التحقق من الطلب',about:'يختبر وجود طلب حقيقي قبل الاستثمار، عبر فرضيات قابلة للقياس وإشارات من العملاء.',focus:['فرضيات الطلب','مقابلات العملاء','إشارات السوق'],look:{s:2,h:'hijab',hc:'#d9785f',c:'#2c3e50'}},
+ {id:'requirements-analyst',room:'lab',en:'Requirements Analyst',ar:'محلل متطلبات',about:'يحوّل الاحتياجات إلى متطلبات واضحة ومعايير قبول لمنصة CMON.',focus:['قصص المستخدم','معايير القبول','نطاق العمل'],look:{s:5,h:'curly',hc:'#1d140f',c:'#e4573d'}},
+ {id:'ai-architect',room:'lab',en:'AI Architect',ar:'معماري الذكاء الاصطناعي',about:'يصمّم بنية النماذج وتدفّق البيانات وقواعد تجميع التنبيهات في منصة CMON.',focus:['بنية النماذج','تدفق البيانات','تجميع التنبيهات'],look:{s:4,h:'short',hc:'#8a8a8a',c:'#f0b429',g:1}},
+ {id:'developer',room:'lab',en:'Developer',ar:'مطوّر',about:'يبني الميزات ويصلح الأخطاء في منصة CMON، ويكتب الشيفرة واختباراتها.',focus:['الميزات','إصلاح الأخطاء','الاختبارات الآلية'],look:{s:1,h:'bun',hc:'#3a2416',c:'#4fa38a'}},
+ {id:'qa-tester',room:'lab',en:'QA Tester',ar:'مختبِر الجودة',about:'يتحقق من سلوك المنصة بحالات اختبار موثّقة، ويبلغ عن أي انحراف بالأدلة.',focus:['حالات الاختبار','الانحدار','الأدلة'],look:{s:2,h:'hijab',hc:'#5b6bd6',c:'#f6f0e6'}}
+];
+const P=Object.fromEntries(people.map(p=>[p.id,p]));
+const R=Object.fromEntries(rooms.map(r=>[r.id,r]));
+const ST={assigned:'مُسندة',copied:'نُسخت لإرسالها للوكيل',result:'النتيجة مسجّلة',closed:'مغلقة يدويًا'};
+const PRI={normal:'عادية',high:'عالية'};
+const PRIen={normal:'Normal',high:'High'};
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>'EW-'+Math.random().toString(36).slice(2,6).toUpperCase();
+const now=()=>new Date().toISOString();
+const fmt=iso=>{try{return new Date(iso).toLocaleString('ar-EG-u-nu-latn',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}catch(e){return iso}};
+const fmtDay=d=>{if(!d)return'';const[y,m,dd]=d.split('-').map(Number);try{return new Date(y,m-1,dd).toLocaleDateString('ar-EG-u-nu-latn',{weekday:'short',day:'numeric',month:'short'})}catch(e){return d}};
+
+function seed(){
+ const t=now();
+ return {v:1,current:{
+  'travel-analyst':{id:uid(),title:'مقارنة السعر الإجمالي لإقامة تسع ليالٍ في Holiday Inn Dubai Festival City',details:'Compare the total price of a nine-night stay at Holiday Inn Dubai Festival City across booking channels (hotel direct, IHG app, and major booking sites).\nInclude all taxes and fees, including the Dubai tourism dirham fee, and note breakfast and cancellation terms for each option.\nReturn: a ranked list by total price for 9 nights, with the cheapest refundable option highlighted.\nStay dates: add before sending.',due:'',priority:'normal',created:t,status:'assigned',statusAt:t,source:'manual',sample:true},
+  'qa-tester':{id:uid(),title:'التحقق من فصل الدول في تجميع تنبيهات CMON',details:'Verify that CMON alert grouping never merges alerts from different countries into the same group.\nTest: identical site or device names in two countries, alerts with a missing or malformed country code, and bursts arriving within the same grouping window.\nReturn: pass/fail per case with evidence (alert IDs, group IDs, timestamps) and steps to reproduce any failure.',due:'',priority:'high',created:t,status:'assigned',statusAt:t,source:'manual',sample:true}
+ },history:{}};
+}
+let mem=null;
+function load(){
+ try{const s=localStorage.getItem(KEY);if(s){const d=JSON.parse(s);if(d&&d.v===1)return d}}catch(e){}
+ const d=seed();save(d);return d;
+}
+function save(d){mem=d;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}}
+let state=load();
+
+/* ---------- drawing ---------- */
+function hair(l,cx,hy,back){
+ const c=l.hc;
+ if(back){
+  if(l.h==='long')return `<path d="M${cx-16} ${hy-4}Q${cx-19} ${hy+22} ${cx-12} ${hy+30}H${cx+12}Q${cx+19} ${hy+22} ${cx+16} ${hy-4}Z" fill="${c}"/>`;
+  if(l.h==='hijab')return `<path d="M${cx-19} ${hy+2}Q${cx-20} ${hy-21} ${cx} ${hy-21}Q${cx+20} ${hy-21} ${cx+19} ${hy+2}Q${cx+22} ${hy+24} ${cx+26} ${hy+30}H${cx-26}Q${cx-22} ${hy+24} ${cx-19} ${hy+2}Z" fill="${c}"/>`;
+  if(l.h==='ghutra')return `<path d="M${cx-18} ${hy-6}Q${cx-21} ${hy+20} ${cx-24} ${hy+30}H${cx+24}Q${cx+21} ${hy+20} ${cx+18} ${hy-6}Z" fill="#f4f1ea"/><path d="M${cx-18} ${hy-6}Q${cx-21} ${hy+20} ${cx-24} ${hy+30}H${cx-14}Q${cx-15} ${hy+14} ${cx-14} ${hy}Z" fill="#d9d4c9"/>`;
+  return '';
+ }
+ switch(l.h){
+  case 'bun':return `<circle cx="${cx}" cy="${hy-17}" r="7" fill="${c}"/><path d="M${cx-14} ${hy+1}Q${cx-15} ${hy-15} ${cx} ${hy-15}Q${cx+15} ${hy-15} ${cx+14} ${hy+1}Q${cx+8} ${hy-8} ${cx-14} ${hy+1}Z" fill="${c}"/>`;
+  case 'long':return `<path d="M${cx-15} ${hy+4}Q${cx-16} ${hy-15} ${cx} ${hy-15}Q${cx+16} ${hy-15} ${cx+15} ${hy+4}Q${cx+5} ${hy-9} ${cx-15} ${hy+4}Z" fill="${c}"/>`;
+  case 'short':return `<path d="M${cx-14} ${hy-1}Q${cx-14} ${hy-15} ${cx} ${hy-15}Q${cx+14} ${hy-15} ${cx+14} ${hy-1}Q${cx+12} ${hy-7} ${cx+4} ${hy-8}Q${cx-8} ${hy-9} ${cx-14} ${hy-1}Z" fill="${c}"/>`;
+  case 'curly':return [[-11,-8],[-5,-13],[3,-14],[10,-10],[13,-3],[-13,-1]].map(([x,y])=>`<circle cx="${cx+x}" cy="${hy+y}" r="6" fill="${c}"/>`).join('');
+  case 'hijab':return `<path d="M${cx-15} ${hy+6}Q${cx-16} ${hy-17} ${cx} ${hy-17}Q${cx+16} ${hy-17} ${cx+15} ${hy+6}Q${cx+13} ${hy-11} ${cx} ${hy-11}Q${cx-13} ${hy-11} ${cx-15} ${hy+6}Z" fill="${c}"/>`;
+  case 'ghutra':return `<path d="M${cx-17} ${hy-2}Q${cx-17} ${hy-18} ${cx} ${hy-18}Q${cx+17} ${hy-18} ${cx+17} ${hy-2}L${cx+13} ${hy-6}Q${cx} ${hy-11} ${cx-13} ${hy-6}Z" fill="#f4f1ea"/><path d="M${cx-15} ${hy-11}Q${cx} ${hy-17} ${cx+15} ${hy-11}" stroke="${c}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`;
+ }
+ return '';
+}
+function face(l,cx,hy){
+ const sk=skins[l.s];
+ return `${hair(l,cx,hy,1)}<rect x="${cx-5}" y="${hy+9}" width="10" height="10" fill="${sk}"/><circle cx="${cx}" cy="${hy}" r="13.5" fill="${sk}"/>
+ <path d="M${cx+5} ${hy-11}A13.5 13.5 0 0 1 ${cx+5} ${hy+11}A15 15 0 0 0 ${cx+5} ${hy-11}Z" fill="#000" opacity=".08"/>
+ <circle cx="${cx-5}" cy="${hy+1}" r="1.6" fill="#2a1d1a"/><circle cx="${cx+5}" cy="${hy+1}" r="1.6" fill="#2a1d1a"/>
+ <path d="M${cx-3.5} ${hy+6.5}Q${cx} ${hy+9} ${cx+3.5} ${hy+6.5}" stroke="#7a3b2e" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+ ${l.g?`<g stroke="#2a1d1a" stroke-width="1.2" fill="none"><circle cx="${cx-5}" cy="${hy+1}" r="4"/><circle cx="${cx+5}" cy="${hy+1}" r="4"/><path d="M${cx-1} ${hy+1}H${cx+1}"/></g>`:''}
+ ${hair(l,cx,hy,0)}`;
+}
+function avatar(p){
+ const l=p.look,sk=skins[l.s];
+ return `<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M8 62Q8 40 30 40Q52 40 52 62Z" fill="${l.c}"/><path d="M30 40Q52 40 52 62H40Q42 46 30 40Z" fill="#000" opacity=".12"/>${face(l,30,27)}</svg>`;
+}
+function person(p,cx,y){
+ const l=p.look,sk=skins[l.s],hy=y-58;
+ const has=!!state.current[p.id];
+ return `<g class="who" data-id="${p.id}" role="button" aria-label="${esc(p.en)}">
+ <ellipse cx="${cx}" cy="${y+54}" rx="84" ry="9" fill="#000" opacity=".14"/>
+ <rect x="${cx-27}" y="${y-66}" width="54" height="64" rx="15" fill="#2b2730"/><rect x="${cx-27}" y="${y-66}" width="54" height="6" rx="3" fill="#fff" opacity=".12"/>
+ <path class="torso" d="M${cx-30} ${y}C${cx-31} ${y-30} ${cx-22} ${y-40} ${cx} ${y-40}C${cx+22} ${y-40} ${cx+31} ${y-30} ${cx+30} ${y}Z" fill="${l.c}"/>
+ <path d="M${cx} ${y-40}C${cx+22} ${y-40} ${cx+31} ${y-30} ${cx+30} ${y}H${cx+18}C${cx+19} ${y-22} ${cx+14} ${y-36} ${cx} ${y-40}Z" fill="#000" opacity=".13"/>
+ ${face(l,cx,hy)}
+ <path d="M${cx-74} ${y-4}H${cx+74}L${cx+78} ${y+8}H${cx-78}Z" fill="#c8915e"/><path d="M${cx-74} ${y-4}H${cx+74}L${cx+75} ${y-1}H${cx-75}Z" fill="#fff" opacity=".35"/>
+ <ellipse class="hand" cx="${cx-27}" cy="${y-1}" rx="6" ry="4.5" fill="${sk}"/><ellipse class="hand b" cx="${cx+27}" cy="${y-1}" rx="6" ry="4.5" fill="${sk}"/>
+ <path d="M${cx-19} ${y-26}H${cx+19}L${cx+21} ${y+1}H${cx-21}Z" fill="#cdd3db"/><path d="M${cx+4} ${y-26}H${cx+19}L${cx+21} ${y+1}H${cx+6}Z" fill="#000" opacity=".1"/><circle cx="${cx}" cy="${y-13}" r="2.6" fill="#fff" opacity=".85"/>
+ ${has?`<circle cx="${cx+48}" cy="${y-14}" r="8" fill="#fff"/><path d="M${cx+44} ${y-14}h8M${cx+44} ${y-11}h6M${cx+44} ${y-17}h8" stroke="#e4573d" stroke-width="1.6"/>`:`<rect x="${cx+40}" y="${y-14}" width="11" height="12" rx="2" fill="#f6f0e6"/><path d="M${cx+51} ${y-11}q5 0 5 3t-5 3" stroke="#f6f0e6" stroke-width="2" fill="none"/><path class="steam" d="M${cx+45} ${y-18}q-3 -4 0 -8" stroke="#fff" stroke-width="1.5" fill="none" opacity=".6"/>`}
+ <rect x="${cx-76}" y="${y+8}" width="152" height="42" fill="#a8723f"/><rect x="${cx-76}" y="${y+8}" width="152" height="3" fill="#000" opacity=".15"/>
+ </g>`;
+}
+function plant(x,y,s=1){
+ return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-16 0H16L12 26H-12Z" fill="#d8784f"/><path d="M4 0H16L12 26H6Z" fill="#000" opacity=".14"/>
+ <path d="M0 0C-26 -8 -30 -34 -22 -44C-12 -30 -6 -16 0 0Z" fill="#3f8f5a"/><path d="M0 0C24 -10 30 -30 24 -46C12 -32 6 -18 0 0Z" fill="#2f7a4a"/><path d="M0 0C-6 -22 -2 -44 6 -54C12 -36 8 -18 0 0Z" fill="#4ea56a"/></g>`;
+}
+function win(id,x,y,w,h){
+ const b=[[0,.55,.16],[.17,.35,.12],[.3,.62,.14],[.45,.42,.1],[.56,.72,.13],[.7,.5,.12],[.83,.38,.17]];
+ return `<defs><linearGradient id="sky-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s1"/><stop offset="1" class="s2"/></linearGradient></defs>
+ <rect x="${x-5}" y="${y-5}" width="${w+10}" height="${h+12}" rx="4" fill="#f3e9dc"/>
+ <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#sky-${id})"/>
+ ${b.map(([bx,bh,bw])=>`<rect class="city" x="${x+bx*w}" y="${y+h-bh*h}" width="${bw*w}" height="${bh*h}"/>`).join('')}
+ <path class="city" d="M${x+.36*w} ${y+h}V${y+h*.2}L${x+.38*w} ${y+h*.05}L${x+.4*w} ${y+h*.2}V${y+h}Z"/>
+ ${b.map(([bx,bh,bw],i)=>`<rect class="lit" x="${x+bx*w+3}" y="${y+h-bh*h+5+(i%3)*5}" width="3" height="3"/><rect class="lit" x="${x+bx*w+bw*w-6}" y="${y+h-bh*h+12}" width="3" height="3"/>`).join('')}
+ <rect x="${x+w/2-1.5}" y="${y}" width="3" height="${h}" fill="#f3e9dc"/><rect x="${x-8}" y="${y+h+5}" width="${w+16}" height="6" rx="2" fill="#e6d6c3"/>`;
+}
+function lamp(x){return `<path d="M${x} 0V18" stroke="#2b2730" stroke-width="1.5"/><path d="M${x-12} 30Q${x} 12 ${x+12} 30Z" fill="#f0b429"/><ellipse class="glow" cx="${x}" cy="44" rx="34" ry="18" fill="#ffe7a8"/>`}
+function clock(x,y){return `<circle cx="${x}" cy="${y}" r="17" fill="#f6f0e6" stroke="#2b2730" stroke-width="3"/><line class="hh" x1="${x}" y1="${y}" x2="${x}" y2="${y-8}" stroke="#2b2730" stroke-width="2.6" stroke-linecap="round"/><line class="mm" x1="${x}" y1="${y}" x2="${x}" y2="${y-12}" stroke="#e4573d" stroke-width="1.8" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="1.8" fill="#2b2730"/>`}
+function decor(r){
+ if(r.id==='executive')return `
+ <rect x="18" y="40" width="74" height="112" rx="3" fill="#5a2430"/>
+ ${[58,88,118].map(y=>`<rect x="22" y="${y+18}" width="66" height="4" fill="#3e1820"/>`).join('')}
+ ${[[24,46,8,'#f0b429'],[33,50,7,'#f6f0e6'],[41,44,9,'#2f6fb0'],[52,48,6,'#e4573d'],[60,46,8,'#f6f0e6'],[24,78,9,'#4fa38a'],[35,80,6,'#f0b429'],[43,76,10,'#f6f0e6'],[56,80,7,'#2f6fb0'],[26,110,7,'#e4573d'],[35,106,9,'#f6f0e6'],[46,108,8,'#f0b429']].map(([x,y,w,c])=>`<rect x="${x}" y="${y}" width="${w}" height="${136-y-(y>100?0:y>70?30:60)}" fill="${c}"/>`).join('')}
+ <circle cx="74" cy="134" r="6" fill="#f0b429"/>
+ ${win(r.id,130,34,104,82)}
+ ${clock(296,66)}
+ ${lamp(110)}${lamp(250)}
+ <ellipse cx="180" cy="318" rx="160" ry="34" fill="#a94c4c" opacity=".55"/><ellipse cx="180" cy="318" rx="140" ry="26" fill="none" stroke="#f0b429" stroke-width="2" opacity=".5"/>
+ ${plant(322,150,1.1)}`;
+ if(r.id==='business')return `
+ <rect x="22" y="34" width="150" height="88" rx="4" fill="#fbfaf7" stroke="#c9ced6" stroke-width="4"/>
+ ${[[38,82],[60,64],[82,72],[104,50],[126,42]].map(([x,y])=>`<rect x="${x}" y="${y+12}" width="14" height="${110-y-12}" fill="#1f6b73" opacity=".75"/>`).join('')}
+ <path d="M38 80L67 66L89 70L111 50L148 40" stroke="#e4573d" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="148" cy="40" r="4" fill="#e4573d"/>
+ <rect x="80" y="122" width="40" height="5" rx="2" fill="#c9ced6"/>
+ ${win(r.id,202,34,128,82)}
+ ${lamp(100)}${lamp(266)}
+ ${plant(26,170,1)}${plant(338,170,.9)}`;
+ return `
+ ${[[22,'a'],[196,'b']].map(([x,k])=>`<rect x="${x}" y="30" width="142" height="82" rx="6" fill="#151826"/><rect x="${x+6}" y="36" width="130" height="70" rx="3" fill="#1d2236"/>
+ ${Array.from({length:24},(_,i)=>{const c=['#4fa38a','#4fa38a','#f0b429','#4fa38a','#e4573d','#5b8fd6'][(i*7+(k==='a'?1:3))%6];return `<rect x="${x+12+(i%8)*15.5}" y="${46+Math.floor(i/8)*16}" width="11" height="11" rx="2" fill="${c}" opacity=".9"/>`}).join('')}
+ <rect x="${x+66}" y="112" width="10" height="14" fill="#151826"/>`).join('')}
+ <text x="35" y="45" font-size="8" fill="#9fb0d8" font-family="system-ui" direction="ltr">ALERTS · AE</text>
+ <text x="209" y="45" font-size="8" fill="#9fb0d8" font-family="system-ui" direction="ltr">ALERTS · SA</text>
+ <path d="M176 30V150" stroke="#000" stroke-opacity=".12" stroke-width="6"/>
+ ${lamp(90)}${lamp(270)}
+ ${plant(180,178,.8)}`;
+}
+function scene(r){
+ return `<svg viewBox="0 0 360 ${r.H}" role="img" aria-label="${esc(r.ar)}">
+ <defs><linearGradient id="fl-${r.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="f1"/><stop offset="1" class="f2"/></linearGradient></defs>
+ <rect width="360" height="160" fill="${r.wall}"/><rect y="110" width="360" height="50" fill="${r.wall2}"/>
+ <rect y="152" width="360" height="${r.H-152}" fill="url(#fl-${r.id})"/>
+ ${Array.from({length:9},(_,i)=>`<path d="M${180+(i-4)*30} 160L${180+(i-4)*95} ${r.H}" stroke="#000" stroke-opacity=".05"/>`).join('')}
+ <rect y="150" width="360" height="10" fill="#000" opacity=".18"/>
+ ${decor(r)}
+ ${people.filter(p=>p.room===r.id).map((p,i)=>person(p,r.seats[i][0],r.seats[i][1])).join('')}
+ </svg>`;
+}
+function plates(r){
+ return people.filter(p=>p.room===r.id).map((p,i)=>{
+  const[x,y]=r.seats[i],a=state.current[p.id];
+  return `<button class="plate${a&&a.workflow?' wfon':''}" data-id="${p.id}" type="button" style="left:${(x-76)/3.6}%;top:${(y+12)/r.H*100}%;width:${152/3.6}%"><b>${esc(p.en)}</b><span>${esc(p.ar)}</span>${a?'<i aria-label="لديه مهمة"></i>':''}</button>`;
+ }).join('');
+}
+
+/* ---------- render ---------- */
+const $=id=>document.getElementById(id);
+let cur='executive',open=null,mode='view',draft=null,copyFail=null;
+function statusTags(a){
+ if(!a)return '';
+ if(a.workflow&&a.workflow.state==='running')return `<span class="tag run">Running · قيد التشغيل</span>`;
+ if(a.workflow&&a.workflow.state==='completed')return `<span class="tag done">Completed · مكتملة</span>`;
+ return `<span class="tag man">متابعة يدوية</span><span class="tag st">${ST[a.status]||ST.assigned}</span>`;
+}
+function renderRooms(){
+ $('tabs').innerHTML=rooms.map(r=>`<button class="tab" role="tab" id="tab-${r.id}" aria-controls="room-${r.id}" aria-selected="${r.id===cur}" style="--r:${r.wall}" data-room="${r.id}">${esc(r.ar)}<small><bdi>${esc(r.en)}</bdi></small></button>`).join('');
+ $('rooms').innerHTML=rooms.map(r=>`<section class="room${r.id===cur?' cur':''}" id="room-${r.id}" data-room="${r.id}" role="tabpanel" aria-labelledby="tab-${r.id}" style="--r:${r.wall}"><div class="scene">${scene(r)}${plates(r)}</div></section>`).join('');
+ tick();
+}
+function renderList(){
+ const r=R[cur];
+ $('rh').textContent='فريق '+r.ar;
+ $('list').innerHTML=people.filter(p=>p.room===cur).map(p=>{const a=state.current[p.id];
+  return `<button class="row" type="button" data-id="${p.id}" style="--r:${r.wall}">${avatar(p)}<div><b>${esc(p.en)}</b><span>${esc(p.ar)} · ${a?esc(a.title):'لا توجد مهمة حالية'}</span></div>${a?statusTags(a).replace('<span class="tag man">متابعة يدوية</span>',''):''}</button>`}).join('');
+}
+function setRoom(id,scroll){
+ if(!R[id])return;cur=id;
+ document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.room===id));
+ document.querySelectorAll('.room').forEach(s=>s.classList.toggle('cur',s.dataset.room===id));
+ document.documentElement.style.setProperty('--r',R[id].wall);
+ renderList();
+ if(scroll&&innerWidth<1000){const el=$('room-'+id);const box=$('rooms');box.scrollTo({left:el.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
+}
+function latestResult(pid){
+ const a=state.current[pid];
+ if(a&&a.result)return {text:a.result,at:a.resultAt,title:a.title,wf:a.workflow&&a.workflow.resultFrom};
+ const h=(state.history[pid]||[]).find(x=>x.result);
+ return h?{text:h.result,at:h.resultAt,title:h.title}:null;
+}
+function copyText(p,a){
+ return `Emira Works · Assignment for ${p.en} (${p.ar})
+To: Claude agent — ${p.en}
+Assignment ID: ${a.id}
+
+Task: ${a.title}
+
+Details:
+${a.details||'—'}
+
+Due: ${a.due||'Not set'}
+Priority: ${PRIen[a.priority]||'Normal'}
+
+Tracking: manual. Reply with your result so it can be recorded in Emira Works.`;
+}
+function renderSheet(){
+ const p=P[open];if(!p)return;
+ const r=R[p.room],a=state.current[p.id],lr=latestResult(p.id),hist=state.history[p.id]||[];
+ $('sheet').style.setProperty('--r',r.wall);
+ let h=`<div class="pro">${avatar(p)}<div><h3 id="pname">${esc(p.en)}</h3><p>${esc(p.ar)} · ${esc(r.ar)}</p></div></div>`;
+ if(mode==='assign'||mode==='result'){
+  const d=draft||{};
+  if(mode==='assign')h+=`<form id="f"><label for="f-title">عنوان المهمة</label><input id="f-title" required value="${esc(d.title)}" autocomplete="off">
+  <label for="f-details">التفاصيل والمطلوب تسليمه</label><textarea id="f-details">${esc(d.details)}</textarea>
+  <div class="two"><div><label for="f-due">الموعد</label><input id="f-due" type="date" value="${esc(d.due)}"></div>
+  <div><label for="f-pri">الأولوية</label><select id="f-pri"><option value="normal"${d.priority!=='high'?' selected':''}>عادية</option><option value="high"${d.priority==='high'?' selected':''}>عالية</option></select></div></div>
+  <p class="fine">تُحفظ المهمة على هذا الجهاز وتُتابَع يدويًا. ${a&&!d.editing?'المهمة الحالية ستنتقل إلى السجل.':''}</p>
+  <div class="acts"><button class="btn" type="button" data-act="cancel">إلغاء</button><button class="btn p" type="submit">${d.editing?'حفظ التعديل':'إسناد المهمة'}</button></div></form>`;
+  else h+=`<form id="f"><label for="f-result">النتيجة التي وصلتك من الوكيل</label><textarea id="f-result" required>${esc(d.result)}</textarea>
+  <p class="fine">الصق ردّ الوكيل هنا. ستُسجَّل كنتيجة يدوية.</p>
+  <div class="acts"><button class="btn" type="button" data-act="cancel">إلغاء</button><button class="btn p" type="submit">حفظ النتيجة</button></div></form>`;
+ }else{
+  h+=`<p class="about">${esc(p.about)}</p><ul class="chips">${p.focus.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>`;
+  h+=`<div class="box"><h4>المهمة الحالية <span class="meta">${statusTags(a)}</span></h4>`;
+  if(a){
+   h+=`<p class="t">${esc(a.title)}</p><p class="d" dir="auto">${esc(a.details)}</p>
+   <div class="meta"><span>${esc(a.id)}</span><span>· الأولوية ${PRI[a.priority]||PRI.normal}</span>${a.due?`<span>· الموعد ${esc(fmtDay(a.due))}</span>`:''}<span>· ${ST[a.status]?esc(ST[a.status])+' ':''}${esc(fmt(a.statusAt))}</span></div>
+   ${a.sample?'<p class="fine">مهمة نموذجية للبدء.</p>':''}`;
+   if(copyFail)h+=`<p class="fine">تعذّر النسخ التلقائي. حدّد النص وانسخه:</p><textarea id="copybox" readonly>${esc(copyFail)}</textarea>`;
+  }else h+=`<p class="empty">لا توجد مهمة حالية.</p>`;
+  h+=`</div><div class="acts">
+   <button class="btn p${a?'':' w'}" type="button" data-act="assign">إسناد مهمة</button>
+   ${a?`<button class="btn" type="button" data-act="copy">نسخ المهمة</button>
+   <button class="btn" type="button" data-act="result">تسجيل نتيجة</button>
+   <button class="btn" type="button" data-act="edit">تعديل</button>
+   <button class="btn w" type="button" data-act="close">إغلاق المهمة يدويًا</button>`:''}
+  </div>`;
+  h+=`<div class="box"><h4>آخر نتيجة ${lr?`<span class="meta"><span class="tag ${lr.wf?'done':'man'}">${lr.wf?'من سير العمل':'مسجّلة يدويًا'}</span></span>`:''}</h4>${lr?`<p class="res" dir="auto">${esc(lr.text)}</p><div class="meta" style="margin-top:6px"><span>${esc(lr.title)}</span><span>· ${esc(fmt(lr.at))}</span></div>`:'<p class="empty">لا توجد نتيجة بعد.</p>'}</div>`;
+  if(hist.length)h+=`<details><summary>السجل (${hist.length})</summary><ul class="hist">${hist.map(x=>`<li><b>${esc(x.title)}</b><br><span class="meta">${esc(ST[x.status]||'')} · ${esc(fmt(x.statusAt))}</span></li>`).join('')}</ul></details>`;
+ }
+ $('sbody').innerHTML=h;
+}
+function openSheet(id){open=id;mode='view';draft=null;copyFail=null;renderSheet();$('sheet').classList.add('on');$('veil').classList.add('on');$('sheet').setAttribute('aria-hidden','false');$('sheet').scrollTop=0;setTimeout(()=>$('close').focus({preventScroll:true}),50);snap()}
+function closeSheet(){const id=open;open=null;$('sheet').classList.remove('on');$('veil').classList.remove('on');$('sheet').setAttribute('aria-hidden','true');snap();const b=document.querySelector(`.plate[data-id="${id}"]`);b&&b.focus({preventScroll:true})}
+function refresh(){renderRooms();setRoom(cur,false);if(open)renderSheet();snap()}
+
+/* ---------- toast + undo ---------- */
+let undoState=null,tt=0;
+function toast(msg,prev){undoState=prev||null;$('tmsg').textContent=msg;$('undo').hidden=!prev;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),prev?6000:2500)}
+const clone=o=>JSON.parse(JSON.stringify(o));
+function commit(fn,msg,undoable=true){const prev=clone(state);fn(state);save(state);refresh();toast(msg,undoable?prev:null)}
+
+/* ---------- workflow hook (for a future connected workflow) ---------- */
+window.emiraWorkflow={
+ report({role,state:st,result}){
+  if(!P[role]||!['running','completed'].includes(st))return false;
+  commit(s=>{const a=s.current[role];if(!a)return;a.workflow={state:st,reportedAt:now(),resultFrom:!!result};if(result){a.result=String(result);a.resultAt=now()}},'وصل تحديث من سير العمل',false);
+  $('wf').textContent='سير عمل متصل';return true;
+ }
+};
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+ const t=e.target.closest('[data-room],[data-id],[data-act]');
+ if(!t)return;
+ if(t.classList.contains('tab')){setRoom(t.dataset.room,true);return}
+ if(t.dataset.id&&!t.closest('.sheet')){openSheet(t.dataset.id);return}
+ const act=t.dataset.act,p=P[open],a=p&&state.current[p.id];
+ if(!act||!p)return;
+ if(act==='assign'){mode='assign';draft={title:'',details:'',due:'',priority:'normal'};renderSheet();$('f-title').focus()}
+ else if(act==='edit'){mode='assign';draft={title:a.title,details:a.details,due:a.due,priority:a.priority,editing:true};renderSheet()}
+ else if(act==='result'){mode='result';draft={result:a.result||''};renderSheet();$('f-result').focus()}
+ else if(act==='cancel'){mode='view';draft=null;renderSheet()}
+ else if(act==='copy'){
+  const txt=copyText(p,a);
+  const ok=()=>{copyFail=null;commit(s=>{const x=s.current[p.id];if(x.status==='assigned'){x.status='copied';x.statusAt=now()}},'نُسخت المهمة. الصقها في محادثة وكيل '+p.en,false)};
+  const fail=()=>{copyFail=txt;renderSheet();const b=$('copybox');b&&(b.focus(),b.select())};
+  try{navigator.clipboard.writeText(txt).then(ok,fail)}catch(err){fail()}
+ }
+ else if(act==='close'){commit(s=>{const x=s.current[p.id];x.status='closed';x.statusAt=now();(s.history[p.id]=s.history[p.id]||[]).unshift(x);delete s.current[p.id]},'أُغلقت المهمة يدويًا')}
+ snap();
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();const p=P[open];if(!p)return;
+ if(mode==='assign'){
+  const title=$('f-title').value.trim();if(!title){$('f-title').focus();return}
+  const f={title,details:$('f-details').value.trim(),due:$('f-due').value,priority:$('f-pri').value};
+  const editing=draft&&draft.editing;
+  commit(s=>{
+   if(editing){Object.assign(s.current[p.id],f);delete s.current[p.id].sample}
+   else{const old=s.current[p.id];if(old)(s.history[p.id]=s.history[p.id]||[]).unshift(old);const t=now();s.current[p.id]={id:uid(),...f,created:t,status:'assigned',statusAt:t,source:'manual'}}
+  },editing?'حُفظ التعديل':'أُسندت المهمة إلى '+p.en);
+ }else if(mode==='result'){
+  const v=$('f-result').value.trim();if(!v){$('f-result').focus();return}
+  commit(s=>{const x=s.current[p.id];x.result=v;x.resultAt=now();x.status='result';x.statusAt=now()},'سُجّلت النتيجة');
+ }
+ mode='view';draft=null;renderSheet();snap();
+});
+document.addEventListener('input',e=>{if(!draft||!e.target.id)return;const k={'f-title':'title','f-details':'details','f-due':'due','f-pri':'priority','f-result':'result'}[e.target.id];if(k){draft[k]=e.target.value;snap()}});
+$('close').addEventListener('click',closeSheet);
+$('veil').addEventListener('click',closeSheet);
+$('undo').addEventListener('click',()=>{if(!undoState)return;save(undoState);state=undoState;undoState=null;$('toast').classList.remove('on');refresh()});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&open)closeSheet();
+ if(!open&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){const i=rooms.findIndex(r=>r.id===cur);const n=e.key==='ArrowLeft'?i+1:i-1;if(rooms[n])setRoom(rooms[n].id,true)}
+});
+let st=0;
+$('rooms').addEventListener('scroll',()=>{clearTimeout(st);st=setTimeout(()=>{if(innerWidth>=1000)return;const box=$('rooms');let best=cur,bd=1e9;box.querySelectorAll('.room').forEach(s=>{const d=Math.abs(s.getBoundingClientRect().left-box.getBoundingClientRect().left);if(d<bd){bd=d;best=s.dataset.room}});if(best!==cur){setRoom(best,false);snap()}},90)},{passive:true});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(R[h])setRoom(h,true)});
+addEventListener('claude:export',e=>e.detail.setRows('#list',people.map(p=>{const a=state.current[p.id];return{'Room':R[p.room].en,'Role':p.en,'الدور':p.ar,'Current assignment':a?a.title:'','Status':a?(a.workflow?a.workflow.state:'Manual · '+(ST[a.status]||'')):'','Latest result':(latestResult(p.id)||{}).text||''}})));
+
+/* clock */
+function tick(){const d=new Date(),m=d.getMinutes(),h=d.getHours()%12+m/60;document.querySelectorAll('.hh').forEach(l=>l.setAttribute('transform',`rotate(${h*30} ${l.getAttribute('x1')} ${l.getAttribute('y1')})`));document.querySelectorAll('.mm').forEach(l=>l.setAttribute('transform',`rotate(${m*6} ${l.getAttribute('x1')} ${l.getAttribute('y1')})`))}
+setInterval(tick,30000);
+
+/* live reload: keep room, open profile and any unsent draft */
+function snap(){window.claude?.hot?.snapshot?.(()=>({cur,open,mode,draft}))}
+function start(d){
+ d=d||{};
+ const h=location.hash.slice(1);
+ cur=R[d.cur]?d.cur:R[h]?h:'executive';
+ renderRooms();setRoom(cur,false);
+ requestAnimationFrame(()=>setRoom(cur,true));
+ if(d.open&&P[d.open]){openSheet(d.open);if(d.mode&&d.mode!=='view'){mode=d.mode;draft=d.draft||{};renderSheet()}}
+ snap();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+<style>
+.s1{stop-color:var(--sky1)}.s2{stop-color:var(--sky2)}.f1{stop-color:var(--floor1)}.f2{stop-color:var(--floor2)}
+.city{fill:var(--city)}.lit{fill:var(--lit)}.glow{opacity:var(--glow)}
+</style>
+</body>
+</html>
