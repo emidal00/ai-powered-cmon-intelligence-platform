@@ -35,3 +35,38 @@ def test_catalog_variants_match_within_and_not_across_conditions(category):
         for a in va:
             for b in vb:
                 assert title_similarity(a, b) < THRESHOLD, (a, b)
+
+
+# --- regression: vague titles (fix 1) ----------------------------------------
+
+def test_vague_titles_with_no_meaningful_words_do_not_match_each_other():
+    # Both titles reduce to nothing once severity words and numbers are removed.
+    assert title_similarity("CRITICAL ALERT 95%", "High threshold exceeded", "jo-amm-srv01") == 0.0
+
+
+def test_identical_vague_titles_still_match():
+    assert title_similarity("CRITICAL ALERT 95%", "critical alert: 95 %", "jo-amm-srv01") == 1.0
+    assert title_similarity("CRITICAL ALERT jo-amm-srv01", "Critical alert", "jo-amm-srv01") == 1.0
+    # Any other word difference, even filler such as "on", keeps vague titles apart.
+    assert title_similarity("CRITICAL ALERT on jo-amm-srv01", "Critical alert", "jo-amm-srv01") == 0.0
+
+
+def test_vague_title_does_not_match_a_specific_title():
+    assert title_similarity("CRITICAL ALERT 95%", "High CPU usage", "jo-amm-srv01") == 0.0
+
+
+def test_empty_token_sets_never_match():
+    from cmon.similarity import jaccard
+    assert jaccard(frozenset(), frozenset()) == 0.0
+
+
+# --- regression: resource ID removed only as a whole word (fix 2) ------------
+
+def test_resource_id_is_not_removed_from_inside_longer_words():
+    assert "webhook" in condition_tokens("Webhook delivery failed", "web")
+    assert "mongodb" in condition_tokens("MongoDB down", "db")
+
+
+def test_resource_id_is_still_removed_as_a_whole_word():
+    assert condition_tokens("High CPU on jo-amm-srv01.", "jo-amm-srv01") == condition_tokens("High CPU")
+    assert condition_tokens("web: delivery failed", "web") == condition_tokens("Delivery failed")

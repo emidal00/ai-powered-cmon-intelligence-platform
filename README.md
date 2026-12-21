@@ -122,7 +122,14 @@ for g in groups:
    `full` → `exhausted`), and severity or threshold words (`high`, `critical`,
    `exceeded`) are dropped. The remaining word sets are compared with Jaccard
    similarity. The default threshold is **0.6**, set by
-   `GroupingConfig(similarity_threshold=...)`.
+   `GroupingConfig(similarity_threshold=...)`. Two safeguards keep unrelated
+   alerts apart:
+   - The resource ID is removed only where it appears as a whole word, so a
+     short ID such as `web` does not turn `Webhook` into `hook`.
+   - A vague title with no meaningful words left (for example
+     `CRITICAL ALERT 95%`) matches only a title that is identical apart from
+     letter case, punctuation, spacing and the resource ID. Two different vague
+     titles on the same resource stay in separate groups.
 3. **Window anchored on the first alert.** An alert joins a group only if it
    arrives within the window measured from the group's first alert
    (inclusive). The default window is **5 minutes**, set by
@@ -153,8 +160,9 @@ not as a live stream.
 pytest -v
 ```
 
-The 50 tests cover:
+The 60 tests cover:
 - model validation
+- regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
 - separation by category, resource and condition
 - country separation, including a randomised check

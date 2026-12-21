@@ -177,3 +177,44 @@ def test_group_summary_fields(make_alert):
     assert d["last_seen"].startswith("2026-01-15T08:02:00")
     assert d["max_severity"] == "critical" and d["lead_alert_id"] == "A2"
     assert d["sources"] == ["x", "y"]
+
+
+# --- regression tests for the two title-matching fixes -----------------------
+
+def test_fix1_vague_titles_on_same_resource_are_not_merged(make_alert):
+    alerts = [
+        make_alert("JO-3001", 0, resource_id="jo-amm-srv01", category=Category.SERVER,
+                   title="CRITICAL ALERT 95%", source="infra-monitor"),
+        make_alert("JO-3002", 60, resource_id="jo-amm-srv01", category=Category.SERVER,
+                   title="High threshold exceeded", source="snmp-poller"),
+    ]
+    assert ids(group_alerts(alerts)) == [("JO-3001",), ("JO-3002",)]
+
+
+def test_fix1_repeated_identical_vague_title_still_groups(make_alert):
+    alerts = [
+        make_alert("JO-3001", 0, resource_id="jo-amm-srv01", category=Category.SERVER,
+                   title="CRITICAL ALERT 95%"),
+        make_alert("JO-3003", 90, resource_id="jo-amm-srv01", category=Category.SERVER,
+                   title="Critical alert - 95%"),
+    ]
+    assert ids(group_alerts(alerts)) == [("JO-3001", "JO-3003")]
+
+
+def test_fix2_short_resource_id_inside_a_word_does_not_cause_a_merge(make_alert):
+    alerts = [
+        make_alert("JO-4001", 0, resource_id="web", category=Category.APPLICATION,
+                   title="Webhost delivery failed", source="apm-agent"),
+        make_alert("JO-4002", 60, resource_id="web", category=Category.APPLICATION,
+                   title="Webhook delivery failed", source="log-analytics"),
+    ]
+    assert ids(group_alerts(alerts)) == [("JO-4001",), ("JO-4002",)]
+
+
+def test_identical_vague_titles_stay_separate_across_countries_and_resources(make_alert):
+    alerts = [
+        make_alert("JO-5001", 0, country="JO", resource_id="jo-amm-srv01", title="CRITICAL ALERT"),
+        make_alert("IQ-5001", 0, country="IQ", resource_id="jo-amm-srv01", title="CRITICAL ALERT"),
+        make_alert("JO-5002", 0, country="JO", resource_id="jo-amm-srv02", title="CRITICAL ALERT"),
+    ]
+    assert ids(group_alerts(alerts)) == [("IQ-5001",), ("JO-5001",), ("JO-5002",)]

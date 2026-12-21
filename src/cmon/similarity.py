@@ -14,6 +14,15 @@ merged:
 4. Compare the remaining token sets with Jaccard similarity.
 
 Alerts are the same condition when similarity >= the configured threshold.
+
+Two safeguards keep unrelated alerts apart:
+
+* The resource ID is removed only where it stands as a whole word, so a short
+  ID such as ``web`` does not cut ``webhook`` down to ``hook``.
+* A *vague* title that has no meaningful words left after step 3 (for example
+  ``CRITICAL ALERT 95%``) is not treated as matching every other vague title.
+  It matches only a title that is identical apart from letter case,
+  punctuation, spacing, and the resource ID.
 """
 
 from __future__ import annotations
@@ -21,6 +30,10 @@ from __future__ import annotations
 import re
 
 _TOKEN_RE = re.compile(r"[a-z]+")
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+# Prefix of the single fallback token used for vague titles (see module docstring).
+EXACT_PREFIX = "exact:"
 
 SYNONYMS: dict[str, str] = {
     "db": "database",
@@ -86,21 +99,31 @@ NOISE_WORDS: frozenset[str] = frozenset(
 
 def condition_tokens(title: str, resource_id: str = "") -> frozenset[str]:
     """Return the normalised set of tokens that describe the alert condition."""
-    text = title.lower()
-    if resource_id.strip():
-        text = text.replace(resource_id.strip().lower(), " ")
+    text = _remove_resource_id(title.lower(), resource_id)
     tokens = set()
     for raw in _TOKEN_RE.findall(text):
         token = SYNONYMS.get(raw, raw)
         if token in NOISE_WORDS or raw in NOISE_WORDS:
             continue
         tokens.add(token)
+    if not tokens:
+        # Vague title: fall back to its exact normalised wording, so it only
+        # matches an identical title rather than every other vague title.
+        return frozenset({EXACT_PREFIX + _NON_ALNUM_RE.sub(" ", text).strip()})
     return frozenset(tokens)
 
 
+def _remove_resource_id(text: str, resource_id: str) -> str:
+    """Remove whole-word mentions of the resource ID from lower-cased text."""
+    rid = resource_id.strip().lower()
+    if not rid:
+        return text
+    pattern = r"(?<![a-z0-9])" + re.escape(rid) + r"(?![a-z0-9])"
+    return re.sub(pattern, " ", text)
+
+
 def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
-    if not a and not b:
-        return 1.0
+    """Jaccard similarity; an empty set never matches anything."""
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)
