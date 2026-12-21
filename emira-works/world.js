@@ -24,6 +24,7 @@ const sph=(r,mat,x,y,z,p,ws=16,hs=12)=>add(new T.SphereGeometry(r,ws,hs),mat,x,y
 const grp=(x,z,ry,p)=>{const g=new T.Group();g.position.set(x,0,z);g.rotation.y=ry||0;(p||scene).add(g);return g};
 function ctex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());if(rep){t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep[0],rep[1])}return t}
 const rnd=(a,b)=>a+Math.random()*(b-a);
+const texLoader=new T.TextureLoader();
 
 /* ---------- textures (drawn, so there is nothing to download) ---------- */
 const stoneTex=(base,line,tiles,rep)=>ctex(512,512,(g,w,h)=>{
@@ -228,8 +229,8 @@ lounge(-8.4,5.4,Math.PI*.75);lounge(-8.4,3.8,Math.PI*.25);cyl(.3,.3,.04,new T.Me
 /* ---------- people ---------- */
 const skin={a:'#e8bfa1',b:'#d9a988',c:'#c48c68',d:'#a8704e'};
 const LOOK={
- emi:{skin:skin.a,top:'#141416',pants:'#141416',hijab:'#b9ada6',pendant:1},
- 'travel-analyst':{skin:skin.b,top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#161210',beard:'#1b1512'},
+ emi:{skin:'#e3ad95',top:'#141416',pants:'#141416',hijab:'#b9ada6',pendant:1,face:'img/emi-face.png',ft:.27,fh:.56,fw:.82},
+ 'travel-analyst':{skin:'#c09680',top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#161210',beardSides:'#221a15',face:'img/abd-face.png',ft:.3,fh:.62,fw:.86,tilt:-.4},
  'executive-secretary':{skin:skin.a,top:'#ece4d6',inner:'#7a2234',pants:'#2a2a2e',hair:'bun',hc:'#2a1a12',fem:1},
  'market-analyst':{skin:skin.a,top:'#7a2234',pants:'#1f1f22',hair:'long',hc:'#3a2418',fem:1},
  'commercial-analyst':{skin:skin.c,top:'#1f2a44',inner:'#f2f2f4',pants:'#1f2a44',hair:'short',hc:'#151110',beard:'#1b1512',glasses:1},
@@ -242,34 +243,53 @@ const LOOK={
 function rig(L){
  const g=new T.Group(),sk=M(L.skin,.65),top=M(L.top,.9),pants=M(L.pants,.85),shoe=M('#121214',.45);
  const hips=new T.Group();hips.position.y=.9;g.add(hips);
- cyl(.165,.155,.18,pants,0,.02,0,hips,14);
- const torso=cyl(.2,.165,.52,top,0,.3,0,hips,16);torso.scale.z=.72;
- const sh=sph(.2,top,0,.54,0,hips,16,10);sh.scale.set(1.13,.5,.78);
+ const narrow=L.fem||L.hijab?.9:1,V=(a,b)=>new T.Vector2(a,b);
+ const pel=sph(.16,pants,0,.02,0,hips,20,14);pel.scale.set(narrow,.62,.72);
+ // torso turned from a body profile: hips, waist, chest, sloping shoulders, neck
+ const prof=[V(.001,-.04),V(.15,-.03),V(.165,.06),V(.152,.17),V(.168,.3),V(.19,.41),V(.198,.48),V(.18,.54),V(.12,.59),V(.055,.62),V(.001,.625)];
+ const torso=add(new T.LatheGeometry(prof,28),top,0,0,0,hips);torso.scale.set(narrow,1,.66);
+ [-1,1].forEach(s=>{const d=sph(.068,top,s*.2*narrow,.5,0,hips,14,10);d.scale.set(1,.9,.95)});
  if(L.inner){const v=box(.12,.3,.02,M(L.inner,.9),0,.42,.145,hips);}
  const head=new T.Group();head.position.y=.74;hips.add(head);
- cyl(.048,.052,.12,sk,0,-.09,0,head,10);
- const f=sph(.112,sk,0,0,0,head,18,14);f.scale.set(.95,1.1,1);
- const dk=M('#24170f',.5);
- [-1,1].forEach(s=>{sph(.016,dk,s*.04,.012,.1,head,8,6);box(.042,.011,.012,M(L.hc||'#2a1d16',.8),s*.041,.048,.1,head,false);sph(.022,sk,s*.108,0,0,head,8,6)});
- sph(.018,sk,0,-.012,.11,head,8,6);
- box(.042,.008,.01,M('#9a4a44',.6),0,-.05,.104,head,false);
+ cyl(.045,.05,.13,sk,0,-.095,0,head,14);
+ const f=sph(.112,sk,0,0,0,head,28,20);f.scale.set(.95,1.1,1);
+ const jaw=sph(.085,sk,0,-.055,.012,head,18,12);jaw.scale.set(1,.9,1);
+ [-1,1].forEach(s=>sph(.022,sk,s*.108,0,0,head,8,6));
+ if(L.face){// the person's own face, from their photo, wrapped on the front of the head
+  const tx=texLoader.load(L.face);
+  const fp=add(new T.SphereGeometry(.1158,28,20,Math.PI/2-L.fw,2*L.fw,Math.PI*L.ft,Math.PI*L.fh),new T.MeshStandardMaterial({map:tx,transparent:true,depthWrite:false,roughness:.75,emissive:'#ffffff',emissiveMap:tx,emissiveIntensity:.32}),0,0,0,head,false);
+  fp.scale.set(.95,1.1,1);fp.renderOrder=2;
+ }else{
+  const dk=M('#24170f',.5);
+  [-1,1].forEach(s=>{sph(.016,dk,s*.04,.012,.1,head,8,6);box(.042,.011,.012,M(L.hc||'#2a1d16',.8),s*.041,.048,.1,head,false)});
+  sph(.018,sk,0,-.012,.11,head,8,6);
+  box(.042,.008,.01,M('#9a4a44',.6),0,-.05,.104,head,false);
+ }
+ if(L.beardSides)[Math.PI/2+.7,Math.PI/2-1.55].forEach(p0=>{const b=add(new T.SphereGeometry(.1165,10,10,p0,.85,Math.PI*.46,Math.PI*.48),M(L.beardSides,1),0,0,0,head);b.scale.set(.95,1.1,1)});
  if(L.beard){const b=add(new T.SphereGeometry(.118,18,10,0,Math.PI,Math.PI*.52,Math.PI*.46),M(L.beard,1),0,0,0,head);b.scale.set(.96,1.12,1.04);b.rotation.y=-Math.PI/2+Math.PI/2;
   const mu=add(new T.TorusGeometry(.03,.009,6,12,Math.PI),M(L.beard,1),0,-.038,.106,head);mu.rotation.z=0;}
  const hcM=L.hc?M(L.hc,.85):null;
- if(L.hair){const cap=add(new T.SphereGeometry(.122,18,12,0,Math.PI*2,0,Math.PI*.5),hcM,0,.02,-.008,head);cap.scale.set(1,1.02,1.04);cap.rotation.x=-.32;
+ if(L.hair){const cap=add(new T.SphereGeometry(.122,18,12,0,Math.PI*2,0,Math.PI*.5),hcM,0,.02,-.008,head);cap.scale.set(1,1.02,1.04);cap.rotation.x=L.tilt||-.32;
   if(L.hair==='bun')sph(.06,hcM,0,.1,-.1,head,10,8);
   if(L.hair==='long'){const lh=add(new T.CylinderGeometry(.118,.15,.34,16,1,true,Math.PI*.78,Math.PI*1.44),hcM,0,-.1,-.012,head);lh.material.side=T.DoubleSide}
   if(L.hair==='curly')for(let i=0;i<10;i++){const a=i/10*Math.PI*2;sph(.05,hcM,Math.cos(a)*.1,.06+Math.abs(Math.sin(a))*.03,Math.sin(a)*.08-.02,head,8,6)}}
  if(L.hijab){const hm=new T.MeshStandardMaterial({color:L.hijab,roughness:.95,side:T.DoubleSide});
   const wrap=add(new T.SphereGeometry(.137,22,16,Math.PI*.5+.9,Math.PI*2-1.8,0,Math.PI*.82),hm,0,.005,-.004,head);wrap.scale.set(1,1.08,1.02);
   const band=add(new T.SphereGeometry(.139,22,8,0,Math.PI*2,0,Math.PI*.3),hm,0,.006,-.004,head);band.scale.set(1,1.08,1.02);
-  const drape=add(new T.CylinderGeometry(.13,.27,.34,22,1,true),hm,0,-.2,-.005,head);drape.scale.z=.82;
-  const fold=add(new T.TorusGeometry(.17,.035,8,22,Math.PI),hm,0,-.25,.03,head);fold.rotation.x=Math.PI/2+.25;fold.rotation.z=Math.PI;}
+  // drape: hugs the neck, then falls over the shoulders and chest
+  const dp=[new T.Vector2(.128,.02),new T.Vector2(.122,-.07),new T.Vector2(.13,-.15),new T.Vector2(.16,-.21),new T.Vector2(.195,-.26),new T.Vector2(.21,-.31),new T.Vector2(.212,-.35)];
+  const drape=add(new T.LatheGeometry(dp,30),hm,0,0,-.004,head);drape.scale.set(1,1,.78);
+  const fold=add(new T.TorusGeometry(.15,.028,10,26,Math.PI*1.1),hm,0,-.2,.035,head);fold.rotation.x=Math.PI/2+.4;fold.rotation.z=Math.PI*1.05;fold.scale.set(1,1.15,1);}
  if(L.glasses){const gm=M('#1a1a1a',.4,.3);[-1,1].forEach(s=>add(new T.TorusGeometry(.024,.004,6,16),gm,s*.041,.012,.115,head,false));box(.02,.004,.004,gm,0,.016,.116,head,false)}
  if(L.phones){const pm=M('#2a2a2e',.5);const band=add(new T.TorusGeometry(.13,.012,6,18,Math.PI),pm,0,.02,0,head);band.rotation.y=0;[-1,1].forEach(s=>{const c=cyl(.04,.04,.03,pm,s*.12,0,0,head,12);c.rotation.z=Math.PI/2})}
  if(L.pendant){sph(.016,M('#d0123f',.3,.2,{emissive:'#55000f'}),0,.43,.155,hips,10,8);add(new T.TorusGeometry(.05,.003,4,18,Math.PI),mGold,0,.48,.13,hips,false).rotation.z=Math.PI}
- const arms=[-1,1].map(s=>{const a=new T.Group();a.position.set(s*.235,.5,0);hips.add(a);cyl(.056,.05,.3,top,0,-.15,0,a,10);const el=new T.Group();el.position.y=-.3;a.add(el);cyl(.05,.044,.26,L.fem&&L.top==='#f4f1ea'?top:top,0,-.13,0,el,10);sph(.045,sk,0,-.29,0,el,8,6);return{a,el,s}});
- const legs=[-1,1].map(s=>{const t=new T.Group();t.position.set(s*.088,0,0);hips.add(t);cyl(.074,.064,.44,pants,0,-.22,0,t,10);const k=new T.Group();k.position.y=-.44;t.add(k);cyl(.062,.05,.42,pants,0,-.21,0,k,10);box(.1,.07,.24,shoe,0,-.43,.05,k);return{t,k,s}});
+ const arms=[-1,1].map(s=>{const a=new T.Group();a.position.set(s*.215*narrow,.5,0);hips.add(a);
+  cyl(.054,.044,.29,top,0,-.145,0,a,14);const el=new T.Group();el.position.y=-.29;a.add(el);sph(.044,top,0,0,0,el,12,8);
+  cyl(.043,.033,.25,top,0,-.125,0,el,14);const cuff=cyl(.03,.03,.03,sk,0,-.255,0,el,12);
+  const hand=sph(.04,sk,0,-.3,.004,el,14,10);hand.scale.set(.72,1.25,.46);const th=sph(.016,sk,-s*.026,-.285,.018,el,8,6);th.scale.set(1,1.6,1);return{a,el,s}});
+ const legs=[-1,1].map(s=>{const t=new T.Group();t.position.set(s*.085*narrow,0,0);hips.add(t);
+  cyl(.08,.06,.44,pants,0,-.22,0,t,14);const k=new T.Group();k.position.y=-.44;t.add(k);sph(.058,pants,0,0,0,k,12,8);
+  cyl(.057,.042,.4,pants,0,-.2,0,k,14);const sh=sph(.055,shoe,0,-.43,.05,k,16,10);sh.scale.set(.82,.55,2.1);box(.09,.015,.22,M('#0a0a0b',.6),0,-.455,.05,k);return{t,k,s}});
  const hit=add(new T.CylinderGeometry(.42,.42,1.8,10),new T.MeshBasicMaterial({visible:false}),0,.9,0,g,false);hit.castShadow=false;
  g.traverse(o=>{if(o.isMesh&&o!==hit){o.castShadow=true;o.receiveShadow=false}});
  scene.add(g);return {g,hips,head,arms,legs,hit};
@@ -368,16 +388,18 @@ function pose(c,dt){
  r.g.position.set(c.x,w*Math.abs(Math.sin(ph))*.035,c.z);r.g.rotation.y=c.ry;
  r.hips.position.y=.9+(.5-.9)*s;
  r.legs.forEach(L=>{const sw=Math.sin(ph+(L.s>0?Math.PI:0));L.t.rotation.x=(sw*.55*w)*(1-s)+(-Math.PI/2)*s;L.k.rotation.x=(Math.max(0,-sw)*.9*w)*(1-s)+(Math.PI/2)*s});
- const typing=c.typing&&s>.9;
+ const talk=c.id!=='emi'&&(EW.menuFor()===c.id||bubbleFor===c.id);
+ const typing=c.typing&&s>.9&&!talk;
  r.arms.forEach(A=>{const sw=Math.sin(ph+(A.s>0?0:Math.PI));
   const stand=-sw*.45*w, sitA=typing?-.62:-.45, sitE=typing?-1.05+Math.sin(t*11+A.s)*.06:-1.2;
   A.a.rotation.x=stand*(1-s)+sitA*s;A.a.rotation.z=A.s*(.06+.06*s);A.el.rotation.x=(-.12-.25*w)*(1-s)+sitE*s});
- r.head.rotation.y=c.look?c.look:Math.sin(t*.4)*.12*(1-w);
- r.head.rotation.x=typing?.18:0;
+ let hy=Math.sin(t*.4)*.12*(1-w);if(talk){const a=Math.atan2(emi.x-c.x,emi.z-c.z)-c.ry,d=Math.atan2(Math.sin(a),Math.cos(a));hy=Math.max(-1.1,Math.min(1.1,d))}
+ r.head.rotation.y+=(hy-r.head.rotation.y)*Math.min(1,dt*6);
+ r.head.rotation.x+=((typing?.18:talk?-.06:0)-r.head.rotation.x)*Math.min(1,dt*6);
 }
 
 /* ---------- Emi meets someone ---------- */
-function approach(id){
+function approach(id){endSelfie();
  const c=chars[id];if(!c)return;EW.hideMenu();
  const d=Math.hypot(c.x-emi.x,c.z-emi.z);
  const open=()=>{emi.face=Math.atan2(c.x-emi.x,c.z-emi.z);if(c.mode==='idle')c.face=Math.atan2(emi.x-c.x,emi.z-c.z);
@@ -385,7 +407,8 @@ function approach(id){
  if(d<1.9){emi.path=[];emi.mode='idle';open();return}
  // a free spot about a metre from them, on Emi's side
  const ux=(emi.x-c.x)/d,uz=(emi.z-c.z)/d;
- let best=null;for(let a=0;a<16;a++){const ang=Math.atan2(ux,uz)+(a%2?1:-1)*Math.ceil(a/2)*.35;const px=c.x+Math.sin(ang)*1.15,pz=c.z+Math.cos(ang)*1.15;const[i,j]=cell(px,pz);if(free(i,j)){best={x:px,z:pz};break}}
+ let best=null;const base=c.mode==='seated'?c.ry:Math.atan2(ux,uz);
+ for(const rr of [1.15,1.55,1.95]){for(let a=0;a<14&&!best;a++){const ang=base+(a%2?1:-1)*Math.ceil(a/2)*.3;const px=c.x+Math.sin(ang)*rr,pz=c.z+Math.cos(ang)*rr;const[i,j]=cell(px,pz);if(free(i,j))best={x:px,z:pz}}if(best)break}
  if(!best){const n=nearestFree(...cell(c.x,c.z));best={x:cx(n[0]),z:cz(n[1])}}
  emi.face=null;pendingTalk=id;
  if(!goTo(emi,best.x,best.z,()=>{if(pendingTalk===id){pendingTalk=null;open()}}))open();
@@ -408,14 +431,21 @@ function joinMeeting(key){const k2=freeMeetSeat(seats[key],key)||key;const sp=st
 
 /* ---------- camera and touch ---------- */
 const cam={yaw:-.32,pitch:.58,dist:7.2,tx:emi.x,ty:1,tz:emi.z};
-function placeCam(dt){const k=1-Math.exp(-6*dt);cam.tx+=(emi.x-cam.tx)*k;cam.tz+=(emi.z-cam.tz)*k;
- const cp=Math.cos(cam.pitch);camera.position.set(cam.tx+Math.sin(cam.yaw)*cp*cam.dist,cam.ty+Math.sin(cam.pitch)*cam.dist,cam.tz+Math.cos(cam.yaw)*cp*cam.dist);camera.lookAt(cam.tx,cam.ty,cam.tz)}
+const cur={yaw:cam.yaw,pitch:cam.pitch,dist:cam.dist};let selfie=false;
+function placeCam(dt){const k=1-Math.exp(-6*dt),k2=1-Math.exp(-3.5*dt),mid=EW.menuFor()&&chars[EW.menuFor()];
+ let gx=emi.x,gz=emi.z,gy=1,gyaw=cam.yaw,gp=cam.pitch,gd=cam.dist;
+ if(selfie){gyaw=emi.ry;gp=.2;gd=2.3;gy=1.5}
+ else if(mid){gx=emi.x*.4+mid.x*.6;gz=emi.z*.4+mid.z*.6;gy=1.2;gp=.34;gd=Math.min(cam.dist,3.6);gyaw=Math.atan2(emi.x-mid.x,emi.z-mid.z)+.45}
+ cam.tx+=(gx-cam.tx)*k;cam.tz+=(gz-cam.tz)*k;cam.ty+=(gy-cam.ty)*k2;
+ cur.yaw=lerpA(cur.yaw,gyaw,k2);cur.pitch+=(gp-cur.pitch)*k2;cur.dist+=(gd-cur.dist)*k2;
+ const cp=Math.cos(cur.pitch);camera.position.set(cam.tx+Math.sin(cur.yaw)*cp*cur.dist,cam.ty+Math.sin(cur.pitch)*cur.dist,cam.tz+Math.cos(cur.yaw)*cp*cur.dist);camera.lookAt(cam.tx,cam.ty,cam.tz)}
+function endSelfie(){if(selfie){selfie=false;cam.yaw=cur.yaw}}
 const ptrs=new Map();let drag=null,pinch=0,downT=0,moved=false;
 canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===1){downT=performance.now();moved=false;drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY}}else{moved=true;const[a,b]=[...ptrs.values()];pinch=Math.hypot(a.x-b.x,a.y-b.y)}});
 canvas.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(ptrs.size===2){const[a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch){cam.dist=Math.max(4,Math.min(14,cam.dist*pinch/d))}pinch=d;return}
  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>9)moved=true;
- if(moved){cam.yaw-=dx*.0065;cam.pitch=Math.max(.22,Math.min(1.18,cam.pitch+dy*.004));}drag.x=e.clientX;drag.y=e.clientY});
+ if(moved){if(selfie||EW.menuFor()){endSelfie();cam.pitch=cur.pitch;cam.yaw=cur.yaw}cam.yaw-=dx*.0065;cam.pitch=Math.max(.22,Math.min(1.18,cam.pitch+dy*.004));}drag.x=e.clientX;drag.y=e.clientY});
 const endP=e=>{if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=0;if(!ptrs.size){if(!moved&&performance.now()-downT<500&&e.type==='pointerup')tap(e.clientX,e.clientY);drag=null}};
 canvas.addEventListener('pointerup',endP);canvas.addEventListener('pointercancel',endP);
 canvas.addEventListener('wheel',e=>{e.preventDefault();cam.dist=Math.max(4,Math.min(14,cam.dist*(1+e.deltaY*.001)))},{passive:false});
@@ -426,9 +456,9 @@ function tap(px,py){
  $('hint').classList.add('gone');
  const rc=canvas.getBoundingClientRect();v2.set((px-rc.left)/rc.width*2-1,-((py-rc.top)/rc.height)*2+1);ray.setFromCamera(v2,camera);
  const h=ray.intersectObjects(hits,false)[0];
- if(h){const id=h.object.userData.pid;if(id==='emi'){EW.openSheet('emi');return}approach(id);return}
+ if(h){const id=h.object.userData.pid;if(id==='emi'){EW.hideMenu();emi.path=[];emi.mode='idle';selfie=!selfie;if(selfie){EW.toast('هذه أنتِ، Emi','ملفي',()=>EW.openSheet('emi'),5000)}else endSelfie();return}approach(id);return}
  const f=ray.intersectObject(floor,false)[0];if(!f)return;
- EW.hideMenu();pendingTalk=null;emi.face=null;
+ EW.hideMenu();endSelfie();pendingTalk=null;emi.face=null;
  const[i,j]=nearestFree(...cell(f.point.x,f.point.z))||[];if(i==null)return;
  const tx=free(...cell(f.point.x,f.point.z))?f.point.x:cx(i),tz=free(...cell(f.point.x,f.point.z))?f.point.z:cz(j);
  marker.position.set(tx,.02,tz);markT=1;goTo(emi,tx,tz,()=>EW.snap());
@@ -449,7 +479,6 @@ function frame(now){
  const menuId=EW.menuFor();
  Object.entries(labels).forEach(([id,L])=>{const c=chars[id],p=project(c,.22),dist=Math.hypot(c.x-camera.position.x,c.z-camera.position.z);
   const key=id==='travel-analyst'||id==='emi';if(!p.vis||id===menuId||(!key&&dist>10.5)){L.d.style.opacity=0;return}L.d.style.opacity=key?1:.92;L.d.style.transform=`translate(${p.x}px,${p.y}px) translate(-50%,-100%)`});
- if(menuId){const p=project(chars[menuId],.3),m=$('menu'),mw=m.offsetWidth,mh=m.offsetHeight;const x=Math.max(8,Math.min(innerWidth-mw-8,p.x-mw/2)),y=Math.max(64,Math.min(innerHeight-mh-12,p.y-mh-10));m.style.transform=`translate(${x}px,${y}px)`}
  if(bubbleFor){bubbleT-=dt;const p=project(chars[bubbleFor],.62);bubble.style.transform=`translate(${p.x}px,${p.y}px) translate(-50%,-100%)`;if(bubbleT<=0){bubbleFor=null;bubble.hidden=true}}
  renderer.render(scene,camera);
  requestAnimationFrame(frame);
