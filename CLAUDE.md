@@ -12,6 +12,8 @@ preserving the evidence an operator needs to investigate**.
 - **Country separation.** A group never contains alerts from more than one
   country.
 - **No lost evidence.** Every input alert ID appears in exactly one group.
+- **No LLM or network calls** in the core or briefing (bank DLP restrictions).
+- **Customer impact stays UNKNOWN** unless a named evidence field supports it.
 - **Deterministic output.** The same alerts in any order give the same groups,
   group IDs, and lead alerts.
 
@@ -20,6 +22,7 @@ preserving the evidence an operator needs to investigate**.
 - `src/cmon/models.py`: `Alert`, `Category`, `Severity`, validation, JSON loading
 - `src/cmon/grouping.py`: `GroupingConfig`, `AlertGroup`, `group_alerts`
 - `src/cmon/similarity.py`: title normalisation and condition matching
+- `src/cmon/briefing.py`: rule-based operator briefing (no LLM, no network)
 - `src/cmon/synthetic.py`: seeded synthetic alert generator (also a CLI)
 - `src/cmon/demo.py`: runnable demo (`python -m cmon.demo`)
 - `tests/`: pytest suite

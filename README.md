@@ -8,10 +8,15 @@ multiple countries.
 **First goal:** reduce repeated alerts while preserving the evidence an operator
 needs to investigate.
 
-This first delivery is the **ingestion and grouping core**: a typed alert model,
-a duplicate-grouping engine with strict country separation, a seeded synthetic
-data generator, a runnable demo, and tests. The FastAPI backend, Streamlit
-dashboard, and operator briefing come later and will build on this core.
+This repository currently delivers:
+- the **ingestion and grouping core**: a typed alert model, a duplicate-grouping
+  engine with strict country separation, a seeded synthetic data generator, a
+  runnable demo, and tests;
+- a **rule-based operator briefing** that recommends, for each group, whether
+  ABNET should call an administrator. It needs no LLM and makes no network
+  calls.
+
+The FastAPI backend and Streamlit dashboard come later.
 
 All data in this repository is **synthetic**.
 
@@ -43,7 +48,8 @@ IQ-2001 deliberately repeats the text *and* the resource ID of the Jordan
 alerts, to show that country alone keeps it apart.
 
 Expected and actual output: three groups with counts 3, 1 and 1, accounting for
-all five IDs.
+all five IDs, followed by the operator briefing (shown in
+[Operator briefing](#operator-briefing)).
 
 ```
 CMON demo: 5 alerts -> 3 groups
@@ -154,13 +160,100 @@ evidence is merged away), and an unusual phrasing could rarely merge two
 conditions that share most of their words. Grouping runs on a batch of alerts,
 not as a live stream.
 
+## Operator briefing
+
+`build_briefing(groups)` gives one recommendation per group, and
+`render_text(briefing)` prints it for the operator. Everything is
+standard-library code: no LLM and no network calls.
+
+**Decision rule** (per group; the first match wins; thresholds are set in
+`BriefingConfig`):
+
+| Rule | Condition | Recommendation |
+|---|---|---|
+| 1 | Max severity ≥ CRITICAL (`call_min_severity`) | CALL ADMINISTRATOR |
+| 2 | Max severity ≥ MAJOR (`corroborated_min_severity`) **and** at least 2 different monitoring sources (`corroboration_min_sources`) | CALL ADMINISTRATOR |
+| 3 | Max severity ≥ WARNING (`monitor_min_severity`) | MONITOR |
+| 4 | Anything else | NO ACTION |
+
+- **Alert count is not used.** One noisy source repeating an alert does not
+  escalate; independent sources do.
+- **Customer impact is always UNKNOWN.** Alerts carry no customer, service or
+  business-impact data, and impact is never guessed from severity.
+- **Observations** are notes for the operator. A group is flagged when another
+  group in the **same country and category**, on a different resource, has the
+  same condition within 5 minutes (`concurrency_window`). Observations never
+  change a recommendation and never link countries.
+- **Country-prefix check (off by default).**
+  `BriefingConfig(check_resource_country_prefix=True)` notes resource IDs that
+  do not start with `<country>-`. It is off until that naming convention is
+  confirmed for CMON.
+- **Deterministic.** Items are ordered by recommendation, then first-seen time,
+  then group ID, so the same alerts always give the same briefing.
+
+**Not covered yet:** who owns a resource or who is on call, maintenance
+windows, service or customer mapping, and alert state across batches. The
+briefing can't say who to call or whether an outage was planned.
+
+Demo briefing (actual output):
+
+```
+CMON OPERATOR BRIEFING
+Input: 5 alerts -> 3 groups   (5 of 5 alert IDs accounted for)
+Times in UTC. Recommendations are rule-based; customer impact is not in the data.
+
+[1] CALL ADMINISTRATOR  -  grp-9f42c5782c3cc2d0
+    Country:    JO
+    Resource:   jo-amm-db01   Category: database
+    Condition:  DB connection pool exhausted on jo-amm-db01  (lead JO-1002)
+    Severity:   CRITICAL  (members: JO-1001 MAJOR, JO-1002 CRITICAL, JO-1003 MAJOR)
+    Window:     2026-01-15 08:00:00 -> 08:03:00 (3 min)
+    Count:      3
+    Sources:    apm-agent, infra-monitor, log-analytics  (3 independent)
+    Alert IDs:  JO-1001, JO-1002, JO-1003
+    Reason:     Rule 1 - max severity CRITICAL >= CRITICAL threshold.
+    Customer impact: UNKNOWN - no customer, service or business-impact data in alerts.
+    Observation: Same condition on another JO database resource, jo-amm-db02
+                 (grp-4bbe7337f2841973), at 08:01:00, within 5 min of this group. Not
+                 established whether related.
+
+[2] MONITOR  -  grp-0cc4895e9eca0880
+    Country:    IQ
+    Resource:   jo-amm-db01   Category: database
+    Condition:  Database connection pool exhausted  (lead IQ-2001)
+    Severity:   MAJOR
+    Window:     2026-01-15 08:00:30 -> 08:00:30 (single alert)
+    Count:      1
+    Sources:    infra-monitor  (1 source)
+    Alert IDs:  IQ-2001
+    Reason:     Rule 3 - max severity MAJOR, reported by 1 source only (2+ needed to escalate at MAJOR).
+    Customer impact: UNKNOWN - no customer, service or business-impact data in alerts.
+
+[3] MONITOR  -  grp-4bbe7337f2841973
+    Country:    JO
+    Resource:   jo-amm-db02   Category: database
+    Condition:  Database connection pool exhausted  (lead JO-1004)
+    Severity:   MAJOR
+    Window:     2026-01-15 08:01:00 -> 08:01:00 (single alert)
+    Count:      1
+    Sources:    infra-monitor  (1 source)
+    Alert IDs:  JO-1004
+    Reason:     Rule 3 - max severity MAJOR, reported by 1 source only (2+ needed to escalate at MAJOR).
+    Customer impact: UNKNOWN - no customer, service or business-impact data in alerts.
+    Observation: Same condition on another JO database resource, jo-amm-db01
+                 (grp-9f42c5782c3cc2d0), 08:00:00-08:03:00, within 5 min of this group.
+                 Not established whether related.
+
+Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN for all groups.
+```
+
 ## Tests
 
 ```bash
 pytest -v
 ```
 
-The 60 tests cover:
+The 85 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
@@ -174,6 +267,9 @@ The 60 tests cover:
 - generator reproducibility, and recovery of the generator's ground truth
   across 10 seeds
 - the demo's 3/1/1 result
+- the briefing's decision rules, thresholds, customer impact, observations,
+  country separation, deterministic output, and the absence of
+  network/LLM imports
 
 ## Project agents
 

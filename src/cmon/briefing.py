@@ -1,0 +1,240 @@
+"""Rule-based operator briefing: should ABNET call an administrator?
+
+Turns grouped alerts into one recommendation per group and a plain-text
+briefing. Uses only the standard library: no LLM and no network calls.
+
+Decision rule, per group, first match wins (thresholds in BriefingConfig):
+
+1. max severity >= call_min_severity (CRITICAL)             -> CALL ADMINISTRATOR
+2. max severity >= corroborated_min_severity (MAJOR) and
+   distinct sources >= corroboration_min_sources (2)        -> CALL ADMINISTRATOR
+3. max severity >= monitor_min_severity (WARNING)           -> MONITOR
+4. otherwise                                                -> NO ACTION
+
+The alert count is deliberately not used: one noisy source repeating itself
+does not escalate; independent sources do.
+
+Customer impact is always UNKNOWN: the alert model holds no customer, service,
+or business-impact data, and impact is never inferred from severity.
+
+Observations are notes for the operator. Groups in the same country and
+category, on different resources, with the same condition and within
+``concurrency_window`` (5 minutes) of each other are flagged to each other.
+Observations They never change a recommendation
+and never link groups from different countries.
+"""
+
+from __future__ import annotations
+
+import textwrap
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+from typing import Iterable
+
+from cmon.grouping import AlertGroup
+from cmon.models import Severity
+from cmon.similarity import condition_tokens
+
+CUSTOMER_IMPACT_UNKNOWN = "UNKNOWN"
+IMPACT_BASIS = "no customer, service or business-impact data in alerts"
+
+
+class Recommendation(str, Enum):
+    CALL_ADMINISTRATOR = "call_administrator"
+    MONITOR = "monitor"
+    NO_ACTION = "no_action"
+
+    @property
+    def label(self) -> str:
+        return self.value.replace("_", " ").upper()
+
+    @property
+    def priority(self) -> int:
+        return _PRIORITY[self]
+
+
+_PRIORITY = {
+    Recommendation.CALL_ADMINISTRATOR: 0,
+    Recommendation.MONITOR: 1,
+    Recommendation.NO_ACTION: 2,
+}
+
+
+@dataclass(frozen=True)
+class BriefingConfig:
+    """Escalation thresholds.
+
+    ``check_resource_country_prefix`` adds an observation when a resource ID
+    does not start with ``<country>-``. It is off by default because that
+    naming convention is not yet confirmed for CMON.
+    """
+
+    call_min_severity: Severity = Severity.CRITICAL
+    corroborated_min_severity: Severity = Severity.MAJOR
+    corroboration_min_sources: int = 2
+    monitor_min_severity: Severity = Severity.WARNING
+    check_resource_country_prefix: bool = False
+    # Groups on different resources count as concurrent when their time ranges
+    # come within this gap of each other (single-alert groups are one instant).
+    concurrency_window: timedelta = timedelta(minutes=5)
+
+    def __post_init__(self) -> None:
+        if self.concurrency_window < timedelta(0):
+            raise ValueError("concurrency_window must not be negative")
+        for name in ("call_min_severity", "corroborated_min_severity", "monitor_min_severity"):
+            object.__setattr__(self, name, Severity.parse(getattr(self, name)))
+        if not (self.monitor_min_severity <= self.corroborated_min_severity <= self.call_min_severity):
+            raise ValueError(
+                "thresholds must satisfy monitor_min_severity <= corroborated_min_severity <= call_min_severity"
+            )
+        if isinstance(self.corroboration_min_sources, bool) or self.corroboration_min_sources < 2:
+            raise ValueError("corroboration_min_sources must be an integer >= 2")
+
+
+@dataclass(frozen=True)
+class GroupBriefing:
+    group: AlertGroup
+    recommendation: Recommendation
+    rule: int
+    reason: str
+    observations: tuple[str, ...] = ()
+    customer_impact: str = CUSTOMER_IMPACT_UNKNOWN
+    impact_basis: str = IMPACT_BASIS
+
+
+@dataclass(frozen=True)
+class Briefing:
+    items: tuple[GroupBriefing, ...]
+    total_alerts: int
+    config: BriefingConfig
+
+    def count(self, recommendation: Recommendation) -> int:
+        return sum(1 for item in self.items if item.recommendation is recommendation)
+
+
+def _decide(group: AlertGroup, cfg: BriefingConfig) -> tuple[Recommendation, int, str]:
+    sev = group.max_severity
+    n_sources = len(group.sources)
+    if sev >= cfg.call_min_severity:
+        return (Recommendation.CALL_ADMINISTRATOR, 1,
+                f"Rule 1 - max severity {sev.name} >= {cfg.call_min_severity.name} threshold.")
+    if sev >= cfg.corroborated_min_severity and n_sources >= cfg.corroboration_min_sources:
+        return (Recommendation.CALL_ADMINISTRATOR, 2,
+                f"Rule 2 - max severity {sev.name} reported independently by {n_sources} sources "
+                f"(>= {cfg.corroboration_min_sources} needed at {cfg.corroborated_min_severity.name}).")
+    if sev >= cfg.monitor_min_severity:
+        if sev >= cfg.corroborated_min_severity:
+            detail = (f"reported by {n_sources} source{'s' if n_sources != 1 else ''} only "
+                      f"({cfg.corroboration_min_sources}+ needed to escalate at "
+                      f"{cfg.corroborated_min_severity.name})")
+        else:
+            detail = f"below the {cfg.corroborated_min_severity.name} escalation threshold"
+        return (Recommendation.MONITOR, 3, f"Rule 3 - max severity {sev.name}, {detail}.")
+    return (Recommendation.NO_ACTION, 4,
+            f"Rule 4 - max severity {sev.name} below the {cfg.monitor_min_severity.name} threshold.")
+
+
+def _span(g: AlertGroup) -> str:
+    if g.first_seen == g.last_seen:
+        return f"at {g.first_seen:%H:%M:%S}"
+    return f"{g.first_seen:%H:%M:%S}-{g.last_seen:%H:%M:%S}"
+
+
+def _minutes(gap: timedelta) -> str:
+    minutes = gap.total_seconds() / 60
+    return f"{minutes:g} min"
+
+
+def _concurrent(a: AlertGroup, b: AlertGroup, gap: timedelta) -> bool:
+    return a.first_seen <= b.last_seen + gap and b.first_seen <= a.last_seen + gap
+
+
+def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> dict[str, list[str]]:
+    notes: dict[str, list[tuple[str, str]]] = {g.group_id: [] for g in groups}
+    tokens = {g.group_id: condition_tokens(g.lead_alert.title, g.resource_id) for g in groups}
+
+    for a in groups:
+        for b in groups:
+            if (a.group_id != b.group_id and a.country == b.country and a.category == b.category
+                    and a.resource_id != b.resource_id and tokens[a.group_id] == tokens[b.group_id]
+                    and _concurrent(a, b, cfg.concurrency_window)):
+                notes[a.group_id].append((b.group_id, (
+                    f"Same condition on another {a.country} {a.category.value} resource, "
+                    f"{b.resource_id} ({b.group_id}), "
+                    f"{_span(b)}, within {_minutes(cfg.concurrency_window)} of this group. "
+                    f"Not established whether related.")))
+
+    if cfg.check_resource_country_prefix:
+        for g in groups:
+            if not g.resource_id.lower().startswith(g.country.lower() + "-"):
+                notes[g.group_id].append(("", (
+                    f'Resource ID "{g.resource_id}" does not start with "{g.country.lower()}-" '
+                    f"although the alerts are tagged {g.country}. Kept separate by the country rule; "
+                    f"verify the resource and country tagging with the {g.country} team.")))
+
+    return {gid: [text for _, text in sorted(items)] for gid, items in notes.items()}
+
+
+def build_briefing(groups: Iterable[AlertGroup], config: BriefingConfig | None = None) -> Briefing:
+    """Build one recommendation per group. Deterministic for the same groups."""
+    cfg = config or BriefingConfig()
+    groups = list(groups)
+    observations = _observations(groups, cfg)
+    items = []
+    for g in groups:
+        rec, rule, reason = _decide(g, cfg)
+        items.append(GroupBriefing(group=g, recommendation=rec, rule=rule, reason=reason,
+                                   observations=tuple(observations[g.group_id])))
+    items.sort(key=lambda i: (i.recommendation.priority, i.group.first_seen, i.group.group_id))
+    return Briefing(items=tuple(items), total_alerts=sum(g.count for g in groups), config=cfg)
+
+
+def _window(g: AlertGroup) -> str:
+    span = g.last_seen - g.first_seen
+    if span.total_seconds() == 0:
+        note = "single alert" if g.count == 1 else "same second"
+    else:
+        minutes, seconds = divmod(int(span.total_seconds()), 60)
+        note = f"{minutes} min {seconds} s" if seconds else f"{minutes} min"
+    return f"{g.first_seen:%Y-%m-%d %H:%M:%S} -> {g.last_seen:%H:%M:%S} ({note})"
+
+
+def render_text(briefing: Briefing) -> str:
+    """Plain-text briefing for the operator. Times are UTC."""
+    accounted = sum(len(i.group.alert_ids) for i in briefing.items)
+    lines = [
+        "CMON OPERATOR BRIEFING",
+        f"Input: {briefing.total_alerts} alerts -> {len(briefing.items)} groups   "
+        f"({accounted} of {briefing.total_alerts} alert IDs accounted for)",
+        "Times in UTC. Recommendations are rule-based; customer impact is not in the data.",
+        "",
+    ]
+    for n, item in enumerate(briefing.items, start=1):
+        g = item.group
+        members = ", ".join(f"{a.alert_id} {a.severity.name}" for a in g.alerts)
+        n_src = len(g.sources)
+        lines += [
+            f"[{n}] {item.recommendation.label}  -  {g.group_id}",
+            f"    Country:    {g.country}",
+            f"    Resource:   {g.resource_id}   Category: {g.category.value}",
+            f"    Condition:  {g.lead_alert.title}  (lead {g.lead_alert.alert_id})",
+            f"    Severity:   {g.max_severity.name}" + (f"  (members: {members})" if g.count > 1 else ""),
+            f"    Window:     {_window(g)}",
+            f"    Count:      {g.count}",
+            f"    Sources:    {', '.join(g.sources)}  ({n_src} {'independent' if n_src > 1 else 'source'})",
+            f"    Alert IDs:  {', '.join(g.alert_ids)}",
+            f"    Reason:     {item.reason}",
+            f"    Customer impact: {item.customer_impact} - {item.impact_basis}.",
+        ]
+        for obs in item.observations:
+            lines.extend(textwrap.wrap(obs, width=88, initial_indent="    Observation: ",
+                                       subsequent_indent=" " * 17))
+        lines.append("")
+    lines.append(
+        f"Summary: {briefing.count(Recommendation.CALL_ADMINISTRATOR)} call administrator, "
+        f"{briefing.count(Recommendation.MONITOR)} monitor, "
+        f"{briefing.count(Recommendation.NO_ACTION)} no action. "
+        f"Customer impact {CUSTOMER_IMPACT_UNKNOWN} for all groups."
+    )
+    return "\n".join(lines)

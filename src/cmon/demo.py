@@ -7,13 +7,15 @@ Five synthetic alerts:
 * one alert with identical text and resource ID, but from Iraq;
 * one alert with matching text on a second Jordan resource, ``jo-amm-db02``.
 
-Expected: three groups with counts 3, 1 and 1, accounting for all five IDs.
+Expected: three groups with counts 3, 1 and 1, accounting for all five IDs,
+followed by the operator briefing (1 call administrator, 2 monitor).
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from cmon.briefing import build_briefing, render_text
 from cmon.grouping import AlertGroup, group_alerts
 from cmon.models import Alert, Category, Severity
 
@@ -69,7 +71,12 @@ def format_groups(groups: list[AlertGroup], total_alerts: int) -> str:
 
 def main() -> None:
     alerts = demo_alerts()
-    print(format_groups(group_alerts(alerts), len(alerts)))
+    groups = group_alerts(alerts)
+    print(format_groups(groups, len(alerts)))
+    print()
+    print("=" * 78)
+    print()
+    print(render_text(build_briefing(groups)))
 
 
 if __name__ == "__main__":
