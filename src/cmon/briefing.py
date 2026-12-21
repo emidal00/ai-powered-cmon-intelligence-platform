@@ -6,8 +6,8 @@ briefing. Uses only the standard library: no LLM and no network calls.
 Decision rule, per group, first match wins (thresholds in BriefingConfig):
 
 1. max severity >= call_min_severity (CRITICAL)             -> CALL ADMINISTRATOR
-2. max severity >= corroborated_min_severity (MAJOR) and
-   distinct sources >= corroboration_min_sources (2)        -> CALL ADMINISTRATOR
+2. at least corroboration_min_sources (2) distinct sources
+   each reported >= corroborated_min_severity (MAJOR)       -> CALL ADMINISTRATOR
 3. max severity >= monitor_min_severity (WARNING)           -> MONITOR
 4. otherwise                                                -> NO ACTION
 
@@ -20,8 +20,8 @@ or business-impact data, and impact is never inferred from severity.
 Observations are notes for the operator. Groups in the same country and
 category, on different resources, with the same condition and within
 ``concurrency_window`` (5 minutes) of each other are flagged to each other.
-Observations They never change a recommendation
-and never link groups from different countries.
+Observations never change a recommendation and never link groups from
+different countries.
 """
 
 from __future__ import annotations
@@ -88,7 +88,8 @@ class BriefingConfig:
             raise ValueError(
                 "thresholds must satisfy monitor_min_severity <= corroborated_min_severity <= call_min_severity"
             )
-        if isinstance(self.corroboration_min_sources, bool) or self.corroboration_min_sources < 2:
+        n = self.corroboration_min_sources
+        if isinstance(n, bool) or not isinstance(n, int) or n < 2:
             raise ValueError("corroboration_min_sources must be an integer >= 2")
 
 
@@ -115,17 +116,20 @@ class Briefing:
 
 def _decide(group: AlertGroup, cfg: BriefingConfig) -> tuple[Recommendation, int, str]:
     sev = group.max_severity
-    n_sources = len(group.sources)
+    # Only sources that themselves reported at or above the corroboration
+    # threshold count as independent confirmation.
+    n_sources = len({a.source for a in group.alerts if a.severity >= cfg.corroborated_min_severity})
     if sev >= cfg.call_min_severity:
         return (Recommendation.CALL_ADMINISTRATOR, 1,
                 f"Rule 1 - max severity {sev.name} >= {cfg.call_min_severity.name} threshold.")
     if sev >= cfg.corroborated_min_severity and n_sources >= cfg.corroboration_min_sources:
         return (Recommendation.CALL_ADMINISTRATOR, 2,
-                f"Rule 2 - max severity {sev.name} reported independently by {n_sources} sources "
-                f"(>= {cfg.corroboration_min_sources} needed at {cfg.corroborated_min_severity.name}).")
+                f"Rule 2 - {cfg.corroborated_min_severity.name} or higher reported independently by "
+                f"{n_sources} sources (>= {cfg.corroboration_min_sources} needed).")
     if sev >= cfg.monitor_min_severity:
         if sev >= cfg.corroborated_min_severity:
-            detail = (f"reported by {n_sources} source{'s' if n_sources != 1 else ''} only "
+            detail = (f"{cfg.corroborated_min_severity.name} or higher reported by {n_sources} "
+                      f"source{'s' if n_sources != 1 else ''} only "
                       f"({cfg.corroboration_min_sources}+ needed to escalate at "
                       f"{cfg.corroborated_min_severity.name})")
         else:

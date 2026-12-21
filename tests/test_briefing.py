@@ -67,6 +67,16 @@ def test_ac4_major_from_one_noisy_source_only_monitors(make_alert):
     assert "1 source only" in item.reason
 
 
+def test_ac3_lower_severity_source_does_not_count_as_corroboration(make_alert):
+    # Only one source reported MAJOR; the second source reported WARNING.
+    alerts = [make_alert("A1", 0, source="infra-monitor", severity=Severity.MAJOR),
+              make_alert("A2", 30, source="apm-agent", severity=Severity.WARNING)]
+    item = only(brief(alerts))
+    assert item.group.sources == ("apm-agent", "infra-monitor")
+    assert item.recommendation is Recommendation.MONITOR and item.rule == 3
+    assert "MAJOR or higher reported by 1 source only" in item.reason
+
+
 @pytest.mark.parametrize("severity,expected", [
     (Severity.WARNING, Recommendation.MONITOR),
     (Severity.MINOR, Recommendation.MONITOR),
@@ -102,6 +112,8 @@ def test_ac6_thresholds_change_outcomes(make_alert):
     {"corroborated_min_severity": Severity.CRITICAL, "call_min_severity": Severity.MAJOR},
     {"corroboration_min_sources": 1},
     {"corroboration_min_sources": True},
+    {"corroboration_min_sources": 2.5},
+    {"corroboration_min_sources": "3"},
     {"concurrency_window": timedelta(seconds=-1)},
 ])
 def test_ac6_invalid_config_rejected(kwargs):

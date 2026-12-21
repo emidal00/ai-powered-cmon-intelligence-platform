@@ -172,12 +172,13 @@ standard-library code: no LLM and no network calls.
 | Rule | Condition | Recommendation |
 |---|---|---|
 | 1 | Max severity ≥ CRITICAL (`call_min_severity`) | CALL ADMINISTRATOR |
-| 2 | Max severity ≥ MAJOR (`corroborated_min_severity`) **and** at least 2 different monitoring sources (`corroboration_min_sources`) | CALL ADMINISTRATOR |
+| 2 | At least 2 different monitoring sources (`corroboration_min_sources`) **each** reported MAJOR or higher (`corroborated_min_severity`) | CALL ADMINISTRATOR |
 | 3 | Max severity ≥ WARNING (`monitor_min_severity`) | MONITOR |
 | 4 | Anything else | NO ACTION |
 
 - **Alert count is not used.** One noisy source repeating an alert does not
-  escalate; independent sources do.
+  escalate; independent sources do. A source that reported only a lower
+  severity does not count towards corroboration.
 - **Customer impact is always UNKNOWN.** Alerts carry no customer, service or
   business-impact data, and impact is never guessed from severity.
 - **Observations** are notes for the operator. A group is flagged when another
@@ -226,7 +227,7 @@ Times in UTC. Recommendations are rule-based; customer impact is not in the data
     Count:      1
     Sources:    infra-monitor  (1 source)
     Alert IDs:  IQ-2001
-    Reason:     Rule 3 - max severity MAJOR, reported by 1 source only (2+ needed to escalate at MAJOR).
+    Reason:     Rule 3 - max severity MAJOR, MAJOR or higher reported by 1 source only (2+ needed to escalate at MAJOR).
     Customer impact: UNKNOWN - no customer, service or business-impact data in alerts.
 
 [3] MONITOR  -  grp-4bbe7337f2841973
@@ -238,7 +239,7 @@ Times in UTC. Recommendations are rule-based; customer impact is not in the data
     Count:      1
     Sources:    infra-monitor  (1 source)
     Alert IDs:  JO-1004
-    Reason:     Rule 3 - max severity MAJOR, reported by 1 source only (2+ needed to escalate at MAJOR).
+    Reason:     Rule 3 - max severity MAJOR, MAJOR or higher reported by 1 source only (2+ needed to escalate at MAJOR).
     Customer impact: UNKNOWN - no customer, service or business-impact data in alerts.
     Observation: Same condition on another JO database resource, jo-amm-db01
                  (grp-9f42c5782c3cc2d0), 08:00:00-08:03:00, within 5 min of this group.
@@ -253,7 +254,7 @@ Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN f
 pytest -v
 ```
 
-The 85 tests cover:
+The 88 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
