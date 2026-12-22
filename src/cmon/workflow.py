@@ -233,6 +233,16 @@ def person_key(name: str | None) -> str:
     return clean_name(_KEY_DROP.sub("", _FILLER.sub(" ", unicodedata.normalize("NFKC", name)))).lower()
 
 
+_SYSTEM_KEYS = frozenset({"system", "cmonsystem"})
+
+
+def is_system_name(name: str | None) -> bool:
+    """W10d-03: a typed name that normalises to a system actor name ("System", " SYSTEM ",
+    "cmon-system", "CMON System", "cmon_system"...) once case, spacing and the separators
+    - _ . are ignored. Such a name is refused for every human action (R12.18)."""
+    return re.sub(r"[\s\-_.]", "", person_key(name)) in _SYSTEM_KEYS
+
+
 def same_person(a: str | None, b: str | None) -> bool:
     """Names match ignoring case, runs of spaces, invisible characters and
     compatibility look-alikes ("Ann  Lee" == "ann lee" == "Ａｎｎ Lee")."""
@@ -488,7 +498,7 @@ class IncidentStore:
             payload = {**payload, "review_needed": review_needed}
         if last is not None and dict(last.to_dict()["payload"]) == payload:
             return False
-        self._append(inc_id, country, "system", "system", "tier_assigned", payload)
+        self._append(inc_id, country, SYSTEM_ACTOR, "system", "tier_assigned", payload)
         return True
 
     def review_gaps(self, inc: Incident) -> tuple[list[str], list[str]]:
@@ -526,7 +536,7 @@ class IncidentStore:
             for t in ep.transitions:
                 key = (ep.episode_id, t.at.isoformat(), t.to_state.value, t.alert_id or "checks passed")
                 if key not in seen:
-                    self._append(incident_id, inc.country, "system", "system", "lifecycle_changed", {
+                    self._append(incident_id, inc.country, SYSTEM_ACTOR, "system", "lifecycle_changed", {
                         "episode_id": ep.episode_id, "at": key[1], "from_state": prev,
                         "to_state": key[2], "cause": t.cause, "alert_id": key[3]})
                     seen.add(key)
@@ -798,7 +808,7 @@ class IncidentStore:
                     return False
             elif old == payload:
                 return False
-        self._append(incident_id, country, "system", "system", "system_recommended", payload)
+        self._append(incident_id, country, SYSTEM_ACTOR, "system", "system_recommended", payload)
         return True
 
     @staticmethod
@@ -907,7 +917,7 @@ class IncidentStore:
             self._append(incident_id, country, analyst, "analyst", "correlation_rejected",
                          {"situation_key": key, "situation_id": sid, "group_ids": list(rejected)})
             snap = _snapshot(situation)
-            self._append(incident_id, country, "system", "system", "candidates_snapshot",
+            self._append(incident_id, country, SYSTEM_ACTOR, "system", "candidates_snapshot",
                          {"situation_key": key, "situation_id": sid, "candidates": snap.get("candidates", [])})
         self._incidents[incident_id] = self._project(incident_id, country)
         self._record_lifecycle(incident_id)
@@ -929,6 +939,11 @@ class IncidentStore:
         if outside:
             raise WorkflowError(f"alert(s) not in this incident: {', '.join(outside)}")
         changed = sorted(set(alert_ids) - inc.reviewed_alert_ids if reviewed else set(alert_ids) & inc.reviewed_alert_ids)
+        if reviewed and len(changed) > 1 and (inc.tier or ReviewTier.C) is ReviewTier.C:
+            # W10d-01 (R3.4, R16.7, Owner's SD-10): on Full review one action marks one alert, so
+            # there is no "mark all" on tier C. Shown to the user only, not logged (R2.8 list).
+            raise WorkflowError("Full review (tier C): every alert must be reviewed individually; "
+                                f"mark one alert per action ({len(changed)} were sent at once)")
         if changed:
             self._append(inc.incident_id, inc.country, analyst, "analyst", "reviewed",
                          {"alert_ids": changed, "reviewed": reviewed})
@@ -1188,7 +1203,7 @@ class IncidentStore:
                 parts = ([f"tier raised from {raised_from} to {tier_now.value}"] if raised_from else []) + \
                         ([f"new alert(s) {', '.join(new_alerts)}"] if new_alerts else [])
                 # One entry per update, listing all its new alert IDs (R3.17, O-5).
-                self._append(iid, inc.country, "system", "system", "review_needed",
+                self._append(iid, inc.country, SYSTEM_ACTOR, "system", "review_needed",
                              {"alert_ids": new_alerts, "reason": "; ".join(parts)})
             self._refresh(iid)
         return changed
@@ -1198,9 +1213,10 @@ class IncidentStore:
     def _refuse_system_actor(self, country: str, record_id: str, actor: str, role: str, attempted: str) -> None:
         """A person typing the reserved system actor's name is refused and logged as
         ``access_denied`` (R12.18, 9.6.6 Q8), rate-limited like other governance refusals."""
-        if person_key(actor) != person_key(SYSTEM_ACTOR):
+        if not is_system_name(actor):
             return
-        reason = f"'{SYSTEM_ACTOR}' is the reserved system actor; a person cannot act under that name"
+        reason = (f"'{SYSTEM_ACTOR}' and 'system' are reserved system actor names; a person cannot act under "
+                  "that name")
         self._governance_refusal(country, record_id, "system_actor", actor, role, attempted, reason)
         raise WorkflowError(reason)
 

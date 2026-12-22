@@ -25,6 +25,7 @@ from cmon.models import Alert, Category, Severity
 from cmon.scenario import SHIFT_START, shift_alerts
 from cmon.web.server import App, serve
 from cmon.workflow import IncidentStore, Status, WorkflowError, project_incident
+from conftest import review_each  # noqa: E402
 
 T0 = datetime(2026, 1, 15, 8, 15, tzinfo=timezone.utc)
 INDEX_HTML = Path(__file__).resolve().parents[1] / "src" / "cmon" / "web" / "index.html"
@@ -58,7 +59,7 @@ def actions(store, inc):
 def his01(store):
     """QA-HIS-01: Ana overrides CALL with MONITOR (X1), Bob returns (Y1), Ana resubmits CALL (Z1), Bob approves (W1)."""
     inc = store.open_incident([gid(store, "JO", "jo-amm-db01")], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", "monitor", justification="X1")
     store.decide(inc.incident_id, "Bob", approve=False, comment="Y1")
     store.submit(inc.incident_id, "Ana", "call_administrator", note="Z1")
@@ -73,8 +74,10 @@ def test_r2_1_every_action_adds_exactly_one_entry_with_actor_role_time_payload(s
     inc = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ana")
     assert actions(store, inc) == ["system_recommended", "tier_assigned", "opened"]  # recorded when first computed, then opened (O-4)
     steps = [
-        (lambda: store.review(inc.incident_id, ["SA-4001"], "Ana"), "reviewed", "Ana", "analyst"),
-        (lambda: store.review(inc.incident_id, store.alert_ids(inc), "Ana"), "reviewed", "Ana", "analyst"),
+        (lambda: review_each(store, inc.incident_id, ["SA-4001"], "Ana"), "reviewed", "Ana", "analyst"),
+        # tier C: one alert per review action (W10d-01), each one entry
+        *[(lambda a=a: store.review(inc.incident_id, [a], "Ana"), "reviewed", "Ana", "analyst")
+          for a in store.alert_ids(inc) if a != "SA-4001"],
         (lambda: store.submit(inc.incident_id, "Ana", "monitor"), "submitted", "Ana", "analyst"),
         (lambda: store.decide(inc.incident_id, "Bob", approve=False, comment="Check again"), "returned", "Bob", "approver"),
         (lambda: store.submit(inc.incident_id, "Ana", "monitor", note="Checked"), "submitted", "Ana", "analyst"),
@@ -89,20 +92,20 @@ def test_r2_1_every_action_adds_exactly_one_entry_with_actor_role_time_payload(s
         assert datetime.fromisoformat(e.at).utcoffset() == timedelta(0) and e.at.endswith("+00:00")
         assert isinstance(e.payload, type(led.entries("SA")[0].payload))
     first = led.entries("SA")[0]
-    assert (first.actor, first.actor_role) == ("system", "system")
+    assert (first.actor, first.actor_role) == ("cmon-system", "system")  # W10d-02
 
 
 def test_r2_1_a_review_that_changes_nothing_adds_no_entry(store):
     inc = store.open_incident([gid(store, "SA", "sa-ruh-stor01")], "Ana")
-    store.review(inc.incident_id, ["SA-4005"], "Ana")
+    review_each(store, inc.incident_id, ["SA-4005"], "Ana")
     n = len(store.ledger)
-    store.review(inc.incident_id, ["SA-4005"], "Ana")
+    review_each(store, inc.incident_id, ["SA-4005"], "Ana")
     assert len(store.ledger) == n
 
 
 def test_r2_1_qa_his_06_four_eyes_refusals_are_rejected_and_logged(store):
     inc = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Cy", "monitor")
     for name in ("Ana", "ANA ", "ana  ", "cy", " CY "):
         n = len(store.ledger)
@@ -218,8 +221,8 @@ def test_r2_2_ledger_route_returns_entries_and_verification(http_store):
     status, body = call(f"{base}/api/incidents/{inc.incident_id}/ledger")
     assert status == 200
     assert body["assurance"] == "tamper-evident, not tamper-proof"
-    assert [e["seq"] for e in body["entries"]] == list(range(1, 9))  # 8 with the O-4 tier_assigned entry
-    assert body["verify"] == {"country": "JO", "ok": True, "entries": 8, "first_bad_seq": None, "reason": "",
+    assert [e["seq"] for e in body["entries"]] == list(range(1, 11))  # 10: O-4 tier_assigned, 3 single-alert reviews (W10d-01)
+    assert body["verify"] == {"country": "JO", "ok": True, "entries": 10, "first_bad_seq": None, "reason": "",
                               "head_hash": st.ledger.entries("JO")[-1].hash,
                               "assurance": "tamper-evident, not tamper-proof"}
     assert call(f"{base}/api/incidents/INC-00000000/ledger")[0] == 404
@@ -231,9 +234,9 @@ def test_r2_2_ledger_route_returns_entries_and_verification(http_store):
 def test_r2_3_qa_his_01_x1_y1_z1_w1_kept_in_ledger_and_briefing_with_actor_and_time(store):
     inc = his01(store)
     entries = store.ledger.entries(country="JO", incident_id=inc.incident_id)
-    assert [e.action for e in entries] == ["system_recommended", "tier_assigned", "opened", "reviewed", "submitted",
-                                           "returned", "submitted", "approved"]  # tier_assigned: O-4
-    sysrec, _tier, opened, reviewed, sub1, ret, sub2, appr = entries
+    assert [e.action for e in entries] == ["system_recommended", "tier_assigned", "opened", "reviewed", "reviewed",
+                                           "reviewed", "submitted", "returned", "submitted", "approved"]  # O-4; W10d-01
+    sysrec, _tier, opened, reviewed, _r2, _r3, sub1, ret, sub2, appr = entries
     assert sysrec.payload["recommendation"] == "call_administrator"
     assert (sub1.actor, sub1.payload["recommendation"], sub1.payload["justification"], sub1.payload["overrides_system"]) \
         == ("Ana", "monitor", "X1", True)
@@ -253,7 +256,7 @@ def test_r2_3_qa_his_01_x1_y1_z1_w1_kept_in_ledger_and_briefing_with_actor_and_t
     assert "[approver] Bob returned: Y1" in text
     assert "[analyst] Ana submitted: CALL ADMINISTRATOR; note: Z1" in text
     assert "[approver] Bob approved: W1" in text
-    assert history[-1] == "Chain verified (tamper-evident, not tamper-proof): JO chain, 8 entries."
+    assert history[-1] == "Chain verified (tamper-evident, not tamper-proof): JO chain, 10 entries."
     # current state shows the latest decision
     current = store.get(inc.incident_id)
     assert (current.status, current.recommendation, current.analyst_note, current.decision_comment) == \
@@ -284,7 +287,7 @@ def test_r2_4_qa_his_04_new_alert_changes_recommendation_while_pending_and_both_
     srv = gid(store, "SA", "sa-ruh-srv02")
     other = store.open_incident([gid(store, "SA", "sa-ruh-stor01")], "Ana")
     inc = store.open_incident([srv], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", "monitor")
     assert store.get(inc.incident_id).system_recommendation is Recommendation.MONITOR
     new_alert = Alert(alert_id="SA-4006", timestamp=SHIFT_START + timedelta(minutes=5), country="SA",
@@ -323,7 +326,7 @@ def test_r2_4_update_that_would_lose_evidence_is_refused(store):
 def test_r2_5_chain_verifies(store):
     his01(store)
     v = store.ledger.verify("JO")
-    assert v.ok and v.entries == 8 and v.first_bad_seq is None  # 8 with the O-4 tier_assigned entry
+    assert v.ok and v.entries == 10 and v.first_bad_seq is None  # O-4 tier_assigned; 3 single-alert reviews
     entries = store.ledger.entries("JO")
     assert entries[0].prev_hash == GENESIS_HASH
     for a, b in zip(entries, entries[1:]):
@@ -406,7 +409,7 @@ def test_r2_6_qa_his_05_state_from_ledger_equals_api_and_ui_state(http_store):
     st, base = http_store
     a = his01(st)
     b = st.open_incident([gid(st, "SA", "sa-ruh-srv02")], "Ana")
-    st.review(b.incident_id, ["SA-4001"], "Ana")
+    review_each(st, b.incident_id, ["SA-4001"], "Ana")
     state = call(base + "/api/state?country=JO")[1]
     api = {i["incident_id"]: i for i in state["incidents"]}
     for inc in (a, b):
@@ -423,7 +426,7 @@ def test_r2_6_qa_his_05_state_from_ledger_equals_api_and_ui_state(http_store):
 def test_r2_6_store_rebuilt_from_an_existing_ledger_has_identical_state(store):
     his01(store)
     inc = store.open_incident([gid(store, "AE", "ae-dxb-sw01")], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     rebuilt = IncidentStore(store.briefing, clock=Clock(), ledger=store.ledger)
     assert rebuilt.to_state() == store.to_state()
 
@@ -439,9 +442,9 @@ def test_r2_6_changing_a_returned_incident_object_does_not_change_api_state(stor
 def test_r10_4_one_chain_per_country_verified_without_other_countries(store):
     his01(store)
     sa = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ana")
-    store.review(sa.incident_id, ["SA-4001"], "Ana")
+    review_each(store, sa.incident_id, ["SA-4001"], "Ana")
     assert store.ledger.countries() == ["JO", "SA"]
-    assert [e.seq for e in store.ledger.entries("JO")] == list(range(1, 9))  # O-4 adds tier_assigned
+    assert [e.seq for e in store.ledger.entries("JO")] == list(range(1, 11))  # O-4 tier_assigned; 3 single-alert reviews
     assert [e.seq for e in store.ledger.entries("SA")] == [1, 2, 3, 4]
     assert all(e.country == "SA" for e in store.ledger.entries("SA"))
     # JO verifies from JO data alone

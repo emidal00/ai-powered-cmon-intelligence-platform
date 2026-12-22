@@ -436,8 +436,10 @@ network, and only with synthetic data.
    that belong to the same problem; related groups are suggested and ticked.
    Groups from other countries are never offered, and a group can belong to
    only one incident.
-3. **Review the evidence.** Tick each original alert as reviewed, or use
-   "Mark all reviewed". Submitting is blocked until every alert is reviewed.
+3. **Review the evidence.** Tick each original alert as reviewed. On a Full
+   review (tier C) there is no "Mark all reviewed": the service refuses one
+   action that marks several alerts (R3.4, R16.7). Tiers A and B offer "Mark
+   group reviewed". Submitting is blocked until every alert is covered.
 4. **Recommend.** The system recommendation is pre-selected. It is the
    strongest one among the incident's groups. Choosing anything else needs a
    justification. A note for the approver is optional.

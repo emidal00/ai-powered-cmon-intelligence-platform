@@ -15,6 +15,7 @@ import cmon.web.server as srv
 import cmon.workflow as wf
 from cmon.web.server import load_alerts, make_store
 from test_web import NODE, wf_render
+from conftest import review_each  # noqa: E402
 
 FILLER_SEPARATED = {"U+2800 braille blank": "Ana\u2800Lee", "U+3164 Hangul filler": "Ana\u3164Lee",
                     "U+FFA0 halfwidth filler": "Ana\uffa0Lee", "U+1160 jungseong filler": "Ana\u1160Lee",
@@ -39,7 +40,7 @@ def _pending_shift(clock=None):
     store = make_store(load_alerts("shift"), clock=clock) if clock else make_store(load_alerts("shift"))
     g = next(i.group.group_id for i in store.briefing.items if i.group.country == "JO")
     inc = store.open_incident([g], "Ana Lee")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana Lee")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana Lee")
     store.submit(inc.incident_id, "Ana Lee", store.system_recommendation(inc).value)
     return store, inc.incident_id
 
@@ -150,7 +151,7 @@ def test_w10b3_js_mirror_matches_python_on_filler_names_and_broken_chain_open(tm
     sub = {"analyst": "Ana Lee", "recommendation": rec, "justification": "", "note": ""}
     ops = [
         (lambda: store.open_incident([gs[0]], "Ana Lee"), ["open", [gs[0]], "Ana Lee"]),
-        (lambda: store.review(iid, alerts, "Ana Lee"), ["review", iid, alerts, "Ana Lee", True]),
+        (lambda: review_each(store, iid, alerts, "Ana Lee"), ["__reviewEach", iid, alerts, "Ana Lee"]),
         (lambda: store.submit(iid, "Ana Lee", rec), ["submit", iid, sub]),
         (lambda: store.decide(iid, "Ana\u2800Lee", True, "ok"),
          ["decide", iid, {"approver": "Ana\u2800Lee", "approve": True, "comment": "ok"}]),

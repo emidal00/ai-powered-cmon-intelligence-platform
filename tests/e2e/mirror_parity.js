@@ -30,6 +30,8 @@ vm.runInContext(code, ctx);
 const E = ctx.__E, results = [];
 for (const [op, ...args] of input.ops) {
   if (op === '__advance') { fixed += args[0] * 1000; results.push('ok'); continue; }
+  // ["__reviewEach", id, alertIds, analyst]: one review action per alert, as the UI ticks them (W10d-01)
+  if (op === '__reviewEach') { const [id, ids, who] = args; try { for (const a of ids) E.review(id, [a], who, true); results.push('ok'); } catch (e) { results.push('error: ' + e.message); } continue; }
   if (op === '__damage') { const [c, i, cut] = args, row = E.ledger.chains[c][i]; E.ledger.chains[c][i] = [row[0].slice(0, -cut), row[1]]; results.push('ok'); continue; }
   try { E[op](...args); results.push('ok'); } catch (e) { results.push('error: ' + e.message); }
 }

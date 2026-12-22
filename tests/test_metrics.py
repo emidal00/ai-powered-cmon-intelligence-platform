@@ -11,6 +11,7 @@ from cmon.metrics import (NOT_AVAILABLE, SYNTHETIC_TAG, MetricsError, baseline_t
                           verified_hours_saved)
 
 from dev1_stubs import alert, report_from
+from conftest import review_each  # noqa: E402
 
 R = Statement(Label.DERIVED, "stub", ("rules",), "TIER")
 
@@ -27,7 +28,7 @@ def run(monkeypatch):
     g = next(g.group_id for g in rep.groups if g.resource_id == "xa-app01" and not g.is_recovery)
     inc = s.open_from_situation("S1", [g], "Ana")
     now[0] += timedelta(minutes=5)
-    s.review(inc.incident_id, ["A1"], "Ana")
+    review_each(s, inc.incident_id, ["A1"], "Ana")
     s.review_group(inc.incident_id, g, ["A1", "A2"], "Ana")
     s.record_call(inc.incident_id, "Ana")
     s.submit(inc.incident_id, "Ana", "monitor")

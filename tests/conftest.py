@@ -37,3 +37,15 @@ def standin_pipeline():
     installed = standins.install()
     yield installed
     standins.uninstall()
+
+
+def review_each(store, incident_id, alert_ids, analyst, reviewed=True):
+    """Review alerts one per action, as the UI does (W10d-01: a Full review (tier C) refuses
+    one action that marks several alerts). Unticking and single IDs pass straight through."""
+    ids = list(alert_ids)
+    if not reviewed or len(ids) <= 1:
+        return store.review(incident_id, ids, analyst, reviewed)
+    inc = None
+    for a in ids:
+        inc = store.review(incident_id, [a], analyst)
+    return inc
