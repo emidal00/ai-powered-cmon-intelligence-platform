@@ -542,3 +542,33 @@ def test_w8_unmapped_situation_has_no_ranking_and_m1s_explains_why():
     assert [s.code for s in rc] == ["NORANK"] and rc[0].label.value == "UNKNOWN"
     assert "Missing information" in rc[0].text
     assert "M1s" in codes(lab.missing_information)
+
+
+# --- W8-fix2: leading_group_ids feeds conflict signal 3 (QA-D-16) --------------------------
+
+
+def test_w8_fix2_signal_3_fires_when_the_leaders_groups_are_weaker_and_gives_tier_c():
+    # Leader c-stor (MONITOR); c-db has a CRITICAL group (CALL).
+    a = main(report(cascade(crit=True)))
+    lead = a.situation.candidates[0]
+    assert lead.role == "leading"
+    want = tuple(sorted(g.group_id for g in a.tier_input.groups
+                        if g.resource_id == lead.resource_id and not getattr(g, "is_recovery", False)))
+    assert want and a.tier_input.leading_group_ids == want
+    sig3 = [s for s in a.tier_reasons if s.code == "SIG3"]
+    assert len(sig3) == 1 and "lower than" in sig3[0].text
+    assert a.review_tier.value == "C"
+
+
+def test_w8_fix2_signal_3_does_not_fire_when_the_leader_holds_the_strongest_group():
+    alerts = cascade()
+    alerts[0] = A("a1", 0, "c-stor", "read", Severity.CRITICAL)  # the leader's own group is CALL
+    a = main(report(alerts))
+    assert a.situation.candidates[0].resource_id == "c-stor" and a.tier_input.leading_group_ids
+    assert not [s for s in a.tier_reasons if s.code == "SIG3"]
+
+
+def test_w8_fix2_no_leader_leaves_leading_group_ids_empty():
+    rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
+    lab = next(a for a in rep.assessments if not a.situation.mapped)
+    assert lab.tier_input.leading_group_ids == ()

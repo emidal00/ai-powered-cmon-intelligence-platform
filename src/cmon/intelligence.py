@@ -887,7 +887,14 @@ def _tier_input(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any
         all_conditions_matched=bool(episodes) and all(e.condition_id is not None for e in episodes),
         mixed_criticality_components=tuple(mixed), missing_codes=frozenset(s.code for s in missing),
         customer_impact_observed=impact_observed, long_running=sit.long_running,
-        shared_infrastructure=sit.shared_infrastructure is not None)
+        shared_infrastructure=sit.shared_infrastructure is not None,
+        leading_group_ids=_leading_group_ids(sit, groups))
+
+
+def _leading_group_ids(sit: Situation, groups: list[Any]) -> tuple[str, ...]:
+    """Problem groups on the leading candidate's component (conflict signal 3); empty without a leader."""
+    leaders = {c.resource_id for c in sit.candidates if c.role == ROLE_LEADING}
+    return tuple(sorted(g.group_id for g in groups if g.resource_id in leaders and not _is_recovery(g)))
 
 
 # --------------------------------------------------------------------------------------

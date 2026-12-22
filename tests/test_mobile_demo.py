@@ -453,3 +453,18 @@ def test_w8_2_main_xa_t1_situation_shows_eight_link_lines_and_json_keeps_all():
     assert more == ["14 further links between these events (full list in the JSON report)"]
     d = next(s for s in report_to_dict(rep)["situations"] if s["situation_key"] == a.situation.situation_key)
     assert len(d["links"]) == 22
+
+
+@pytest.mark.parametrize("variant", ["base", *variants()])
+def test_w8_fix2_leading_group_ids_are_the_leaders_groups_and_reports_stay_valid(variant):
+    from cmon.intelligence import all_statements
+    for snapshot in ("T1", "T2"):
+        for r in reports(snapshot, variant).values():
+            assert label_rule_problems(all_statements(r)) == []
+            for a in r.assessments:
+                leaders = [c.resource_id for c in a.situation.candidates if c.role == "leading"]
+                got = set(a.tier_input.leading_group_ids)
+                if not leaders:
+                    assert got == set()
+                else:
+                    assert got and {g.resource_id for g in a.tier_input.groups if g.group_id in got} == set(leaders)
