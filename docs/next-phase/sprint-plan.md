@@ -980,7 +980,7 @@ On the demonstration at T2, CALL is retained, and the checklist reads:
 - K0 FAIL (db pool not confirmed);
 - K1 FAIL (TIER1);
 - K2 FAIL (18.5 min);
-- K3 PASS (*superseded by §9.7.5: UNKNOWN, because the data starts at 09:00:00 UTC and the 24 h window is not covered*);
+- K3 PASS (*superseded by §9.7.5: UNKNOWN, because the data starts at 09:00:00 UTC and the 24 h window is not covered; corrected by §9.9: 08:50:00*);
 - K4 UNKNOWN;
 - K5 FAIL;
 - K6 UNKNOWN.
@@ -1474,6 +1474,8 @@ verify):
     oracle.
 - **V-RECUR**, approved at T1: **1** (T5). **V-IMPACT-HI** applied after a
   T1 approval: **1** (T2).
+  *Corrected by §9.9: V-RECUR gives 1 through T4 (signal 2), and V-IMPACT-HI
+  gives 0 (impact already OBSERVED at T1).*
 - **Steady state:** about **one follow-up per approved situation that later
   fully recovers** (D5), plus one per regression or threshold crossing. One
   open follow-up per record bounds it. This is the main cost of SD-8, and
@@ -1611,7 +1613,7 @@ countries **side by side** puts no two countries into one container. Design:
 | Q4 (M-7) | **Narrowed** by B′ re-assessment (§9.7.2). Not escalated. |
 | Q5 | Listed under `reference_explained`, with the code prefix as Abd wrote. The Rule 1R distinction is no longer needed (§9.7.2). |
 | Q6 | `carried_reviewed_ids` lists **every** alert reviewed in the approved record, for audit. Whether each one counts is **derived** at submit under the current tier, never stored, so a later tier change needs no rewrite. The view shows "review again" for those that do not count. |
-| Q7 (M-5) | **Yes.** K3 is UNKNOWN when the supplied data for that country starts after `as_of − 24 h`. The data start is the dataset's optional `coverage_start`, otherwise the earliest alert or heartbeat of that country. Text: "K3 UNKNOWN: no data before <time> UTC; 24 h window not covered". **Demonstration T2: K3 UNKNOWN** (data starts 09:00:00); CALL is retained anyway. V-SD3 gains `coverage_start` 24 h before `as_of`, so it can still PASS. |
+| Q7 (M-5) | **Yes.** K3 is UNKNOWN when the supplied data for that country starts after `as_of − 24 h`. The data start is the dataset's optional `coverage_start`, otherwise the earliest alert or heartbeat of that country. Text: "K3 UNKNOWN: no data before <time> UTC; 24 h window not covered". **Demonstration T2: K3 UNKNOWN** (data starts 09:00:00; *corrected by §9.9: 08:50:00, the first heartbeat*); CALL is retained anyway. V-SD3 gains `coverage_start` 24 h before `as_of`, so it can still PASS. |
 | Q8 | Confirmed: FAIL, then UNKNOWN, then PASS. K6 with one application `false` and another without the field is **UNKNOWN**. |
 | Q9 | **Yes.** K0 is UNKNOWN when every non-validated CRITICAL episode is RECOVERY_DETECTED and its only blockers are "monitoring availability UNKNOWN". A running quiet period, missing required confirmation, flapping, DETECTED or ONGOING are FAIL. The demonstration's K0 stays FAIL (confirmation missing). |
 | Q10 (M-3, M-4, M-6) | **K5 widened (safe direction, resolved):** FAIL when any other problem episode above INFO in the situation is DETECTED, ONGOING or RECOVERY_DETECTED, when **any** conflict signal 1–5 is present, or when M2 or M3 is raised on a CRITICAL component. UNKNOWN when any other M-item that means missing evidence (M1, M1s, M5, M11) concerns a CRITICAL component. Anything outside the situation is out of scope and is a stated limit. **K6** stays one CMON flag: absent means UNKNOWN, which keeps CALL, so Rule 1R stays inactive until policy owners set `mandatory_call: false` under R7.2. Bank escalation policies held outside CMON are a stated limit. **10 min and 24 h** are configurable defaults, confirmed by policy owners through D8, not by the sponsor. Every change I made here keeps CALL more often, so none weakens SD-3. See 9.7.6 for Emi. |
@@ -1827,3 +1829,46 @@ boundary cases are expected to fire at count + 1. Lara's V-FU T8 sequences
 use the "exceeded" rule and the inclusive window edge.
 
 *Adam (Lead AI Architect), W5e, 2026-12-22.*
+
+### 9.9 Corrections after the W7b-1 and W8c merges (W5f, binding)
+
+Input: Zain's runs after W7b-1 and W8c were merged. All three findings are
+mine. They are errors in the text or the estimate, not in the code. No rule
+changes, no Emi item.
+
+| # | Finding | Ruling | Effect |
+|---|---|---|---|
+| 9.9-1 | §9.7.5 Q7 and §9.6.2 say the T2 data starts at **09:00:00**. The Q7 rule (`coverage_start`, otherwise the earliest alert **or heartbeat** of the country) gives **08:50:00**, because the heartbeats start then. | **Keep the rule and correct the text.** The rule is the right one, because a heartbeat is evidence that the data covers that time. The text was computed from the alerts only. Read every "09:00:00" in §9.6.2 and §9.7.5 as **08:50:00**. | K3 is still **UNKNOWN** at T2 (as_of − 24 h is far earlier than 08:50), and CALL is still retained. Only the K3 reason text changes: "K3 UNKNOWN: no data before 08:50:00 UTC; 24 h window not covered". |
+| 9.9-2 | §9.7.2 estimated V-RECUR (approved at T1) at 1 follow-up through **T5**. The build gives 1 follow-up through **T4** (conflict signal 2, flapping). | **The build is right.** T5 is a regression from a recovery state *recorded in the baseline*. At the T1 baseline the storage episode had no recovery yet (the recovery groups arrive at T2), so there is nothing to regress from. The MBR-1 repeat after the T2 recovery makes a new problem–recovery cycle, which raises flapping, signal 2, so **T4** fires. My estimate assumed the recovery was already in the T1 baseline. | Count unchanged (**1**). Code: **T4** instead of T5. |
+| 9.9-3 | §9.7.2 estimated V-IMPACT-HI "applied after a T1 approval" at 1 follow-up through **T2**. The build gives **0** for approve at T1 and re-check at T2. | **The build is right.** The variant sets `business_txn_failure_rate = 12` on MB-014, a T1 alert, with `evaluate_at: null`, so impact is already **OBSERVED in the T1 baseline**. At T2 the field and value are unchanged: no new observation, no rise ≥ `impact_step` (5), so neither T2 nor D2 fires. My estimate treated the variant as if the value arrived after approval, which this variant file does not do. | Count **0** for V-IMPACT-HI (T1 → T2). Testing a T2 trigger needs a different sequence (below). |
+
+**Corrected expected follow-up volume** (replaces the V-RECUR and V-IMPACT-HI
+line in §9.7.2; synthetic test results for Lara to confirm from her own run):
+- base demonstration and oracle: 0 (unchanged);
+- hypothetical approve at T1, re-evaluate at T2: 0 (unchanged);
+- **V-RECUR**, approved at T1: **1, through T4** (signal 2);
+- **V-IMPACT-HI**, approved at T1 and re-checked at T2: **0** (impact already
+  OBSERVED at baseline).
+
+**Covering T2 is still needed.** Lara adds one V-FU sequence where the impact
+field above threshold first appears **after** the baseline: a
+`business_txn_failure_rate` above 5 on an alert that exists only at T2, on a
+component of APP-XA-MB. Expected result: **1 follow-up, T2**. She builds it
+from this text, not from code (R16.4 practice). A second step with the value
+rising by ≥ 5 within the same open follow-up adds **no** second record, but
+writes one `follow_up_trigger` if the reason key (code, situation_key, new
+value) is new (§9.6.6 Q7).
+
+**For Lara's oracle (flagged only, not edited):**
+- Section 8, explanation at T2: K3 reason text "no data before **08:50:00**
+  UTC" (was 09:00:00). Outcome unchanged (K3 UNKNOWN, CALL retained).
+- V-RECUR follow-up: trigger code **T4** (signal 2), not T5. Count 1.
+- V-IMPACT-HI follow-up count for T1 → T2: **0**, not 1.
+- New V-FU T2 sequence as above: 1 follow-up, T2.
+- Nothing else changes in groups, situations, ranking, lifecycle,
+  recommendations or the base follow-up counts.
+
+**For Abd:** if any R12 worked case or R14 row cites 09:00:00 as the T2 data
+start, or V-RECUR as a T5 example, re-word it to 08:50:00 and T4.
+
+*Adam (Lead AI Architect), W5f, 2026-12-22.*
