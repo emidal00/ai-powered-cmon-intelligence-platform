@@ -1,0 +1,100 @@
+{
+  "description": "Heartbeat generation rule, demonstration-scenario.md section 4. One heartbeat at last_report, last_report - interval, ... down to the first time >= start. healthy is null.",
+  "start": "2026-03-10T08:50:00Z",
+  "series": [
+    {
+      "country": "XA",
+      "source": "stor-mon",
+      "resources": [
+        "mb-stor-01",
+        "bk-stor-02"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "array-health",
+      "resources": [
+        "mb-stor-01"
+      ],
+      "interval_minutes": 5,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "os-agent",
+      "resources": [
+        "mb-dbhost-01",
+        "rp-batch-07",
+        "xa-lab-srv99"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "db-mon",
+      "resources": [
+        "mb-db-01"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "gw-mon",
+      "resources": [
+        "mb-gw-01"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "apm-agent",
+      "resources": [
+        "mb-app-mobile"
+      ],
+      "interval_minutes": 5,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "net-mon",
+      "resources": [
+        "mb-net-sw01"
+      ],
+      "interval_minutes": 5,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XA",
+      "source": "svc-mon",
+      "resources": [
+        "mb-svc-accounts",
+        "mb-svc-payments"
+      ],
+      "interval_minutes": 10,
+      "last_report": "2026-03-10T09:05:00Z"
+    },
+    {
+      "country": "XB",
+      "source": "db-mon",
+      "resources": [
+        "mb-db-01"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    },
+    {
+      "country": "XB",
+      "source": "stor-mon",
+      "resources": [
+        "mb-stor-01"
+      ],
+      "interval_minutes": 1,
+      "last_report": "2026-03-10T09:45:00Z"
+    }
+  ]
+}

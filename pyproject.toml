@@ -19,6 +19,10 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "cmon.web" = ["index.html"]
+# Frozen synthetic reference data and the mobile banking scenario (data files, not packages).
+"cmon" = ["reference_data/*/*.json", "reference_data/*/dictionaries/*.json",
+          "scenarios/mobile_banking/*.json", "scenarios/mobile_banking/*.py",
+          "scenarios/mobile_banking/variants/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
