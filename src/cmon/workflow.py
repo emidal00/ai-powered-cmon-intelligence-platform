@@ -767,11 +767,23 @@ class IncidentStore:
         return {"situations": [self._snap(self._assessments[k]) for k in keys]}
 
     def _record_system(self, incident_id: str, country: str, group_ids: Iterable[str],
-                       last: LedgerEntry | None) -> bool:
-        """Append ``system_recommended`` if the computed result differs from the last one recorded."""
+                       last: LedgerEntry | None, whole_snapshot: bool = True) -> bool:
+        """Append ``system_recommended`` if the computed result differs from the last one recorded.
+
+        A-2 (9.7.5 Q16): at open, submit and approve the whole payload, including the
+        assessment snapshot, is compared, so the SD-8 baseline is exactly what the approver
+        saw. On an update in between (``whole_snapshot=False``) only the recommendation,
+        rule, evidence and group membership count (R2.4 b), which avoids ledger noise."""
         payload = self._system_payload(group_ids)
-        if last is not None and dict(last.to_dict()["payload"]) == payload:
-            return False
+        if last is not None:
+            old = dict(last.to_dict()["payload"])
+            if not whole_snapshot:
+                old.pop("situations", None)
+                cmp_new = {k: v for k, v in payload.items() if k != "situations"}
+                if old == cmp_new:
+                    return False
+            elif old == payload:
+                return False
         self._append(incident_id, country, "system", "system", "system_recommended", payload)
         return True
 
@@ -1131,7 +1143,7 @@ class IncidentStore:
                 self._refresh(iid)
                 continue
             last = next(e for e in reversed(inc.history) if e.action == "system_recommended")
-            if self._record_system(iid, inc.country, gids, last):
+            if self._record_system(iid, inc.country, gids, last, whole_snapshot=False):
                 changed.append(iid)
             inc = self._refresh(iid)
             new_alerts = sorted(set(self.alert_ids(inc)) - old_alerts[iid])
@@ -1169,10 +1181,15 @@ class IncidentStore:
     def _snap(self, a: "SituationAssessment") -> dict[str, Any]:
         """The situation snapshot recorded in the ledger, with the report's reference versions."""
         snap = _snapshot(a)
-        versions = list(getattr(self.report, "reference_versions", ()) or ()) if self.report is not None else []
-        if versions and not snap.get("reference_versions"):
-            snap = {**snap, "reference_versions": versions}
-        return snap
+        if self.report is None:
+            return snap
+        # G-1 (api-contracts.md): the ledger baseline carries as_of, rule_set_version and
+        # reference_versions, so B' and the reference-change test have their inputs.
+        versions = list(getattr(self.report, "reference_versions", ()) or ())
+        as_of = getattr(self.report, "as_of", None)
+        fill = {"as_of": as_of.isoformat() if as_of else None, "rule_set_version": self.briefing.rule_set_version,
+                "reference_versions": versions}
+        return {**snap, **{k: v for k, v in fill.items() if not snap.get(k) and v}}
 
     def chain_root(self, incident_id: str) -> str:
         seen = set()
@@ -1202,11 +1219,17 @@ class IncidentStore:
         the chain, oldest first, read from the ledger (never stored separately)."""
         out = []
         for rec in self.follow_up_chain(inc):
+            entries = [{"action": e.action, "actor": e.actor, "at": e.at, "comment": e.payload.get("comment", "")}
+                       for e in rec.history if e.action in ("submitted", "returned", "approved")]
+            approved = [e for e in entries if e["action"] == "approved"]
             out.append({"incident_id": rec.incident_id, "follow_up_of": rec.follow_up_of,
                         "status": rec.status.value,
-                        "entries": [{"action": e.action, "actor": e.actor, "at": e.at,
-                                     "comment": e.payload.get("comment", "")}
-                                    for e in rec.history if e.action in ("submitted", "returned", "approved")]})
+                        "submitters": list(dict.fromkeys(e["actor"] for e in entries if e["action"] == "submitted")),
+                        "returners": [{"name": e["actor"], "comment": e["comment"], "at": e["at"]}
+                                      for e in entries if e["action"] == "returned"],
+                        "approver": approved[-1]["actor"] if approved else None,
+                        "approved_at": approved[-1]["at"] if approved else None,
+                        "entries": entries})
         return out
 
     def carried_status(self, inc: Incident) -> list[dict[str, Any]]:
@@ -1326,6 +1349,50 @@ class IncidentStore:
             comparisons.append(compare(b, cur, ids, thresholds, reassessed, gate))
             new_ids[key] = ids
         return RecordComparison(tuple(comparisons), tuple(notes)), new_ids
+
+    def follow_up_review(self, inc: Incident) -> dict[str, Any]:
+        """The record view's follow-up block (api-contracts 3.4, key ``follow_up_review``)."""
+        latest = inc.follow_ups_required[-1] if inc.follow_ups_required else None
+        got = self.compare_record(inc) if inc.status is Status.APPROVED else None
+        notes = list(got[0].notes) if got else []
+        reassessment = None
+        if any("older snapshot" in n for n in notes):
+            reassessment = "not_possible_older_snapshot"
+        elif got and any(c.explained for c in got[0].comparisons):
+            reassessment = "done"
+        return {
+            "required": latest is not None,
+            "record_id": latest["follow_up_record_id"] if latest else None,
+            "triggers": [{"code": t["code"], "situation_key": t["situation_key"], "reason": t["reason"],
+                          "threshold_source": None} for t in (latest["triggers"] if latest else [])],
+            "not_comparable": list(dict.fromkeys(c for cmp in (got[0].comparisons if got else ())
+                                                 for c, _ in cmp.not_comparable)),
+            "reference_explained": [{"code": r["code"], "reason": r["reason"], "file": None, "old": None,
+                                     "new": None} for r in (latest.get("reference_explained", []) if latest else [])],
+            "reassessment": reassessment,
+            "required_entries": [dict(r) for r in inc.follow_ups_required],
+            "trigger_entries": [dict(t) for t in inc.follow_up_triggers],
+            "triggers_since_submission": [dict(t) for t in self.triggers_since_submission(inc)],
+            "carried": self.carried_status(inc),
+            "related_not_included": [dict(r) for r in inc.related_not_included],
+            "info": self.follow_up_info(inc),
+        }
+
+    def assessment_changed_keys(self, inc: Incident) -> list[str]:
+        """R3.15 element 3 (A-2): snapshot keys that changed since the last recorded
+        ``system_recommended`` entry of a record waiting for approval (``as_of`` aside)."""
+        if inc.status is not Status.PENDING_APPROVAL or self.report is None:
+            return []
+        last = next((e for e in reversed(inc.history) if e.action == "system_recommended"), None)
+        if last is None:
+            return []
+        old = {s_.get("situation_key"): s_ for s_ in last.to_dict()["payload"].get("situations", [])}
+        new = {s_.get("situation_key"): s_ for s_ in self._situation_snapshot(inc.group_ids).get("situations", [])}
+        keys: set[str] = set()
+        for k in old.keys() | new.keys():
+            o, n = old.get(k, {}), new.get(k, {})
+            keys |= {x for x in o.keys() | n.keys() if x != "as_of" and o.get(x) != n.get(x)}
+        return sorted(keys)
 
     def escalation_banner(self, inc: Incident) -> str:
         """R12.30: shown on the approved record and its follow-up when a follow-up trigger T1 raised
@@ -1582,16 +1649,15 @@ class IncidentStore:
             "after_approval_alert_ids": self.after_approval_alert_ids(inc),
             "new_related_groups": self.new_related_groups(inc),
             # Linked follow-up review (SD-4b, SD-8, SD-9).
+            # Linked follow-up review: new keys under follow_up_review (api-contracts G-6);
+            # "follow_up" stays the external reference (R3.16).
             "follow_up_of": inc.follow_up_of,
-            "escalation_banner": self.escalation_banner(inc),
-            "follow_ups_required": [dict(r) for r in inc.follow_ups_required],
-            "follow_up_triggers": [dict(t) for t in inc.follow_up_triggers],
-            "triggers_since_submission": [dict(t) for t in self.triggers_since_submission(inc)],
+            "follow_up_review": self.follow_up_review(inc),
             "carried_reviewed_ids": list(inc.carried_reviewed_ids),
-            "carried": self.carried_status(inc),
-            "related_not_included": [dict(r) for r in inc.related_not_included],
-            "follow_up_info": self.follow_up_info(inc),
+            "carried_counts": {c["alert_id"]: c["counts"] for c in self.carried_status(inc)},
             "approval_history": self.approval_history(inc),
+            "escalation_banner": self.escalation_banner(inc) or None,
+            "assessment_changed_keys": self.assessment_changed_keys(inc),
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -1649,6 +1715,9 @@ def follow_up_lines(store: IncidentStore, inc: Incident) -> list[str]:
     Lines read only from the ledger appear only for records with follow-up entries, so a
     record without them reads exactly as before (and as the browser preview shows it)."""
     out: list[str] = []
+    changed = store.assessment_changed_keys(inc)
+    if changed:
+        out.append(f"Assessment details changed since submission: {', '.join(changed)}")
     banner = store.escalation_banner(inc)
     if banner:
         out.append(f"! {banner}")

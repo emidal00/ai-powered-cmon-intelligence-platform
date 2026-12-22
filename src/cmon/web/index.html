@@ -979,15 +979,17 @@ function viewApprovals(){
 
 function followUpPanel(i){  // R12.12-R12.17, 9.7.3 element 15: shown from the record's entries; the preview never creates follow-ups
   const L = [], link = id => `<a href="#inc-${esc(id)}">${esc(id)}</a>`;
+  const fr = i.follow_up_review || {};
+  if ((i.assessment_changed_keys || []).length) L.push(`<p class="muted">Assessment details changed since submission: ${i.assessment_changed_keys.map(esc).join(', ')}</p>`);
   if (i.escalation_banner) L.push(`<p class="err" id="escalation-banner"><b>${esc(i.escalation_banner)}</b></p>`);
   if (i.follow_up_of) L.push(`<p id="follow-up-of">Follow-up of ${link(i.follow_up_of)} (opened by cmon-system; nothing is approved automatically).</p>`);
-  for (const r of (i.follow_ups_required || [])) L.push(`<p class="err">Follow-up review required: <b>${r.codes.map(esc).join(', ')}</b> → ${link(r.follow_up_record_id)}</p>`
+  for (const r of (fr.required_entries || [])) L.push(`<p class="err">Follow-up review required: <b>${r.codes.map(esc).join(', ')}</b> → ${link(r.follow_up_record_id)}</p>`
     + `<ul>${r.triggers.map(t => `<li><span class="muted">Calculated by rule</span> ${esc(t.reason.startsWith(t.code) ? t.reason : t.code + ' ' + t.reason)}</li>`).join('')}</ul>`);
-  for (const t of (i.triggers_since_submission || [])) L.push(`<p class="err">Follow-up trigger since submission: ${t.codes.map(esc).join(', ')}. Approval is refused; return the record to the analyst.</p>`);
-  for (const line of (i.follow_up_info || [])) L.push(`<p class="muted">${esc(line)}</p>`);
-  for (const c of (i.carried || [])) L.push(c.counts ? `<p>Reviewed in ${link(c.reviewed_in)}: ${esc(c.alert_id)} (${esc(c.how)} by ${ub(c.actor)})</p>`
+  for (const t of (fr.triggers_since_submission || [])) L.push(`<p class="err">Follow-up trigger since submission: ${t.codes.map(esc).join(', ')}. Approval is refused; return the record to the analyst.</p>`);
+  for (const line of (fr.info || [])) L.push(`<p class="muted">${esc(line)}</p>`);
+  for (const c of (fr.carried || [])) L.push(c.counts ? `<p>Reviewed in ${link(c.reviewed_in)}: ${esc(c.alert_id)} (${esc(c.how)} by ${ub(c.actor)})</p>`
     : `<p class="err">Review again: group review only in ${link(c.reviewed_in)}: ${esc(c.alert_id)}</p>`);
-  for (const r of (i.related_not_included || [])) L.push(`<p class="rel">Related, not in this record: ${esc(r.group_id)} (${esc(r.reason)})</p>`);
+  for (const r of (fr.related_not_included || [])) L.push(`<p class="rel">Related, not in this record: ${esc(r.group_id)} (${esc(r.reason)})</p>`);
   const h = i.approval_history || [];
   if (h.length > 1) L.push(`<h4>Approval history of this chain</h4><ol>${h.map(r => `<li>${link(r.incident_id)} [${esc(statusLabel(r.status))}]: `
     + (r.entries.map(e => `${esc(e.action)} by ${ub(e.actor)} at ${esc(histTime(e.at))}${e.action === 'returned' && e.comment ? ' (' + ub(e.comment) + ')' : ''}`).join('; ') || 'no submission yet') + '</li>').join('')}</ol>`);

@@ -207,4 +207,40 @@ def test_no_banner_without_a_t1_to_call(monkeypatch):
     step1(sc)
     sc.add(a("XT-204", 3), tier="C")  # T3 only
     (F,) = follow_ups(sc.store)
-    assert sc.store.incident_to_dict(F)["escalation_banner"] == ""
+    assert sc.store.incident_to_dict(F)["escalation_banner"] is None
+
+
+# --- G-1 (api-contracts) and A-2 (9.7.5 Q16) -----------------------------------------------
+
+
+def test_g1_ledger_baseline_carries_as_of_rule_set_and_reference_versions():
+    from cmon.web.server import load_mobile
+    rep = load_mobile("T1")["XA"]
+    st = wf.IncidentStore.from_report(rep, clock=lambda: datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc))
+    s = rep.assessments[0].situation
+    inc = st.open_from_situation(s.situation_key, list(s.group_ids), "Ana")
+    snap = next(e for e in inc.history if e.action == "system_recommended").payload["situations"][0]
+    assert snap["as_of"] == rep.as_of.isoformat() and snap["rule_set_version"] == st.briefing.rule_set_version
+    assert list(snap["reference_versions"]) == list(rep.reference_versions)
+
+
+def test_a2_update_writes_no_entry_for_snapshot_detail_only_but_submit_records_it_first(monkeypatch):
+    sc = Scenario(monkeypatch)
+    st = sc.add(a("XT-201", 0), tier="B")
+    g = st.briefing.items[0].group.group_id
+    iid = st.open_from_situation("S-XA-1", [g], "Ana").incident_id
+    st.review(iid, ["XT-201"], "Ana")
+    st.submit(iid, "Ana", st.system_recommendation(st.get(iid)).value, "x")
+    n = len([e for e in st.get(iid).history if e.action == "system_recommended"])
+    sc.values["missing_codes"] = ["M4"]  # an assessment detail only
+    st.update_report(sc.build("B"))
+    inc = st.get(iid)
+    assert len([e for e in inc.history if e.action == "system_recommended"]) == n  # R2.4 b: no noise
+    assert st.assessment_changed_keys(inc) == ["missing_codes"]
+    assert "Assessment details changed since submission: missing_codes" in st.incident_to_dict(inc)["briefing_text"]
+    st.decide(iid, "Bo", True, "ok")  # approve recomputes the whole snapshot first (R2.4 c, A-2)
+    hist = st.get(iid).history
+    sysrecs = [e for e in hist if e.action == "system_recommended"]
+    approved = next(e for e in hist if e.action == "approved")
+    assert len(sysrecs) == n + 1 and approved.payload["system_recommended_seq"] == sysrecs[-1].seq
+    assert list(sysrecs[-1].payload["situations"][0]["missing_codes"]) == ["M4"]

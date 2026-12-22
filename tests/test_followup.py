@@ -370,7 +370,7 @@ def test_r12_15_trigger_while_pending_blocks_approval_until_return_and_resubmit(
     with pytest.raises(wf.WorkflowError, match="new follow-up trigger.*T5.*return the record"):
         st.decide(fid, "approver-y", True, "ok")
     assert st.ledger.entries("XA", fid)[-1].action == "access_denied" and len(st.ledger.entries("XA", fid)) == n + 1
-    assert st.incident_to_dict(st.get(fid))["triggers_since_submission"]
+    assert st.incident_to_dict(st.get(fid))["follow_up_review"]["triggers_since_submission"]
     st.decide(fid, "approver-y", False, "new T5")
     st.submit(fid, "analyst-x", st.system_recommendation(st.get(fid)).value)
     assert st.decide(fid, "approver-y", True, "ok").status is wf.Status.APPROVED
@@ -523,12 +523,12 @@ def test_r12_20_export_shows_the_flag_only_after_it_exists(monkeypatch):
         return json.loads(raw.replace("<\\/", "</"))["state"]
 
     before = boot(export_preview(sc.store, "mobile", country="XA"))
-    assert not any(i["follow_ups_required"] or i["follow_up_of"] for i in before["incidents"])
+    assert not any(i["follow_up_review"]["required"] or i["follow_up_of"] for i in before["incidents"])
     step2(sc)
     (F1,) = follow_ups(sc.store)
     by_id = {i["incident_id"]: i for i in boot(export_preview(sc.store, "mobile", country="XA"))["incidents"]}
     assert by_id[F1.incident_id]["status"] == "draft" and by_id[F1.incident_id]["follow_up_of"] == aid
-    assert by_id[aid]["follow_ups_required"][0]["follow_up_record_id"] == F1.incident_id
+    assert by_id[aid]["follow_up_review"]["record_id"] == F1.incident_id
 
 
 def test_r12_23_e_record_call_is_never_blocked_by_a_follow_up(monkeypatch):
