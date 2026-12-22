@@ -82,7 +82,7 @@ def test_r1_17_v2_recovery_alert_is_not_liveness():
     hbs = beats(("apm", "probe"), 0, 5) + beats(("probe",), 6, 60)
     ep = one(base_alerts(), hbs, 30)
     assert ep.state is EpisodeState.RECOVERY_DETECTED
-    assert any(b.text.startswith("apm not reporting since 2026-01-15 09:05:00 UTC") for b in ep.blockers)
+    assert any(b.text.startswith("apm not reporting since 09:05:00 UTC") for b in ep.blockers)
 
 
 def test_r1_17_v2_gap_during_quiet_period_blocks():

@@ -312,3 +312,23 @@ def test_js_mirror_matches_python_ledger_and_briefing(monkeypatch, tmp_path, tie
 def wf_render(store, iid):
     import cmon.workflow as wf
     return wf.render_incident_briefing(store, store.get(iid))
+
+
+def test_i_15_mobile_dataset_one_country_with_real_modules():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    app = srv.App(store, "mobile", "XA", others)
+    code, st = app.handle("GET", "/api/state", None, {"country": "XA"})
+    assert code == 200 and {g["country"] for g in st["groups"]} == {"XA"} and st["situations"]
+    assert app.handle("GET", "/api/state", None, {})[0] == 400
+    key = st["situations"][0]["situation_key"]
+    code, inc = app.handle("POST", f"/api/situations/{key}/open",
+                           {"accepted_group_ids": st["situations"][0]["group_ids"], "analyst": "Ana"})
+    assert code == 201 and inc["situation_key"] == key and inc["tier"] in ("A", "B", "C")
+    xb_key = next(k for k, c in others.items() if c == "XB")
+    with pytest.raises(srv.WorkflowError):
+        app.handle("POST", "/api/incidents", {"group_ids": [xb_key], "analyst": "Ana"})
+    assert [e.action for e in store.ledger.entries("XB")] == ["access_denied"]
+    html = export_preview(store, "mobile", country="XA")
+    assert '"situations":{' in html and not any(k in html for k in others)

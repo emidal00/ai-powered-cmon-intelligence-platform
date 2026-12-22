@@ -153,7 +153,10 @@ def heartbeat_ref(hb: Heartbeat) -> str:
     return f"heartbeat {hb.source} on {hb.resource_id} at {hb.timestamp:%Y-%m-%d %H:%M:%S} UTC"
 
 
-def _hms(t: datetime) -> str:
+def _hms(t: datetime, as_of: datetime | None = None) -> str:
+    """UTC time for operator text; the date is left out when it is the as_of date."""
+    if as_of is not None and t.date() == as_of.date():
+        return f"{t:%H:%M:%S} UTC"
     return f"{t:%Y-%m-%d %H:%M:%S} UTC"
 
 
@@ -315,8 +318,8 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
         refs = tuple(policy.policy_refs)
         # V1 quiet period
         if as_of < quiet_end:
-            blockers.append(Statement(Label.UNKNOWN, f"Quiet period not over: runs until {_hms(quiet_end)} "
-                                      f"({_interval_text(policy.quiet_period)} after the recovery at {_hms(r_at)})",
+            blockers.append(Statement(Label.UNKNOWN, f"Quiet period not over: runs until {_hms(quiet_end, as_of)} "
+                                      f"({_interval_text(policy.quiet_period)} after the recovery at {_hms(r_at, as_of)})",
                                       refs, "M6"))
         on_r = [h for h in heartbeats if h.resource_id == rid]
         for s in sources:
@@ -338,7 +341,7 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
                 last = max((t for t in reports if t <= as_of), default=None)
                 current = last is not None and last >= as_of - g
                 if not (covered and after and current):
-                    since = _hms(last) if last else "no report on record"
+                    since = _hms(last, as_of) if last else "no report on record"
                     blockers.append(Statement(Label.UNKNOWN, f"{s} not reporting since {since} "
                                               f"(expected every {_interval_text(interval)})", (s,), "M6"))
             # V3 clearing
@@ -354,15 +357,15 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
             else:
                 uncleared.append(s)
                 blockers.append(Statement(Label.UNKNOWN, f"{s} reported the problem and has not cleared it "
-                                          f"(no recovery or healthy check from {s} after {_hms(last_problem_at)})",
+                                          f"(no recovery or healthy check from {s} after {_hms(last_problem_at, as_of)})",
                                           (s,), "M6"))
         # V4 no unhealthy check
         for h in sorted((h for h in on_r if h.healthy is False and r_at < h.timestamp <= as_of),
                         key=lambda h: (h.timestamp, h.source)):
-            st = Statement(Label.OBSERVED, f"Unhealthy check from {h.source} at {_hms(h.timestamp)} "
+            st = Statement(Label.OBSERVED, f"Unhealthy check from {h.source} at {_hms(h.timestamp, as_of)} "
                            "after the recovery", (heartbeat_ref(h),), "V4")
             unhealthy.append(st)
-            blockers.append(Statement(Label.UNKNOWN, f"Unhealthy check from {h.source} at {_hms(h.timestamp)} "
+            blockers.append(Statement(Label.UNKNOWN, f"Unhealthy check from {h.source} at {_hms(h.timestamp, as_of)} "
                                       "after the recovery", (heartbeat_ref(h),), "M6"))
         # V5 confirmation
         confirmed_at = None
@@ -384,7 +387,7 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
                 evidence.append(confirming[0][1])
             if confirmed_at is None:
                 blockers.append(Statement(Label.UNKNOWN, "Confirmation required by policy: no recovery or healthy "
-                                          f"check from a source other than {first_src} since {_hms(r_at)}",
+                                          f"check from a source other than {first_src} since {_hms(r_at, as_of)}",
                                           refs, "M6"))
         if not blockers:
             state = EpisodeState.RECOVERY_VALIDATED

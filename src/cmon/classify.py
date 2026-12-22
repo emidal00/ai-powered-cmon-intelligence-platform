@@ -7,7 +7,7 @@ Order (architecture section 3.1, dictionary schema section 6, QA-D-01):
 2. Otherwise, if a recovery prefix ("Recovered:") or a token recovery phrase
    ("back to normal") matches:
    - a negation phrase anywhere in the title gives UNCLASSIFIED (``negated``),
-     so "Connection pool not back to normal" is not a recovery;
+     so "Queue depth not back to normal" is not a recovery;
    - a severity above ``recovery_severity_ceiling`` (default INFO) gives
      UNCLASSIFIED (``severity_guard``);
    - a token recovery phrase together with a problem phrase gives UNCLASSIFIED

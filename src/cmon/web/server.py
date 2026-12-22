@@ -98,6 +98,14 @@ def make_country_store(reports: dict[str, Any], country: str, roles: dict[str, A
     return IncidentStore.from_report(reports[country], roles=roles or {"*": {country}}, **kwargs)
 
 
+def situations_boot(store: IncidentStore) -> dict[str, Any]:
+    """The read-only Situations view data (Dev-2's situations_view) for a report store, one country."""
+    if store.report is None:
+        return {}
+    from cmon.intelligence import situations_view
+    return {"situations": situations_view(store.report)}
+
+
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     html = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":")).replace("</", "<\\/")
@@ -112,8 +120,8 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, 
     A country-scoped store exports only its own country (R10.3)."""
     if dataset == "mobile" and not country:
         raise ValueError("--export of the mobile dataset needs --country")
-    return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state()},
-                       external_fonts=web_fonts)
+    return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
+                        **situations_boot(store)}, external_fonts=web_fonts)
 
 
 class App:
@@ -239,7 +247,7 @@ class App:
 
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
-    page = render_page({"mode": "server", "dataset": app.dataset, "country": app.country})
+    page = render_page({"mode": "server", "dataset": app.dataset, "country": app.country, **situations_boot(app.store)})
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CMON"
