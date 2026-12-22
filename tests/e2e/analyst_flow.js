@@ -17,6 +17,13 @@ const assert = require('assert');
   const shot = async name => page.screenshot({ path: `${prefix}-${name}.png`, fullPage: false });
   await page.goto(url); await page.waitForSelector('.card');
   await shot('1-groups');
+  // R10.10: the banner shows on an unscoped server only (exports are always country-scoped, R10.3 d)
+  const BANNER = 'Multi-country demonstration view: not country-segregated (prototype only)';
+  const boot = JSON.parse(await page.textContent('#cmon-boot'));
+  const bannerShown = await page.isVisible('#scope-banner') && (await page.textContent('#scope-banner')) === BANNER;
+  const unscoped = boot.mode === 'server' && !boot.country;
+  console.log('scope:', boot.mode, boot.country || 'unscoped', '| banner shown:', bannerShown);
+  assert.strictEqual(bannerShown, unscoped);
   console.log('headline:', await page.textContent('#headline'));
   // open the JO db01 group
   await page.click('#view a.card:has-text("jo-amm-db01"):has-text("JO ·")');
@@ -71,21 +78,31 @@ const assert = require('assert');
   const chainLine = await page.textContent('#chain-status');
   console.log('decision history entries:', histItems.length, '|', chainLine);
   const incId = (await page.textContent('h2')).trim();
-  const ledger = await page.evaluate(id => window.cmonLedger(id), incId);
+  // R10.11: an unscoped server has no ledger route; there the same entries come from the record state
+  const ledger = await page.evaluate(async ([id, unscoped]) => {
+    if (!unscoped) return window.cmonLedger(id);
+    const r = await fetch(`/api/incidents/${id}/ledger`);
+    if (r.status !== 404) throw new Error('ledger route served without --country: ' + r.status);
+    const inc = (await (await fetch('/api/state')).json()).incidents.find(i => i.incident_id === id);
+    return {entries: inc.events, verify: inc.chain};
+  }, [incId, unscoped]);
   console.log('ledger actions:', ledger.entries.map(e => e.action).join(', '), '| verify ok:', ledger.verify.ok);
   require('fs').writeFileSync(`${prefix}-ledger.json`, JSON.stringify(ledger, null, 1));
-  // country separation: an IQ group must not offer JO groups
+  // country separation: an IQ group must not offer JO groups (unscoped view; a JO-scoped export has no IQ)
   await page.goto(url + '#groups'); await page.waitForSelector('.card');
-  await page.click('#view a.card:has-text("IQ ·"):has-text("jo-amm-db01")');
-  await page.waitForSelector('#open-btn');
-  const offered = await page.$$eval('input[data-group]', xs => xs.length);
+  let offered = 1;
+  if (unscoped) {
+    await page.click('#view a.card:has-text("IQ ·"):has-text("jo-amm-db01")');
+    await page.waitForSelector('#open-btn');
+    offered = await page.$$eval('input[data-group]', xs => xs.length);
+  } else assert.strictEqual(await page.locator('#view a.card:has-text("IQ ·")').count(), 0);
   console.log('groups offered for IQ incident (other IQ groups only):', offered);
   // overflow check
   const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   console.log('horizontal overflow:', wide);
   // QA fixes D1/D2/C2: a note with forged history lines, a bidi override and 3000 unbroken characters
   await page.goto(url + '#groups'); await page.waitForSelector('.card');
-  await page.click('#view a.card:has-text("ae-dxb-sw01")');
+  await page.click('#view a.card:has-text("jo-amm-app01")');
   await page.waitForSelector('#open-btn'); await page.click('#open-btn');
   await page.waitForSelector('#review-all'); await page.click('#review-all');
   await page.waitForFunction(() => !document.querySelector('#submit-btn').disabled);
@@ -102,8 +119,8 @@ const assert = require('assert');
   assert.strictEqual(histLines.length, 5);  // system_recommended, tier_assigned (O-4), opened, reviewed, submitted
   assert(!text2.split('\n').some(l => l.startsWith('  #99')) && !text2.includes('\u202e'));
   require('fs').writeFileSync(`${prefix}-briefing2.txt`, text2);
-  // only the two deliberately rejected actions may log HTTP 400s; no script errors
-  const scriptErrors = errors.filter(e => !e.includes('status of 400'));
+  // only the two deliberately rejected actions may log HTTP 400s, and the R10.11 ledger probe one 404; no script errors
+  const scriptErrors = errors.filter(e => !e.includes('status of 400') && !(unscoped && e.includes('status of 404')));
   console.log('errors:', scriptErrors);
   assert.deepStrictEqual(scriptErrors, []);
   assert(!wide, 'page scrolls sideways');

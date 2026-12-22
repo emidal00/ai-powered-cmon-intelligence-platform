@@ -84,12 +84,12 @@ def test_country_separation_over_http(base_url):
 
 
 def test_export_preview_embeds_state_safely():
-    store = make_store(load_alerts("shift"))
-    html = export_preview(store, "shift")
+    store = make_store([a for a in load_alerts("shift") if a.country == "JO"])  # exports need --country (R10.3 d)
+    html = export_preview(store, "shift", country="JO")
     assert html.startswith("<!DOCTYPE html>")
     boot = html.split('<script id="cmon-boot" type="application/json">', 1)[1].split("</script>", 1)[0]
     data = json.loads(boot)
-    assert data["mode"] == "preview" and data["state"]["total_alerts"] == 16
+    assert data["mode"] == "preview" and data["state"]["total_alerts"] == 6
     assert "</" not in boot  # embedded JSON cannot close the script tag early
 
 
@@ -140,9 +140,9 @@ def test_string_false_does_not_approve(base_url):
 
 
 def test_preview_makes_no_external_requests_unless_asked():
-    store = make_store(load_alerts("shift"))
-    assert "fonts.googleapis.com" not in export_preview(store, "shift")
-    assert "fonts.googleapis.com" in export_preview(store, "shift", web_fonts=True)
+    store = make_store([a for a in load_alerts("shift") if a.country == "JO"])
+    assert "fonts.googleapis.com" not in export_preview(store, "shift", country="JO")
+    assert "fonts.googleapis.com" in export_preview(store, "shift", web_fonts=True, country="JO")
 
 
 # --- I-15: country-scoped server (R10.3 amended, R10.9, W5b-3) ----------------------------
@@ -389,3 +389,54 @@ def test_js_mirror_matches_python_on_broken_chain_and_name_key_rules(tmp_path):
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
     assert js["briefings"][iid] == wf_render(store, iid)
+
+
+# --- R10.10, R10.11, R10.3 (amended) d: sprint-plan 9.4 O-1 ---------------------------------
+
+BANNER = "Multi-country demonstration view: not country-segregated (prototype only)"
+
+
+def test_r10_10_banner_on_unscoped_page_not_on_scoped_page_or_export():
+    unscoped = srv.render_page(srv.page_boot(srv.App(make_store(load_alerts("shift")), "shift")))
+    assert BANNER in unscoped
+    app = scoped("JO")
+    assert BANNER not in srv.render_page(srv.page_boot(app))
+    assert BANNER not in export_preview(app.store, "shift", country="JO")
+    assert BANNER in srv.UNSCOPED_BANNER and 'id="scope-banner"' in srv.render_page({})  # rendered slot exists
+
+
+def test_r10_10_banner_is_rendered_above_the_content_in_the_page():
+    html = Path(srv.__file__).with_name("index.html").read_text(encoding="utf-8")
+    assert html.index('id="scope-banner"') < html.index('id="view"')
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/api/incidents/INC-00000000/ledger"),
+    ("POST", "/api/incidents/INC-00000000/ledger"),
+    ("DELETE", "/api/incidents/INC-00000000/ledger/1"),
+    ("POST", "/api/situations/S1/open"),
+])
+def test_r10_11_unscoped_server_serves_no_intelligence_routes(method, path):
+    app = srv.App(make_store(load_alerts("shift")), "shift")
+    inc = app.store.open_incident([app.store.briefing.items[0].group.group_id], "Ana")
+    path = path.replace("INC-00000000", inc.incident_id)
+    n = len(app.store.ledger.entries())
+    code, body = app.handle(method, path, {"analyst": "Ana", "accepted_group_ids": []}, {})
+    assert code == 404 and body == {"error": "not found"}
+    assert inc.incident_id not in json.dumps(body) and len(app.store.ledger.entries()) == n
+
+
+def test_r10_11_report_store_requires_a_country_scoped_server(monkeypatch):
+    import cmon.workflow as wf
+    from dev1_stubs import alert, report_from
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"candidates": []})
+    rep = report_from([alert("A1", 0, "Response time high", "WARNING")], {"S1": ["xa-app01"]}, {"S1": ("A", ())})
+    store = srv.make_country_store({"XA": rep}, "XA")
+    with pytest.raises(ValueError, match="country-scoped"):
+        srv.App(store, "mobile")
+    assert srv.App(store, "mobile", "XA").handle("GET", "/api/state", None, {"country": "XA"})[0] == 200
+
+
+def test_r10_3_d_every_preview_export_requires_country():
+    with pytest.raises(ValueError, match="needs --country"):
+        export_preview(make_store(load_alerts("shift")), "shift")

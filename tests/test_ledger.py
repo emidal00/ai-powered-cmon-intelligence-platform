@@ -170,7 +170,7 @@ def test_r2_2_ledger_rejects_unknown_actions_and_roles():
 @pytest.fixture
 def http_store():
     st = IncidentStore(build_briefing(group_alerts(shift_alerts())), clock=Clock())
-    httpd = serve(st, "shift", port=0)
+    httpd = serve(st, "shift", port=0, country="JO")  # ledger routes need a country-scoped server (R10.11)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield st, f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
@@ -407,7 +407,7 @@ def test_r2_6_qa_his_05_state_from_ledger_equals_api_and_ui_state(http_store):
     a = his01(st)
     b = st.open_incident([gid(st, "SA", "sa-ruh-srv02")], "Ana")
     st.review(b.incident_id, ["SA-4001"], "Ana")
-    state = call(base + "/api/state")[1]
+    state = call(base + "/api/state?country=JO")[1]
     api = {i["incident_id"]: i for i in state["incidents"]}
     for inc in (a, b):
         rebuilt = project_incident(st.ledger.entries(country=inc.country, incident_id=inc.incident_id))
@@ -489,7 +489,7 @@ def test_browser_canonical_json_and_sha256_match_python(tmp_path):
 def test_app_has_no_route_that_mutates_the_ledger():
     st = IncidentStore(build_briefing(group_alerts(shift_alerts())), clock=Clock())
     inc = his01(st)
-    app = App(st, "shift")
+    app = App(st, "shift", "JO")  # ledger routes need a country-scoped server (R10.11)
     before = [e.to_dict() for e in st.ledger.entries("JO")]
     for method in ("PUT", "PATCH", "DELETE"):
         assert app.handle(method, f"/api/incidents/{inc.incident_id}/ledger/3", {})[0] == 405

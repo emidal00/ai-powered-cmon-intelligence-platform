@@ -103,11 +103,14 @@ bdi{unicode-bidi:isolate}
 footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
 #toast{position:fixed;z-index:10;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:999px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);text-align:center}
 #toast.on{opacity:1}
+#scope-banner{margin:0;padding:8px 16px;background:var(--brick);color:#fff;font-weight:600;text-align:center}
+#scope-banner[hidden]{display:none}
 @media(min-width:760px){pre{white-space:pre;overflow-wrap:normal}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
 </head>
 <body>
+<p id="scope-banner" role="note" hidden></p><!-- R10.10: shown only on servers started without --country -->
 <header class="top band">
   <div class="wrap">
     <div class="brand"><b>CMON</b> Shift desk</div>
@@ -215,6 +218,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 {
 const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{"mode":"server"}');
 const $ = id => document.getElementById(id);
+if (boot.banner) { $('scope-banner').textContent = boot.banner; $('scope-banner').hidden = false; }
 const ub = v => `<bdi>${esc(v)}</bdi>`;  // user-supplied text, isolated so bidi controls cannot reorder what follows
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const REC = {call_administrator:'CALL ADMINISTRATOR', monitor:'MONITOR', no_action:'NO ACTION'};

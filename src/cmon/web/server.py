@@ -98,6 +98,18 @@ def make_country_store(reports: dict[str, Any], country: str, roles: dict[str, A
     return IncidentStore.from_report(reports[country], roles=roles or {"*": {country}}, **kwargs)
 
 
+UNSCOPED_BANNER = "Multi-country demonstration view: not country-segregated (prototype only)"  # R10.10
+
+
+def page_boot(app: "App") -> dict[str, Any]:
+    """Boot data of the served page; an unscoped server carries the R10.10 banner."""
+    boot: dict[str, Any] = {"mode": "server", "dataset": app.dataset, "country": app.country,
+                            **situations_boot(app.store)}
+    if app.country is None:
+        boot["banner"] = UNSCOPED_BANNER
+    return boot
+
+
 def situations_boot(store: IncidentStore) -> dict[str, Any]:
     """The read-only Situations view data (Dev-2's situations_view) for a report store, one country."""
     if store.report is None:
@@ -117,9 +129,12 @@ def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
 def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, country: str | None = None) -> str:
     """Self-contained preview. With ``web_fonts`` it loads the typeface from Google Fonts
     (a third-party request); without it, it uses the system font and calls nothing.
-    A country-scoped store exports only its own country (R10.3)."""
-    if dataset == "mobile" and not country:
-        raise ValueError("--export of the mobile dataset needs --country")
+    Every export is country-scoped and contains only that country (R10.3 d)."""
+    if not country:
+        raise ValueError(f"--export of the {dataset} dataset needs --country (exports are country-scoped, R10.3)")
+    foreign = sorted({i.group.country for i in store.briefing.items} - {country})
+    if foreign:
+        raise ValueError(f"the store holds other countries ({', '.join(foreign)}); build it with --country")
     return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
                         **situations_boot(store)}, external_fonts=web_fonts)
 
@@ -133,6 +148,8 @@ class App:
         self.store, self.dataset, self.lock = store, dataset, threading.Lock()
         self.country, self.other_ids = country, dict(other_ids or {})
         self.countries = sorted(set(self.other_ids.values()) | ({country} if country else set()))
+        if country is None and store.report is not None:
+            raise ValueError("intelligence data is served only by country-scoped servers (R10.11); add --country")
 
     def _foreign(self, any_id: str, attempted: str, actor: str = "") -> tuple[int, dict[str, Any]] | None:
         """Same 404 as an unknown ID for another country's ID, logged in that country's chain."""
@@ -156,6 +173,9 @@ class App:
         st = self.store
         query = query or {}
         with self.lock:
+            if self.country is None and (_LEDGER_PATH.match(path) or _SITUATION_PATH.match(path)):
+                # R10.11: no ledger reads, situations or intelligence-record routes without --country.
+                return 404, {"error": "not found"}
             if method == "GET" and path == "/api/state":
                 if self.country is not None:
                     want = query.get("country", "").upper()
@@ -247,7 +267,7 @@ class App:
 
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
-    page = render_page({"mode": "server", "dataset": app.dataset, "country": app.country, **situations_boot(app.store)})
+    page = render_page(page_boot(app))
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CMON"

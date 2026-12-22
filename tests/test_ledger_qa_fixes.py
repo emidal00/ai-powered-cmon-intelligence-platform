@@ -48,7 +48,7 @@ def store(clock):
 
 @pytest.fixture
 def http(store):
-    httpd = serve(store, "shift", port=0)
+    httpd = serve(store, "shift", port=0, country="JO")  # ledger routes need a country-scoped server (R10.11)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
@@ -161,7 +161,7 @@ def test_d4_an_entry_that_is_not_json_degrades_reads_instead_of_crashing(store, 
     d = store.incident_to_dict(current)
     assert "CHAIN VERIFICATION FAILED at seq 4 (JO chain, tamper-evident check): entry is not valid JSON." in d["briefing_text"]
     assert d["chain"] == {"ok": False, "entries": 4, "first_bad_seq": 4}
-    status, state = call(http + "/api/state")
+    status, state = call(http + "/api/state?country=JO")
     assert status == 200 and state["incidents"][0]["chain"]["first_bad_seq"] == 4
     assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["verify"]["first_bad_seq"] == 4
     # a store rebuilt from the damaged ledger also loads
@@ -178,7 +178,7 @@ def test_d4_unreadable_opening_entry_keeps_last_state_and_blocks_actions(store, 
     assert current.status is Status.DRAFT and len(current.reviewed_alert_ids) == 3  # last good state
     with pytest.raises(WorkflowError, match="cannot be changed"):
         store.submit(inc.incident_id, "Ana", "call_administrator")
-    status, state = call(http + "/api/state")
+    status, state = call(http + "/api/state?country=JO")
     assert status == 200 and "cannot be read" in state["incidents"][0]["integrity_error"]
     assert state["incidents"][0]["briefing_text"].splitlines()[2].startswith("WARNING: the ledger entries")
     rebuilt = IncidentStore(store.briefing, ledger=store.ledger)  # opening entry unreadable: not listed, no crash
