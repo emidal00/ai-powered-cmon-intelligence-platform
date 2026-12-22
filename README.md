@@ -308,7 +308,8 @@ ISO user-assigned codes).
 | `cmon/reference.py` | Loads and validates the catalogue, dictionaries, source registry and policies per country (`reference_data/`); policy resolution; effective criticality; versions with SHA-256 |
 | `cmon/correlation.py` | Situations (links L1-L3), probable-cause candidates (F1-F7), roles, confidence, sensitivity line, evidence C1-C12 |
 | `cmon/intelligence.py` | `analyse()` gives one `CountryReport` per country, with the nine headings, labelled lines, customer impact by threshold, missing information M1-M11, tier input |
-| `cmon/mobile_scenario.py` | `load_bundle(snapshot, variant)`: alerts, heartbeats, reference data and per-country `as_of` |
+| `cmon/recovery_checks.py` | SD-3: the K0-K6 checklist for a recovered CRITICAL and Rule 1R (MONITOR only when every check passes; any FAIL or UNKNOWN keeps CALL) |
+| `cmon/mobile_scenario.py` | `load_bundle(snapshot, variant)`: alerts, heartbeats, reference data, per-country `as_of` and optional `coverage_start` |
 | `cmon/mobile_demo.py` | The demonstration CLI |
 
 ```bash
@@ -324,6 +325,23 @@ Affected applications; Probable root cause candidates (INFERRED, not a verified 
 Supporting and conflicting evidence; Recommendation; Why this recommendation; Missing
 information; Recovery. Every line starts with one label: `[OBSERVED]`, `[DERIVED]`,
 `[INFERRED]` or `[UNKNOWN]`.
+
+**Recovered CRITICAL (SD-3).** When a CRITICAL problem episode in a situation has a
+recovery, "Why this recommendation" shows seven DERIVED check lines (K0 confirmed
+recovery, K1 criticality, K2 duration against `transient_max`, K3 recurrence over
+`recurrence_window`, K4 customer impact, K5 residual risk, K6 the `mandatory_call`
+policy flag). The situation becomes MONITOR under Rule 1R only when all seven pass and
+no group meets Rule 2; otherwise one "CALL retained: K<n> ..." line per check that did
+not pass. Every missing input is UNKNOWN, so CALL is kept. Pass `coverage_start` to
+`analyse()` when the supplied data starts earlier than its first alert or heartbeat.
+`IntelligenceConfig(ownership_max_age, transient_max, recurrence_window)` sets the
+defaults (180 days, 10 min, 24 h). Variant `V-SD3` (evaluate at T2) shows a Rule 1R
+situation.
+
+**Contacts (SD-5).** For a CALL, each ranked candidate gets a DERIVED owner line with its
+ownership status (VERIFIED, NOT VERIFIED with a reason, or UNKNOWN), then an INFERRED
+contact line that ends "CMON sends nothing." Variant `V-OWNER` adds verification
+records to a catalogue copy.
 
 The expected values for the demonstration are kept in the QA-only oracle, not here.
 The code holds no scenario names. The tests prove that the conclusions come from the

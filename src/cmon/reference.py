@@ -26,7 +26,7 @@ import json
 import re
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import MappingProxyType
@@ -274,6 +274,58 @@ class Component:
     owner_team: str | None
     oncall_ref: str | None
     monitored_by: tuple[str, ...]
+    ownership_verification: "OwnershipVerification | None" = None  # SD-5, optional (R15.1)
+
+
+@dataclass(frozen=True)
+class OwnershipVerification:
+    source: str | None
+    verified_on: date | None
+    verified_by_role: str | None
+
+
+@dataclass(frozen=True)
+class OwnershipStatus:
+    """SD-5 ownership status of one component (R15.2-R15.4; texts per sprint-plan 9.7.5 Q13)."""
+    status: str  # VERIFIED | NOT VERIFIED | UNKNOWN
+    reason: str  # "" | missing | incomplete | too old | date after as_of | no owner | not in catalogue
+    basis: str
+
+    @property
+    def text(self) -> str:
+        return f"ownership {self.status} ({self.basis})"
+
+
+OWNERSHIP_MAX_AGE = timedelta(days=180)
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def ownership_status(catalogue: "Catalogue | None", resource_id: str, as_of: datetime,
+                     max_age: timedelta = OWNERSHIP_MAX_AGE) -> OwnershipStatus:
+    """VERIFIED when owner_team, source and verified_on are present and verified_on is at most ``max_age``
+    before the UTC date of ``as_of``; NOT VERIFIED with one reason otherwise; UNKNOWN without an owner."""
+    comp = catalogue.component(resource_id) if catalogue is not None else None
+    if comp is None:
+        return OwnershipStatus("UNKNOWN", "not in catalogue", "component not in the catalogue")
+    cref = catalogue.ref
+    if not comp.owner_team:
+        return OwnershipStatus("UNKNOWN", "no owner", f"no owner_team in {cref}")
+    v = comp.ownership_verification
+    if v is None:
+        return OwnershipStatus("NOT VERIFIED", "missing", f"no verification record in {cref}")
+    if not v.source or v.verified_on is None:
+        missing = " and ".join(n for n, x in (("source", v.source), ("verified_on", v.verified_on)) if not x)
+        return OwnershipStatus("NOT VERIFIED", "incomplete", f"verification record incomplete: {missing} missing; {cref}")
+    today = as_of.astimezone(timezone.utc).date()
+    day = v.verified_on.isoformat()
+    if v.verified_on > today:
+        return OwnershipStatus("NOT VERIFIED", "date after as_of", f"verification date {day} is after as_of; {cref}")
+    age = (today - v.verified_on).days
+    if age > max_age.days:
+        return OwnershipStatus("NOT VERIFIED", "too old",
+                               f"verified {day}, {age} days before as_of; maximum {max_age.days} days; {cref}")
+    by = f" by {v.verified_by_role}" if v.verified_by_role else ""
+    return OwnershipStatus("VERIFIED", "", f"source {v.source}, verified {day}{by}, {age} days before as_of; {cref}")
 
 
 @dataclass(frozen=True, order=True)
@@ -569,7 +621,7 @@ def parse_catalogue(doc: Any, file: str, country: str, *, allow_draft: bool = Fa
     for i, k in enumerate(c.array(doc["components"], "components")):
         p = f"components[{i}]"
         c.obj(k, p, ("resource_id", "name", "category", "role", "data_center", "application_ids", "owner_team",
-                     "oncall_ref", "monitored_by"))
+                     "oncall_ref", "monitored_by"), ("ownership_verification",))
         rid = c.string(k["resource_id"], f"{p}.resource_id", max_len=120)
         if rid in comps:
             raise c.fail(f"{p}.resource_id", f"duplicate component {rid!r}")
@@ -588,9 +640,26 @@ def parse_catalogue(doc: Any, file: str, country: str, *, allow_draft: bool = Fa
         c.no_personal_data(k["oncall_ref"], f"{p}.oncall_ref")
         for j, s in enumerate(c.array(k["monitored_by"], f"{p}.monitored_by", unique=True)):
             c.string(s, f"{p}.monitored_by[{j}]")
+        ver = None
+        if "ownership_verification" in k:  # SD-5 (R15.1)
+            vp = f"{p}.ownership_verification"
+            v = c.obj(k["ownership_verification"], vp, (), ("source", "verified_on", "verified_by_role"))
+            src = c.string(v.get("source"), f"{vp}.source", max_len=120, nullable=True)
+            role = c.string(v.get("verified_by_role"), f"{vp}.verified_by_role", max_len=120, nullable=True)
+            c.no_personal_data(role, f"{vp}.verified_by_role")
+            von = None
+            if v.get("verified_on") is not None:
+                raw = v["verified_on"]
+                if not isinstance(raw, str) or not _ISO_DATE.match(raw):
+                    raise c.fail(f"{vp}.verified_on", f"{raw!r} is not a date (YYYY-MM-DD)")
+                try:
+                    von = date.fromisoformat(raw)
+                except ValueError:
+                    raise c.fail(f"{vp}.verified_on", f"{raw!r} is not a valid date") from None
+            ver = OwnershipVerification(src, von, role)
         comps[rid] = Component(rid, k["name"], Category(k["category"]), k["role"], k["data_center"],
                                tuple(sorted(k["application_ids"])), k["owner_team"], k["oncall_ref"],
-                               tuple(k["monitored_by"]))
+                               tuple(k["monitored_by"]), ver)
 
     deps: list[Dependency] = []
     seen_dep: set[tuple[str, str, str]] = set()
@@ -896,6 +965,7 @@ def parse_sources(doc: Any, file: str, country: str, *, allow_draft: bool = Fals
 
 _POLICY_FIELDS = ("quiet_period_minutes", "confirmation_required", "confirmation_min_severity",
                   "generic_check_confirms")
+_OPTIONAL_POLICY_FIELDS = ("mandatory_call",)  # SD-3 K6 (R14.10): optional at every level, also in the global policy
 
 
 @dataclass(frozen=True)
@@ -911,6 +981,14 @@ class Policy:
     @property
     def ref(self) -> str:
         return f"{self.policy_id} v{self.version}"
+
+
+@dataclass(frozen=True)
+class MandatoryCall:
+    """SD-3 K6: the ``mandatory_call`` flag resolved for one application (condition, application, global)."""
+    application_id: str | None  # None for a component with no catalogued application
+    value: bool | None  # None when no policy in the chain sets the field
+    source: str  # "POL-... vN (level)", or "" when no policy sets it
 
 
 @dataclass(frozen=True)
@@ -938,7 +1016,8 @@ def parse_policies(doc: Any, file: str, scope: str, *, allow_draft: bool = False
     seen: set[str] = set()
     for i, p in enumerate(c.array(doc["policies"], "policies")):
         path = f"policies[{i}]"
-        c.obj(p, path, ("policy_id", "version", "level"), ("application_id", "condition_id") + _POLICY_FIELDS)
+        c.obj(p, path, ("policy_id", "version", "level"),
+              ("application_id", "condition_id") + _POLICY_FIELDS + _OPTIONAL_POLICY_FIELDS)
         pid = c.string(p["policy_id"], f"{path}.policy_id", _POLICY_ID)
         if pid in seen:
             raise c.fail(f"{path}.policy_id", f"duplicate policy {pid!r}")
@@ -965,8 +1044,8 @@ def parse_policies(doc: Any, file: str, scope: str, *, allow_draft: bool = False
         if p.get("quiet_period_minutes") is not None:
             values["quiet_period_minutes"] = c.integer(p["quiet_period_minutes"], f"{path}.quiet_period_minutes",
                                                        1, 1440)
-        for f in ("confirmation_required", "generic_check_confirms"):
-            if p.get(f) is not None:
+        for f in ("confirmation_required", "generic_check_confirms", "mandatory_call"):
+            if f in p and (f == "mandatory_call" or p[f] is not None):
                 values[f] = c.boolean(p[f], f"{path}.{f}")
         if p.get("confirmation_min_severity") is not None:
             sev = c.string(p["confirmation_min_severity"], f"{path}.confirmation_min_severity")
@@ -1280,6 +1359,26 @@ class ReferenceData:
                                generic_check_confirms=bool(generic), policy_refs=tuple(p.ref for p in refs),
                                provenance=tuple(prov))
 
+    def mandatory_call(self, resource_id: str, condition_id: str | None) -> tuple[MandatoryCall, ...]:
+        """SD-3 K6 (R14.10): per application of the component, the first policy of the chain condition,
+        application, global that sets ``mandatory_call``; one entry with no application when unmapped."""
+        apps = self.catalogue.applications_of(resource_id) if self.catalogue else ()
+        g = self.global_policy
+        out = []
+        for app_id in sorted(a.application_id for a in apps) or [None]:
+            chain = []
+            if app_id is not None:
+                if condition_id is not None and (app_id, condition_id) in self._cond_policy:
+                    chain.append(self._cond_policy[(app_id, condition_id)])
+                if app_id in self._app_policy:
+                    chain.append(self._app_policy[app_id])
+            if g is not None:
+                chain.append(g)
+            hit = next((p for p in chain if "mandatory_call" in p.values), None)
+            out.append(MandatoryCall(app_id, hit.values["mandatory_call"] if hit else None,
+                                     f"{hit.ref} ({hit.level})" if hit else ""))
+        return tuple(out)
+
     # --- criticality -------------------------------------------------------------------
     def effective_criticality(self, resource_id: str) -> str:
         key = (self.country, resource_id)
@@ -1392,11 +1491,12 @@ def _read_json(path: Path) -> Any:
 
 
 def load_country_reference(root: Path, country: str, *, allow_draft: bool = False,
-                           catalogue_path: Path | None = None) -> ReferenceData:
+                           catalogue_path: Path | None = None, policies_path: Path | None = None) -> ReferenceData:
     """Load ``root/<country>`` plus ``root/GLOBAL/policies.json``.
 
     ``catalogue_path`` replaces the country's catalogue file (used for catalogue
-    variants such as a second catalogue version).
+    variants such as a second catalogue version); ``policies_path`` likewise
+    replaces the country's policies file.
     """
     root = Path(root)
     cdir = root / country
@@ -1412,11 +1512,13 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
             names[doc.get("dictionary_id", f.stem) if isinstance(doc, dict) else f.stem] = str(f.relative_to(root))
             dict_docs.append(doc)
     src_file = cdir / "sources.json"
-    pol_file = cdir / "policies.json"
+    pol_file = policies_path or (cdir / "policies.json")
     glob_file = root / "GLOBAL" / "policies.json"
     rp_file = cdir / "review_profiles.json"
     grp_file = root / "GLOBAL" / "review_profiles.json"
-    names.update(sources=f"{country}/sources.json", policies=f"{country}/policies.json",
+    names.update(sources=f"{country}/sources.json",
+                 policies=(f"{country}/policies.json" if policies_path is None else
+                           str(pol_file.relative_to(root)) if pol_file.is_relative_to(root) else pol_file.name),
                  **{"global": "GLOBAL/policies.json"})
     return reference_from_documents(
         country, catalogue=catalogue, dictionaries=dict_docs,

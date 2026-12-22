@@ -41,7 +41,7 @@ REF_ROOT = default_reference_root()
 
 def reports(snapshot="T1", variant="base"):
     b = load_bundle(snapshot, variant)
-    return analyse(b.alerts, b.heartbeats, b.reference, b.as_of)
+    return analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
 
 
 def main(rep):
@@ -503,3 +503,64 @@ def test_w10_04_05_situations_block_shows_operator_text_not_internal_names():
 def test_w10_04_cli_report_says_full_review():
     out = _cli("--snapshot", "T1", "--country", "XA")
     assert out.count("Full review") >= 1 and "review tier C" not in out
+
+
+# --- SD-5 (R15.7): V-OWNER changes the ownership status, nothing else --------------------------
+
+
+def _contact_lines(rep):
+    return [s for s in main(rep).recommendation_explanation if s.code in ("OWNER", "CONTACT")]
+
+
+@pytest.mark.parametrize("snapshot", ["T1", "T2"])
+def test_r15_7_base_contacts_are_all_not_verified_missing(snapshot):
+    lines = _contact_lines(reports(snapshot)["XA"])
+    assert lines and all("ownership NOT VERIFIED (no verification record in XA-CAT-1)" in s.text for s in lines)
+    assert all(s.label.value == "INFERRED" for s in lines if s.code == "CONTACT")
+    assert all(s.text.endswith("CMON sends nothing.") for s in lines if s.code == "CONTACT")
+
+
+def test_r15_7_v_owner_gives_one_verified_and_one_too_old_with_the_same_ranking():
+    base, var = main(reports("T1")["XA"]), main(reports("T1", "V-OWNER")["XA"])
+    assert [(c.resource_id, c.rank, c.score, c.role) for c in base.situation.candidates] == \
+           [(c.resource_id, c.rank, c.score, c.role) for c in var.situation.candidates]
+    assert base.recommendation is var.recommendation
+    contacts = [s for s in var.recommendation_explanation if s.code == "CONTACT"]
+    verified = [s for s in contacts if "ownership VERIFIED (" in s.text]
+    too_old = [s for s in contacts if "ownership NOT VERIFIED (verified " in s.text and "maximum 180 days" in s.text]
+    missing = [s for s in contacts if "ownership NOT VERIFIED (no verification record in XA-CAT-3)" in s.text]
+    assert len(verified) == 1 and len(too_old) == 1 and len(missing) == len(contacts) - 2
+    assert "28 days before as_of; XA-CAT-3" in verified[0].text and "400 days before as_of" in too_old[0].text
+    assert all(s.label.value == "INFERRED" for s in contacts)
+
+
+# --- SD-3 (R14.16): demonstration checklist and V-SD3 ----------------------------------------
+
+
+def test_r14_16_t1_has_no_checklist_and_no_rule_1r():
+    for rep in reports("T1").values():
+        assert all(a.recovery_checklist is None and a.situation_rule == "" for a in rep.assessments)
+
+
+def test_r14_16_t2_checklist_keeps_call_with_k3_unknown_for_short_data():
+    a = main(reports("T2")["XA"])
+    assert a.recommendation.value == "call_administrator" and a.situation_rule == ""
+    got = {c.code: c.outcome for c in a.recovery_checklist.checks}
+    assert got == {"K0": "FAIL", "K1": "FAIL", "K2": "FAIL", "K3": "UNKNOWN", "K4": "UNKNOWN", "K5": "FAIL",
+                   "K6": "UNKNOWN"}
+    k3 = a.recovery_checklist.checks[3]
+    assert k3.reason.startswith("no data before ") and k3.reason.endswith("UTC; 24 h window not covered")
+    assert "18.5 min" in a.recovery_checklist.checks[2].reason
+    retained = [s.text for s in a.recommendation_explanation if s.code == "RETAIN"]
+    assert [t.split(":")[1].strip() for t in retained] == ["K0 FAIL", "K1 FAIL", "K2 FAIL", "K3 UNKNOWN",
+                                                           "K4 UNKNOWN", "K5 FAIL", "K6 UNKNOWN"]
+
+
+def test_r14_16_v_sd3_gives_monitor_under_rule_1r_with_all_checks_pass():
+    rep = reports("T2", "V-SD3")["XA"]
+    hits = [a for a in rep.assessments if a.situation_rule == "Rule 1R"]
+    assert len(hits) == 1
+    a = hits[0]
+    assert a.recommendation.value == "monitor" and a.recovery_checklist.all_pass
+    assert a.recommendation_explanation[0].text.startswith("MONITOR: recovered CRITICAL, all recovery checks passed")
+    assert main(rep).recommendation.value == "call_administrator"  # the main situation still fails its checks

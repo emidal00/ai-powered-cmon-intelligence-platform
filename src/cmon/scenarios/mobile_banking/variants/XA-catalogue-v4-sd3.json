@@ -1,0 +1,314 @@
+{
+  "schema": "cmon.catalogue/1",
+  "country": "XA",
+  "version": 4,
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Variant V-SD3: adds the TIER2 loyalty application and its database (no dependencies)"
+  },
+  "data_centers": [
+    {
+      "dc_id": "XA-DC1",
+      "name": "XA data centre 1 (synthetic)"
+    }
+  ],
+  "applications": [
+    {
+      "application_id": "APP-XA-MB",
+      "name": "Mobile Banking (synthetic)",
+      "criticality": "TIER1",
+      "customer_facing": true,
+      "owner_team": "XA Mobile App Support",
+      "oncall_ref": "oncall-xa-mobile-app",
+      "dictionary_id": "DICT-XA-MB",
+      "customer_impact_evidence_fields": [
+        {
+          "field": "business_txn_failure_rate",
+          "description": "Share of failed business transactions, in percent",
+          "threshold": 5,
+          "comparison": "gt"
+        }
+      ]
+    },
+    {
+      "application_id": "APP-XA-RPT",
+      "name": "Reporting (synthetic)",
+      "criticality": "TIER3",
+      "customer_facing": false,
+      "owner_team": "XA Reporting Team",
+      "oncall_ref": "oncall-xa-reporting",
+      "dictionary_id": "DICT-XA-RPT",
+      "customer_impact_evidence_fields": []
+    },
+    {
+      "application_id": "APP-XA-BKP",
+      "name": "Backup (synthetic)",
+      "criticality": "TIER3",
+      "customer_facing": false,
+      "owner_team": "XA Storage Team",
+      "oncall_ref": "oncall-xa-storage",
+      "dictionary_id": null,
+      "customer_impact_evidence_fields": []
+    },
+    {
+      "application_id": "APP-XA-LOY",
+      "name": "Loyalty Points (synthetic)",
+      "criticality": "TIER2",
+      "customer_facing": false,
+      "owner_team": "XA Loyalty Support",
+      "oncall_ref": "oncall-xa-loyalty",
+      "dictionary_id": "DICT-XA-MB",
+      "customer_impact_evidence_fields": [
+        {
+          "field": "business_txn_failure_rate",
+          "description": "Share of failed business transactions, in percent",
+          "threshold": 5,
+          "comparison": "gt"
+        }
+      ]
+    }
+  ],
+  "business_services": [
+    {
+      "service_id": "BS-XA-MOBILE",
+      "name": "Mobile banking for customers (synthetic)",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "customer_facing": true
+    }
+  ],
+  "components": [
+    {
+      "resource_id": "mb-app-mobile",
+      "name": "Mobile app entry point",
+      "category": "application",
+      "role": "other",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Mobile App Support",
+      "oncall_ref": "oncall-xa-mobile-app",
+      "monitored_by": [
+        "apm-agent"
+      ]
+    },
+    {
+      "resource_id": "mb-gw-01",
+      "name": "Mobile API gateway",
+      "category": "middleware",
+      "role": "api_gateway",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Integration Team",
+      "oncall_ref": "oncall-xa-integration",
+      "monitored_by": [
+        "gw-mon"
+      ]
+    },
+    {
+      "resource_id": "mb-svc-auth",
+      "name": "Auth microservice",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": []
+    },
+    {
+      "resource_id": "mb-svc-accounts",
+      "name": "Accounts microservice",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": null,
+      "oncall_ref": null,
+      "monitored_by": [
+        "svc-mon"
+      ]
+    },
+    {
+      "resource_id": "mb-svc-payments",
+      "name": "Payments microservice",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "svc-mon"
+      ]
+    },
+    {
+      "resource_id": "mb-db-01",
+      "name": "Mobile banking database",
+      "category": "database",
+      "role": "database",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Database Team",
+      "oncall_ref": "oncall-xa-database",
+      "monitored_by": [
+        "db-mon"
+      ]
+    },
+    {
+      "resource_id": "mb-dbhost-01",
+      "name": "Database host",
+      "category": "server",
+      "role": "os_host",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Unix Team",
+      "oncall_ref": "oncall-xa-unix",
+      "monitored_by": [
+        "os-agent"
+      ]
+    },
+    {
+      "resource_id": "mb-stor-01",
+      "name": "Storage array 01",
+      "category": "storage",
+      "role": "storage_array",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Storage Team",
+      "oncall_ref": "oncall-xa-storage",
+      "monitored_by": [
+        "stor-mon",
+        "array-health"
+      ]
+    },
+    {
+      "resource_id": "mb-net-sw01",
+      "name": "Access switch 01",
+      "category": "network",
+      "role": "network_switch",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-MB"
+      ],
+      "owner_team": "XA Network Team",
+      "oncall_ref": "oncall-xa-network",
+      "monitored_by": [
+        "net-mon"
+      ]
+    },
+    {
+      "resource_id": "rp-batch-07",
+      "name": "Reporting batch host 07",
+      "category": "server",
+      "role": "batch_host",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-RPT"
+      ],
+      "owner_team": "XA Reporting Team",
+      "oncall_ref": "oncall-xa-reporting",
+      "monitored_by": [
+        "os-agent"
+      ]
+    },
+    {
+      "resource_id": "bk-stor-02",
+      "name": "Backup storage array 02",
+      "category": "storage",
+      "role": "storage_array",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-BKP"
+      ],
+      "owner_team": "XA Storage Team",
+      "oncall_ref": "oncall-xa-storage",
+      "monitored_by": [
+        "stor-mon"
+      ]
+    },
+    {
+      "resource_id": "loy-db-01",
+      "name": "Loyalty database",
+      "category": "database",
+      "role": "other",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-LOY"
+      ],
+      "owner_team": "XA Loyalty Database Team",
+      "oncall_ref": "oncall-xa-loyalty-db",
+      "monitored_by": [
+        "db-mon",
+        "os-agent"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "mb-app-mobile",
+      "to": "mb-gw-01",
+      "type": "routes_via"
+    },
+    {
+      "from": "mb-gw-01",
+      "to": "mb-svc-auth",
+      "type": "calls"
+    },
+    {
+      "from": "mb-gw-01",
+      "to": "mb-svc-accounts",
+      "type": "calls"
+    },
+    {
+      "from": "mb-gw-01",
+      "to": "mb-svc-payments",
+      "type": "calls"
+    },
+    {
+      "from": "mb-svc-accounts",
+      "to": "mb-db-01",
+      "type": "stores_in"
+    },
+    {
+      "from": "mb-svc-payments",
+      "to": "mb-db-01",
+      "type": "stores_in"
+    },
+    {
+      "from": "mb-db-01",
+      "to": "mb-dbhost-01",
+      "type": "runs_on"
+    },
+    {
+      "from": "mb-dbhost-01",
+      "to": "mb-stor-01",
+      "type": "stores_in"
+    },
+    {
+      "from": "mb-dbhost-01",
+      "to": "mb-net-sw01",
+      "type": "routes_via"
+    }
+  ]
+}

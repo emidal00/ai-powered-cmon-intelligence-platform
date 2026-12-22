@@ -1,0 +1,8 @@
+{
+  "variant": "V-OWNER",
+  "description": "Catalogue XA-CAT-3: XA-CAT-1 plus a current ownership verification on mb-stor-01 and a 400-day-old one on mb-db-01 (SD-5)",
+  "evaluate_at": "T1",
+  "catalogue": {
+    "XA": "XA-catalogue-v3-owner.json"
+  }
+}

@@ -37,7 +37,7 @@ IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent"
 
 
 def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=(),
-             review_profiles=None, global_review_profiles=None):
+             review_profiles=None, global_review_profiles=None, ownership=None):
     apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
                   fields=[IMPACT] if impact else []),
             K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
@@ -49,6 +49,9 @@ def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_
     if not owners:
         comps[2]["owner_team"] = None
         comps[2]["oncall_ref"] = None
+    for k in comps:
+        if ownership and k["resource_id"] in ownership:
+            k["ownership_verification"] = ownership[k["resource_id"]]
     edges = [("c-app", "c-svc", "calls"), ("c-svc", "c-db", "stores_in"), ("c-svc", "c-cache", "calls"),
              ("c-db", "c-host", "runs_on"), ("c-host", "c-stor", "uses_storage")] + list(edges_extra)
     dicts = [K.dictionary(f"DICT-{country}-MB", country, [
@@ -240,12 +243,16 @@ def test_r9_1_recovery_only_situation_is_no_action():
 def test_r9_3_contacts_for_call_leading_then_alternatives_inferred_and_nothing_sent():
     a = main(report(cascade(crit=True)))
     contacts = [s for s in a.recommendation_explanation if s.code == "CONTACT"]
+    owners = [s for s in a.recommendation_explanation if s.code == "OWNER"]
     ranked = [c.resource_id for c in a.situation.candidates if c.role == "leading"] + \
              [c.resource_id for c in a.situation.candidates if c.role == "alternative"]
-    assert [s.text.split(" for ")[1].split(" (")[0] for s in contacts] == ranked
-    assert contacts[0].text.startswith("Suggested first contact")
-    assert all("pending D17" in s.text and "CMON sends nothing" in s.text for s in contacts)
-    assert all(s.label.value in ("INFERRED", "UNKNOWN") for s in contacts)
+    assert [s.text.split("Owner of ")[1].split(" (")[0] for s in owners] == ranked
+    assert len(contacts) == len(ranked)
+    assert contacts[0].text.startswith("Suggested first contact (INFERRED from ranking): ")
+    assert all(s.text.startswith("Suggested contact (INFERRED from ranking): ") for s in contacts[1:])
+    assert all(s.text.endswith("CMON sends nothing.") for s in contacts)
+    assert all(s.label.value == "INFERRED" for s in contacts) and all(s.label.value == "DERIVED" for s in owners)
+    assert not any("pending D17" in s.text for s in a.recommendation_explanation)
 
 
 def test_r9_3_missing_owner_shows_contact_unknown_and_m9():
@@ -254,6 +261,7 @@ def test_r9_3_missing_owner_shows_contact_unknown_and_m9():
     a = report(alerts, ref=ref).assessments[0]
     contact = next(s for s in a.recommendation_explanation if s.code == "CONTACT")
     assert "contact UNKNOWN" in contact.text and contact.label.value == "UNKNOWN"
+    assert contact.text.endswith("CMON sends nothing.") and "ownership UNKNOWN" in contact.text
     assert "M9" in codes(a.missing_information)
 
 
@@ -595,7 +603,8 @@ def _snap(rep, a=None):
 def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     snap = _snap(report(cascade(crit=True)))
     assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
-                                                  "alert_index", "follow_up_thresholds"}
+                                                  "alert_index", "follow_up_thresholds", "recovery_checks",
+                                                  "situation_rule"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)
@@ -782,3 +791,57 @@ def test_w8d_report_carries_review_classes_and_action_totals():
 def test_w8d_pending_d3_wording_is_gone():
     text = render_report_text(report(cascade()))
     assert "pending D3" not in text and "Config review: defaults" in text
+
+
+# --- W10b2-06: a time on another date than as_of carries the date and UTC ---------------------
+
+
+def test_w10b2_06_missing_information_time_on_another_date_has_date_and_utc():
+    hb = [h for h in beats() if not (h.resource_id == "c-stor" and h.timestamp > T0 + timedelta(minutes=1))]
+    same = main(report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(minutes=10)}))
+    assert any(s.code == "M3" and "since 10:01:00 (expected" in s.text for s in same.missing_information)
+    late = main(report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(hours=14, minutes=10)}))
+    m3 = [s.text for s in late.missing_information if s.code == "M3" and s.text.startswith("mon-a not reporting on c-stor")]
+    assert m3 and "since 2026-05-04T10:01:00Z" in m3[0]
+    m5 = [s.text for s in late.missing_information if s.code == "M5"]
+    assert m5 and all("2026-05-04T" in t and t.count("Z") >= 1 for t in m5)
+
+
+# --- SD-5 (R15.2-R15.7): verified ownership against the inferred recommendation ---------------
+
+
+def test_r15_5_contact_line_form_and_labels_verified_and_not_verified():
+    ref = make_ref(ownership={"c-stor": {"source": "ZZ-OWN-REG-1", "verified_on": "2026-04-01",
+                                         "verified_by_role": "service owner"},
+                              "c-host": {"source": "ZZ-OWN-REG-1", "verified_on": "2025-01-01"}})
+    a = main(report(cascade(crit=True), ref=ref))
+    lines = {s.code: [] for s in a.recommendation_explanation}
+    for s in a.recommendation_explanation:
+        lines[s.code].append(s)
+    first = lines["CONTACT"][0]
+    assert first.label.value == "INFERRED"
+    assert first.text == ("Suggested first contact (INFERRED from ranking): Team owner (oncall-team); ownership VERIFIED "
+                          "(source ZZ-OWN-REG-1, verified 2026-04-01 by service owner, 33 days before as_of; ZZ-CAT-1). "
+                          "CMON sends nothing.")
+    owner = lines["OWNER"][0]
+    assert owner.label.value == "DERIVED" and owner.refs == ("ZZ-CAT-1",)
+    assert owner.text.startswith("Owner of c-stor (leading candidate): Team owner (oncall-team) in ZZ-CAT-1; ownership "
+                                 "VERIFIED")
+    db = next(s for s in lines["CONTACT"] if "2025-01-01" in s.text)
+    assert "ownership NOT VERIFIED (verified 2025-01-01," in db.text and "maximum 180 days" in db.text
+    for s in a.recommendation_explanation:
+        if s.code == "CONTACT":
+            assert s.label.value != "DERIVED" and s.label.value != "OBSERVED"
+
+
+def test_r15_7_base_contacts_are_not_verified_missing_and_max_age_is_configurable():
+    from cmon.intelligence import IntelligenceConfig
+    a = main(report(cascade(crit=True)))
+    assert all("ownership NOT VERIFIED (no verification record in ZZ-CAT-1)" in s.text
+               for s in a.recommendation_explanation if s.code == "CONTACT")
+    ref = make_ref(ownership={"c-stor": {"source": "S", "verified_on": "2025-01-01"}})
+    wide = main(report(cascade(crit=True), ref=ref, intelligence=IntelligenceConfig(ownership_max_age=timedelta(days=600))))
+    assert "ownership VERIFIED" in next(s.text for s in wide.recommendation_explanation if s.code == "CONTACT")
+    assert "ownership max age 600 days" in render_report_text(report(cascade(crit=True), ref=ref,
+                                                                    intelligence=IntelligenceConfig(
+                                                                        ownership_max_age=timedelta(days=600))))

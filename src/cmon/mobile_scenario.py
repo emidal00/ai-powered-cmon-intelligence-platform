@@ -26,7 +26,8 @@ SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios" / "mobile_banking"
 BASE = "base"
 
 _VARIANT_OPS = ("variant", "description", "evaluate_at", "remove_alert_ids", "keep_only_alert_ids", "add_alerts",
-                "retime", "set_attributes", "catalogue", "drop_heartbeats", "add_heartbeats")
+                "retime", "set_attributes", "catalogue", "policies", "coverage_start", "drop_heartbeats",
+                "add_heartbeats")
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,8 @@ class Bundle:
     as_of: Mapping[str, datetime]
     snapshot: str = ""
     variant: str = BASE
+    # Optional per-country start of the supplied data (SD-3 K3, W6d-Q7): pass to analyse(coverage_start=...).
+    coverage_start: Mapping[str, datetime] | None = None
 
 
 def _ts(text: str) -> datetime:
@@ -118,10 +121,14 @@ def load_bundle(snapshot: str, variant: str = BASE, *, scenario_dir: Path = SCEN
     alert_docs = _read(scenario_dir / "alerts.json")
     beat_docs = _read(scenario_dir / "heartbeats.json")
     catalogue_override: dict[str, Path] = {}
+    policies_override: dict[str, Path] = {}
+    coverage = dict(snap.get("coverage_start") or {})
     if variant != BASE:
         spec = variant_spec(variant, scenario_dir)
         alert_docs, beat_docs = apply_variant(alert_docs, beat_docs, spec)
         catalogue_override = {c: scenario_dir / "variants" / f for c, f in spec.get("catalogue", {}).items()}
+        policies_override = {c: scenario_dir / "variants" / f for c, f in spec.get("policies", {}).items()}
+        coverage.update(spec.get("coverage_start", {}))
     alerts = [alert_from_dict(d) for d in alert_docs]
     if snap.get("cutoff"):
         cutoff = _ts(snap["cutoff"])
@@ -131,7 +138,9 @@ def load_bundle(snapshot: str, variant: str = BASE, *, scenario_dir: Path = SCEN
                    key=lambda h: (h.country, h.resource_id, h.source, h.timestamp))
     root = Path(reference_root) if reference_root else default_reference_root()
     countries = sorted({a.country for a in alerts})
-    reference = {c: load_country_reference(root, c, catalogue_path=catalogue_override.get(c)) for c in countries
+    reference = {c: load_country_reference(root, c, catalogue_path=catalogue_override.get(c),
+                                           policies_path=policies_override.get(c)) for c in countries
                  if (root / c).is_dir()}
     as_of = {c: _ts(t) for c, t in snap["as_of"].items() if c in countries}
-    return Bundle(tuple(alerts), tuple(beats), reference, as_of, snapshot, variant)
+    starts = {c: _ts(t) for c, t in sorted(coverage.items()) if c in countries}
+    return Bundle(tuple(alerts), tuple(beats), reference, as_of, snapshot, variant, starts or None)
