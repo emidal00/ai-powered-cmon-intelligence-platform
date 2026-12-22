@@ -29,81 +29,43 @@ from __future__ import annotations
 
 import re
 
+from cmon.vocabulary import (
+    BASE_VOCABULARY,
+    NOISE_WORDS as _BASE_NOISE_WORDS,
+    SYNONYMS as _BASE_SYNONYMS,
+    Phrase,
+    Vocabulary,
+)
+
 _TOKEN_RE = re.compile(r"[a-z]+")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 # Prefix of the single fallback token used for vague titles (see module docstring).
 EXACT_PREFIX = "exact:"
 
-SYNONYMS: dict[str, str] = {
-    "db": "database",
-    "dbs": "database",
-    "databases": "database",
-    "conn": "connection",
-    "connections": "connection",
-    "processor": "cpu",
-    "utilization": "usage",
-    "utilisation": "usage",
-    "util": "usage",
-    "mem": "memory",
-    "ram": "memory",
-    "fs": "filesystem",
-    "filesystems": "filesystem",
-    "disk": "filesystem",
-    "volume": "filesystem",
-    "unreachable": "down",
-    "unavailable": "down",
-    "unresponsive": "down",
-    "offline": "down",
-    "failed": "down",
-    "failure": "down",
-    "slow": "latency",
-    "delay": "latency",
-    "replica": "replication",
-    "replicas": "replication",
-    "lagging": "lag",
-    "behind": "lag",
-    "queues": "queue",
-    "depth": "backlog",
-    "full": "exhausted",
-    "saturated": "exhausted",
-    "depleted": "exhausted",
-    "cert": "certificate",
-    "tls": "certificate",
-    "ssl": "certificate",
-    "expiring": "expiry",
-    "expires": "expiry",
-    "expire": "expiry",
-    "errors": "error",
-    "packets": "packet",
-    "interface": "link",
-    "port": "link",
-    "iface": "link",
-    "responses": "response",
-}
-
-NOISE_WORDS: frozenset[str] = frozenset(
-    {
-        # severity / threshold wording that varies by source
-        "high", "higher", "very", "critical", "crit", "major", "minor",
-        "warning", "warn", "alert", "alarm", "threshold", "exceeded", "exceeds",
-        "over", "above", "breach", "breached", "detected", "reported", "state",
-        "status", "is", "are", "was", "has", "have", "been", "event",
-        # filler
-        "a", "an", "the", "on", "in", "at", "of", "for", "to", "from", "by",
-        "with", "and", "or", "host", "server", "node", "instance", "service",
-        "pct", "percent", "ms", "sec", "seconds", "s", "min", "minutes",
-    }
-)
+# PR #1 names, kept importable from here.
+SYNONYMS = _BASE_SYNONYMS
+NOISE_WORDS = _BASE_NOISE_WORDS
 
 
-def condition_tokens(title: str, resource_id: str = "") -> frozenset[str]:
-    """Return the normalised set of tokens that describe the alert condition."""
+def raw_tokens(title: str, resource_id: str = "") -> tuple[str, ...]:
+    """``[a-z]+`` tokens of the lower-cased title, in order, with the whole-word
+    resource ID removed. No synonyms, no noise removal."""
+    return tuple(_TOKEN_RE.findall(_remove_resource_id(title.lower(), resource_id)))
+
+
+def condition_tokens(title: str, resource_id: str = "", vocab: Vocabulary | None = None) -> frozenset[str]:
+    """Return the normalised set of tokens that describe the alert condition.
+
+    ``vocab`` defaults to ``BASE_VOCABULARY``, which gives exactly the PR #1 result.
+    """
+    v = BASE_VOCABULARY if vocab is None else vocab
+    synonyms, noise = v.synonyms, v.noise_words
     text = _remove_resource_id(title.lower(), resource_id)
     tokens = set()
     for raw in _TOKEN_RE.findall(text):
-        token = SYNONYMS.get(raw, raw)
-        if token in NOISE_WORDS or raw in NOISE_WORDS:
+        token = synonyms.get(raw, raw)
+        if token in noise or raw in noise:
             continue
         tokens.add(token)
     if not tokens:
@@ -111,6 +73,106 @@ def condition_tokens(title: str, resource_id: str = "") -> frozenset[str]:
         # matches an identical title rather than every other vague title.
         return frozenset({EXACT_PREFIX + _NON_ALNUM_RE.sub(" ", text).strip()})
     return frozenset(tokens)
+
+
+def _applicable(phrases: tuple[Phrase, ...], source: str | None) -> list[Phrase]:
+    return [p for p in phrases if p.applies_to(source)]
+
+
+def _contains_run(tokens: tuple[str, ...], words: tuple[str, ...]) -> bool:
+    n = len(words)
+    return any(tokens[i : i + n] == words for i in range(len(tokens) - n + 1))
+
+
+def matched_prefix(title: str, phrases: tuple[Phrase, ...], source: str | None = None) -> Phrase | None:
+    """The longest applicable ``prefix`` phrase the title starts with, if any.
+
+    The title is lower-cased and leading whitespace is ignored. Ties on length
+    go to the alphabetically first text, so the result is deterministic.
+    """
+    head = title.lower().lstrip()
+    hits = [p for p in _applicable(phrases, source) if p.match == "prefix" and head.startswith(p.text)]
+    if not hits:
+        return None
+    return sorted(hits, key=lambda p: (-len(p.text), p.text))[0]
+
+
+def match_phrases(
+    phrases: tuple[Phrase, ...], title: str, resource_id: str = "", source: str | None = None
+) -> tuple[Phrase, ...]:
+    """All applicable phrases that occur in the title, in their given order.
+
+    A ``prefix`` phrase matches at the start of the title; a ``tokens`` phrase
+    matches a contiguous run of :func:`raw_tokens` (before synonyms and noise).
+    A phrase with ``sources`` applies only when ``source`` is one of them.
+    """
+    toks = raw_tokens(title, resource_id)
+    head = title.lower().lstrip()
+    out = []
+    for p in _applicable(phrases, source):
+        if p.match == "prefix":
+            if head.startswith(p.text):
+                out.append(p)
+        elif _contains_run(toks, p.words):
+            out.append(p)
+    return tuple(out)
+
+
+def state_stripped_tokens(
+    title: str, resource_id: str, vocab: Vocabulary, *, source: str | None = None
+) -> frozenset[str]:
+    """Condition tokens with the state wording removed (dictionary schema section 6 step 3).
+
+    1. Remove a matched recovery ``prefix`` phrase from the start of the title.
+    2. On the raw tokens, remove every occurrence of every applicable token
+       phrase (recovery, problem and negation), longest phrase first, then
+       single words. Removed positions are not re-joined, so a phrase cannot
+       match across a gap left by another phrase.
+    3. Apply synonyms and noise words as in :func:`condition_tokens`.
+    4. Drop any token whose canonical form equals the canonical form of a
+       single-word applicable problem phrase (``offline`` -> ``down``).
+
+    Unlike :func:`condition_tokens` there is no exact-wording fallback: a title
+    with nothing left returns an empty set.
+    """
+    text = title.lower().lstrip()
+    prefix = matched_prefix(title, vocab.recovery_phrases, source)
+    if prefix is not None:
+        text = text[len(prefix.text) :]
+    slots: list[str | None] = list(_TOKEN_RE.findall(_remove_resource_id(text, resource_id)))
+
+    token_phrases = [
+        p
+        for p in _applicable(vocab.recovery_phrases + vocab.problem_phrases + vocab.negation_phrases, source)
+        if p.match == "tokens"
+    ]
+    for words in sorted({p.words for p in token_phrases}, key=lambda w: (-len(w), w)):
+        n = len(words)
+        i = 0
+        while i <= len(slots) - n:
+            if tuple(slots[i : i + n]) == words:
+                for j in range(i, i + n):
+                    slots[j] = None
+                i += n
+            else:
+                i += 1
+
+    problem_canon = {
+        vocab.canonical(p.words[0])
+        for p in _applicable(vocab.problem_phrases, source)
+        if p.match == "tokens" and len(p.words) == 1
+    }
+    out = set()
+    for raw in slots:
+        if raw is None:
+            continue
+        token = vocab.canonical(raw)
+        if token in vocab.noise_words or raw in vocab.noise_words:
+            continue
+        if token in problem_canon:
+            continue
+        out.add(token)
+    return frozenset(out)
 
 
 def _remove_resource_id(text: str, resource_id: str) -> str:
@@ -129,6 +191,8 @@ def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / len(a | b)
 
 
-def title_similarity(title_a: str, title_b: str, resource_id: str = "") -> float:
+def title_similarity(
+    title_a: str, title_b: str, resource_id: str = "", vocab: Vocabulary | None = None
+) -> float:
     """Similarity in [0, 1] between two titles for the same resource."""
-    return jaccard(condition_tokens(title_a, resource_id), condition_tokens(title_b, resource_id))
+    return jaccard(condition_tokens(title_a, resource_id, vocab), condition_tokens(title_b, resource_id, vocab))
