@@ -35,7 +35,7 @@ from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
 from cmon.reference import (
     EDGE_CLASS, EDGE_CLASSES_VERSION, OWNERSHIP_MAX_AGE, UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds,
-    ownership_status, parse_impact_value,
+    ownership_status, parse_impact_value, ALIAS_ATTR_NAME, ALIAS_ATTR_REF, resolve_aliases,
 )
 
 ENVIRONMENT = "synthetic"
@@ -129,6 +129,8 @@ class SituationAssessment:
     mandatory_call: bool | None = None
     # Additive (W8f): dependency graph of the situation for the dependency view.
     dependency_graph: Mapping[str, Any] | None = None
+    # Additive (9.10.4): {recurrence_watch: [...], recurrence_outlook: [...]}; never changes a decision.
+    forecast: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -312,6 +314,8 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     ref = (reference or {}).get(country) or empty_reference(country)
     if ref.country != country:
         raise ValueError(f"reference data for {ref.country} passed as {country}")
+    alerts, used_hb = resolve_aliases(alerts, used_hb, ref)  # C2 (9.10.1): once, before grouping
+    used_hb.sort(key=lambda h: (h.country, h.resource_id, h.source, h.timestamp))
 
     gcfg = configs.get("grouping") or grouping.GroupingConfig()
     bcfg = configs.get("briefing") or briefing_mod.BriefingConfig()
@@ -429,6 +433,9 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         tier_input = replace(tier_input, recommendation=rec)
     tier, reasons = ctx.review.compute_tier(tier_input, ctx.rcfg)
     explanation = _explanation(ctx, sit, problem, episodes, rec, driver, checklist, rule2, situation_rule)
+    thresholds = resolve_profile(
+        ctx.ref.review_profiles,
+        sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up
     return SituationAssessment(
         situation=sit, recommendation=rec, what_happened=_what_happened(groups),
         affected_applications=_affected_applications(ctx, groups), root_cause=_root_cause(sit),
@@ -439,15 +446,60 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
         related_events=_related_events(sit, episodes), tier_input=tier_input,
         customer_impact_detail=impact_detail,
-        follow_up_thresholds=resolve_profile(
-            ctx.ref.review_profiles,
-            sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
+        follow_up_thresholds=thresholds,
         recovery_checklist=checklist, situation_rule=situation_rule,
         affected_application_details=_application_details(ctx, groups),
         explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule),
         contacts=_contact_records(ctx, sit, driver) if rec is Rec.CALL_ADMINISTRATOR else (),
         mandatory_call=_mandatory_call(ctx, episodes, problem),
-        dependency_graph=_dependency_graph(ctx, sit, groups, episodes))
+        dependency_graph=_dependency_graph(ctx, sit, groups, episodes),
+        forecast=_forecast(ctx, groups, thresholds))
+
+
+def _forecast(ctx: _Ctx, groups: list[Any], thresholds: Any) -> dict:
+    """9.10.4. PI-1 recurrence watch (DERIVED, against the approved T8 threshold); the outlook (PI-2) is
+    added separately and stays hidden from analysts until its accuracy gate passes (SDN-11)."""
+    return {"recurrence_watch": _recurrence_watch(ctx, groups, thresholds), "recurrence_outlook": []}
+
+
+def _recurrence_watch(ctx: _Ctx, groups: list[Any], th: Any) -> list[dict]:
+    """PI-1: per (resource_id, condition_key) of the situation's problem alerts, the latest T8 window
+    (anchored on the key's first alert, inclusive; the next alert outside it starts a new window)."""
+    count_limit, minutes = th.recurrence_count, th.recurrence_window_minutes
+    window = timedelta(minutes=minutes)
+    prof = ", ".join(f"{pid} v{v}" for pid, v in th.profiles) or "RP-GLOBAL"
+    keys: dict[tuple[str, str], list[datetime]] = {}
+    for row in _alert_index(groups):
+        if row["event_type"] != "problem":
+            continue
+        keys.setdefault((row["resource_id"], row["condition_key"]), []).append(datetime.fromisoformat(row["timestamp"]))
+    out = []
+    for (rid, key), times in sorted(keys.items()):
+        anchor, n = None, 0
+        for t in sorted(times):
+            if anchor is None or t - anchor > window:
+                anchor, n = t, 1
+            else:
+                n += 1
+        end = anchor + window
+        if n > count_limit:
+            status = "exceeded"
+        elif ctx.as_of > end:
+            status = "window_closed"
+        elif n == count_limit:
+            status = "next_exceeds"
+        else:
+            status = "below"
+        more = max(count_limit + 1 - n, 0)
+        tail = "it is already exceeded" if n > count_limit else f"{more} more would exceed it"
+        text = (f"{rid} {key}: {n} alerts since {_when(anchor, ctx.as_of)} (window to {_when(end, ctx.as_of)}); "
+                f"more than {count_limit} in {minutes} min is a material recurrence after an approval ({prof}); "
+                f"{tail}. This counts toward T8 only after an approval baseline.")
+        out.append({"resource_id": rid, "condition_key": key, "count": n, "anchor_at": anchor.isoformat(),
+                    "window_end": end.isoformat(), "threshold_count": count_limit, "window_minutes": minutes,
+                    "profiles": [[pid, v] for pid, v in th.profiles], "status": status,
+                    "statement": Statement(Label.DERIVED, text, ("T8", "SD-8", prof), "RWATCH").to_dict()})
+    return out
 
 
 _STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_VALIDATED": 3}
@@ -513,9 +565,8 @@ def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: li
         monitored = bool(comp.monitored_by) if comp is not None else None
         heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == r) or \
             any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == r)
-        names = sorted({(a.source, dict(a.attributes).get("cmon.observed_resource_id"),
-                         dict(a.attributes).get("cmon.alias_ref")) for g in ctx.groups if g.resource_id == r
-                        for a in g.alerts if dict(a.attributes).get("cmon.observed_resource_id")})
+        names = sorted({(a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF))
+                        for g in ctx.groups if g.resource_id == r for a in g.alerts if a.attribute(ALIAS_ATTR_NAME)})
         nodes.append({
             "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
             "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
@@ -826,6 +877,7 @@ def _explainability(ctx: _Ctx, problem: list[Any], rec: Any, driver: Any, explan
             f"Not NO ACTION: problem alert at {top.name}, at or above the MONITOR threshold "
             f"{cfg.monitor_min_severity.name} (Rule 3)", ("Rule 3", rule_set) + ids, "WHYNOT")))
     else:
+        why_not.append((Rec.CALL_ADMINISTRATOR.value, not_call))  # EX-1: every other level
         why_not.append((Rec.MONITOR.value, d(
             f"Not MONITOR: no problem alert at {cfg.monitor_min_severity.name} or higher (Rule 3)",
             ("Rule 3", "Rule 4", rule_set) + ids, "WHYNOT")))
@@ -880,6 +932,13 @@ def _evidence_ids(g: Any) -> tuple[str, ...]:
 # --- point 1: what happened ----------------------------------------------------------
 
 
+def _alias_note(alerts: list[Alert]) -> str:
+    """C2 (9.10.1): "; reported as <name> by <source> (alias <ref>)" per distinct (source, name), sorted."""
+    seen = sorted({(a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF)) for a in alerts
+                   if a.attribute(ALIAS_ATTR_NAME)})
+    return "".join(f"; reported as {n} by {s_} (alias {r})" for s_, n, r in seen)
+
+
 def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
     problem = [g for g in groups if not _is_recovery(g)]
     rec = [g for g in groups if _is_recovery(g)]
@@ -903,7 +962,8 @@ def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
             continue
         out.append(Statement(Label.OBSERVED, f"{g.resource_id} ({g.category.value}), group {g.group_id}: {len(alerts)} "
                                              f"problem alert(s) from {srcs}, {span}, max {g.max_severity.name}; lead "
-                                             f"{g.lead_alert.alert_id} {g.lead_alert.title!r}", ids, "GROUP"))
+                                             f"{g.lead_alert.alert_id} {g.lead_alert.title!r}{_alias_note(alerts)}",
+                             ids, "GROUP"))
         unclassified = [c.alert_id for c in getattr(g, "classifications", ())
                         if str(getattr(c.event_type, "value", c.event_type)) == "unclassified"]
         if unclassified:
@@ -1184,6 +1244,7 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
     decide = ctx.briefing_mod.decide_alerts
     if situation_rule == rchecks.RULE_1R:
         out.extend(checklist.statements())
+        out.extend(_recovery_limits(ctx))
         out.append(Statement(Label.DERIVED, "Any recovery check that stops passing makes this CALL ADMINISTRATOR "
                                             "again under Rule 1", (rchecks.RULE_1R, "Rule 1", rule_set), "ESC"))
     elif rec is Rec.CALL_ADMINISTRATOR:
@@ -1210,6 +1271,7 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
                                                     f"{_rec_label(rec)}", ids, "RECSTATE"))
         if checklist is not None:  # SD-3: the checklist is always shown (R14.13), then why CALL is kept (R14.12)
             out.extend(checklist.statements())
+            out.extend(_recovery_limits(ctx))
             out.extend(_retained(ctx, checklist, rule2, item, rule_set))
     elif rec is Rec.MONITOR:
         watched = ", ".join(sorted({g.resource_id for g in problem
@@ -1239,6 +1301,17 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
     if rec is Rec.CALL_ADMINISTRATOR:
         out.extend(_contacts(ctx, sit, driver))
     return tuple(out)
+
+
+def _recovery_limits(ctx: _Ctx) -> list[Statement]:
+    """R14.10 (W6e): the two stated limits, shown wherever the checklist appears."""
+    w = ctx.icfg.recurrence_window.total_seconds() / 3600
+    return [Statement(Label.DERIVED, "Limit: escalation policies held outside CMON are not checked; until policy "
+                                     "owners set mandatory_call: false (R7.2), K6 is UNKNOWN and Rule 1R cannot give "
+                                     "MONITOR", ("SD-3 recovery checks", "R7.2"), "RLIMIT"),
+            Statement(Label.DERIVED, f"Limit: transient_max ({rchecks._minutes(ctx.icfg.transient_max)}) and the "
+                                     f"{w:g} h K3 window are configurable defaults confirmed by policy owners (D8)",
+                      ("SD-3 recovery checks", "D8"), "RLIMIT")]
 
 
 def _retained(ctx: _Ctx, checklist: Any, rule2: tuple[Any, str] | None, item: Any,
@@ -1706,6 +1779,7 @@ def report_to_dict(report: CountryReport) -> dict:
             "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
             "contacts": _contacts_list(a),
             "dependency_graph": a.dependency_graph,
+            "forecast": a.forecast,
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
@@ -1730,6 +1804,11 @@ def situations_view(report: CountryReport) -> dict:
             # Additive (api-contracts 2.7, W8c): structured checklist and contacts.
             "recovery_checks": s["recovery_checks"], "contacts": s["contacts"],
             "dependency_graph": s["dependency_graph"],
+            # Additive (9.10.6, for R16): full candidates, application details and the forecast block.
+            "candidates": s["candidates"],
+            "affected_application_details": s["snapshot"]["affected_application_details"],
+            # SDN-11: the recurrence outlook (PI-2) is never in the analyst view until its accuracy gate passes.
+            "forecast": {"recurrence_watch": s["forecast"]["recurrence_watch"]},
         } for s in d["situations"]],
     }
 

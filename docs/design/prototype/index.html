@@ -184,10 +184,25 @@ details > summary::marker { color:var(--text-muted); }
 .topo .node text { fill:var(--text); font-size:13px; font-weight:650; }
 .topo .node text.sub { fill:var(--text-muted); font-size:11px; font-weight:500; }
 .topo .node.sel circle.ring { stroke-width:5; }
+.topo .edge.lead { stroke:var(--accent); stroke-width:2.2; stroke-dasharray:5 4; animation:flow 1.4s linear infinite; }
+.topo .edge.member { stroke-dasharray:2 4; }
+@media (prefers-reduced-motion: reduce) { .topo .edge.lead { animation:none; } }
+.topo .node.app rect.ring { fill:var(--surface-2); stroke:var(--border-strong); stroke-width:2; }
+.topo .node.app.sel rect.ring { stroke:var(--accent); stroke-width:3; }
+.topo .mono-t { font-family:var(--font-mono,"JetBrains Mono",Consolas,monospace); font-size:11.5px !important; }
+.topo .ltxt { fill:var(--text-muted); font-size:10.5px; letter-spacing:.04em; }
+.topo .unlinked { fill:none; stroke:var(--border-strong); stroke-dasharray:4 4; }
 .topo .lead-halo { fill:none; stroke:var(--accent); stroke-width:2; stroke-dasharray:3 3; }
 .topo .node:focus-visible { outline:none; }
 .topo .node:focus-visible circle.ring { stroke:var(--focus) !important; stroke-width:5; }
-.topo .etxt { fill:var(--text-muted); font-size:9.5px; }
+.topo .etxt { fill:var(--text-muted); font-size:10.5px; paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round; }
+.topo .node text { paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round; }
+.topo .node text { font-size:15px; }
+.topo .node text.sub { font-size:12.5px; }
+.topo .ltxt { font-size:12px; }
+.topo .etxt { font-size:12px; }
+.g-graph { grid-template-columns:minmax(0,2.4fr) minmax(280px,1fr); }
+@media (max-width: 1280px) { .g-graph { grid-template-columns:minmax(0,1fr); } }
 .kchip { font-size:11px; font-weight:800; padding:1px 7px; border-radius:4px; letter-spacing:.04em; }
 .k-pass { color:var(--ok); border:1px solid var(--ok); }
 .k-fail { color:var(--rec-call); border:1px solid var(--rec-call); background:color-mix(in srgb, var(--rec-call) var(--tint), var(--surface)); }
@@ -261,7 +276,7 @@ table.mx td:first-child { text-align:left; white-space:nowrap; }
   .bnav svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.8; }
   .assist { position:fixed; inset:0; z-index:40; height:100%; border-left:0; }
   .fab { display:flex; position:fixed; right:14px; bottom:78px; z-index:31; border-radius:999px; padding:12px 14px; box-shadow:0 8px 24px rgba(0,0,0,.4); }
-  .topo-wrap .topo { min-width:700px; }
+  .topo-wrap .topo { min-width:880px; }
   .m-only { display:block !important; }
   .fab .fab-l { display:none; }
   table.resp thead { display:none; }
@@ -398,6 +413,7 @@ const NODES = {
   'mb-db-01':       {x:495, y:275, role:'alternative', sev:'CRITICAL', cat:'database', team:'XA Database Team', score:5, ids:['MB-004','MB-007','MB-009']},
   'mb-dbhost-01':   {x:615, y:275, role:'symptom', sev:'MAJOR', cat:'server', team:'XA Unix Team', score:4, ids:['MB-003','MB-005']},
   'mb-stor-01':     {x:730, y:170, role:'leading', sev:'MAJOR', cat:'storage', team:'XA Storage Team', score:7, ids:['MB-001','MB-002','MB-006']},
+  'xa-lab-srv99':   {role:'unmapped', sev:'MINOR', cat:'server', team:null, score:null, ids:['MB-018']},
   'mb-net-sw01':    {x:730, y:345, role:'alternative', sev:'WARNING', cat:'network', team:'XA Network Team', score:4, ids:['MB-012','MB-016']},
 };
 const EDGES = [['mb-app-mobile','mb-gw-01','routes via'],['mb-gw-01','mb-svc-auth','calls'],['mb-gw-01','mb-svc-accounts','calls'],['mb-gw-01','mb-svc-payments','calls'],
@@ -563,11 +579,19 @@ const T2_ALERTS = [
   ['MB-025','09:25:00','apm-agent','mb-app-mobile','application','INFO','','Login transaction response time back to normal'],
 ].map(a => ({id:a[0], t:a[1], c:'XA', src:a[2], res:a[3], cat:a[4], sev:a[5], state:a[6], title:a[7], t2:true}));
 T2_ALERTS.forEach(a => { A[a.id] = a; });
-// episodes[].state per component (worst open episode wins). T2 from `python -m cmon.mobile_demo --snapshot T2 --country XA --json`.
-const NODE_STATE = {
-  T1: {'mb-app-mobile':'active','mb-gw-01':'active','mb-svc-auth':'none','mb-svc-accounts':'active','mb-svc-payments':'active','mb-db-01':'active','mb-dbhost-01':'active','mb-stor-01':'active','mb-net-sw01':'active'},
-  T2: {'mb-app-mobile':'recovered','mb-gw-01':'recovered','mb-svc-auth':'none','mb-svc-accounts':'silent','mb-svc-payments':'silent','mb-db-01':'reported','mb-dbhost-01':'recovered','mb-stor-01':'recovered','mb-net-sw01':'active'},
-};
+// dependency_graph for XA:MB-001, copied verbatim from `python -m cmon.mobile_demo --snapshot T1 --country XA --json`
+// (W8f plus W5g G1-G10). At T2 only node status, status_reason and heard differ; edges and impact_paths are identical.
+const GRAPH_T1 = {"affected_applications":["APP-XA-MB"],"catalogue_ref":"XA-CAT-1","edge_classes":"edge classes v1","edges":[{"edge_class":"network","from":"mb-app-mobile","kind":"dependency","on_leading_path":true,"to":"mb-gw-01","type":"routes_via"},{"edge_class":"hosting","from":"mb-db-01","kind":"dependency","on_leading_path":true,"to":"mb-dbhost-01","type":"runs_on"},{"edge_class":"network","from":"mb-dbhost-01","kind":"dependency","on_leading_path":false,"to":"mb-net-sw01","type":"routes_via"},{"edge_class":"data","from":"mb-dbhost-01","kind":"dependency","on_leading_path":true,"to":"mb-stor-01","type":"stores_in"},{"edge_class":"runtime","from":"mb-gw-01","kind":"dependency","on_leading_path":true,"to":"mb-svc-accounts","type":"calls"},{"edge_class":"runtime","from":"mb-gw-01","kind":"dependency","on_leading_path":false,"to":"mb-svc-auth","type":"calls"},{"edge_class":"runtime","from":"mb-gw-01","kind":"dependency","on_leading_path":true,"to":"mb-svc-payments","type":"calls"},{"edge_class":"data","from":"mb-svc-accounts","kind":"dependency","on_leading_path":true,"to":"mb-db-01","type":"stores_in"},{"edge_class":"data","from":"mb-svc-payments","kind":"dependency","on_leading_path":true,"to":"mb-db-01","type":"stores_in"},{"edge_class":null,"from":"mb-app-mobile","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-db-01","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-dbhost-01","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-gw-01","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-net-sw01","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-stor-01","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-svc-accounts","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-svc-auth","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"mb-svc-payments","kind":"membership","on_leading_path":false,"to":"APP-XA-MB","type":"part_of"},{"edge_class":null,"from":"APP-XA-MB","kind":"serves","on_leading_path":false,"to":"BS-XA-MOBILE","type":"serves"}],"graph_version":"1","impact_paths":[{"from":"mb-stor-01","nodes":["mb-stor-01","APP-XA-MB","BS-XA-MOBILE"],"statement":{"code":"GPATH","label":"INFERRED","refs":["XA-CAT-1"],"text":"Possible impact path (INFERRED, not observed): mb-stor-01 → APP-XA-MB → BS-XA-MOBILE. This never changes customer impact."},"to":"BS-XA-MOBILE"}],"leading":"mb-stor-01","nodes":[{"candidate_rank":8,"candidate_role":"probable_symptom","category":"application","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-app-mobile","in_situation":true,"kind":"component","layer":2,"mapped":true,"monitored":true,"name":"Mobile app entry point","observed_names":[],"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-014"],"text":"Problem open since 09:06:00"}},{"candidate_rank":2,"candidate_role":"alternative","category":"database","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-db-01","in_situation":true,"kind":"component","layer":5,"mapped":true,"monitored":true,"name":"Mobile banking database","observed_names":[],"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-004"],"text":"Problem open since 09:02:00"}},{"candidate_rank":4,"candidate_role":"probable_symptom","category":"server","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-dbhost-01","in_situation":true,"kind":"component","layer":6,"mapped":true,"monitored":true,"name":"Database host","observed_names":[],"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-003"],"text":"Problem open since 09:01:30"}},{"candidate_rank":7,"candidate_role":"probable_symptom","category":"middleware","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-gw-01","in_situation":true,"kind":"component","layer":3,"mapped":true,"monitored":true,"name":"Mobile API gateway","observed_names":[],"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-011"],"text":"Problem open since 09:05:00"}},{"candidate_rank":3,"candidate_role":"alternative","category":"network","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-net-sw01","in_situation":true,"kind":"component","layer":7,"mapped":true,"monitored":true,"name":"Access switch 01","observed_names":[],"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-012"],"text":"Problem open since 09:05:30"}},{"candidate_rank":1,"candidate_role":"leading","category":"storage","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-stor-01","in_situation":true,"kind":"component","layer":7,"mapped":true,"monitored":true,"name":"Storage array 01","observed_names":[],"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-001"],"text":"Problem open since 09:00:00"}},{"candidate_rank":5,"candidate_role":"probable_symptom","category":"application","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-svc-accounts","in_situation":true,"kind":"component","layer":4,"mapped":true,"monitored":true,"name":"Accounts microservice","observed_names":[],"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-008"],"text":"Problem open since 09:04:00"}},{"candidate_rank":null,"candidate_role":null,"category":"application","context":"neighbour","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":false,"id":"mb-svc-auth","in_situation":false,"kind":"component","layer":4,"mapped":true,"monitored":false,"name":"Auth microservice","observed_names":[],"status":"NO_ALERT","status_reason":{"code":"GSTATUS","label":"UNKNOWN","refs":[],"text":"not monitored"}},{"candidate_rank":6,"candidate_role":"probable_symptom","category":"application","context":"in_situation","country":"XA","criticality":"TIER1","effective_criticality":"TIER1","heard":true,"id":"mb-svc-payments","in_situation":true,"kind":"component","layer":4,"mapped":true,"monitored":true,"name":"Payments microservice","observed_names":[],"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-010"],"text":"Problem open since 09:04:30"}},{"candidate_rank":null,"candidate_role":null,"category":"server","context":"concurrent_unmapped","country":"XA","criticality":"UNKNOWN","effective_criticality":"UNKNOWN","heard":true,"id":"xa-lab-srv99","in_situation":false,"kind":"component","layer":null,"mapped":false,"monitored":null,"name":"xa-lab-srv99","observed_names":[],"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-018"],"text":"Problem open since 09:05:10"}},{"country":"XA","criticality":"TIER1","customer_facing":true,"id":"APP-XA-MB","kind":"application","layer":1,"name":"Mobile Banking (synthetic)","relation":"direct"},{"country":"XA","customer_facing":true,"id":"BS-XA-MOBILE","kind":"service","layer":0,"name":"Mobile banking for customers (synthetic)"}],"omitted":{"nodes":[],"reason":null}};
+const GRAPH_T2_NODES = {"mb-app-mobile":{"status":"RECOVERY_VALIDATED","status_reason":{"code":"GSTATUS","label":"DERIVED","refs":["POL-XA-MB v1","POL-GLOBAL v1"],"text":"Recovery confirmed by evidence"},"heard":true},"mb-db-01":{"status":"RECOVERY_DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-023"],"text":"Recovery reported, not yet confirmed: Confirmation required by policy: no recovery or healthy check from a source other than db-mon since 09:22:30 UTC"},"heard":true},"mb-dbhost-01":{"status":"RECOVERY_VALIDATED","status_reason":{"code":"GSTATUS","label":"DERIVED","refs":["POL-XA-MB v1","POL-GLOBAL v1"],"text":"Recovery confirmed by evidence"},"heard":true},"mb-gw-01":{"status":"RECOVERY_VALIDATED","status_reason":{"code":"GSTATUS","label":"DERIVED","refs":["POL-XA-MB-5XX v1","POL-GLOBAL v1"],"text":"Recovery confirmed by evidence"},"heard":true},"mb-net-sw01":{"status":"ONGOING","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-012"],"text":"Problem open since 09:05:30"},"heard":true},"mb-stor-01":{"status":"RECOVERY_VALIDATED","status_reason":{"code":"GSTATUS","label":"DERIVED","refs":["POL-XA-MB v1","POL-GLOBAL v1"],"text":"Recovery confirmed by evidence"},"heard":true},"mb-svc-accounts":{"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-008"],"text":"Problem open since 09:04:00"},"heard":true},"mb-svc-auth":{"status":"NO_ALERT","status_reason":{"code":"GSTATUS","label":"UNKNOWN","refs":[],"text":"not monitored"},"heard":false},"mb-svc-payments":{"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-010"],"text":"Problem open since 09:04:30"},"heard":true},"xa-lab-srv99":{"status":"DETECTED","status_reason":{"code":"GSTATUS","label":"OBSERVED","refs":["MB-018"],"text":"Problem open since 09:05:10"},"heard":true}};
+const graph = () => S.snap === 'T2' ? {...GRAPH_T1, nodes: GRAPH_T1.nodes.map(n => GRAPH_T2_NODES[n.id] ? {...n, ...GRAPH_T2_NODES[n.id]} : n)} : GRAPH_T1;
+// M3 comes from the "Missing information" lines, not from `heard` (heard stays true for both services at T2).
+const M3_SILENT = {T1: [], T2: ['mb-svc-accounts','mb-svc-payments']};
+const STATUS_KEY = {DETECTED:'active', ONGOING:'active', RECOVERY_DETECTED:'reported', RECOVERY_VALIDATED:'recovered', RECOVERY_ONLY:'reported', NO_ALERT:'none'};
+const NODE_STATE = {T1:{}, T2:{}};
+['T1','T2'].forEach(sn => {
+  const nodes = sn === 'T2' ? GRAPH_T1.nodes.map(n => GRAPH_T2_NODES[n.id] ? {...n, ...GRAPH_T2_NODES[n.id]} : n) : GRAPH_T1.nodes;
+  nodes.filter(n => n.kind === 'component').forEach(n => { const k = STATUS_KEY[n.status]; NODE_STATE[sn][n.id] = (k === 'active' && M3_SILENT[sn].includes(n.id)) ? 'silent' : k; });
+});
 const STATE_TXT = {active:'Problem open', reported:'Recovery reported, not yet confirmed', recovered:'Recovery confirmed by evidence', silent:'Problem open; source silent (M3)', none:'No alerts'};
 const REC_EVID = {'mb-stor-01':['MB-020'], 'mb-dbhost-01':['MB-021'], 'mb-gw-01':['MB-024'], 'mb-app-mobile':['MB-025'], 'mb-db-01':['MB-022 (slow query)']};
 // candidates[].explained (engine output, same at T1 and T2)
@@ -577,6 +601,8 @@ const EXPLAINED = {
   'mb-net-sw01':['mb-app-mobile','mb-db-01','mb-dbhost-01','mb-gw-01','mb-svc-accounts','mb-svc-payments'],
   'mb-dbhost-01':['mb-app-mobile','mb-db-01','mb-gw-01','mb-svc-accounts','mb-svc-payments'],
 };
+// candidates[].why_not (W5g, code RCWHY), verbatim from the engine; empty for the leader. Same at T1 and T2.
+const WHY_NOT = {"mb-stor-01":[],"mb-db-01":[["DERIVED","Not leading: 2 point(s) below mb-stor-01"],["DERIVED","F1 +0 vs +3: mb-db-01 depends on affected component(s) mb-dbhost-01, mb-net-sw01, mb-stor-01"],["DERIVED","F3 +0 vs +2: First problem 09:02:00, 2 min after the earliest (09:00:00)"],["DERIVED","F4 +1 vs -1: Database connection pool exhausted is usually a cause-type signal; Slow database queries is usually a symptom-type signal"],["DERIVED","F6 +1 vs +0: CRITICAL, the highest in the situation"]],"mb-net-sw01":[["DERIVED","Not leading: 3 point(s) below mb-stor-01"],["DERIVED","F3 +0 vs +2: First problem 09:05:30, 5 min 30 s after the earliest (09:00:00)"],["DERIVED","F4 +0 vs -1: Network interface errors is usually a neutral-type signal"],["DERIVED","F7 -2 vs +0: mb-dbhost-01 alerted 4 min before mb-net-sw01; mb-db-01 alerted 3 min 30 s before mb-net-sw01; mb-svc-accounts alerted 1 min 30 s before mb-net-sw01, which depend(s) on it"]]};
 const K_CHECKS = [
   ['K0','Confirmed recovery','FAIL','mb-db-01 connection pool: confirmation required by policy; no recovery or healthy check from a source other than db-mon since 09:22:30 UTC'],
   ['K1','Application criticality','FAIL','mb-db-01 effective criticality TIER1'],
@@ -588,46 +614,104 @@ const K_CHECKS = [
 ];
 const snapSeg = () => `<div class="seg" role="group" aria-label="Snapshot"><button type="button" data-snap="T1" aria-pressed="${S.snap === 'T1'}">T1 · 09:08:30</button><button type="button" data-snap="T2" aria-pressed="${S.snap === 'T2'}">T2 · 09:45:00</button></div>`;
 
+// Graph view: reads only `dependency_graph` (Adam, answer 1). The browser computes no topology:
+// x comes from the engine's `layer`; within a layer, nodes keep the payload order (Adam, answer 3).
+const EDGE_WORDS = {routes_via:'routes via', calls:'calls', stores_in:'stores in', runs_on:'runs on', hosted_on:'hosted on', uses_storage:'uses storage', publishes_to:'publishes to', consumes_from:'consumes from', load_balanced_by:'load balanced by', authenticates_via:'authenticates via', serves:'serves', part_of:'part of'};
+const ROLE_WORDS = {leading:'leading', alternative:'alternative', probable_symptom:'symptom', unexplained:'unexplained'};
+const ROLE_LONG = {leading:'leading candidate', alternative:'alternative candidate', probable_symptom:'probable symptom', unexplained:'unexplained'};
+function graphLayout(g) {
+  const X0 = 50, DX = 112, TOP = 50, H = 400, pos = {}, byLayer = {};
+  g.nodes.forEach(n => { const k = n.layer === null || n.layer === undefined ? 'u' : n.layer; (byLayer[k] = byLayer[k] || []).push(n); });
+  Object.entries(byLayer).forEach(([k, list]) => list.forEach((n, i) => {
+    pos[n.id] = {x: k === 'u' ? 945 : X0 + Number(k) * DX, y: TOP + H / (list.length + 1) * (i + 1), w: n.kind === 'component' ? 22 : 50};
+  }));
+  return pos;
+}
+const isAlertRef = r => /^MB-\d+/.test(r);
+const refList = rs => [refs(rs.filter(isAlertRef)), rs.filter(r => !isAlertRef(r)).map(r => `<span class="mono">${esc(r)}</span>`).join(', ')].filter(Boolean).join(' ');
 function topoSVG() {
-  const sel = S.sel, st = NODE_STATE[S.snap], ex = EXPLAINED[sel];
-  const live = id => ['active','reported','silent'].includes(st[id]);
-  const edges = EDGES.map(([a,b,t]) => { const A1 = NODES[a], B1 = NODES[b]; const hot = live(a) && live(b); const mx = (A1.x+B1.x)/2;
-    const dim = ex && !(ex.includes(a) || a === sel) ? ' style="opacity:.3"' : '';
-    return `<path class="edge${hot ? ' hot' : ''}"${dim} d="M${A1.x+22},${A1.y} C${mx},${A1.y} ${mx},${B1.y} ${B1.x-22},${B1.y}" marker-end="url(#arr)"><title>${a} ${t} ${b} (XA-CAT-1)</title></path>
-      <text x="${mx}" y="${(A1.y+B1.y)/2 - 5}" text-anchor="middle" class="etxt"${dim}>${t}</text>`; }).join('');
-  const nodes = Object.entries(NODES).map(([id,n]) => {
-    const s = st[id], col = s === 'recovered' ? 'var(--ok)' : sevColor(n.sev);
-    const dash = (n.role === 'unmonitored' || s === 'reported') ? ' stroke-dasharray="5 3"' : '';
-    const roleTxt = {leading:'leading candidate', alternative:'alternative', symptom:'probable symptom', unmonitored:'not monitored (M2)'}[n.role];
-    const inEx = ex && ex.includes(id), dim = ex && !inEx && id !== sel;
-    const badge = s === 'recovered' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--ok)"/><path d="M${n.x+12},${n.y-16} l3,3 l5,-6" stroke="var(--surface)" stroke-width="2" fill="none"/>`
-      : s === 'reported' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--ev-unknown)"/><text x="${n.x+16}" y="${n.y-12}" text-anchor="middle" style="font-size:11px;font-weight:800;fill:var(--surface)">?</text>`
-      : s === 'silent' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--surface-3)" stroke="var(--ev-unknown)"/><text x="${n.x+16}" y="${n.y-12.5}" text-anchor="middle" style="font-size:9px;font-weight:800;fill:var(--ev-unknown)">M3</text>` : '';
-    return `<g class="node${sel === id ? ' sel' : ''}" tabindex="0" role="button" data-node="${id}" aria-label="${id}, ${roleTxt}, ${STATE_TXT[s]}${n.sev ? ', max ' + n.sev : ''}"${dim ? ' style="opacity:.35"' : ''}><title>${id}: ${STATE_TXT[s]}</title>
-      ${n.role === 'leading' ? `<circle class="lead-halo" cx="${n.x}" cy="${n.y}" r="29"/>` : ''}
-      ${inEx ? `<circle cx="${n.x}" cy="${n.y}" r="27" fill="none" stroke="var(--accent)" stroke-width="2"/>` : ''}
-      <circle class="ring" cx="${n.x}" cy="${n.y}" r="21" stroke="${col}"${dash} style="fill:${s === 'active' || s === 'silent' ? `color-mix(in srgb, ${col} 18%, var(--surface))` : 'var(--surface)'}"/>
-      <text x="${n.x}" y="${n.y+4}" text-anchor="middle" style="font-size:10px;fill:var(--text-muted)">${n.cat.slice(0,3).toUpperCase()}</text>${badge}
-      <text x="${n.x}" y="${n.y+(n.role==='leading'?47:40)}" text-anchor="middle">${id}</text>
-      <text class="sub" x="${n.x}" y="${n.y+(n.role==='leading'?61:54)}" text-anchor="middle">${roleTxt}${n.score !== null ? ' · ' + n.score : ''}</text></g>`; }).join('');
-  return `<svg class="topo" viewBox="0 0 800 420" role="group" aria-label="Application dependency graph for Mobile Banking (synthetic), XA, snapshot ${S.snap}">
+  const g = graph(), pos = graphLayout(g), sel = S.sel, ex = EXPLAINED[sel];
+  const byId = Object.fromEntries(g.nodes.map(n => [n.id, n]));
+  const comps = g.nodes.filter(n => n.kind === 'component' && n.layer !== null);
+  const minLayer = Math.min(...comps.map(n => n.layer));
+  const members = g.edges.filter(e => e.kind === 'membership');
+  // Membership edges: draw only from the nearest layer; the application node states the full count.
+  const drawn = g.edges.filter(e => e.kind !== 'membership' || byId[e.from].layer === minLayer);
+  const edges = drawn.map(e => {
+    const A1 = pos[e.from], B1 = pos[e.to], dir = B1.x >= A1.x ? 1 : -1;
+    const x1 = A1.x + dir * A1.w, x2 = B1.x - dir * B1.w, mx = (x1 + x2) / 2;
+    const dim = ex && !(ex.includes(e.from) || e.from === sel) ? ' style="opacity:.3"' : '';
+    const cls = e.kind === 'dependency' ? (e.on_leading_path ? 'edge lead' : 'edge') : 'edge member';
+    const word = EDGE_WORDS[e.type] || e.type;
+    return `<path class="${cls}"${dim} d="M${x1},${A1.y} C${mx},${A1.y} ${mx},${B1.y} ${x2},${B1.y}" marker-end="url(#arr)"><title>${e.from} ${word} ${e.to}${e.edge_class ? ' · ' + e.edge_class + ' edge' : ''}${e.on_leading_path ? ' · on the leading candidate\u2019s path' : ''} (${g.catalogue_ref})</title></path>
+      <text x="${x2 - dir * 8}" y="${B1.y - 9}" text-anchor="${dir > 0 ? 'end' : 'start'}" class="etxt"${dim}>${word}</text>`; }).join('');
+  const nodes = g.nodes.map(n => {
+    const p = pos[n.id], dim = ex && n.kind === 'component' && !ex.includes(n.id) && n.id !== sel;
+    if (n.kind !== 'component') {
+      const sub = n.kind === 'service' ? ['service', n.customer_facing ? 'customer-facing' : ''] : ['application', `${n.criticality} · ${members.filter(e => e.to === n.id).length} components`];
+      return `<g class="node app${sel === n.id ? ' sel' : ''}" tabindex="0" role="button" data-node="${n.id}" aria-label="${n.id}, ${n.kind}, ${esc(n.name)}"${dim ? ' style="opacity:.35"' : ''}><title>${n.id}: ${esc(n.name)}</title>
+        <rect x="${p.x - 50}" y="${p.y - 20}" width="100" height="40" rx="10" class="ring"/>
+        <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" class="mono-t">${n.id}</text>
+        <text class="sub" x="${p.x}" y="${p.y + 38}" text-anchor="middle">${sub[0]}</text>
+        <text class="sub" x="${p.x}" y="${p.y + 53}" text-anchor="middle">${sub[1]}</text></g>`;
+    }
+    const s = NODE_STATE[S.snap][n.id], info = NODES[n.id] || {}, col = s === 'recovered' ? 'var(--ok)' : sevColor(info.sev);
+    const dash = (n.monitored === false || n.status === 'RECOVERY_DETECTED' || !n.mapped) ? ' stroke-dasharray="5 3"' : '';
+    const lead = n.candidate_role === 'leading', inEx = ex && ex.includes(n.id);
+    const roleTxt = n.candidate_role ? `${ROLE_WORDS[n.candidate_role]} · ${info.score}` : (n.context === 'neighbour' ? (n.monitored === false ? 'not monitored (M2)' : 'neighbour') : n.context === 'concurrent_unmapped' ? 'not in catalogue (M1)' : '');
+    const badge = s === 'recovered' ? `<circle cx="${p.x+16}" cy="${p.y-16}" r="8" fill="var(--ok)"/><path d="M${p.x+12},${p.y-16} l3,3 l5,-6" stroke="var(--surface)" stroke-width="2" fill="none"/>`
+      : s === 'reported' ? `<circle cx="${p.x+16}" cy="${p.y-16}" r="8" fill="var(--ev-unknown)"/><text x="${p.x+16}" y="${p.y-12}" text-anchor="middle" style="font-size:11px;font-weight:800;fill:var(--surface)">?</text>`
+      : s === 'silent' ? `<circle cx="${p.x+16}" cy="${p.y-16}" r="8" fill="var(--surface-3)" stroke="var(--ev-unknown)"/><text x="${p.x+16}" y="${p.y-12.5}" text-anchor="middle" style="font-size:9px;font-weight:800;fill:var(--ev-unknown)">M3</text>` : '';
+    return `<g class="node${sel === n.id ? ' sel' : ''}" tabindex="0" role="button" data-node="${n.id}" aria-label="${n.id}, ${n.candidate_role ? ROLE_LONG[n.candidate_role] : n.context.replace('_', ' ')}, ${esc(n.status_reason.text)}${info.sev && s !== 'none' ? ', max ' + info.sev : ''}"${dim ? ' style="opacity:.35"' : ''}><title>${n.id}: ${esc(n.status_reason.text)}</title>
+      ${lead ? `<circle class="lead-halo" cx="${p.x}" cy="${p.y}" r="29"/>` : ''}
+      ${inEx ? `<circle cx="${p.x}" cy="${p.y}" r="27" fill="none" stroke="var(--accent)" stroke-width="2"/>` : ''}
+      <circle class="ring" cx="${p.x}" cy="${p.y}" r="21" stroke="${s === 'none' ? 'var(--border-strong)' : col}"${dash} style="fill:${s === 'active' || s === 'silent' ? `color-mix(in srgb, ${col} 18%, var(--surface))` : 'var(--surface)'}"/>
+      <text x="${p.x}" y="${p.y+4}" text-anchor="middle" style="font-size:10px;fill:var(--text-muted)">${n.category.slice(0,3).toUpperCase()}</text>${badge}
+      <text x="${p.x}" y="${p.y+(lead?47:40)}" text-anchor="middle">${n.id}</text>
+      <text class="sub" x="${p.x}" y="${p.y+(lead?61:54)}" text-anchor="middle">${roleTxt}</text></g>`; }).join('');
+  const layers = [...new Set(g.nodes.map(n => n.layer).filter(l => l !== null))].sort((a, b) => a - b);
+  return `<svg class="topo" viewBox="0 0 1000 480" role="group" aria-label="Application dependency graph for Mobile Banking (synthetic), XA, snapshot ${S.snap}, graph version ${g.graph_version}, ${g.catalogue_ref}">
     <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--border-strong)"/></marker></defs>
-    <text x="10" y="18" style="fill:var(--text-muted);font-size:11px">users</text><text x="790" y="18" text-anchor="end" style="fill:var(--text-muted);font-size:11px">infrastructure</text>
+    ${layers.map(l => `<text x="${50 + l * 112}" y="22" text-anchor="middle" class="ltxt">${l === 0 ? 'service' : l === 1 ? 'application' : 'layer ' + l}</text>`).join('')}
+    <rect x="898" y="34" width="96" height="436" rx="12" class="unlinked"/><text x="946" y="22" text-anchor="middle" class="ltxt">not linked (M1)</text>
     ${edges}${nodes}</svg>`;
 }
+function impactPaths() {
+  const g = graph();
+  const paths = g.impact_paths.map(p => `<div class="stmt">${ev('inferred')}<div class="t">${esc(p.statement.text)} ${refList(p.statement.refs)}</div></div>`).join('');
+  const om = g.omitted && g.omitted.nodes.length ? `<p class="small muted">${g.omitted.nodes.length} more components not shown: ${esc(g.omitted.reason)}</p>` : '';
+  return paths + om;
+}
 function nodeDetail() {
-  const id = S.sel, n = NODES[id], s = NODE_STATE[S.snap][id], ex = EXPLAINED[id];
-  const own = n.team ? `${ev('derived')} Owner team <b>${esc(n.team)}</b> (XA-CAT-1). Ownership <b>NOT VERIFIED</b>: no verification record.` : `${ev('unknown')} Contact UNKNOWN: no owner_team or oncall_ref in XA-CAT-1 (M9).`;
-  const ids = n.ids.concat(S.snap === 'T2' ? T2_ALERTS.filter(a => a.res === id).map(a => a.id) : []);
-  return `<div class="card-h"><h3 class="mono">${id}</h3>${cc('XA')}${n.sev ? sev(n.sev) : ''}<span class="spacer"></span><span class="small muted">${S.snap}</span></div>
+  const g = graph(), id = S.sel, n = g.nodes.find(x => x.id === id);
+  if (!n) return '<p class="small muted">Select a node.</p>';
+  const out = g.edges.filter(e => e.from === id && e.kind === 'dependency'), inn = g.edges.filter(e => e.to === id && e.kind === 'dependency');
+  const edgeLine = (list, word, end) => list.length ? `<div>${ev('derived')} ${word}: ${list.map(e => `<span class="mono">${e[end]}</span> (${EDGE_WORDS[e.type]} · ${e.edge_class})`).join(', ')}</div>` : '';
+  if (n.kind !== 'component') {
+    const mem = g.edges.filter(e => e.kind === 'membership' && e.to === id).map(e => e.from);
+    const path = g.impact_paths.filter(p => p.nodes.includes(id));
+    return `<div class="card-h"><h3 class="mono">${id}</h3>${cc(n.country)}<span class="spacer"></span><span class="small muted">${n.kind}</span></div>
+     <div class="small" style="display:grid;gap:6px">
+      <div>${ev('derived')} <b>${esc(n.name)}</b>${n.criticality ? ' · ' + n.criticality : ''}${n.customer_facing ? ' · customer-facing' : ''} (${g.catalogue_ref})</div>
+      ${n.kind === 'application' ? `<div>${ev(n.relation === 'direct' ? 'derived' : 'inferred')} Relation to this situation: <b>${n.relation}</b>. Components (${mem.length}): ${mem.map(x => `<span class="mono">${x}</span>`).join(', ')}</div>` : ''}
+      ${path.map(p => `<div>${ev('inferred')} ${esc(p.statement.text)}</div>`).join('')}
+      <div>${ev('unknown')} Customer impact: UNKNOWN. Nothing in the graph changes customer impact (R9.9).</div>
+     </div>`;
+  }
+  const s = NODE_STATE[S.snap][id], info = NODES[id] || {}, ex = EXPLAINED[id], sr = n.status_reason;
+  const own = info.team ? `${ev('derived')} Owner team <b>${esc(info.team)}</b> (${g.catalogue_ref}). Ownership <b>NOT VERIFIED</b>: no verification record.` : (n.mapped ? `${ev('unknown')} Contact UNKNOWN: no owner_team or oncall_ref in ${g.catalogue_ref} (M9).` : '');
+  const ids = (info.ids || []).concat(S.snap === 'T2' ? T2_ALERTS.filter(a => a.res === id).map(a => a.id) : []);
+  const ctx = {in_situation:'', neighbour:`${ev('derived')} Neighbour: one hop from the situation, not part of it.`, impact_path:`${ev('inferred')} On a possible impact path only.`, concurrent_unmapped:`${ev('unknown')} Not in ${g.catalogue_ref}, so it is not correlated. A catalogue entry would resolve this (M1).`}[n.context];
+  return `<div class="card-h"><h3 class="mono">${id}</h3>${cc('XA')}${info.sev && s !== 'none' ? sev(info.sev) : ''}<span class="spacer"></span><span class="small muted">${S.snap} · layer ${n.layer ?? '–'}</span></div>
    <div class="small" style="display:grid;gap:6px">
-    <div>${ev('inferred')} Role: <b>${{leading:'leading candidate',alternative:'alternative candidate',symptom:'probable symptom',unmonitored:'not monitored'}[n.role]}</b>${n.score !== null ? `, probable-cause score ${n.score}` : ''}</div>
-    <div>${ev(s === 'none' ? 'unknown' : 'derived')} Episode state: <b>${STATE_TXT[s]}</b>${s === 'recovered' && REC_EVID[id] ? ': ' + REC_EVID[id].join(', ') + ' and heartbeat references (R1.21)' : ''}${s === 'reported' ? ' (connection pool, MB-023). Slow query: Recovery confirmed by evidence: MB-022' : ''}</div>
+    ${n.candidate_role ? `<div>${ev('inferred')} Role: <b>${ROLE_LONG[n.candidate_role]}</b>, rank ${n.candidate_rank}, probable-cause score ${info.score}</div>` : ''}
+    <div>${ev(sr.label.toLowerCase())} <b>${esc(sr.text)}</b> ${refList(sr.refs || [])}</div>
+    ${ctx ? `<div>${ctx}</div>` : ''}
+    ${s === 'silent' ? `<div>${ev('unknown')} svc-mon has not reported on ${id} since 09:05:00 (expected every 10 min). Silence is never treated as recovery (M3).</div>` : ''}
     ${ex ? `<div>${ev('derived')} Explains <b>${ex.length}</b> affected component${ex.length === 1 ? '' : 's'} (highlighted on the graph): ${ex.map(x => `<span class="mono">${x}</span>`).join(', ')}</div>` : ''}
-    <div>${own}</div>
-    ${n.role === 'unmonitored' ? `<div>${ev('unknown')} No source monitors mb-svc-auth, so its state is UNKNOWN (M2).</div>` : ''}
-    ${s === 'silent' ? `<div>${ev('unknown')} svc-mon has not reported on ${id} since 09:05:00 (expected every 10 min). Silence is never treated as recovery.</div>` : ''}
-    <div>${ids.length ? 'Alerts: ' + refs(ids) : ''}</div>
+    ${edgeLine(out, 'Depends on', 'to')}${edgeLine(inn, 'Depended on by', 'from')}
+    ${own ? `<div>${own}</div>` : ''}
+    ${ids.length ? `<div>Alerts: ${refs(ids)}</div>` : ''}
     ${FEATURES[id] ? `<button type="button" class="btn" data-go="route:recommend" style="justify-self:start">See score breakdown</button>` : ''}
    </div>`;
 }
@@ -675,11 +759,11 @@ function vInvestigate() {
     <div class="kpi"><span class="cc">XA</span><div class="v">TIER1</div><div class="l">Mobile Banking (synthetic), customer-facing</div></div>
     <div class="kpi"><span class="cc">XA</span><div class="v" style="color:var(--ev-unknown)">UNKNOWN</div><div class="l">customer impact: no business_txn_failure_rate field</div></div>
   </div>
-  <div class="grid g-main">
-   <section class="card" aria-labelledby="topo-h"><div class="card-h"><h2 id="topo-h">Application dependencies</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">XA-CAT-1 · arrow = depends on · select a candidate to see what it explains</span></div>
+  <div class="grid g-graph">
+   <section class="card" aria-labelledby="topo-h"><div class="card-h"><h2 id="topo-h">Application dependencies</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">${graph().catalogue_ref} · graph v${graph().graph_version} · ${graph().edge_classes} · arrow = depends on · layers from the engine</span></div>
     <div class="scroll-x topo-wrap">${topoSVG()}</div><p class="small muted m-only">Swipe sideways to pan the graph.</p>
-    <div class="legend" style="margin-top:8px"><span><i style="background:var(--sev-critical)"></i>CRITICAL</span><span><i style="background:var(--sev-major)"></i>MAJOR</span><span><i style="background:var(--sev-warning)"></i>WARNING</span><span><i style="background:var(--ok)"></i>Recovery confirmed by evidence</span><span><i style="background:var(--ev-unknown)"></i>Recovery reported, not yet confirmed</span><span><i style="border:2px dashed var(--accent);background:none"></i>leading candidate (INFERRED, not a verified cause)</span><span><i style="border:2px solid var(--accent);background:none"></i>explained by the selected candidate</span><span><i style="border:2px dashed var(--border-strong);background:none"></i>not monitored</span><span><i style="width:16px;height:0;border-top:2px dashed var(--sev-critical);border-radius:0"></i>open problems on both ends</span></div>
-    <p class="small muted" style="margin-top:6px">Not linked: <span class="mono">xa-lab-srv99</span> (MB-018) is not in the catalogue, so it is not correlated (M1).</p>
+    <div class="legend" style="margin-top:8px"><span><i style="background:var(--sev-critical)"></i>CRITICAL</span><span><i style="background:var(--sev-major)"></i>MAJOR</span><span><i style="background:var(--sev-warning)"></i>WARNING</span><span><i style="background:var(--ok)"></i>Recovery confirmed by evidence</span><span><i style="background:var(--ev-unknown)"></i>Recovery reported, not yet confirmed</span><span><i style="border:2px dashed var(--accent);background:none"></i>leading candidate (INFERRED, not a verified cause)</span><span><i style="border:2px solid var(--accent);background:none"></i>explained by the selected candidate</span><span><i style="border:2px dashed var(--border-strong);background:none"></i>not monitored</span><span><i style="width:16px;height:0;border-top:2px dashed var(--accent);border-radius:0"></i>on the leading candidate's path</span><span><i style="width:16px;height:0;border-top:2px dotted var(--border-strong);border-radius:0"></i>part of the application</span><span><i style="border:2px solid var(--border-strong);border-radius:4px;background:var(--surface-2)"></i>application or business service</span></div>
+    <div style="margin-top:8px">${impactPaths()}${stmt('unknown','Not linked: xa-lab-srv99 is not in the catalogue, so it is not correlated (M1). It is drawn apart, with no edges.',['MB-018'])}</div>
    </section>
    <section class="card" id="node-detail" aria-live="polite">${nodeDetail()}</section>
   </div>
@@ -766,6 +850,7 @@ function vRecommend() {
     ${cand.map((id,i) => `<div class="card flat" style="${i === 0 ? 'border-color:var(--accent)' : ''}"><div class="card-h"><span class="tag ${i === 0 ? 'tag-ok' : 'tag-later'}">${i === 0 ? 'Leading' : 'Alternative ' + i}</span><h3 class="mono">${id}</h3><span class="spacer"></span><b style="font-size:20px">${NODES[id].score}</b></div>
       <div class="bar" style="margin-bottom:6px"><span style="width:${NODES[id].score/7*100}%;background:${i === 0 ? 'var(--accent)' : 'var(--text-muted)'}"></span></div>
       <div class="small" style="margin-bottom:6px">${ev('derived')} Explains ${EXPLAINED[id].length} affected components · ${NODE_STATE[S.snap][id] === 'recovered' ? '<span style="color:var(--ok);font-weight:700">Recovery confirmed by evidence</span>' : STATE_TXT[NODE_STATE[S.snap][id]]}</div>${bars(id)}
+      ${WHY_NOT[id] && WHY_NOT[id].length ? `<details class="whynot" style="margin-top:8px"><summary class="small"><b>Why not leading</b> · ${esc(WHY_NOT[id][0][1])}</summary><div class="small">${WHY_NOT[id].slice(1).map(([l,t]) => stmt(l.toLowerCase(), esc(t), [])).join('')}</div></details>` : ''}
       <button type="button" class="btn" style="margin-top:8px" data-go="node:${id}">Show what it explains</button></div>`).join('')}
    </div>
    <p class="small muted" style="margin-top:8px">Probable symptoms: mb-dbhost-01 (4), mb-svc-accounts (1), mb-svc-payments (1), mb-gw-01 (0), mb-app-mobile (−1). The points equal the engine's output for this scenario.</p>
@@ -855,7 +940,8 @@ function approvalView() {
    </div></section>`;
 }
 function followUpCard(f) {
-  const lower = f.dir === 'lower';
+  // keyed on follow_up_review.triggers[].direction (Adam answer 6); decrease = "Lower than at approval", otherwise "Changed since approval" (Abd answer 2)
+  const lower = f.dir === 'decrease';
   return `<section class="card" style="border-color:${lower ? 'var(--ev-derived)' : 'var(--rec-call)'}" aria-labelledby="fu-${f.id}">
    <div class="card-h"><h2 id="fu-${f.id}">Follow-up review <span class="mono">${f.id}</span></h2>${cc('XA')}<span class="tag tag-later">${f.status}</span><span class="spacer"></span><span class="small muted">opened by cmon-system · linked to ${S.rec.id}</span></div>
    <div class="banner ${lower ? 'lower' : 'call'}"><div class="grow"><b>${lower ? 'Lower than at approval' : 'Changed since approval'}</b><span class="small" style="display:block;font-weight:700;margin:2px 0">Follow-up review required: ${f.triggers.map(t => t[0]).join(', ')}</span><span class="small">${f.triggers.map(t => `<span class="tag ${lower ? 'tag-ok' : 'tag-later'}" style="margin-right:4px">${t[0]}</span>${esc(t[1])}`).join('<br>')}</span></div></div>
@@ -905,7 +991,7 @@ const INTENTS = [
     ['inferred','Suggested first contact: XA Storage Team (oncall-xa-storage), from the ranking',[]],
     ['derived','Ownership NOT VERIFIED: no verification record in XA-CAT-1',[]],
     ['derived','CMON sends nothing. You place the call and record it',[['Record call','route:decisions']]]]},
-  {k:'changed', q:'What changed since approval?', m:/chang|since|follow|approv/i, a:() => S.rec.followUps.length ? S.rec.followUps.map(f => ['derived', `${f.id}: ${f.dir === 'lower' ? 'Lower than at approval' : 'Changed since approval'}. Follow-up review required: ${f.triggers.map(t => t[0]).join(', ')}`, [[f.id,'route:decisions']]])
+  {k:'changed', q:'What changed since approval?', m:/chang|since|follow|approv/i, a:() => S.rec.followUps.length ? S.rec.followUps.map(f => ['derived', `${f.id}: ${f.dir === 'decrease' ? 'Lower than at approval' : 'Changed since approval'}. Follow-up review required: ${f.triggers.map(t => t[0]).join(', ')}`, [[f.id,'route:decisions']]])
      : [['derived', S.rec.status === 'APPROVED' ? 'No material new evidence since approval' : `${S.rec.id} is not approved yet (status ${S.rec.status.replace('_',' ')})`, [[S.rec.id,'route:decisions']]]]},
   {k:'handover', q:'Shift handover', m:/hand|summar|brief/i, a:() => [
     ['derived','XA: 1 situation with CALL (XA:MB-001, Mobile Banking, TIER1), 2 MONITOR, 1 no action',[]],
@@ -946,7 +1032,7 @@ function act(a) {
   if (a === 'fu-lower' || a === 'fu-higher') {
     if (r.followUps.some(f => f.status !== 'APPROVED')) { const f = r.followUps[r.followUps.length-1]; f.triggers.push(a === 'fu-lower' ? ['D7','Maximum severity lower than at approval'] : ['T8','Repeats more than the profile recurrence threshold (illustrative)']); r.log.push({t:now(), who:'cmon-system', a:'follow_up_updated', d:`Added trigger to ${f.id}`, sys:true}); }
     else { const n = r.followUps.length + 1, lower = a === 'fu-lower';
-      const f = {id:`${r.id}-F${n}`, status:'DRAFT', dir: lower ? 'lower' : 'higher', triggers: lower ? [['D5','Every problem episode now shows Recovery confirmed by evidence (illustrative)'],['D1','Recommendation CALL → MONITOR under Rule 1R, all K0–K6 PASS (illustrative)']] : [['T8','mb-stor-01 read latency: 4 problem alerts in 30 min, more than the RP-XA-MB threshold of 3 (illustrative)']]};
+      const f = {id:`${r.id}-F${n}`, status:'DRAFT', dir: lower ? 'decrease' : 'increase', triggers: lower ? [['D5','Every problem episode now shows Recovery confirmed by evidence (illustrative)'],['D1','Recommendation CALL → MONITOR under Rule 1R, all K0–K6 PASS (illustrative)']] : [['T8','mb-stor-01 read latency: 4 problem alerts in 30 min, more than the RP-XA-MB threshold of 3 (illustrative)']]};
       r.followUps.push(f); r.log.push({t:now(), who:'cmon-system', a:'follow_up_opened', d:`${f.id} DRAFT: ${f.triggers.map(t => t[0]).join(', ')}. ${r.id} unchanged`, sys:true}); }
   }
   render();

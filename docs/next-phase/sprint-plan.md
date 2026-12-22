@@ -1912,10 +1912,12 @@ Omar's part is one route and one key (9.10.6).
   - synthetic data only, with no model and no network;
   - one label on every new statement;
   - every new key added to the key-set tests in the same PR.
-- **Scope.** I read Owner's direction as covering a synthetic-only build of
-  these items. Two of them, C2 and the recurrence outlook, are outside the
-  roadmap's proposed Phase A list (SDN-2, still open). If Zain reads the
-  direction differently, he asks Owner before step 3 in 9.10.6.
+- **Scope.** I read the Owner's direction as covering a synthetic-only build
+  of these items. The recurrence outlook is now explicitly approved (SDN-11,
+  9.10.8). C2 is outside the roadmap's proposed Phase A list (SDN-2 is still
+  open). Zain reads the Owner's priority on cross-source correlation as
+  covering a synthetic-only C2 build, so no further question is needed
+  (recorded in the ADR-010 amendment v3).
 
 #### 9.10.1 Cross-source correlation: build C2 and the C1 label now; defer C3
 
@@ -2042,7 +2044,7 @@ meanings.
 | G7 | Component `layer` (int, or null when unmapped), and application `layer: 1` | Services are 0 and applications 1. A component is 2 plus the longest chain of included dependency edges from any included component with no included dependant, computed on the graph with cycles (SCCs) condensed, so members of a cycle share a layer. Nour's Q3: the browser only places nodes within a layer, in node order. |
 | G8 | Service nodes `{id, kind:"service", name, country, customer_facing, layer: 0}` and edges `{kind:"serves", from: application, to: service, type:"serves", on_leading_path:false, edge_class:null}` | Business services of the applications in `affected_applications`. `kind` gains the value `service`, an enum addition, so announce it. |
 | G9 | `impact_paths: [{from, to, nodes:[ids], statement}]` (top level) | From `leading` (null means no paths), one path per affected service, or per affected application without a service. The chain is the shortest consumer path from the leader up to a component of the application: BFS over `dependants` with no hop limit, ties to the lexicographically smallest ID sequence as in `Catalogue.path`. It then continues to the application and service. Components on the path that are not already nodes are added with `context: "impact_path"`. The statement is INFERRED, code `GPATH`, "Possible impact path (INFERRED, not observed): a → b → … This never changes customer impact." |
-| G10 | `omitted: {nodes, reason}` (top level) | Cap `IntelligenceConfig.graph_max_nodes = 60`. Above it, drop `neighbour` components with `NO_ALERT` in descending ID order. Never drop `in_situation`, `impact_path`, application or service nodes. |
+| G10 | `omitted: {nodes, reason}` (top level). As merged, `nodes` is the **sorted list of omitted IDs**; the UI shows how many there are. | Cap `IntelligenceConfig.graph_max_nodes = 60`. Above it, drop `neighbour` components with `NO_ALERT` in descending ID order. Never drop `in_situation`, `impact_path`, application or service nodes. |
 
 **`status_reason` (G4) for each built `status`:**
 
@@ -2076,10 +2078,12 @@ The weights are unchanged (D18 pending), and there is **no F8**:
 
 1. **`candidates[].why_not`** (JSON only; empty for the leader). A list of
    DERIVED Statements, code `RCWHY`.
-   - When the scores differ: "Not leading: <n> point(s) below <leader>",
-     followed by each feature where the leader scored more, in F order, as
+   - When the scores differ: "Not leading: <n> point(s) below <leader>".
+     Then come **every** feature whose points differ from the leader's, in
+     either direction, in F order, as
      `F<k> <cand> vs <leader>: <this candidate's feature text>`. The refs are
-     the feature refs.
+     the feature refs. Because every difference is listed, the differences add
+     up to the gap (A-13). This is what was merged in W5g step 2.
    - When the scores are equal: the line names the deciding tie-break. That is
      the first of these that differs, using the same key as `order()` in
      `correlation._rank`:
@@ -2286,20 +2290,20 @@ CMON has.
   | PI-2, on planted history | Brier score no worse than the `naive_recent` baseline, and calibration within 0.10 in each of 5 bins that has at least 20 cases |
   | Ranking | precision@1, precision@3, and link precision and recall, from her own truth file |
 
-#### 9.10.8 SPONSOR DECISION NEEDED
+#### 9.10.8 Sponsor decision (SDN-11, decided)
 
-| # | Decision | Adam's recommendation | Default if undecided |
-|---|---|---|---|
-| **SDN-11** | May the recurrence outlook (PI-2, "forecast, not observed") be **shown to analysts**? PI-1 is already within T8 and N4. | Show it only after PI-2 passes Lara's synthetic accuracy gate, in its own panel with the base rate. Not on the executive view. | It is computed in JSON and the UI shows nothing. |
+| # | Decision | Outcome |
+|---|---|---|
+| **SDN-11** | May the recurrence outlook (PI-2, "forecast, not observed") be shown to analysts? | **Approved by the Owner as recommended** (sponsor-decisions.md). Tala builds PI-2 now. The UI keeps it hidden until it passes Lara's synthetic accuracy gate (9.10.7). After that it is shown in its own panel with the base rate, and **never** on the executive view. PI-1 was already within T8 and N4. |
 
-Nothing else in 9.10 needs Owner:
+Nothing else in 9.10 needs the Owner:
 - C2 aliases are reference data under ADR-006 and decision 7.
 - The graph additions, `why_not`, C13 and PI-1 are read-only views of existing
   rules.
 - N1 and N4 are already on Owner's list in the design handoff.
 
-**ADR-010 amendment (to write when Zain schedules it).** It covers two things:
-C2 alias resolution at the entry of the country analysis, and edge classes as
-labels only. Until then this section is the record.
+**ADR-010 amendment v3 (written, W5g):** C2 alias resolution at the entry of
+the country analysis, and edge classes as labels only. See
+`adr/ADR-010-topology-correlation-transparent-scoring.md`.
 
 *Adam (Lead AI Architect), W5g, 2026-12-22. If it isn't in an ADR, it wasn't decided.*

@@ -14,7 +14,7 @@ the direction. Every record is still subject to independent BA and QA review.
 | [ADR-007](ADR-007-local-only-staged-ai.md) | Local-only AI, introduced in approved stages | accepted in part (decision 6: synthetic evaluation only) |
 | [ADR-008](ADR-008-feedback-via-approved-versioned-changes.md) | Feedback takes effect only through validated, approved, versioned changes | accepted (decision 7), amended |
 | [ADR-009](ADR-009-separate-synthetic-from-operational-metrics.md) | Metrics separate synthetic, pilot and production results | accepted (sprint scope) |
-| [ADR-010](ADR-010-topology-correlation-transparent-scoring.md) | Cross-source correlation by catalogue topology and transparent scoring | proposed (v2) |
+| [ADR-010](ADR-010-topology-correlation-transparent-scoring.md) | Cross-source correlation by catalogue topology and transparent scoring | proposed (v2); *amended v3 (W5g): C2 cross-tool resource aliases as approved country reference data, resolved once at the entry of the country analysis; C1 edge classes as labels only; C3 and F8 deferred (sprint-plan §9.10.1)* |
 | [ADR-011](ADR-011-catalogue-and-dictionaries-as-reference-data.md) | Catalogue and per-application dictionaries as approved, versioned vocabularies | proposed (v2) |
 | [ADR-012](ADR-012-recovery-validation-needs-evidence.md) | Recovery validation needs evidence, not only a quiet period | proposed (v2, correction (b)) |
 | [ADR-013](ADR-013-country-segregation-at-every-layer.md) | Country segregation enforced at every layer | proposed (v2, correction (c)); *amended v3 (W5d): SD-6 conditions, TD-1 remediation, TD-2, composed read-only management view* |

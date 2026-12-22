@@ -564,3 +564,36 @@ def test_r14_16_v_sd3_gives_monitor_under_rule_1r_with_all_checks_pass():
     assert a.recommendation.value == "monitor" and a.recovery_checklist.all_pass
     assert a.recommendation_explanation[0].text.startswith("MONITOR: recovered CRITICAL, all recovery checks passed")
     assert main(rep).recommendation.value == "call_administrator"  # the main situation still fails its checks
+
+
+# --- C2 V-ALIAS (sprint-plan 9.10.1, hooks A-1, A-2, A-5) ------------------------------------------
+
+
+def test_c2_a2_v_alias_joins_the_main_situation_with_the_expected_effects():
+    without, with_ = reports("T1", "V-ALIAS-NOFILE")["XA"], reports("T1", "V-ALIAS")["XA"]
+    assert len(with_.assessments) == len(without.assessments) - 1
+    mw, m = main(without), main(with_)
+    assert leader(with_) == leader(without)
+    margin = lambda a: a.situation.candidates[0].score - a.situation.candidates[1].score  # noqa: E731
+    assert margin(m) == margin(mw) - 1
+    db = {c.resource_id: c for c in m.situation.candidates}["mb-db-01"]
+    db0 = {c.resource_id: c for c in mw.situation.candidates}["mb-db-01"]
+    f5 = lambda c: next(f for f in c.features if f.code == "F5")  # noqa: E731
+    assert (f5(db0).points, f5(db).points) == (0, 1) and f5(db).statement.text == "Reported by db-mon and db-perf"
+    assert any("; reported as MBDB01 by db-perf (alias XA-ALIAS-1)" in s.text for s in m.what_happened)
+    assert any(s.code == "M1" and "MBDB01" in s.text for s in mw.missing_information)
+    assert m.recommendation is mw.recommendation
+    sit = max(report_to_dict(with_)["situations"], key=lambda s: len(s["episode_ids"]))
+    node = next(n for n in sit["dependency_graph"]["nodes"] if n["id"] == "mb-db-01")
+    assert node["observed_names"] == [{"source": "db-perf", "name": "MBDB01", "alias_ref": "XA-ALIAS-1"}]
+
+
+def test_c2_a1_without_alias_file_base_has_no_aliases_line():
+    assert not any(v.startswith("aliases") for v in reports("T1")["XA"].reference_versions)
+
+
+def test_c2_a5_every_alert_in_exactly_one_group_with_and_without_aliases():
+    for v in ("V-ALIAS", "V-ALIAS-NOFILE"):
+        b = load_bundle("T1", v)
+        ids = sorted(a.alert_id for rep in reports("T1", v).values() for g in rep.groups for a in g.alerts)
+        assert ids == sorted(a.alert_id for a in b.alerts)

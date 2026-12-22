@@ -568,3 +568,76 @@ def test_r14_10_non_boolean_mandatory_call_fails_to_load_naming_file_and_field(b
         _policy_ref([{"policy_id": "POL-ZZ-A", "version": 1, "level": "application", "application_id": "APP-ZZ-A",
                       "mandatory_call": bad}])
     assert "ZZ/policies.json" in str(e.value) and "policies[0].mandatory_call" in str(e.value)
+
+
+# --- C2 aliases (sprint-plan 9.10.1, hooks A-3, A-4) --------------------------------------------
+
+
+def _alias_doc(rows, country="ZZ", status="APPROVED"):
+    d = {"schema": "cmon.aliases/1", "country": country, "version": 1, "approval": copy.deepcopy(K.APPROVAL),
+         "aliases": rows}
+    d["approval"]["status"] = status
+    return d
+
+
+def _alias_ref(rows, **kw):
+    return _ref(catalogue=_small_catalogue(), aliases=_alias_doc(rows, **kw))
+
+
+def _cid():
+    return _small_catalogue()["components"][0]["resource_id"]
+
+
+def test_c2_alias_loads_resolves_exactly_and_adds_a_versions_line():
+    from cmon.reference import resolve_resource
+    ref = _alias_ref([{"source": "tool-b", "name": "HOST01", "resource_id": _cid()}])
+    assert resolve_resource(ref, "tool-b", "HOST01") == (_cid(), "ZZ-ALIAS-1")
+    assert resolve_resource(ref, "tool-b", "host01") == ("host01", None)  # exact: no case folding
+    assert resolve_resource(ref, "tool-c", "HOST01") == ("HOST01", None)  # per source
+    assert resolve_resource(ref, "tool-b", _cid()) == (_cid(), None)
+    assert any(v.startswith("aliases ZZ-ALIAS-1 (sha256:") for v in ref.versions())
+    assert not any(v.startswith("aliases") for v in _ref(catalogue=_small_catalogue()).versions())
+
+
+@pytest.mark.parametrize("rows,field", [
+    ([{"source": "t", "name": "X1", "resource_id": "xa-other-01"}], "aliases[0].resource_id"),
+    ([{"source": "t", "name": "X1", "resource_id": "@C"}, {"source": "t", "name": "X1", "resource_id": "@C"}],
+     "aliases[1].name"),
+    ([{"source": "t", "name": "@C", "resource_id": "@C"}], "aliases[0].name"),
+    ([{"source": "t*", "name": "X1", "resource_id": "@C"}], "aliases[0].source"),
+    ([{"name": "X1", "resource_id": "@C"}], "aliases[0]"),
+    ([{"source": "t", "name": "user@example", "resource_id": "@C"}], "aliases[0].name"),
+])
+def test_c2_a3_invalid_alias_fails_naming_file_and_field(rows, field):
+    rows = [{k: (_cid() if v == "@C" else v) for k, v in r.items()} for r in rows]
+    with pytest.raises(ReferenceDataError) as e:
+        _alias_ref(rows)
+    assert "ZZ/aliases.json" in str(e.value) and field in str(e.value)
+
+
+def test_c2_a3_non_approved_or_other_country_file_fails():
+    with pytest.raises(ReferenceDataError):
+        _alias_ref([{"source": "t", "name": "X1", "resource_id": _cid()}], status="DRAFT")
+    with pytest.raises(ReferenceDataError) as e:
+        _alias_ref([{"source": "t", "name": "X1", "resource_id": _cid()}], country="ZY")
+    assert "country" in str(e.value)
+
+
+def test_c2_resolve_aliases_rewrites_alerts_and_heartbeats_and_rejects_reserved_attributes():
+    from datetime import datetime, timezone
+    from cmon.models import Alert, Heartbeat
+    from cmon.reference import resolve_aliases
+    ref = _alias_ref([{"source": "tool-b", "name": "HOST01", "resource_id": _cid()}])
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    a = Alert(alert_id="x1", timestamp=t, country="ZZ", resource_id="HOST01", source="tool-b",
+              category="server", severity="major", title="Disk wait high")
+    b = Alert(alert_id="x2", timestamp=t, country="ZZ", resource_id="HOST01", source="tool-c",
+              category="server", severity="major", title="Disk wait high")
+    [ra, rb], [rh] = resolve_aliases([a, b], [Heartbeat("ZZ", "HOST01", "tool-b", t)], ref)
+    assert ra.resource_id == _cid() and ra.alert_id == "x1" and ra.timestamp == t
+    assert ra.attribute("cmon_observed_resource_id") == "HOST01" and ra.attribute("cmon_alias_ref") == "ZZ-ALIAS-1"
+    assert rb == b and rh.resource_id == _cid()  # A-4: an unaliased foreign name stays as it is
+    bad = Alert(alert_id="x3", timestamp=t, country="ZZ", resource_id="HOST01", source="tool-b",
+                category="server", severity="major", title="Disk wait high", attributes={"cmon_alias_ref": "x"})
+    with pytest.raises(ValueError):
+        resolve_aliases([bad], [], ref)

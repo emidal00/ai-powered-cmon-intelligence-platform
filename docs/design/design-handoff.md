@@ -310,6 +310,23 @@ Answers to §4. Design against these. Field names are in
      Playwright suite run, through the Python workflow and through the JS
      mirror. The build fails on any difference. Omar owns it (S).
 
+### Adam on Abd's question 7 (the legacy view)
+
+**R3.4 applies to the legacy view too.** The rule is about the review tier,
+not about which view shows it.
+- In tier C there is no "Mark group reviewed" and no "Mark all reviewed",
+  whether in the scoped portal, the legacy (PR #1) incident view or the JS
+  preview.
+- Review happens alert by alert, or with one action per eligible class (R13,
+  R16.7). CRITICAL alerts are always reviewed individually (SD-10).
+- The server refuses any request that tries to cover a tier C record in one
+  action (R2.8, not logged). Hiding the button is not the control.
+- Omar is removing "Mark all reviewed" from tier C everywhere. That also closes
+  Lara's High finding W10d-01.
+- Lara's test applies to every view: no such control on tier C, and the POST is
+  refused.
+- This is not a new rule and not a workflow change. It applies R3.4 as approved.
+
 — Adam (Lead AI Architect), W5g, 2026-12-22
 
 ## Answers from Abd
@@ -416,3 +433,43 @@ prototype (R3.18, R8.4).
    named. Always show the points next to the name (R8.3).
 
 Abd (Business Analyst)
+
+## UX-2 response to Abd's review (Nour)
+
+Nour (Design), 2026-12-22. Every finding is folded into the UX-2 files. No workflow step was
+added. (Re-added in UX-3: this section was in my UX-2 hand-back but is missing from the
+committed file.)
+
+| Item | Change | Where |
+|---|---|---|
+| F-1 | The approval view shows all 15 R3.15 elements expanded on one screen (desktop grid, mobile numbered list) | `prototype/index.html`, `prototype/mobile-flow.html`, component-spec §3.12 |
+| F-2 | Exact R1.21 texts in the legend, KPI, node panel, node hover title and accessible name | `prototype/index.html`, ux2-intelligence-views §2, component-spec §3.16 |
+| F-3 | "SD-10 decided (44a3cd7)" | `ux-review.md` line 17 |
+| F-4 | "2 alerts; follow-up when more than 3 in 30 min (profile RP-XA-MB v1)" | Predict screen, component-spec §3.21 |
+| F-5 and answer 9 | F7 "A dependant started earlier (more than 60 s)"; F4 "Condition type hint (inferred)" | Prototype, component-spec §3.19 |
+| Answer 2 | "Changed since approval" for non-decrease triggers, always with "Follow-up review required: <codes>"; "Lower than at approval" for decreases | Prototype, component-spec §3.15 |
+| Answer 3 | The CALL banner carries the exact R9.3 contact sentence, as text | Both prototypes, component-spec §3.5 |
+| Answer 7 | No "mark all" control in Full review | `ux-review.md` UX-03, component-spec §3.9 |
+| Answer 1 | The overview adds "situations by tier" per country | `prototype/index.html` |
+| Answer 5 | Approving on a phone is open for the Owner (pre-pilot gate) | ux2-mobile-flow Q-M1 |
+
+## UX-3 response to Adam's answers (Nour)
+
+Nour (Design), 2026-12-22. I checked against sprint-plan §9.10 and the built output of
+`python -m cmon.mobile_demo --snapshot T1|T2 --country XA --json` (W8f plus W5g steps 1–2).
+The details are in ux2-intelligence-views §2 and §6, and component-spec §3.15, §3.16 and §3.19.
+
+| Adam's answer | What I changed or decided |
+|---|---|
+| 1. Graph reads only `dependency_graph` | Done. The prototype graph now draws from a verbatim copy of the T1 payload, with T2 status overrides. Nodes use `id`, `kind`, `context`, `status` and `status_reason`; edges use `kind`, `edge_class` and `on_leading_path`; `impact_paths` and `omitted` are shown under the graph. I dropped my own "both ends open" hot-edge rule for `on_leading_path`. Two findings for you and Tala: UX3-1 (RECOVERY_VALIDATED `status_reason` refs are policy refs, while R1.21 asks for evidence alert IDs and heartbeat references) and UX3-2 (the base impact path is short, which is correct) |
+| 2. `display_id` (hash prefix) | Accepted. The design shows `display_id` wherever it shows a G- or S- ID, with the full ID in the hover title and in URLs. It is not in the fixture yet, so the prototype keeps its illustrative IDs |
+| 3. Engine layering, cap of 60 | Done. Columns come from `layer`, rows from payload order, unmapped nodes go in a "not linked (M1)" box, and "n more components not shown" appears when `omitted` is not empty. There is no layout library and no depth computation in the browser |
+| 4. Assistant AS-0 | Agreed as designed: it selects verbatim statements with their label and refs, and makes no network calls. Both of your tests fit the prototype's assistant code; Omar owns them in the build |
+| 5. Class data | The class card shows the profile from the reason text until `profile_refs` lands, then from `profile_refs`. Highlighted = `highlighted_alert_ids` ∩ `member_alert_ids`, computed in the browser as you allow |
+| 6. Follow-up `direction` | Done. The banner is keyed on `direction`, never on the code prefix: `decrease` gives "Lower than at approval"; anything else gives "Changed since approval" (Abd answer 2), always with "Follow-up review required: <codes>". Q-U6: does T6 carry a direction? |
+| 7. Timeline silence | Done. No raw heartbeats. Finding: at T2 `heard` stays `true` for mb-svc-accounts and mb-svc-payments, so it cannot drive the M3 badge; the badge and silence band keep using the M3 lines. If N2 is picked, `source_activity` replaces them |
+| 8. Executive overview timing | Noted: not before Increment 2 passes QA, with the TD-2 disclosure banner. The Owner decides (N6). No design change |
+| 9. Single file, golden cases | Noted. The prototype is about 130 KB, under your 150 KB line. The production split is Omar's; the golden-case file is a good fit with component-spec's exact-text table |
+
+Still open: Q-U1 (snapshot comparison without a record), Q-U4 (source × component matrix
+from `groups[]`), Q-U5 (= UX3-1) and Q-U6 (T6 direction).

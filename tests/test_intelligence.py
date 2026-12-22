@@ -923,8 +923,8 @@ def test_w8e_2_no_action_why_not_monitor():
     rep = report([A("i1", 0, "c-app", "err", Severity.INFO)])
     ex = report_to_dict_situation(rep)
     assert ex["recommendation"] == "no_action"
-    [w] = ex["why_not"]
-    assert w["alternative"] == "monitor" and "Rule 3" in w["refs"]
+    w = next(x for x in ex["why_not"] if x["alternative"] == "monitor")
+    assert "Rule 3" in w["refs"]
 
 
 def test_w8e_2_text_report_shows_the_block_and_output_is_deterministic():
@@ -1223,3 +1223,72 @@ def test_w5g_feature_names_with_f7_from_lead_tolerance():
                      "F6": "Highest severity", "F7": "A dependant started earlier (more than 60 s)"}
     rep = report(cascade(crit=True), correlation=CorrelationConfig(lead_tolerance=timedelta(seconds=90)))
     assert _cands(rep)[0]["features"][-1]["name"] == "A dependant started earlier (more than 90 s)"
+
+
+def test_ex_1_no_action_why_not_lists_monitor_and_call():
+    ex = report_to_dict_situation(report([A("i1", 0, "c-app", "err", Severity.INFO)]))
+    assert ex["recommendation"] == "no_action"
+    assert sorted(w["alternative"] for w in ex["why_not"]) == ["call_administrator", "monitor"]
+
+
+# --- W5g step 4 (9.10.4): PI-1 recurrence watch ---------------------------------------------------
+
+
+def _watch(rep, rid=None):
+    f = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["forecast"]
+    w = f["recurrence_watch"]
+    return [x for x in w if rid is None or x["resource_id"] == rid], f
+
+
+def _repeats(minutes, rid="c-stor", kind="read"):
+    return [A(f"r{i}", m, rid, kind) for i, m in enumerate(minutes)]
+
+
+def test_w5g_a16_pi1_counts_and_statuses_match_a_hand_count():
+    # default RP-GLOBAL: more than 5 in 60 min
+    [w], f = _watch(report(_repeats([0, 10, 20, 30, 40]), as_of={"ZZ": T0 + timedelta(minutes=45)}), "c-stor")
+    assert (w["count"], w["status"], w["threshold_count"], w["window_minutes"]) == (5, "next_exceeds", 5, 60)
+    assert w["anchor_at"] == T0.isoformat() and w["window_end"] == (T0 + timedelta(minutes=60)).isoformat()
+    assert w["statement"]["label"] == "DERIVED" and w["statement"]["code"] == "RWATCH"
+    assert w["statement"]["text"] == ("c-stor read_latency: 5 alerts since 10:00:00 (window to 11:00:00); "
+                                      "more than 5 in 60 min is a material recurrence after an approval (RP-GLOBAL v1); "
+                                      "1 more would exceed it. This counts toward T8 only after an approval baseline.")
+    assert f["recurrence_outlook"] == []
+    [w] = _watch(report(_repeats([0, 10, 20, 30, 40, 60])), "c-stor")[0]  # 60 min exactly: inclusive
+    assert (w["count"], w["status"]) == (6, "exceeded") and "it is already exceeded" in w["statement"]["text"]
+    [w] = _watch(report(_repeats([0, 8, 16, 24, 32, 40, 48, 56, 64])), "c-stor")[0]  # 64 min: a new window
+    assert (w["count"], w["anchor_at"], w["status"]) == (1, (T0 + timedelta(minutes=64)).isoformat(), "below")
+    [w] = _watch(report(_repeats([0, 10]), as_of={"ZZ": T0 + timedelta(minutes=61)}), "c-stor")[0]
+    assert w["status"] == "window_closed"
+
+
+def test_w5g_pi1_uses_the_situation_profile_threshold():
+    from cmon.acknowledgement import FollowUpThresholds  # noqa: F401  (profiles resolved by the report)
+    rp = K.review_profiles("ZZ", [K.profile("RP-ZZ-MB", "APP-ZZ-MB", follow_up={"recurrence": {
+        "count": 2, "window_minutes": 30}})])
+    ref = make_ref(review_profiles=rp, global_review_profiles=K.global_profiles())
+    [w] = _watch(report(_repeats([0, 5]), ref=ref), "c-stor")[0]
+    assert (w["threshold_count"], w["window_minutes"], w["status"]) == (2, 30, "next_exceeds")
+    assert w["profiles"] == [["RP-ZZ-MB", 1]] and "(RP-ZZ-MB v1)" in w["statement"]["text"]
+
+
+def test_w5g_a19_forecast_is_purely_additive(monkeypatch):
+    import cmon.intelligence as I
+    alerts = cascade(crit=True)
+    with_ = report_to_dict(report(alerts))
+    monkeypatch.setattr(I, "_forecast", lambda *a, **k: None)
+    without = report_to_dict(report(alerts))
+    for s in with_["situations"]:
+        s.pop("forecast")
+    for s in without["situations"]:
+        s.pop("forecast")
+    assert json.dumps(with_, sort_keys=True) == json.dumps(without, sort_keys=True)
+
+
+def test_w5g_situations_view_gains_candidates_details_and_watch_only():
+    rep = report(cascade(crit=True))
+    v = max(situations_view(rep)["situations"], key=lambda s: len(s["group_ids"]))
+    d = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))
+    assert v["candidates"] == d["candidates"]
+    assert v["affected_application_details"] == d["snapshot"]["affected_application_details"]
+    assert v["forecast"] == {"recurrence_watch": d["forecast"]["recurrence_watch"]}  # no outlook (SDN-11)

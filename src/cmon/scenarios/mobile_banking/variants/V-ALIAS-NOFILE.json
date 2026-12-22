@@ -1,0 +1,36 @@
+{
+  "variant": "V-ALIAS-NOFILE",
+  "description": "V-ALIAS without the alias file: MBDB01 stays unmapped (comparison case)",
+  "evaluate_at": "T1",
+  "sources": {
+    "XA": "XA-sources-alias.json"
+  },
+  "add_alerts": [
+    {
+      "alert_id": "MBA-1",
+      "timestamp": "2026-03-10T09:03:50Z",
+      "country": "XA",
+      "resource_id": "MBDB01",
+      "source": "db-perf",
+      "category": "database",
+      "severity": "major",
+      "title": "Connection wait time high",
+      "description": "",
+      "location": null,
+      "state": "PROBLEM"
+    },
+    {
+      "alert_id": "MBA-2",
+      "timestamp": "2026-03-10T09:04:50Z",
+      "country": "XA",
+      "resource_id": "MBDB01",
+      "source": "db-perf",
+      "category": "database",
+      "severity": "major",
+      "title": "Connection wait time high",
+      "description": "",
+      "location": null,
+      "state": "PROBLEM"
+    }
+  ]
+}

@@ -253,40 +253,69 @@ Columns: Record · Status · Submitted by · Returned by (with comment) · Appro
 first. Responsive cards on mobile. Fields: ledger along `follow_up_of` (R3.15 element 15).
 
 ### 3.15 Follow-up card
-- Box: a card with a 1 px border in `--ev-derived` (D codes) or `--rec-call` (T codes).
+- Box: a card with a 1 px border in `--ev-derived` (direction `decrease`) or `--rec-call`
+  (otherwise).
 - Header: "Follow-up review <id>" · country · DRAFT badge · "opened by cmon-system · linked to
   <id>".
-- Banner: "**Lower than at approval**" (D codes, teal) or "**Changed since approval**" (any T
-  code, red; Abd answer 2). Under it, always the exact line "Follow-up review required:
-  <trigger codes>", then one line per trigger: code chip (D1, D5, T6, T8 …) and its reason.
-- Footer: "The approved record <id> is unchanged…". For T codes with CALL, add the R12.30
-  escalation sentence.
-- Fields: follow-up `triggers[{code, text}]`; the banner is chosen by code family (D or T), so
-  no direction field is needed.
+- Banner, keyed on `direction` and **never on the code prefix** (Adam answer 6):
+  - "**Lower than at approval**" when every trigger has `direction: "decrease"` (teal);
+  - otherwise "**Changed since approval**" (red; Abd answer 2), including triggers with no
+    direction (T6, open question Q-U6).
+- Under the banner, always the exact line "Follow-up review required: <trigger codes>", then one
+  line per trigger: code chip (D1, D5, T6, T8 …) and its reason.
+- Footer: "The approved record <id> is unchanged…". For a CALL, add the R12.30 escalation
+  sentence.
+- Fields: `follow_up_review.triggers[{code, text, direction}]` (Omar adds `direction`, §9.10.6).
 
 ### 3.16 Dependency graph
-SVG with `viewBox 0 0 800 420`, width 100 %. On mobile, `min-width 700` inside `.scroll-x`.
-- **Node:**
+Reads **only** `situations[].dependency_graph` (W8f plus G1–G10). The browser computes no
+topology. SVG with `viewBox 0 0 1000 480`, width 100 %. On mobile, `min-width 880` inside
+`.scroll-x`.
+- **Layout:**
+  - column x = 50 + 112 × `layer` (layer 0 service, 1 application, 2 and above components);
+  - rows within a column in payload order, y = 50 + 400 / (n + 1) × (i + 1);
+  - `layer: null` nodes in a dashed "not linked (M1)" box at x = 898–994 (centre 945),
+    `--border-strong` 4 4 dash, radius 12;
+  - layer headings 12 px muted at y = 22 ("service", "application", "layer n").
+- **Component node:**
   - ring r = 21, stroke 3 (5 when selected);
-  - fill `--surface`, or an 18 % severity tint while a problem is open;
+  - fill `--surface`, or an 18 % severity tint while `status` is DETECTED or ONGOING;
   - category code 10 px muted in the centre;
-  - label 13/650 at y + 40 (y + 47 for the leading node);
-  - sub-label (role · score) 11 muted at y + 54 (y + 61).
-- **Ring colour:** `--sev-*` by max severity, or `--ok` when all episodes are
-  RECOVERY_VALIDATED. **Dashed** (5 3) when RECOVERY_DETECTED or not monitored (M2).
+  - label 15/650 at y + 40 (y + 47 for the leading node);
+  - sub-label 12.5 muted at y + 54 (y + 61): "leading · 7", "alternative · 5", "symptom · 1",
+    "not monitored (M2)" or "not in catalogue (M1)";
+  - labels have a 4 px `--surface` halo (`paint-order: stroke`) so edges never cut through
+    text.
+- **Application and service node:** rounded rectangle 100×40, radius 10, `--surface-2` fill,
+  2 px `--border-strong` (3 px `--accent` when selected); `id` in mono 11.5 inside; two
+  sub-lines 12.5 muted below (application: "application", "<criticality> · <n> components";
+  service: "service", "customer-facing"). Never dimmed by the explains overlay.
+- **Ring colour:** `--sev-*` by max severity; `--ok` when `status` is RECOVERY_VALIDATED;
+  `--border-strong` when NO_ALERT. **Dashed** (5 3) when RECOVERY_DETECTED, `monitored: false`
+  or `mapped: false`.
 - **Badge:** r = 8 at (x + 16, y − 16): ✓ on `--ok`; "?" on `--ev-unknown`; "M3" outlined in
-  `--ev-unknown`. The badge is a short mark only. The exact R1.21 text goes in the SVG `<title>`
-  (hover), the accessible name, the legend and the side panel (Abd F-2).
+  `--ev-unknown` (from the M3 lines, not from `heard`). The exact `status_reason.text` goes in
+  the SVG `<title>`, the accessible name and the side panel (Abd F-2).
 - **Leading halo:** r = 29, 2 px dashed (3 3) `--accent`.
-- **Explains overlay:** a ring at r = 27, 2 px solid `--accent`, on each explained node; other
-  nodes at opacity 0.35.
-- **Edge:** cubic path, 1.6 px `--border-strong`, 7×7 arrow marker, 9.5 px type label at the
-  midpoint. Hot (both ends open): 2.2 px dashed (5 4) `--sev-critical` with animated
-  `stroke-dashoffset`; static under reduced motion.
-- **Interaction:** `<g role="button" tabindex="0">` with `aria-label` "id, role, R1.21 state,
-  max severity". Enter or Space selects. The side panel is a live region.
-- **Layout:** columns by dependency depth, rows sorted by `resource_id` (deterministic).
-- **Fields:** see ux2-intelligence-views §2.1 and §6 (W8f).
+- **Explains overlay:** a ring at r = 27, 2 px solid `--accent`, on each explained component;
+  other components at opacity 0.35.
+- **Edges:**
+  - dependency: cubic path, 1.6 px `--border-strong`, 7×7 arrow marker; the type in operator
+    words (12 px, halo) ends 8 px before the arrowhead, 9 px above it;
+  - `on_leading_path`: 2.2 px dashed (5 4) `--accent` with animated `stroke-dashoffset`; static
+    under reduced motion;
+  - membership: dotted (2 4), drawn only from the lowest component layer;
+  - serves: as dependency, from the application to the service;
+  - `<title>`: "<from> <type words> <to> · <edge_class> edge · on the leading candidate's path
+    (<catalogue_ref>)".
+- **Under the graph:** legend; `impact_paths[].statement` rows (INFERRED, verbatim);
+  "n more components not shown: <reason>" when `omitted.nodes` is not empty; the M1 line.
+- **Interaction:** `<g role="button" tabindex="0">` with `aria-label` "id, role or context,
+  status_reason text, max severity". Enter or Space selects. The side panel is a live region.
+- **Fields:** `graph_version`, `catalogue_ref`, `edge_classes`, `leading`,
+  `nodes[{id, kind, name, category, layer, context, status, status_reason, monitored, heard, mapped, candidate_role, candidate_rank, criticality, customer_facing, relation}]`,
+  `edges[{kind, from, to, type, edge_class, on_leading_path}]`, `impact_paths`, `omitted`;
+  `candidates[].explained` and `score`.
 
 ### 3.17 Swimlane timeline
 SVG `viewBox 0 0 800 (34 + 28 × lanes)`, `min-width 620` inside `.scroll-x`.
@@ -329,8 +358,10 @@ SVG `viewBox 0 0 800 (34 + 28 × lanes)`, `min-width 620` inside `.scroll-x`.
   | F6 | Highest severity |
   | F7 | A dependant started earlier (more than 60 s) |
 
+- **Why not leading** (alternatives only): a `details` section; the summary shows the first
+  `why_not` line, the body one statement row per further line, each with its own label.
 - Action: "Show what it explains".
-- Fields: `candidates[].features[{code, points, statement}]`, `explained`.
+- Fields: `candidates[].features[{code, name, points, statement}]`, `why_not`, `explained`.
 
 ### 3.20 K0–K6 checklist
 - Rows use the feature-row grid: code · name and evidence · check chip.
@@ -340,6 +371,8 @@ SVG `viewBox 0 0 800 (34 + 28 × lanes)`, `min-width 620` inside `.scroll-x`.
 - Fields: `recovery_checks`.
 
 ### 3.21 Recurrence watch
+- When PI-1 is in the payload, show `forecast.recurrence_watch[].statement` (RWATCH)
+  verbatim with a `status` chip; the wording below is the fallback the prototype uses until then.
 - Text (Abd F-4): "<n> alerts; follow-up when more than <threshold> in <window> (profile
   <id> v<n>)".
 - Bar: the count against threshold + 1, so the bar is never full at the threshold. Scale

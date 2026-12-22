@@ -370,3 +370,14 @@ def test_snapshot_carries_recovery_checks_and_situation_rule():
     assert snap["situation_rule"] == "Rule 1R" and snap["recommendation"] == "monitor"
     assert [c["code"] for c in snap["recovery_checks"]] == list(rc.CHECK_CODES)
     assert assessment_snapshot(run(alerts=d1_alerts()[:1]))["recovery_checks"] is None
+
+
+def test_r14_10_w6e_both_limit_statements_shown_with_the_checklist():
+    for a in (run(), run(reference=ref(mandatory=None))):
+        lim = [s.text for s in a.recommendation_explanation if s.code == "RLIMIT"]
+        assert len(lim) == 2
+        assert lim[0].startswith("Limit: escalation policies held outside CMON are not checked; until policy owners "
+                                 "set mandatory_call: false (R7.2), K6 is UNKNOWN and Rule 1R cannot give MONITOR")
+        assert lim[1] == ("Limit: transient_max (10 min) and the 24 h K3 window are configurable defaults confirmed "
+                          "by policy owners (D8)")
+    assert not any(s.code == "RLIMIT" for s in run(alerts=d1_alerts()[:1]).recommendation_explanation)
