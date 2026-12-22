@@ -129,6 +129,8 @@ class SituationAssessment:
     mandatory_call: bool | None = None
     # Additive (W8f): dependency graph of the situation for the dependency view.
     dependency_graph: Mapping[str, Any] | None = None
+    # Additive (9.10.4): {recurrence_watch: [...], recurrence_outlook: [...]}; never changes a decision.
+    forecast: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -431,6 +433,9 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         tier_input = replace(tier_input, recommendation=rec)
     tier, reasons = ctx.review.compute_tier(tier_input, ctx.rcfg)
     explanation = _explanation(ctx, sit, problem, episodes, rec, driver, checklist, rule2, situation_rule)
+    thresholds = resolve_profile(
+        ctx.ref.review_profiles,
+        sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up
     return SituationAssessment(
         situation=sit, recommendation=rec, what_happened=_what_happened(groups),
         affected_applications=_affected_applications(ctx, groups), root_cause=_root_cause(sit),
@@ -441,15 +446,60 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
         related_events=_related_events(sit, episodes), tier_input=tier_input,
         customer_impact_detail=impact_detail,
-        follow_up_thresholds=resolve_profile(
-            ctx.ref.review_profiles,
-            sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
+        follow_up_thresholds=thresholds,
         recovery_checklist=checklist, situation_rule=situation_rule,
         affected_application_details=_application_details(ctx, groups),
         explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule),
         contacts=_contact_records(ctx, sit, driver) if rec is Rec.CALL_ADMINISTRATOR else (),
         mandatory_call=_mandatory_call(ctx, episodes, problem),
-        dependency_graph=_dependency_graph(ctx, sit, groups, episodes))
+        dependency_graph=_dependency_graph(ctx, sit, groups, episodes),
+        forecast=_forecast(ctx, groups, thresholds))
+
+
+def _forecast(ctx: _Ctx, groups: list[Any], thresholds: Any) -> dict:
+    """9.10.4. PI-1 recurrence watch (DERIVED, against the approved T8 threshold); the outlook (PI-2) is
+    added separately and stays hidden from analysts until its accuracy gate passes (SDN-11)."""
+    return {"recurrence_watch": _recurrence_watch(ctx, groups, thresholds), "recurrence_outlook": []}
+
+
+def _recurrence_watch(ctx: _Ctx, groups: list[Any], th: Any) -> list[dict]:
+    """PI-1: per (resource_id, condition_key) of the situation's problem alerts, the latest T8 window
+    (anchored on the key's first alert, inclusive; the next alert outside it starts a new window)."""
+    count_limit, minutes = th.recurrence_count, th.recurrence_window_minutes
+    window = timedelta(minutes=minutes)
+    prof = ", ".join(f"{pid} v{v}" for pid, v in th.profiles) or "RP-GLOBAL"
+    keys: dict[tuple[str, str], list[datetime]] = {}
+    for row in _alert_index(groups):
+        if row["event_type"] != "problem":
+            continue
+        keys.setdefault((row["resource_id"], row["condition_key"]), []).append(datetime.fromisoformat(row["timestamp"]))
+    out = []
+    for (rid, key), times in sorted(keys.items()):
+        anchor, n = None, 0
+        for t in sorted(times):
+            if anchor is None or t - anchor > window:
+                anchor, n = t, 1
+            else:
+                n += 1
+        end = anchor + window
+        if n > count_limit:
+            status = "exceeded"
+        elif ctx.as_of > end:
+            status = "window_closed"
+        elif n == count_limit:
+            status = "next_exceeds"
+        else:
+            status = "below"
+        more = max(count_limit + 1 - n, 0)
+        tail = "it is already exceeded" if n > count_limit else f"{more} more would exceed it"
+        text = (f"{rid} {key}: {n} alerts since {_when(anchor, ctx.as_of)} (window to {_when(end, ctx.as_of)}); "
+                f"more than {count_limit} in {minutes} min is a material recurrence after an approval ({prof}); "
+                f"{tail}. This counts toward T8 only after an approval baseline.")
+        out.append({"resource_id": rid, "condition_key": key, "count": n, "anchor_at": anchor.isoformat(),
+                    "window_end": end.isoformat(), "threshold_count": count_limit, "window_minutes": minutes,
+                    "profiles": [[pid, v] for pid, v in th.profiles], "status": status,
+                    "statement": Statement(Label.DERIVED, text, ("T8", "SD-8", prof), "RWATCH").to_dict()})
+    return out
 
 
 _STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_VALIDATED": 3}
@@ -1729,6 +1779,7 @@ def report_to_dict(report: CountryReport) -> dict:
             "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
             "contacts": _contacts_list(a),
             "dependency_graph": a.dependency_graph,
+            "forecast": a.forecast,
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
@@ -1753,6 +1804,11 @@ def situations_view(report: CountryReport) -> dict:
             # Additive (api-contracts 2.7, W8c): structured checklist and contacts.
             "recovery_checks": s["recovery_checks"], "contacts": s["contacts"],
             "dependency_graph": s["dependency_graph"],
+            # Additive (9.10.6, for R16): full candidates, application details and the forecast block.
+            "candidates": s["candidates"],
+            "affected_application_details": s["snapshot"]["affected_application_details"],
+            # SDN-11: the recurrence outlook (PI-2) is never in the analyst view until its accuracy gate passes.
+            "forecast": {"recurrence_watch": s["forecast"]["recurrence_watch"]},
         } for s in d["situations"]],
     }
 
