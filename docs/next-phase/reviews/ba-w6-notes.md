@@ -518,3 +518,144 @@ refused as "name is required" (W10b2-01, already a FAIL against R2.9).
   R10.12 tagging rule (W7c).
 
 Abd (Business Analyst), W6e
+
+## 10. W6f addendum: next capabilities, KPI framework, corrections
+
+Input: Zain's W6f assignment at Emi's direction (whole team in parallel; CMON
+intelligence first), then Emi's later directions relayed by Zain: core
+capabilities first (cross-source correlation, application dependency
+mapping, probable root cause analysis, predictive intelligence); SD-10
+decided (44a3cd7) with "no added complexity, no redesign of the approved
+workflow"; the CRITICAL grouping study is future candidate FC-1 only.
+Also: sprint-plan 9.8 and 9.9 (Adam), intelligence-roadmap.md (Adam, W5f),
+and Nour's design handoff (b2e1305). Adam's §9.10 (W5g) had **not** landed
+when I wrote this; capabilities-next.md must be re-aligned with it (AQ-1
+there). Not read: `qa-oracle/`.
+
+### 10.1 New document
+
+[../capabilities-next.md](../capabilities-next.md), **PROPOSED, not approved
+scope**:
+- **Section 1, core intelligence, in depth**, each with operator need,
+  synthetic worked example with exact expected output, KPIs (method and
+  baseline) and numbered criteria:
+  - 1.1 cross-source correlation: per-country alias table (changes
+    situations; reference data), and "not linked" lines (display);
+  - 1.2 application dependency mapping (roadmap AH-1 and AH-2);
+  - 1.3 probable root cause analysis: tied and close candidates, evidence
+    that would separate them, B-21 and B-22 (display);
+  - 1.4 predictive intelligence from data CMON already holds (escalating
+    pattern, recurrence in the supplied window). P1–P3 are marked as needing
+    sponsor approval or labels.
+- Section 2: explanations (why, why not, what would change it) and the
+  deterministic assistant (AS-0), kept short behind the core.
+- Section 3: the end-to-end workflow (intake to bank handover and shift
+  handover), with the manual or repeated steps and the requirement IDs they
+  touch. Only read-only views are proposed (WF-1 to WF-6). Ideas that would
+  change an approved step (structured call contact, reason picklist, lighter
+  D-code follow-ups) are listed as **not proposed**, because of SD-10.
+- Section 4: KPI framework VK-1 to VK-6 plus guard metrics G-1 to G-4, with
+  reporting rules so synthetic results are never presented as value.
+- Sections 6 and 7: AQ-1 to AQ-10 for Adam, and W6f-E1 to W6f-E3 for Emi
+  (SPONSOR DECISION NEEDED). Adam's SDN-1 to SDN-10 are not repeated.
+
+Main finding for the value case: **"time to correct contact" cannot be
+measured from the ledger**. `record_call` stores only a time and a free-text
+note. Adding a field would change the call step, so VK-3 uses the rank of
+the correct owner in CMON's suggestions instead.
+
+### 10.2 Corrections made to requirements.md (marker "W6f")
+
+| Change | Rows | Source |
+|---|---|---|
+| Worked example D title "Service unavailable" → "Login gateway unavailable" (XT-401, XT-402, XT-403). Under BASE v1 the old title strips to no tokens, so it could never match a condition. Tala's fixture already uses the new title. No path result changes | Worked example D, path D5 | Tala via Zain |
+| K3 reason text at demonstration T2: "no data before 08:50:00 UTC" (was 09:00:00) | R14 row on the demonstration checklist | sprint-plan 9.9-1 |
+| Follow-up volume: V-RECUR 1 through **T4** (was T5); V-IMPACT-HI approved at T1 and re-checked at T2: **0** (was 1, T2); Lara's new V-FU sequence with the impact value first at T2: 1 (T2). Five figures, not four | R12.31 | sprint-plan 9.9-2, 9.9-3 |
+| T8 fires when the count **exceeds** the threshold (was "reaches"); the window edge is inclusive; new boundary test. Closes W6e-Q1, W6e-Q2 and W6e-M2 | R12.28 | sprint-plan 9.8 |
+| SD-10 decided; W6e-M1 closed; no row change, worked example C stays at 8 actions | Note under worked example C; section 9.3 and W6e-Q10 above marked decided | SD-10 (44a3cd7) |
+
+Worked example B's baseline `as_of` 2026-03-10 09:00:00 is a different
+synthetic example, not the demonstration T2 data start, so it is unchanged.
+
+### 10.3 Zain's item (1): Omar's reading of R12.1
+
+Omar's reading: "an approved record gains no ledger entry after approval
+except `follow_up_required`; its alerts are followed into current groups in
+memory only, so a store rebuilt from the ledger shows approval-time group
+IDs."
+
+**First half: correct it.** R12.1 limits what **R12 rules** add to an
+approved record: only `follow_up_required`. Other approved rows still append
+to an APPROVED record (my W6c note C-7):
+- `administrator_called`: R3.12 requires a call to be recordable on an
+  APPROVED record, and R12.30 on an approved record with an open follow-up;
+- `follow_up_complete`: R3.16, "Record external follow-up reference", exists
+  **only** on APPROVED records;
+- `access_denied`: R2.8 refusals (four-eyes, scope, ledger change,
+  `cmon-system` typed as an actor, broken chain) on that record;
+- `lifecycle_changed`: R1.6 writes it for "an episode whose groups belong to
+  an open record". CMON has no closed status (R1.9), and analyst-flow says
+  recovery evidence keeps being linked after approval, so my reading is that
+  an APPROVED record counts as open. **Adam to confirm** (W6f-Q1). Until he
+  does, Lara does not test either way.
+
+Never on an APPROVED record: `review_needed` (R3.17), `reviewed`,
+`group_reviewed`, `submitted`, `returned`, `approved` (R12.1).
+`follow_up_trigger` goes on the follow-up, not the approved record (R12.15).
+If Omar's code refuses a call or an external reference on an APPROVED
+record, that is a defect against R3.12 or R3.16. If it only skips
+`lifecycle_changed`, it waits for W6f-Q1.
+
+**Second half: confirmed, with three conditions.** Showing approval-time
+group IDs after a rebuild is right: they record what was approved. Following
+current groups in memory only is acceptable, provided that:
+1. the approved record's evidence is identified by **alert IDs** (the
+   `opened` payload and the snapshot's `alert_ids`), never by group IDs alone,
+   so no alert is lost if group IDs change;
+2. after a rebuild from the ledger with the **same alerts re-applied**, the
+   "N alerts after approval, not covered by this decision" list,
+   `new_alert_ids`, the triggers and any follow-up record IDs are identical
+   to the run that was never rebuilt (R2.6, R12.22). Lara's test: run worked
+   example B, rebuild from the ledger, re-apply the alerts, compare;
+3. after a rebuild **without** the alerts (ledger only), the approved record
+   still shows its approval-time alert IDs, and does not show "0 alerts after
+   approval". It must say that post-approval alerts are not loaded.
+
+### 10.4 Zain's item (2): worked example D
+
+Fixed in requirements.md as in 10.2. The worked example now states why the
+title changed, so the old title is not reused.
+
+### 10.5 Nour's design handoff
+
+Reviewed against operational requirements. "Answers from Abd" is appended to
+[../../design/design-handoff.md](../../design/design-handoff.md): 3 a.m.
+checks, findings F-1 to F-5 and answers to her nine questions. No finding
+adds a workflow step. The main build condition: the approval view shows all
+15 R3.15 elements expanded on one screen. Her question 7: **remove** "Mark
+all reviewed" from Full review; this follows from R3.4, R13, R16.7 and
+SD-10. I checked by text search only, not by clicking through; Lara's
+walkthrough counts the clicks.
+
+### 10.6 Open questions
+
+| # | For | Question |
+|---|---|---|
+| W6f-Q1 | Adam | Does R1.6 write `lifecycle_changed` on APPROVED records ("open record" = any record, since nothing closes)? (10.3) |
+| W6f-Q2 | Adam | Re-align capabilities-next.md section 1 with §9.10 (W5g) when it lands: which XC, DM, RC and PI criteria are accepted, changed or rejected (AQ-1 there)? |
+| W6f-Q3 | Adam | In the unscoped PR #1 legacy incident view, does R3.4 apply to its "mark all" control, or does it stay until TD-1 removes the view? (design answer 7) |
+| W6f-Q4 | Emi, via Zain | W6f-E1 to W6f-E3 in capabilities-next.md section 7 (none urgent; all after Increment 2 passes QA). Also: may approvers act on phones in production? (design answer 5; pre-pilot gate with TD-2) |
+
+### 10.7 For Lara (flag only)
+
+- R12.28: T8 now fires at count + 1, with an inclusive window edge; new
+  boundary test in the row.
+- R12.31: five figures, with V-RECUR on T4 and V-IMPACT-HI at 0.
+- Worked example D: XT-401 to XT-403 use the title "Login gateway
+  unavailable".
+- R12.1: test a call and an external reference on an APPROVED record (both
+  must be accepted), and the rebuild comparison in 10.3.
+- Design: on tier C views, no "Mark all" control; R1.21 exact state texts
+  (finding F-2).
+
+Abd (Business Analyst), W6f

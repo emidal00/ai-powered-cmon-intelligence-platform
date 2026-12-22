@@ -151,6 +151,11 @@ that `workflow.py` already uses (`situation`, `review_tier`, `tier_reasons`,
 `:935-964`), and `snapshot` (2.3, with `as_of`, `rule_set_version` and
 `reference_versions` filled in).
 
+Also built since W5f: `explainability`
+`{recommendation, rule, why[], why_not[{alternative, …Statement}], what_would_change[]}`
+(W8e), `recovery_checks` and `contacts` (2.6, W8c), and `dependency_graph`
+(W8f, extended by 2.8).
+
 Identity: `situation_id = "SIT-" + sha256(country, sorted group_ids)[:12]`
 changes when membership changes. `situation_key = country + ":" + anchor alert ID`
 is stable, and **the ledger and the UI key on `situation_key`**
@@ -181,9 +186,10 @@ The payload of `system_recommended` and `candidates_snapshot` ledger entries
 | `alert_index[]` | `{alert_id, timestamp, resource_id, condition_key, event_type}`; `condition_key` is the condition ID or `"tokens:<sorted tokens>"` | 9.7.2 (T8) | B `:1063-1077` |
 | `follow_up_thresholds` | `FollowUpThresholds.to_dict()` or null (2.5) | 9.7.2 | B |
 | `snapshot_version` | `"1.0"` | ADR-014 | **X** (G-2) |
-| `recovery_checks` | 2.6 | W8c (SD-3) | **P** |
-| `situation_rule` | `"Rule 1" \| "Rule 2" \| "Rule 3" \| "Rule 4" \| "Rule 1R"`, the rule that set the situation recommendation | W8c (D1 via Rule 1R, Q15) | **P** |
-| `mandatory_call` | `true \| false \| null` (K6 resolved, strictest wins) | W8c (escalation banner, 9.7.2) | **P** |
+| `recovery_checks` | list of `{code, factor, outcome, reason, refs}` (K0–K6 in order), or null (2.6) | W8c (SD-3) | **B**; ledger-stored, shape frozen |
+| `situation_rule` | `"Rule 1R"` or null. The full rule that set the situation recommendation is `explainability.rule` in `report_to_dict` (W5g correction: merged name wins) | W8c (D1 via Rule 1R, Q15) | **B** |
+| `mandatory_call` | `true \| false \| null` (K6 resolved: true if any application states true, false only if all state false) | W8c (escalation banner, 9.7.2) | **B** |
+| `max_severity`, `effective_criticality`, `affected_applications`, `affected_application_details` | see `intelligence.assessment_snapshot` | W8e | **B** |
 
 ### 2.4 `classes_for_group(group, reference) -> tuple[EvidenceClass, ...]` (**B**, `acknowledgement.py:325-329`)
 
@@ -232,31 +238,35 @@ The payload of `system_recommended` and `candidates_snapshot` ledger entries
   with codes `T1–T8` and `D1, D2, D5, D6, D7`. It is table-driven. Until the
   resolver result is passed in, `thresholds` defaults to an RP-GLOBAL constant.
 
-### 2.6 SD-3 and SD-5 outputs (**P**, Tala, W8c; shapes fixed here)
+### 2.6 SD-3 and SD-5 outputs (**B**, Tala, W8c; merged names recorded in W5g)
 
-**SD-3 recovered-CRITICAL checklist.** This is a new optional key on
-`SituationAssessment` (`recovery_checks`, default `None`), and it is
-serialised in `report_to_dict.situations[]` and in the snapshot.
-`null` means no CRITICAL problem episode in the situation has a recovery event.
+**SD-3 recovered-CRITICAL checklist.** `recovery_checks`, in
+`report_to_dict.situations[]`, `situations_view` and the snapshot, is a **list**
+or `null`. It is already stored in ledger snapshots, so the shape is frozen.
+`null` means rule R14.1 does not apply: no CRITICAL problem episode in the
+situation has a recovery event.
 ```json
-{"applies": true,
- "rule2_also_applies": false,
- "outcome": "call_retained",            // or "monitor_rule_1r"
- "checks": [
-   {"code": "K0", "factor": "confirmed recovery", "result": "FAIL",
-    "reason": "db pool not confirmed", "refs": ["MB-..."]},
-   ... K1 … K6, always all seven, in order
- ]}
+[{"code": "K0", "factor": "confirmed recovery", "outcome": "FAIL",
+  "reason": "...", "refs": ["MB-..."]},
+ ... K1 … K6, always all seven, in order]
 ```
-- `result` ∈ `PASS | FAIL | UNKNOWN`. The outcome is `monitor_rule_1r` only
-  when all seven pass and Rule 2 does not apply (sprint-plan 9.6.2, 9.7.5 Q3).
-- Lines in "Why this recommendation": proposed statement codes **`RCHK`** (one
-  per K line), **`RETAIN`** ("CALL retained: K<n> …") and **`RULE1R`** (the
-  MONITOR wording). These are new codes in a closed set, so consumers must be
-  told (rule 1.2.2). Tala confirms the final codes in the W8c PR.
-- Inputs (reference data, Tala): `policies.json` gains `mandatory_call` (bool,
-  absent means UNKNOWN) and `transient_max` (default 10 min). The dataset gains
-  optional `coverage_start`. The K3 window is 24 h.
+- `outcome` is one of `PASS`, `FAIL` or `UNKNOWN`.
+- Whether Rule 1R applied is read from `situation_rule == "Rule 1R"`.
+  Otherwise the situation recommendation stands, and the `RETAIN` lines say why.
+- A summary object (`applies`, `rule2_also_applies`, outcome), if one is ever
+  wanted, goes under a **new** key. It never replaces this list.
+- **Statement codes (as merged):**
+  - `RCHECK`: one per K line.
+  - `RETAIN`: "CALL retained: K<n> …".
+  - The Rule 1R MONITOR wording uses code `RULE` with ref `"Rule 1R"`. There is
+    no `RULE1R` code.
+  - W8c and W8e also added `GROUPRULE`, `OWNER`, `WHYNOT` and `WHYCHANGE`.
+  - All are enum additions (rule 1.2.2) and are now announced.
+- **Inputs.**
+  - `policies.json` may set `mandatory_call` (bool); absent means UNKNOWN.
+  - `transient_max` (default 10 min) and `recurrence_window` (24 h) are
+    `IntelligenceConfig` parameters, **not** in `policies.json`.
+  - The dataset may give `coverage_start`.
 
 **SD-5 ownership.** This replaces the free text of today's `CONTACT` statements
 (`intelligence.py:715-733`), which stay as Statements for the headings. The
@@ -268,11 +278,17 @@ structured form is a new key, `contacts`, on `report_to_dict.situations[]`:
                 "source": null, "verified_on": null, "verified_by_role": null,
                 "age_days": null, "max_age_days": 180, "catalogue_ref": "XA-CAT-1 ..."}}]
 ```
-- `status` ∈ `VERIFIED | NOT_VERIFIED | UNKNOWN`. UNKNOWN means no `owner_team`
-  (M9), and then there is no contact.
-- `reason` ∈ `missing | incomplete | too_old | future | null`. That is **four**
-  NOT VERIFIED reasons: sprint-plan 9.6.3 says three, and 9.7.5 Q13 added
-  `future` (G-9).
+- `role` is the candidate role text: `"leading candidate"` or `"alternative"`.
+  When there is no ranked candidate it is `"the CALL group"`. `order` starts
+  at 0. `contacts` is empty unless the situation recommendation is CALL.
+- An entry whose owner is unknown (no catalogue entry, or `owner_team` or
+  `oncall_ref` missing, M9) has `label: "UNKNOWN"`, `owner_team: null` and
+  `oncall_ref: null`. Its `ownership.status` is `UNKNOWN`, or `NOT_VERIFIED`
+  when only `oncall_ref` is missing.
+- `status` is one of `VERIFIED`, `NOT_VERIFIED` or `UNKNOWN`.
+- `reason` is one of `missing`, `incomplete`, `too_old`, `future` or `null`.
+  These are the **four** NOT VERIFIED reasons; sprint-plan §9.6.3 now says four
+  (G-9 closed).
 - The recommendation label is always `INFERRED`. The ownership fact is DERIVED
   and cites the catalogue. The texts are in sprint-plan 9.7.5 Q13. Every
   rendering ends with "CMON sends nothing".
@@ -284,8 +300,34 @@ structured form is a new key, `contacts`, on `report_to_dict.situations[]`:
 
 A read-only, precomputed payload for the Situations block. It contains no logic.
 `{country, as_of, environment, reference_versions, totals, situations[{situation_key, situation_id, recommendation, review_tier, review_tier_text, groups, group_ids, leading, headings[{title, statements[ + operator_label]}]}]}`.
-`leading` is null unless there are at least two candidates. W8c adds
-`recovery_checks` and `contacts` (**P**) by the additive rule.
+`leading` is null unless there are at least two candidates. W8c added
+`recovery_checks` and `contacts`, and W8f added `dependency_graph` (all
+**B**). W5g adds `candidates` (the full `report_to_dict` shape),
+`affected_application_details` and `forecast` (**P**, 2.8). R16 serves this
+payload.
+
+### 2.8 W5g additions (**P**, Tala; design in sprint-plan §9.10)
+
+All of these are additive. Built keys keep their names and meanings.
+
+| Where | Key | Shape | §9.10 |
+|---|---|---|---|
+| `situations[].dependency_graph` (built: `{leading, nodes[], edges[{kind, from, to, type, on_leading_path}], affected_applications[]}`) | top level `graph_version`, `catalogue_ref`, `edge_classes`, `impact_paths[{from, to, nodes[], statement}]`, `omitted{nodes, reason}` | see G1, G9 and G10 | 9.10.2 |
+| same, `edges[]` | `edge_class` | `runtime \| data \| hosting \| storage \| network \| auth \| null` | G2 |
+| same, component nodes | `monitored`, `heard`, `status_reason` (Statement, `GSTATUS`), `context` (`in_situation \| neighbour \| impact_path \| concurrent_unmapped`), `observed_names[{source, name, alias_ref}]`, `layer` | see G3–G7 | 9.10.2 |
+| same | service nodes `{id, kind:"service", name, country, customer_facing, layer}` and `serves` edges | `kind` gains the values `service` and `serves` (**enum addition, announce**) | G8 |
+| `situations[].candidates[]` | `why_not` | [Statement], code `RCWHY`; empty for the leader | 9.10.3 |
+| `situations[].candidates[].features[]` | `name` | operator feature name (wording from Abd, W6f) | 9.10.3 |
+| `situations[].candidates[].conflicting` | new code `C13` | Statement | 9.10.3 |
+| `situations[]` | `forecast` | `{recurrence_watch[...], recurrence_outlook[...]}`, codes `RWATCH` and `FCAST` | 9.10.4 |
+| `reference_versions` | `aliases <CC>-ALIAS-<v> (sha256:…)` | present only when an alias file exists | 9.10.1 |
+| `groups[]` alert attributes | `cmon.observed_resource_id`, `cmon.alias_ref` | reserved names; present only on aliased alerts | 9.10.1 |
+| `IntelligenceConfig` | `graph_max_nodes` 60, `forecast_min_history` 7 d, `forecast_min_events` 3, `forecast_horizon` 24 h | | 9.10.2, 9.10.4 |
+| `follow_up_review.triggers[]` (Omar) | `direction` | `"increase" \| "decrease"`, from `TriggerRule.direction` | 9.10.6 |
+
+New statement codes, all enum additions to announce: `GSTATUS`, `GPATH`,
+`RCWHY`, `C13`, `RWATCH`, `FCAST`. Nothing in 2.8 is written to the ledger
+snapshot.
 
 ---
 
@@ -330,7 +372,7 @@ embedded as `<script id="cmon-boot">` (`server.py:124-129`).
 | R13 | `POST /api/incidents/{id}/review-class` | `{analyst, group_id, class_key, chunk_index, shown_alert_ids:[str]}` | 200 Incident | 400 for an ineligible class, a stale class key, or "Mark group reviewed" on a multi-class group (shown to the user, **not logged**, 9.7.5 Q2) | **P** W7c |
 | R14 | `POST /api/incidents/{id}/remove-groups` | `{analyst, group_ids:[str], reason}`; DRAFT or RETURNED only; reason is mandatory; logged as `correlation_rejected` | 200 Incident | 400 | **P** W7b-1 (9.6.6 Q5). The path name is fixed here. |
 | R15 | `POST /api/incidents/{id}/add-groups` | `{analyst, group_ids:[str]}`; logged as `correlation_accepted` | 200 Incident | 400 | **P** (W5b-2, applies to follow-ups). Not found in `src/`. |
-| R16 | `GET /api/situations?country=XX` | — | 200 `situations_view` payload (2.7) | 400, 404 as R2 | **X** (G-7): today the data reaches the page only in the boot payload |
+| R16 | `GET /api/situations?country=XX` | — | 200 `situations_view` payload (2.7, with the 2.8 keys) | 400, 404 as R2 | **P** (G-7), Omar, scheduled by sprint-plan §9.10.6. Nour's redesigned views read situations from here. |
 | R17 | `GET /api/ledger/out-of-scope?country=XX` | serving country only | 200 Ledger for pseudo-record `out-of-scope` (hashed foreign IDs only) | 400, 404 as R2 | **P** W7b-1 (A-4, 9.7.5 Q17). The path name is fixed here (G-8). |
 | R18 | `GET /api/management/summary?country=XX` | management mode only; GET only, POST gives 404; writes `management_viewed` in that country's chain | 200 `{country, records_by_status, situations_by_recommendation_and_tier, open_follow_ups[{incident_id, codes}], review_actions:{actions, alerts, tag}, gates}` | 400, 404 as R2 | **P** Increment 3 (9.7.4), with TD-1. **Not in this delivery.** |
 
@@ -389,9 +431,10 @@ because `follow_up` already means the external reference (G-6):
 | G-4 | An unknown or foreign incident gives **400** on POST actions (`workflow.py:637-640` raises `WorkflowError`) but **404** on the ledger GET | Segregation still holds, because foreign and unknown give the same response, but the UI must handle both | Nour and Omar: treat 400 "unknown incident" and 404 alike. No change. | frozen as is |
 | G-5 | `/api/state` groups have no `classes` (the report has them) | W7c UI cannot render classes | Omar, W7c | P |
 | G-6 | Name clash: `follow_up` (external reference, R11) against the follow-up review | Confusion in the UI and API | Use `follow_up_review` for new keys and leave R11 unchanged | fixed here |
-| G-7 | No GET for situations. The data is only in the boot payload. | The redesigned UI cannot refresh situations without a page reload | Omar (route) with Tala (payload) | X, needs Zain to schedule it (XS) |
+| G-7 | No GET for situations. The data is only in the boot payload. | The redesigned UI cannot refresh situations without a page reload | Omar (route) with Tala (payload) | **P**: scheduled by sprint-plan §9.10.6 (R16) |
 | G-8 | A-4 requires `out-of-scope` refusals to be readable, but the ledger route accepts only `INC-` IDs | Lara cannot read them | Omar, W7b-1 (R17) | P |
-| G-9 | SD-5 NOT VERIFIED has four reasons (Q13 added `future`), but 9.6.3 says three | Criteria and oracle mismatch | Abd (R15.x wording), Lara (oracle) | inform them |
+| G-9 | SD-5 NOT VERIFIED has four reasons (Q13 added `future`), but 9.6.3 said three | Criteria and oracle mismatch | Abd (R15.x wording), Lara (oracle) | **closed in W5g:** sprint-plan §9.6.3 and §9.6.5 now say four; Abd and Lara align |
+| G-10 | W8c merged names differ from this file's W5f draft: `recovery_checks` is a list, `situation_rule` is "Rule 1R" or null, and the codes are `RCHECK` and `RULE` with ref "Rule 1R" | Consumers built on the draft would break | Adam | **closed in W5g:** 2.3 and 2.6 now record the merged names |
 
 ---
 

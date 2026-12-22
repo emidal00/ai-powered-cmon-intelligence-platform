@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CMON mobile analyst flow at 3 a.m. (UX-2 prototype)</title>
+<meta name="description" content="Nour (Design), UX-2. Synthetic data only. Approved workflow steps unchanged. Not the product.">
+<style>
+:root, [data-theme="dark"] {
+  --bg:#0B1220; --surface:#121B2E; --surface-2:#18243B; --surface-3:#1F2D48; --border:#26354F; --border-strong:#36486A;
+  --text:#E7EDF6; --text-muted:#A3B1C6; --accent:#2DD4BF; --on-accent:#0B1220; --focus:#7CC0FF;
+  --sev-critical:#FF7A7A; --sev-major:#FFA552; --sev-warning:#E9E46B; --sev-info:#8FB8FF;
+  --ev-observed:#7CC0FF; --ev-derived:#4FE0C8; --ev-inferred:#C9B6FF; --ev-unknown:#FFC86B;
+  --rec-call:#FF7A7A; --on-call:#0B1220; --ok:#5EE0A0; --tint:14%;
+}
+* { box-sizing:border-box; }
+html,body { margin:0; background:var(--bg); color:var(--text); }
+body { font:15px/1.45 "Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+.mono { font-family:"JetBrains Mono",Consolas,monospace; font-size:13px; }
+button { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; border-radius:8px; }
+h1,h2,h3,p { margin:0; }
+.stage { display:flex; gap:40px; justify-content:center; align-items:flex-start; padding:32px 24px; min-height:100vh; }
+.story { width:400px; position:sticky; top:32px; }
+.story h1 { font-size:22px; letter-spacing:-.01em; }
+.story .lead { color:var(--text-muted); margin:8px 0 16px; }
+.counter { display:flex; gap:12px; margin:12px 0; }
+.counter div { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 12px; }
+.counter b { display:block; font-size:26px; font-variant-numeric:tabular-nums; }
+.counter span { font-size:12px; color:var(--text-muted); }
+.steps { list-style:none; padding:0; margin:0; display:grid; gap:6px; font-size:13px; }
+.steps li { display:flex; gap:10px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); color:var(--text-muted); }
+.steps li.on { border-color:var(--accent); color:var(--text); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+.steps li.done { color:var(--ok); }
+.steps i { font-style:normal; font-weight:800; width:20px; }
+.note { margin-top:14px; font-size:12.5px; color:var(--text-muted); border-top:1px solid var(--border); padding-top:12px; }
+.phone { width:390px; height:844px; border-radius:44px; border:10px solid #000; box-shadow:0 0 0 2px var(--border-strong), 0 30px 80px rgba(0,0,0,.5); background:var(--bg); position:relative; overflow:hidden; flex:none; }
+.screen { position:absolute; inset:0; display:flex; flex-direction:column; }
+.sbar { height:44px; display:flex; align-items:center; justify-content:space-between; padding:0 22px; font-size:13px; font-weight:700; flex:none; }
+.appbar { display:flex; align-items:center; gap:8px; padding:6px 16px 10px; flex:none; border-bottom:1px solid var(--border); }
+.appbar .back { border:0; background:none; font-size:22px; padding:4px 8px; margin-left:-8px; cursor:pointer; min-width:44px; min-height:44px; }
+.appbar h2 { font-size:17px; flex:1; }
+.body { flex:1; overflow-y:auto; padding:14px 16px 16px; display:flex; flex-direction:column; gap:12px; }
+.foot { flex:none; padding:12px 16px calc(14px + env(safe-area-inset-bottom)); border-top:1px solid var(--border); background:var(--surface); display:flex; flex-direction:column; gap:8px; }
+.cc { display:inline-block; font-family:"JetBrains Mono",Consolas,monospace; font-size:11px; font-weight:700; padding:1px 6px; border-radius:5px; background:var(--surface-3); border:1px solid var(--border-strong); }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; }
+.callcard { border:1.5px solid var(--rec-call); background:color-mix(in srgb, var(--rec-call) 12%, var(--surface)); }
+.callcard h3 { font-size:18px; }
+.btn { display:flex; align-items:center; justify-content:center; gap:8px; min-height:48px; border-radius:12px; border:1px solid var(--border-strong); background:var(--surface-2); font-weight:700; cursor:pointer; width:100%; padding:0 14px; text-align:center; }
+.btn.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.btn.call { background:var(--rec-call); color:var(--on-call); border-color:var(--rec-call); }
+.btn[disabled] { opacity:.4; cursor:not-allowed; }
+.row { display:flex; gap:8px; }
+.chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:800; }
+.chip::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.sev-critical { color:var(--sev-critical); background:color-mix(in srgb, var(--sev-critical) var(--tint), var(--surface)); }
+.sev-critical::before { border-radius:2px; transform:rotate(45deg); }
+.sev-major { color:var(--sev-major); background:color-mix(in srgb, var(--sev-major) var(--tint), var(--surface)); }
+.sev-major::before { clip-path:polygon(50% 0,100% 100%,0 100%); border-radius:0; }
+.sev-warning { color:var(--sev-warning); background:color-mix(in srgb, var(--sev-warning) var(--tint), var(--surface)); }
+.sev-info { color:var(--sev-info); background:color-mix(in srgb, var(--sev-info) var(--tint), var(--surface)); }
+.rec-call { background:var(--rec-call); color:var(--on-call); font-weight:800; font-size:12px; padding:3px 8px; border-radius:6px; letter-spacing:.03em; }
+.ev { font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; white-space:nowrap; }
+.ev-derived { color:var(--ev-derived); background:color-mix(in srgb, var(--ev-derived) var(--tint), var(--surface)); }
+.ev-inferred { color:var(--ev-inferred); background:color-mix(in srgb, var(--ev-inferred) var(--tint), var(--surface)); border:1px dashed var(--ev-inferred); }
+.ev-unknown { color:var(--ev-unknown); background:color-mix(in srgb, var(--ev-unknown) var(--tint), var(--surface)); border:1px dotted var(--ev-unknown); }
+.ev-observed { color:var(--ev-observed); background:color-mix(in srgb, var(--ev-observed) var(--tint), var(--surface)); }
+.muted { color:var(--text-muted); } .small { font-size:12.5px; }
+.line { display:flex; gap:8px; align-items:flex-start; font-size:13.5px; }
+.cls { display:flex; gap:10px; align-items:center; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
+.cls.done { border-color:var(--ok); }
+.cls .grow { flex:1; min-width:0; }
+.cls .tap { min-width:96px; min-height:44px; border-radius:10px; border:1px solid var(--accent); background:none; color:var(--accent); font-weight:800; cursor:pointer; font-size:13px; padding:0 10px; }
+.cls.done .tap { border-color:var(--ok); color:var(--ok); }
+.why { font-size:12px; color:var(--ev-unknown); margin-top:3px; }
+.prof { font-size:12px; color:var(--text-muted); margin-top:3px; }
+.prog { height:8px; border-radius:99px; background:var(--surface-3); overflow:hidden; }
+.prog span { display:block; height:100%; background:var(--accent); transition:width .2s; }
+.sheet-bg { position:absolute; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; z-index:5; }
+.sheet { width:100%; background:var(--surface); border-radius:20px 20px 0 0; padding:10px 16px calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; border-top:1px solid var(--border-strong); }
+.grab { width:40px; height:5px; border-radius:9px; background:var(--border-strong); margin:0 auto 4px; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:13.5px; }
+.kv dt { color:var(--text-muted); } .kv dd { margin:0; }
+textarea { font:inherit; color:var(--text); background:var(--surface-2); border:1px solid var(--border-strong); border-radius:10px; padding:10px; width:100%; min-height:70px; }
+details > summary { cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center; }
+.okbanner { border:1.5px solid var(--ok); background:color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.blocked { border:1.5px solid var(--rec-call); }
+.tl { border-left:2px solid var(--border-strong); padding-left:12px; display:grid; gap:8px; font-size:13px; }
+.tl div b { font-family:"JetBrains Mono",Consolas,monospace; font-size:12px; }
+.handoff { text-align:center; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; flex:1; padding:24px; }
+.err { color:var(--rec-call); font-size:13px; font-weight:700; }
+@media (max-width: 860px) {
+  .stage { padding:0; display:block; }
+  .story { display:none; }
+  .phone { width:100%; height:100vh; height:100dvh; border:0; border-radius:0; box-shadow:none; }
+  .sbar { display:none; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="story" aria-label="About this flow">
+    <h1>The 3 a.m. mobile flow</h1>
+    <p class="lead">Situation XA:MB-001, snapshot T1, synthetic. From the CALL to an approved decision record, in the fewest taps. The approved workflow steps are unchanged: open, review, recommend, submit, independent approval.</p>
+    <div class="counter"><div><b id="taps">0</b><span>taps so far</span></div><div><b id="taps-review">0</b><span>of them evidence review (required by Full review)</span></div></div>
+    <ol class="steps" id="steps"></ol>
+    <p class="note">CMON sends nothing, so there is no push notification: the analyst opens CMON when the monitoring desk sees the alert. The call itself is made by phone outside CMON. CMON only records it, and the call never waits for review or approval (SD-1).<br><br>The tap count includes every confirmation. "Hand over" to a different person on another device is a simulated device switch and isn't counted.<br><br>Illustrative values. — Nour (Design)</p>
+  </aside>
+  <div class="phone" id="phone" role="application" aria-label="CMON mobile prototype"><div class="screen" id="screen"></div></div>
+</div>
+<script>
+'use strict';
+const CLASSES = [
+  {k:'C-01', ids:['MB-009'], res:'mb-db-01', sev:'CRITICAL', t:'Connection pool exhausted', why:'CRITICAL: always reviewed individually (SD-10)'},
+  {k:'C-02', ids:['MB-001','MB-002'], res:'mb-stor-01', sev:'MAJOR', t:'Volume read latency high vol-mb-07', prof:'Same evidence · allowed together by profile RP-XA-MB'},
+  {k:'C-03', ids:['MB-003','MB-005'], res:'mb-dbhost-01', sev:'MAJOR', t:'Disk I/O wait high', prof:'Same evidence · allowed together by profile RP-XA-MB'},
+  {k:'C-04', ids:['MB-004','MB-007'], res:'mb-db-01', sev:'MAJOR', t:'Slow query count high', prof:'Same evidence · allowed together by profile RP-XA-MB'},
+  {k:'C-05', ids:['MB-008'], res:'mb-svc-accounts', sev:'MAJOR', t:'Downstream call timeout rate high', why:'Class of one: no other alert with the same evidence'},
+  {k:'C-06', ids:['MB-010'], res:'mb-svc-payments', sev:'MAJOR', t:'Downstream call timeout rate high', why:'Class of one: no other alert with the same evidence'},
+  {k:'C-07', ids:['MB-011','MB-013','MB-015'], res:'mb-gw-01', sev:'MAJOR', t:'HTTP 5xx rate high', prof:'Same evidence · allowed together by profile RP-XA-MB'},
+  {k:'C-08', ids:['MB-012','MB-016'], res:'mb-net-sw01', sev:'WARNING', t:'Interface error count high port 12', prof:'Same evidence · WARNING, global default'},
+  {k:'C-09', ids:['MB-014'], res:'mb-app-mobile', sev:'MAJOR', t:'Login transaction response time high', why:'Class of one'},
+  {k:'C-10', ids:['MB-006'], res:'mb-stor-01', sev:'INFO', t:'Array health (recovery)', why:'Recovery with no matching problem: reviewed on its own'},
+];
+const STEPS = [['home','See the CALL'],['call','Record the call'],['record','Open the decision record'],['review','Review: one action per class'],['submit','Submit'],['handoff','Hand over to a second person'],['approve','Approve (four-eyes)'],['done','Decision approved']];
+const S = {view:'home', taps:0, review:0, call:null, done:new Set(), status:'DRAFT', actor:'Analyst A', sheet:null, err:'', comment:''};
+const $ = q => document.querySelector(q);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sev = s => `<span class="chip sev-${s.toLowerCase()}">${s}</span>`;
+const ev = (l, t) => `<span class="ev ev-${l}">${t}</span>`;
+const covered = () => CLASSES.filter(k => S.done.has(k.k)).reduce((n,k) => n + k.ids.length, 0);
+const sbar = () => `<div class="sbar" aria-hidden="true"><span>03:10</span><span>●●● 5G ▮</span></div>`;
+const appbar = (title, back) => `<div class="appbar">${back ? `<button class="back" data-nav="${back}" aria-label="Back">‹</button>` : ''}<h2>${title}</h2><span class="cc">XA</span></div>`;
+const callNote = () => S.call ? `<div class="small" style="color:var(--ok);font-weight:700">Call already placed at ${S.call} by Analyst A</div>` : '';
+
+function vHome() {
+  return `${sbar()}${appbar('CMON · Now')}
+  <div class="body">
+    <div class="card callcard">
+      <div class="row" style="align-items:center;justify-content:space-between"><span class="rec-call">CALL ADMINISTRATOR</span><span class="cc">XA</span></div>
+      <h3 style="margin-top:10px">Administrator call recommended now</h3>
+      <p class="small" style="margin-top:6px">Rule 1: CRITICAL <span class="mono">MB-009</span> connection pool exhausted on <span class="mono">mb-db-01</span>. Mobile Banking (synthetic), TIER1.</p>
+      <div class="line" style="margin-top:8px">${ev('inferred','Inferred, not confirmed')}<span>Leading candidate <span class="mono">mb-stor-01</span>. Suggested contact: XA Storage Team (ownership NOT VERIFIED)</span></div>
+      <div class="line" style="margin-top:6px">${ev('unknown','Unknown')}<span>Customer impact: no business_txn_failure_rate field</span></div>
+      <p class="small muted" style="margin-top:8px">You may call now: no review or approval needed first. CMON sends nothing.</p>
+      ${callNote()}
+    </div>
+    <div class="card small"><b>Also in XA</b><div class="muted" style="margin-top:4px">2 MONITOR · 1 no administrator action needed now (alerts kept)</div></div>
+  </div>
+  <div class="foot">
+    <button class="btn call" data-act="call-sheet">${S.call ? 'Record another call' : 'I called · record it'}</button>
+    <button class="btn" data-act="open">Open decision record</button>
+  </div>`;
+}
+function vRecord() {
+  const c = covered(), pct = Math.round(c/16*100), all = c === 16;
+  return `${sbar()}${appbar('DR-XA-0001 · Full review', 'home')}
+  <div class="body">
+    <div class="card small" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><span class="rec-call">CALL</span> preselected (system)</span><button class="btn" style="width:auto;min-height:36px" data-act="call-sheet">${S.call ? 'Call ' + S.call : 'Record call'}</button></div>
+    <p class="small muted">10 of 10 groups accepted from the situation. Full review because: CRITICAL MB-009 · CALL · TIER1. One action per class; reasons shown.</p>
+    ${CLASSES.map(k => { const d = S.done.has(k.k), one = k.ids.length === 1;
+      return `<div class="cls${d ? ' done' : ''}"><div class="grow"><div>${sev(k.sev)} <b class="mono">${k.res}</b></div><div class="small" style="margin-top:3px">${esc(k.t)}</div>
+        <div class="small muted mono" style="margin-top:2px">${k.ids.join(' · ')}</div>${k.why ? `<div class="why">${k.why}</div>` : `<div class="prof">${k.prof}</div>`}</div>
+        <button class="tap" data-cls="${k.k}" ${d ? 'disabled' : ''} aria-label="${d ? 'Reviewed' : (one ? 'Mark reviewed' : `Mark these ${k.ids.length} alerts reviewed (same evidence; alerts stay visible and recorded)`)}: ${k.res}">${d ? '✓ Done' : (one ? 'Reviewed' : `${k.ids.length} reviewed`)}</button></div>`; }).join('')}
+    <p class="small muted">Shared actions keep every alert visible and write each alert ID to the ledger. There is no "mark all" in Full review.</p>
+  </div>
+  <div class="foot">
+    <div class="row small" style="justify-content:space-between"><span><b>${c}</b> of 16 alerts covered</span><span>${S.done.size} of 10 actions</span></div>
+    <div class="prog" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+    <button class="btn primary" data-act="submit-sheet" ${all ? '' : 'disabled'}>${all ? 'Submit CALL for approval' : `${16 - c} alerts left to review`}</button>
+  </div>`;
+}
+function vSubmitted() {
+  return `${sbar()}${appbar('DR-XA-0001 · Pending approval', null)}
+  <div class="body">
+    <div class="card okbanner"><b>Submitted at 09:14 UTC</b><p class="small" style="margin-top:4px">Waiting for an independent approver. The call stays recordable at any time.</p>${callNote()}</div>
+    <div class="card blocked small"><b>You can't approve this record</b><p style="margin-top:4px">Analyst A opened, prepared and submitted it (SD-9). Approval needs a different person.</p></div>
+  </div>
+  <div class="foot"><button class="btn primary" data-act="handoff">Hand over to Analyst B (another device)</button></div>`;
+}
+function vHandoff() {
+  return `${sbar()}<div class="handoff"><div style="font-size:42px" aria-hidden="true">⇄</div><h2>Analyst B's phone</h2><p class="muted small">A different person, who did not open, prepare or submit DR-XA-0001. In production, SSO identity (TD-2); in this prototype, typed names.</p><button class="btn primary" data-act="inbox" style="max-width:280px">Open CMON as Analyst B</button></div>`;
+}
+function vInbox() {
+  return `${sbar()}${appbar('Approvals', null)}
+  <div class="body">
+    <button class="card" data-act="approve-view" style="text-align:left;cursor:pointer;display:block;width:100%">
+      <div class="row" style="justify-content:space-between;align-items:center"><b class="mono">DR-XA-0001</b><span class="cc">XA</span></div>
+      <div class="small" style="margin-top:6px"><span class="rec-call">CALL</span> · Full review · 16 of 16 alerts covered</div>
+      <div class="small muted" style="margin-top:4px">Submitted 09:14 by Analyst A · call placed ${S.call || 'not recorded'}</div>
+    </button>
+    <p class="small muted">Only records from XA, the country in scope.</p>
+  </div>`;
+}
+function vApprove() {
+  return `${sbar()}${appbar('Approve DR-XA-0001', 'inbox')}
+  <div class="body">
+    <div class="card okbanner small"><b>You may approve</b><p style="margin-top:4px">Analyst B did not open, prepare or submit this record (SD-9).</p></div>
+    <div class="card"><dl class="kv">
+      <dt>System</dt><dd><span class="rec-call">CALL</span> Rule 1 v1 · MB-009</dd>
+      <dt>Analyst</dt><dd>CALL, no override</dd>
+      <dt>Tier</dt><dd>Full review: CRITICAL · CALL · TIER1</dd>
+      <dt>Call</dt><dd>${S.call ? `Call already placed at ${S.call} by Analyst A` : 'Not recorded'}</dd>
+      <dt>Changes</dt><dd>None since submission</dd></dl></div>
+    <details class="card"><summary>Reviews: 10 actions, 16 alerts</summary><div class="small" style="display:grid;gap:4px">${CLASSES.map(k => `<div><span class="mono">${k.ids.join(', ')}</span> · ${k.ids.length > 1 ? 'class, same evidence' : 'individual'} · Analyst A</div>`).join('')}</div></details>
+    <details class="card"><summary>Probable root cause candidates (INFERRED, not a verified cause)</summary><div class="small">Leading mb-stor-01 (7), alternatives mb-db-01 (5), mb-net-sw01 (4). Moderate rule support. Conflicting: C1, C2, C7, C10.</div></details>
+    <details class="card"><summary>Missing information (5) · recovery · impact</summary><div class="small">M1 xa-lab-srv99 not in catalogue · M2 mb-svc-auth unmonitored · M4 customer impact UNKNOWN · M9 no contact for mb-svc-accounts · M11 unlinked recovery. No recovery yet on any episode.</div></details>
+    <details class="card"><summary>History and approval history of this chain</summary><div class="tl"><div><b>09:09</b> opened · Analyst A</div><div><b>09:10</b> administrator_called · Analyst A</div><div><b>09:11–09:13</b> 10 reviews · Analyst A</div><div><b>09:14</b> submitted · Analyst A</div></div></details>
+    <p class="small muted">All 15 approval elements (R3.15) are on this screen. Sections open with one tap and need no navigation.</p>
+  </div>
+  <div class="foot"><div class="row"><button class="btn" data-act="return-sheet">Return</button><button class="btn primary" data-act="approve-sheet">Approve</button></div></div>`;
+}
+function vReturned() {
+  return `${sbar()}${appbar('DR-XA-0001 · Returned', null)}
+  <div class="body">
+    <div class="card blocked"><b>Returned to Analyst A</b><p class="small" style="margin-top:4px">Comment: "${esc(S.comment)}". Earlier entries are kept. Analyst A revises and resubmits; the approval step repeats with an independent approver.</p></div>
+  </div>
+  <div class="foot"><button class="btn primary" data-act="back-to-a">Hand back to Analyst A (another device)</button></div>`;
+}
+function vDone() {
+  return `${sbar()}${appbar('DR-XA-0001', null)}
+  <div class="body">
+    <div class="card okbanner"><b>Decision approved</b><p class="small" style="margin-top:4px">Approved by Analyst B at 09:16 UTC. The CMON record ends here. Incident closure stays in the bank's incident management system (SD-4).</p></div>
+    <div class="card small"><b>Approval history of this chain</b><div class="tl" style="margin-top:8px"><div><b>DR-XA-0001</b> submitted Analyst A 09:14 · approved Analyst B 09:16</div></div></div>
+    <div class="card small"><b>If material new evidence arrives</b><p class="muted" style="margin-top:4px">CMON opens a linked DRAFT follow-up review, marked "Lower than at approval" or "Higher than at approval". This record stays unchanged.</p></div>
+  </div>
+  <div class="foot"><button class="btn" data-act="restart">Start again</button></div>`;
+}
+function sheet() {
+  if (!S.sheet) return '';
+  const body = {
+    call: `<h2>Record administrator call</h2><dl class="kv"><dt>When</dt><dd>now · 09:10 UTC</dd><dt>Who</dt><dd>Analyst A</dd><dt>Record</dt><dd>DR-XA-0001 (any status)</dd></dl><p class="small muted">CMON doesn't place the call; it records that you did.</p><button class="btn call" data-act="call-save">Save call</button>`,
+    submit: `<h2>Submit for approval?</h2><dl class="kv"><dt>Decision</dt><dd><span class="rec-call">CALL ADMINISTRATOR</span> (system)</dd><dt>Covered</dt><dd>16 of 16 alerts, 10 actions</dd><dt>Call</dt><dd>${S.call ? 'placed ' + S.call : 'not recorded'}</dd></dl><button class="btn primary" data-act="submit">Submit</button>`,
+    approve: `<h2>Approve the decision</h2><label class="small muted" for="cmt">Comment (optional)</label><textarea id="cmt" placeholder="Evidence reviewed"></textarea><button class="btn primary" data-act="approve">Approve decision</button>`,
+    ret: `<h2>Return to analyst</h2><label class="small muted" for="cmt">Comment (required)</label><textarea id="cmt"></textarea><p class="err" role="alert">${esc(S.err)}</p><button class="btn" data-act="return">Return</button>`,
+  }[S.sheet];
+  return `<div class="sheet-bg" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Confirm"><div class="grab"></div>${body}<button class="btn" data-act="close" style="border:0;background:none;color:var(--text-muted)">Cancel</button></div></div>`;
+}
+function stepIndex() { return {returned:3, home:0, record:3, submitted:4, handoff:5, inbox:6, approve:6, done:7}[S.view]; }
+function render() {
+  const v = {returned:vReturned, home:vHome, record:vRecord, submitted:vSubmitted, handoff:vHandoff, inbox:vInbox, approve:vApprove, done:vDone}[S.view]();
+  $('#screen').innerHTML = v + sheet();
+  $('#taps').textContent = S.taps; $('#taps-review').textContent = S.review;
+  const si = stepIndex();
+  $('#steps').innerHTML = STEPS.map(([k,l],i) => { const done = (k === 'call' && S.call) || (k === 'record' && S.view !== 'home') || (k === 'review' && covered() === 16) || i < si;
+    const on = i === si || (k === 'call' && S.sheet === 'call') || (k === 'review' && S.view === 'record' && covered() < 16) || (k === 'submit' && S.sheet === 'submit');
+    return `<li class="${on ? 'on' : done ? 'done' : ''}"><i>${done ? '✓' : i + 1}</i>${l}</li>`; }).join('');
+  const f = $('#screen [data-act="call-save"], #screen [data-act="submit"], #screen #cmt'); if (f) f.focus();
+}
+const tap = (review) => { S.taps++; if (review) S.review++; };
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act],[data-cls],[data-nav]'); if (!t) return;
+  if (t.dataset.act === 'close' && e.target !== t && t.classList.contains('sheet-bg')) return; // clicks inside the sheet
+  if (t.dataset.nav) { S.view = t.dataset.nav === 'home' ? 'home' : t.dataset.nav; render(); return; }
+  if (t.dataset.cls) { if (!S.done.has(t.dataset.cls)) { S.done.add(t.dataset.cls); tap(true); } render(); return; }
+  const a = t.dataset.act;
+  if (a === 'close') { S.sheet = null; S.err = ''; }
+  if (a === 'call-sheet') { tap(); S.sheet = 'call'; }
+  if (a === 'call-save') { tap(); S.call = '09:10'; S.sheet = null; }
+  if (a === 'open') { tap(); S.view = 'record'; }
+  if (a === 'submit-sheet') { tap(); S.sheet = 'submit'; }
+  if (a === 'submit') { tap(); S.sheet = null; S.status = 'PENDING'; S.view = 'submitted'; }
+  if (a === 'handoff') { S.view = 'handoff'; S.actor = 'Analyst B'; }
+  if (a === 'inbox') { S.view = 'inbox'; }
+  if (a === 'approve-view') { tap(); S.view = 'approve'; }
+  if (a === 'approve-sheet') { tap(); S.sheet = 'approve'; }
+  if (a === 'return-sheet') { tap(); S.sheet = 'ret'; }
+  if (a === 'approve') { tap(); S.sheet = null; S.view = 'done'; }
+  if (a === 'return') { const c = $('#cmt').value.trim(); if (!c) { S.err = 'A comment is required to return the record.'; render(); return; } tap(); S.comment = c; S.sheet = null; S.status = 'RETURNED'; S.view = 'returned'; }
+  if (a === 'back-to-a') { S.actor = 'Analyst A'; S.view = 'record'; }
+  if (a === 'restart') { Object.assign(S, {view:'home', taps:0, review:0, call:null, done:new Set(), status:'DRAFT', actor:'Analyst A', sheet:null, err:''}); }
+  render();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); } });
+render();
+</script>
+</body>
+</html>

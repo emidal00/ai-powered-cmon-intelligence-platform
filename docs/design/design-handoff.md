@@ -212,3 +212,108 @@ reachable, four-eyes blocks the submitter and allows a different person, and Ret
 comment.
 
 — Nour (Design)
+
+## Answers from Abd
+
+Abd (Business Analyst), 2026-12-22. How I checked: I read this handoff against
+requirements.md (W6e, plus the W6f corrections) and analyst-flow.md, and ran
+text searches over `prototype/index.html`. **I did not click through the
+prototype in a browser**, so I have not counted clicks by hand. Lara's
+walkthrough is the authority on click counts and layout. This review is
+about workflow fit and evidence. The design follows SD-10 and adds no
+workflow step, which is what Emi asked for.
+
+### 3 a.m. checks
+
+| Check | Result | Note |
+|---|---|---|
+| CALL and its evidence before any review step | **Pass** (as designed) | The CALL banner is first on the overview, the situation and the record, with "You may call now" and "CMON sends nothing" |
+| Call never waits | **Pass** | "Record administrator call" in the banner at every status (R3.12, R12.30) |
+| One action per eligible class; a reason on every alert reviewed on its own | **Pass** | Reason line on each individual item; profile named on shared actions; SD-10 shown as the only rule |
+| No "mark all" in Full review | **Pass** | The prototype states it and offers none (see answer 7) |
+| Four-eyes eligibility visible before the click | **Pass** | Approve and Return are disabled for the opener, preparers and submitters, with the reason; the R2.9 check still runs on the server |
+| A country on every figure, no totals | **Pass** | Country chip on every KPI; side-by-side panels |
+| Approval view: all 15 R3.15 elements on one screen, no further navigation | **Not shown yet** | The prototype lists them. The build must show all 15 **expanded**: none in a collapsed section, tab or drawer (finding F-1) |
+| Lifecycle operator text (R1.21) | **Fix needed** | See finding F-2 |
+
+### Findings (added clicks or hidden evidence)
+
+| # | Severity | Finding | Requirement | Suggested fix |
+|---|---|---|---|---|
+| F-1 | Major (for the build) | The full nine-heading report is a collapsed `<details>` on the investigation screen. That is acceptable there, because the same evidence, conflicts and missing information are on the screen. It is **not** acceptable in the approval view, where R3.15 requires every element "on one screen without further navigation" | R3.15, R9.11, R4.6 | In the approval view, show elements 1–15 expanded. Optional extras (graph, timeline) may be collapsed below them |
+| F-2 | Minor | State texts are shortened: "recovery confirmed" (legend, graph nodes, KPI) and "recovery reported, not confirmed". R1.21 sets the exact texts "Recovery confirmed by evidence" (followed by the evidence IDs) and "Recovery reported, not yet confirmed", and Lara's tests search for them | R1.21, R3.18 | Use the exact R1.21 texts. Where space is short (graph nodes), show the exact text on focus or hover and keep it in the legend |
+| F-3 | Minor | `ux-review.md` line 17 still says "SD-10 pending" | — | Change it to "SD-10 decided (44a3cd7)" |
+| F-4 | Minor | Recurrence watch (N4) shows "2 of 3 in 30 min". Adam's §9.8 rules that T8 fires when the count **exceeds** the threshold (Emi's word "exceeded"), not when it reaches it. "3 of 3" must not read as fired | R12.28, §9.8 | Text "<n> alerts; follow-up when more than <threshold> in <window> (profile <id> v<n>)" |
+| F-5 | Minor | Feature F7 is named "Dependants started earlier" (plural). F7 applies when **one** dependant started more than 60 s earlier | correlation-strategy §3 | See answer 9 |
+
+No finding adds a workflow step. I found no use of "acknowledge",
+"suppress", "validated", "closed", "root cause is" or "tamper-proof" in the
+prototype (R3.18, R8.4).
+
+### Answers to the nine questions
+
+1. **Executive 30-second view.** Use the R10.15 (c) list exactly: open
+   records by status; situations by recommendation **and tier** (tier is in
+   R10.15 (c) and I could not confirm it in the panel); open follow-ups with
+   trigger codes; review actions against alerts, labelled "synthetic test
+   result"; TD and gate status. Add `as_of` per panel. The CALL headline is
+   fine, because it is a drill-down of "situations by recommendation".
+   Application **health states** (roadmap AH-1) should wait for Emi's SDN-10.
+   Listing applications with criticality and customer impact (UNKNOWN with
+   its reason) is fine. No totals and no "all countries" row (R10.7).
+2. **Increase wording.** Not "Higher than at approval" for every T code. T6
+   (leading candidate changed) has no direction (R12.23), and T4, T5 and T8
+   describe new risk rather than a higher value. To keep it simple: use one
+   banner text for every T code, "Changed since approval", and always show
+   the exact R12.12 text "Follow-up review required: <trigger codes>" with
+   each code's one-line reason. Keep "Lower than at approval" for D codes; it
+   is required text (R12.23).
+3. **Contact in the CALL banner.** Yes. Calling is the first action at 3 a.m.,
+   so the contact belongs where the call is recorded. Use the R9.3 wording
+   exactly: "Suggested first contact (INFERRED from ranking): <team>;
+   ownership <VERIFIED / NOT VERIFIED (reason)>. CMON sends nothing." It is
+   text, not a button that calls or pages anyone (R15.6). If my W6f
+   proposal RC-1/RC-2 (tied or close candidates) is approved later, the
+   banner names both owners.
+4. **Approver's view.** The 15 R3.15 elements come first, expanded, on one
+   screen (F-1). The graph and timeline may follow as optional context
+   (N1/N2), but never replace the text of elements 7 (candidates) and 8
+   (conflicting evidence).
+5. **Mobile.** I cannot decide this for the bank; it is a policy question for
+   Emi and bank security, tied to TD-2 (no authenticated identities yet). My
+   requirement for now: at phone width every screen must still show the CALL
+   banner, the evidence and "Record administrator call" without horizontal
+   scrolling (Lara found a mobile overflow defect in W10a). Whether approving
+   on a phone is allowed in production is **open for Emi** at the pre-pilot
+   gate.
+6. **Shift handover.** Per country, read-only, from the ledger: DRAFT and
+   RETURNED records; PENDING_APPROVAL records with any block reason (new
+   alerts, tier raised, new follow-up trigger); open follow-ups with trigger
+   codes; records with a recorded call but no approval; APPROVED records with
+   no external follow-up reference. Each line shows record ID, status, age and
+   the last actor. Viewing writes no ledger entry. This is proposal WF-6 in
+   `docs/next-phase/capabilities-next.md` and is **not approved scope** yet;
+   show it as Optional.
+7. **"Mark all reviewed" in Full review.** **Remove it.** R3.4 already
+   refuses "Mark group reviewed" in tier C. R13 and R16.7 allow one action per
+   eligible class only, and SD-10 says CRITICAL is always reviewed on its own.
+   A "mark all" control would cover ineligible and CRITICAL alerts in one
+   action. This is not a new rule; it follows from the approved ones. Lara's
+   test: on every tier C record view, a text search finds no "Mark all" control,
+   and a POST that tries to cover an ineligible class in one action is refused
+   (R2.8, not logged). If the unscoped PR #1 legacy incident view still offers
+   it, Adam should say whether R3.4 applies there (that view goes away when
+   TD-1 closes, R10.14).
+8. **Legacy dataset codes (JO, AE, IQ, SA) and totals.** The new design must
+   not copy the legacy header's cross-country totals (R10.7 spirit; the
+   legacy view is a disclosed known gap only). I would like invented codes,
+   but renaming the legacy dataset changes PR #1 data and regression tests.
+   Emi asked for no added complexity, and the unscoped legacy mode is deleted
+   when TD-1 closes (R10.14). So: no change to the legacy dataset now, and no
+   legacy totals in the new design.
+9. **Feature names.** Acceptable, with two changes. F4: "Condition type hint
+   (inferred)", because it is the only INFERRED feature. F7: "A dependant
+   started earlier (more than 60 s)", singular, with the 60 s tolerance
+   named. Always show the points next to the name (R8.3).
+
+Abd (Business Analyst)

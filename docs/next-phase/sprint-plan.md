@@ -1002,8 +1002,9 @@ New variant **V-SD3** exercises PASS: a TIER2 component; a CRITICAL lasting
 - **VERIFIED** when `source` and `verified_on` are present, and
   `verified_on` is no more than `ownership_max_age` (default 180 days) before
   the country's `as_of` date.
-- **NOT VERIFIED** otherwise. The report states why: missing, incomplete or
-  too old.
+- **NOT VERIFIED** otherwise. The report states one of **four** reasons:
+  missing, incomplete, too old, or a verification date after `as_of`
+  (`future`, added by §9.7.5 Q13; G-9 closed in W5g).
 - No `owner_team` → M9, UNKNOWN, and no contact for that component.
 
 **Labels.**
@@ -1048,7 +1049,8 @@ W7a-fix2 and W7b, Tala's current item, and Lara's W10.
   new-class cases; counts 13 and 20 as synthetic test results.
 - SD-3: K0–K6 with PASS, FAIL and UNKNOWN each; Rule 1R wording; never NO
   ACTION; Rule 1 only; T1 interplay.
-- SD-5: VERIFIED, NOT VERIFIED (three reasons) and UNKNOWN; INFERRED
+- SD-5: VERIFIED, NOT VERIFIED (four reasons: missing, incomplete, too_old,
+  future) and UNKNOWN; INFERRED
   recommendation; "CMON sends nothing"; no notify control.
 - Rows that said "depends on SD-n" become decided: R3.4, R3.12, R1.5, R9.3,
   R9.8, R1.9, R3.16.
@@ -1882,3 +1884,409 @@ changes, and W6e-M1 is closed. Worked example C stays at 8 actions.
 start, or V-RECUR as a T5 example, re-word it to 08:50:00 and T4.
 
 *Adam (Lead AI Architect), W5f, 2026-12-22.*
+
+### 9.10 Core intelligence, next increment (W5g, binding for Tala's next item)
+
+Input:
+- Emi's direction of 2026-12-22 (sponsor-decisions.md, History): prioritise
+  cross-source correlation, application dependency mapping, probable root
+  cause and predictive intelligence; continue the approved sprint without
+  unnecessary complexity; do not start the CRITICAL grouping study (FC-1).
+- intelligence-roadmap.md: C1–C3, AH-2, P1.
+- api-contracts.md, and Tala's merged W8f `dependency_graph` (894 passed).
+  Merged names win.
+
+Omar's part is one route and one key (9.10.6).
+
+**Fixed for everything in 9.10:**
+- **No decision changes.** These stay as they are: grouping rules, Rules 1–4
+  and 1R, tiers, conflict signals, classes, follow-up triggers, customer
+  impact, and the F1–F7 weights. One item changes situation membership, and
+  only when an approved alias file exists (C2, 9.10.1).
+- **No heading-text changes in the base demonstration.** New output goes into
+  new JSON keys or new keys inside existing objects (the ADR-014 additive
+  rule). There are two exceptions, and each appears only when its condition
+  holds: C13 (9.10.3) and the alias note (9.10.1).
+- **Same constraints as the rest of the engine:**
+  - deterministic, with one country at a time;
+  - synthetic data only, with no model and no network;
+  - one label on every new statement;
+  - every new key added to the key-set tests in the same PR.
+- **Scope.** I read Emi's direction as covering a synthetic-only build of
+  these items. Two of them, C2 and the recurrence outlook, are outside the
+  roadmap's proposed Phase A list (SDN-2, still open). If Zain reads the
+  direction differently, he asks Emi before step 3 in 9.10.6.
+
+#### 9.10.1 Cross-source correlation: build C2 and the C1 label now; defer C3
+
+| Stage | Decision | Why |
+|---|---|---|
+| **C2 cross-tool resource aliases** | **Build now** | This is the real cross-source gap. In the base data every tool uses the catalogue name. In practice a second tool naming `mb-db-01` as `MBDB01` produces an unmapped alert (M1/M1s) that never correlates. |
+| **C1 typed edges** | Build **only the label** (`edge_class`). Do not build per-class hop limits, per-class windows or maintenance windows. | The dependency `type` already exists in `cmon.catalogue/1`, so the label is free and the graph uses it. Per-class parameters wait until a labelled false merge shows they are needed. Maintenance windows need D20 CMDB data. |
+| **C3 time-lag profiles, F8** | **Deferred** | Profiles need confirmed root causes, at least 30 per edge class, from B-11 feedback, which CMON does not collect yet. A hand-set lag table would be `lead_tolerance` under another name. |
+
+**C2 rules.**
+
+1. **File.**
+   - Path and schema: `<COUNTRY>/aliases.json`, `cmon.aliases/1`, with the
+     shape `{schema, country, version, approval, aliases: [{source, name, resource_id, note?}]}`.
+   - `approval` follows the catalogue's three-person rule (`_Checker.approval`).
+     Only APPROVED files load.
+   - When the file is absent there are no aliases and nothing changes.
+   - The `reference_versions` line is `aliases <CC>-ALIAS-<v> (sha256:…)`. It
+     appears only when the file exists.
+2. **Validation.** Each failure is a load error naming the file and the field.
+   - `country` must match the directory.
+   - `resource_id` must be a component of **this country's** catalogue, never
+     another country's.
+   - `(source, name)` must be unique.
+   - `name` must not equal any catalogue `resource_id`; the catalogue name
+     always wins.
+   - `name` is 1–120 characters and must pass the personal-data check.
+   - `source` is required, with no wildcard, because the same name from two
+     tools can mean two different things.
+3. **Resolution.** `resolve_resource(reference, source, name) -> (resource_id, alias_ref | None)`:
+   - a catalogue component resolves to itself;
+   - otherwise, an exact `(source, name)` entry resolves to its component;
+   - otherwise the name stays unmapped.
+
+   Matching is exact: no case folding, no fuzzy matching, never a guess.
+4. **Where it applies.** Once, in `intelligence._analyse_country`, after the
+   country partition and before grouping, over alerts **and** heartbeats.
+   - A resolved alert is
+     `replace(a, resource_id=<component>, attributes=a.attributes + (("cmon.observed_resource_id", <name>), ("cmon.alias_ref", <ref>)))`.
+     `alert_id`, `timestamp` and every other field are unchanged.
+   - Everything downstream then sees one name by construction: grouping,
+     lifecycle, M-codes, applications, impact, profiles, ranking and the graph.
+     There is no second lookup path to drift out of step.
+   - An input alert that already carries a `cmon.`-prefixed attribute raises
+     `ValueError`.
+   - The helper goes in `reference.py` as
+     `resolve_aliases(alerts, heartbeats, reference)`, so the workflow can call
+     the same function if it needs to (check O-1).
+5. **Effects on existing rules.**
+   - Grouping is unchanged: country, resource_id and category. It can now merge
+     the same condition reported by two tools under two names, which is the
+     intended benefit.
+   - Every input alert ID is still in exactly one group.
+   - Group IDs of aliased groups use the canonical resource ID, so they change
+     if the alias version changes. `situation_key` does not change.
+   - An alias version change is a reference-data change. The follow-up
+     comparator already explains it through §9.6.6 (B′, `reference_changes`),
+     so no new trigger is needed.
+6. **Operator text.** The `GROUP` line of an aliased group gains
+   `; reported as <name> by <source> (alias <ref>)`. Each distinct
+   `(source, name)` appears once, sorted.
+
+**C1 label.** A constant `EDGE_CLASS` in `reference.py`, with the rule text
+"edge classes v1":
+
+| `type` | `edge_class` |
+|---|---|
+| calls, publishes_to, consumes_from | runtime |
+| stores_in | data |
+| hosted_on, runs_on | hosting |
+| uses_storage | storage |
+| routes_via, load_balanced_by | network |
+| authenticates_via | auth |
+
+**Parameters.** None are new. `correlation_window` (10 min), `max_hops` (2)
+and `lead_tolerance` (60 s) are unchanged.
+
+**Effect on the demonstration.**
+- **Base:** byte-identical except for the new keys, because XA has no
+  `aliases.json`.
+- **New variant V-ALIAS (Tala, scenario data).**
+  - Add a second database tool, `db-perf`, to the variant source registry
+    (interval 5 min).
+  - Add two `db-perf` alerts on the name `MBDB01`, "Connection wait time high",
+    MAJOR, at 09:03:50 and 09:04:50.
+  - Add a variant `aliases.json` mapping `(db-perf, MBDB01)` to `mb-db-01`.
+- **Expected for V-ALIAS** (Lara confirms from her own run):
+
+  | | Without the alias file | With it |
+  |---|---|---|
+  | Where `MBDB01` goes | Its own unmapped situation (M1s), plus an M1 line on the main situation | Joins the main situation |
+  | Situation count | — | 1 lower |
+  | F5 for `mb-db-01` | 0 | +1, "Reported by db-mon and db-perf" |
+  | Leading candidate | `mb-stor-01` | Expected unchanged (the base margin is at least 2), with the margin 1 lower |
+  | GROUP line | No alias note | Carries the alias note |
+  | Recommendation | CALL (MB-009) | Unchanged |
+
+#### 9.10.2 Application dependency mapping: extend the built `dependency_graph`
+
+The base is Tala's merged W8f key, `report_to_dict.situations[].dependency_graph`,
+which `situations_view` also carries. Built:
+- `{leading, nodes[], edges[], affected_applications[]}`;
+- component nodes `{id, kind:"component", name, country, category, mapped, in_situation, status, criticality, effective_criticality, candidate_role, candidate_rank}`,
+  where `status` is the episode state, or `RECOVERY_ONLY` or `NO_ALERT`;
+- application nodes `{id, kind:"application", name, country, criticality, customer_facing, relation}`;
+- edges `{kind:"dependency"|"membership", from, to, type, on_leading_path}`;
+- scope: the situation's components plus their one-hop providers and
+  dependants, and their applications.
+
+**Nour's graph view uses this key and nothing else. The browser computes no
+topology.**
+
+The additions below are **all additive**. Built keys keep their names and
+meanings.
+
+| # | Addition | Rule |
+|---|---|---|
+| G1 | `graph_version: "1"`, `catalogue_ref`, `edge_classes: "edge classes v1"` (top level) | Constants and the catalogue `ref`; `catalogue_ref` is null with no catalogue |
+| G2 | `edges[].edge_class` | From `EDGE_CLASS` for `dependency` edges; null for `membership` and `serves` |
+| G3 | Component `monitored` (bool, or null when unmapped) and `heard` (bool) | `monitored` means `monitored_by` is non-empty. `heard` means any alert or heartbeat in [first problem of the situation − `correlation_window`, `as_of`], the M2 rule. |
+| G4 | Component `status_reason` (a Statement, code `GSTATUS`) | See the table below. It never says "healthy". |
+| G5 | Component `context`: `"in_situation"` \| `"neighbour"` \| `"impact_path"` \| `"concurrent_unmapped"` | Present on every component node. `in_situation` matches the built `in_situation: true`. `concurrent_unmapped` nodes are the M1 resources (`mapped: false`, no edges). Their `status` is their own episode's state, from the country's episodes, and never `NO_ALERT`. |
+| G6 | Component `observed_names: [{source, name, alias_ref}]` | From C2; empty when not aliased |
+| G7 | Component `layer` (int, or null when unmapped), and application `layer: 1` | Services are 0 and applications 1. A component is 2 plus the longest chain of included dependency edges from any included component with no included dependant, computed on the graph with cycles (SCCs) condensed, so members of a cycle share a layer. Nour's Q3: the browser only places nodes within a layer, in node order. |
+| G8 | Service nodes `{id, kind:"service", name, country, customer_facing, layer: 0}` and edges `{kind:"serves", from: application, to: service, type:"serves", on_leading_path:false, edge_class:null}` | Business services of the applications in `affected_applications`. `kind` gains the value `service`, an enum addition, so announce it. |
+| G9 | `impact_paths: [{from, to, nodes:[ids], statement}]` (top level) | From `leading` (null means no paths), one path per affected service, or per affected application without a service. The chain is the shortest consumer path from the leader up to a component of the application: BFS over `dependants` with no hop limit, ties to the lexicographically smallest ID sequence as in `Catalogue.path`. It then continues to the application and service. Components on the path that are not already nodes are added with `context: "impact_path"`. The statement is INFERRED, code `GPATH`, "Possible impact path (INFERRED, not observed): a → b → … This never changes customer impact." |
+| G10 | `omitted: {nodes, reason}` (top level) | Cap `IntelligenceConfig.graph_max_nodes = 60`. Above it, drop `neighbour` components with `NO_ALERT` in descending ID order. Never drop `in_situation`, `impact_path`, application or service nodes. |
+
+**`status_reason` (G4) for each built `status`:**
+
+| `status` | Label | Text and refs |
+|---|---|---|
+| `DETECTED`, `ONGOING` | OBSERVED | "Problem open since hh:mm:ss"; refs: the first problem alert |
+| `RECOVERY_DETECTED` | OBSERVED | "Recovery reported, not yet confirmed: <first blocker>"; refs: the recovery alert |
+| `RECOVERY_VALIDATED` | DERIVED | "Recovery confirmed by evidence"; refs: the policy refs |
+| `RECOVERY_ONLY` | UNKNOWN | "Recovery with no matching problem (M11)" |
+| `NO_ALERT` when `monitored` and `heard` | DERIVED | "No problem evidence (not a health statement)" |
+| `NO_ALERT` otherwise | UNKNOWN | The M2 wording: "not monitored", or "no alert or heartbeat since hh:mm:ss" |
+
+- Application and service status stays the built `relation`, INFERRED for
+  `dependant`. Nothing in the graph changes customer impact (R9.9).
+- Application health (AH-1) is **not** in this increment. Showing it on the
+  executive view is SDN-10.
+- **Order.** The built order of nodes and edges stays. New service nodes
+  follow the applications, by ID. `serves` edges sort with the others by
+  `(kind, from, to, type)`.
+- **Country.** The graph is built only from the one country's `ReferenceData`.
+  A test asserts that every node ID is in that country's catalogue or is an
+  unmapped resource of that country's alerts. XB has no catalogue, so its
+  graph has only unmapped component nodes and no edges.
+
+#### 9.10.3 Probable root cause: better explanation, no score change
+
+The weights are unchanged (D18 pending), and there is **no F8**:
+- there are no labelled cases to set its weight;
+- every added point moves leaders and oracle values;
+- the only principled candidate, lag consistency, needs C3 profiles.
+
+1. **`candidates[].why_not`** (JSON only; empty for the leader). A list of
+   DERIVED Statements, code `RCWHY`.
+   - When the scores differ: "Not leading: <n> point(s) below <leader>",
+     followed by each feature where the leader scored more, in F order, as
+     `F<k> <cand> vs <leader>: <this candidate's feature text>`. The refs are
+     the feature refs.
+   - When the scores are equal: the line names the deciding tie-break. That is
+     the first of these that differs, using the same key as `order()` in
+     `correlation._rank`:
+     - "explains fewer affected components (a vs b)";
+     - "first problem later (t vs t)";
+     - "resource ID order".
+   - For `probable_symptom` and `unexplained`, the existing ROLE statement
+     follows.
+   - The code `RCWHY` is distinct from the built `WHYNOT`, which explains the
+     recommendation.
+2. **C13 conflict (backlog B-21).** It applies to a leading or alternative
+   candidate c with a provider p whose role is `alternative` and whose first
+   problem is earlier than c's by more than `lead_tolerance`.
+   - Text: "<c> depends on alternative <p>, whose problem started <dur>
+     earlier". INFERRED. Refs: the catalogue and p's first alert.
+   - No score change. It counts as a conflict like C1–C12, so the STRONG
+     wording cannot appear when it is on the leader. That is the V-CAT
+     pattern, and the stricter wording is intended.
+   - It is expected not to fire in the base demonstration.
+3. **`features[].name`** (JSON only). These are Nour's operator names, from F1
+   "Deepest affected component" to F7 "Dependants started earlier". Abd
+   confirms the wording in W6f. Until then use the strings in design-handoff
+   §5 Q9.
+4. **Evaluation harness.** Not built yet: `metrics.py` reports
+   `candidate_precision` as not available.
+   - It runs the base demonstration and every variant against a truth file.
+     Per scenario, the truth file gives the expected leading component and the
+     true situation membership.
+   - It prints precision@1, precision@3, pairwise link precision and recall,
+     and the unmapped-alert rate, all labelled "synthetic test result".
+   - **Tala's harness reads Tala's truth file. Lara writes her own,
+     independently.**
+   - The roadmap §1 gate applies to any later ranking change: precision@1
+     does not fall, and the false-link rate does not rise.
+
+#### 9.10.4 Predictive intelligence: the smallest safe step
+
+There is a new key, `situations[].forecast: {recurrence_watch: [...], recurrence_outlook: [...]}`.
+- It never changes a recommendation, tier, trigger, class, the ledger, or
+  customer impact.
+- A test asserts that the report with `forecast` removed is byte-identical to
+  the report built without it.
+
+**PI-1 Recurrence watch (build now; DERIVED, not a forecast).** This is early
+warning against the threshold Emi already approved (SD-8, T8), using only data
+CMON has.
+- **Keys:** `(resource_id, condition_key)` from the situation's `alert_index`,
+  problem alerts only.
+- **Threshold:** the situation's `follow_up_thresholds.recurrence`
+  `{count, window_minutes}` and its profiles.
+- **Windows:** as for T8. Each window is anchored on the key's first alert and
+  is inclusive; the next alert outside it starts a new one. The latest window
+  is reported.
+- **Item:** `{resource_id, condition_key, count, anchor_at, window_end, threshold_count, window_minutes, profiles, status, statement}`.
+  - `status` is one of: `below`, `next_exceeds` (count equals the threshold),
+    `exceeded` (count above it), or `window_closed` (`as_of` after
+    `window_end`).
+  - The statement is DERIVED, code `RWATCH`: "<rid> <key>: <n> alerts since
+    <anchor> (window to <end>); more than <count> in <window> min is a material
+    recurrence after an approval (<profile>); <k> more would exceed it. This
+    counts toward T8 only after an approval baseline."
+- This is the data behind Nour's N4.
+
+**PI-2 Recurrence outlook (build after PI-1; INFERRED, "forecast, not observed").**
+- **Events:** the country's episodes of the key that start in [`data_start`,
+  `as_of`]. Episodes are counted, not alerts, so duplicates don't inflate the
+  rate.
+- **Gate:** coverage `as_of − data_start` must be at least
+  `forecast_min_history` (7 d), **and** there must be at least
+  `forecast_min_events` (3) episodes.
+  - Otherwise the status is `insufficient_history`, labelled UNKNOWN: "needs 7
+    days of history; have 0 h 35 min".
+- **Method `P1-poisson v1`:**
+  - λ = episodes / coverage hours;
+  - p = 1 − exp(−λ · `forecast_horizon`), with a 24 h horizon;
+  - p is formatted to two decimals;
+  - there is no seasonality, because that needs weeks of data.
+- **Item:** `{resource_id, condition_key, status, probability, horizon_hours, base_rate:{episodes, coverage_hours}, naive_recent, method, statement}`.
+  - `naive_recent` is "recurred in the last 7 days", the baseline to beat.
+  - The statement is code `FCAST`. It begins "Forecast, not observed:" and ends
+    "It changes no recommendation, tier or trigger."
+- **In the mobile banking demonstration** every outlook reads
+  `insufficient_history`, because the data covers under an hour. This is the
+  honest result.
+- **Synthetic accuracy needs planted history.** `synthetic.py` gains a seeded
+  option that plants recurrence keys at known rates over N days (S, Tala).
+- **New `IntelligenceConfig` parameters:** `forecast_min_history` 7 d,
+  `forecast_min_events` 3, `forecast_horizon` 24 h, and `graph_max_nodes` 60
+  from 9.10.2.
+
+**Needs data CMON does not collect (not in this increment):**
+
+| Item | Data needed |
+|---|---|
+| P2 capacity | Metric series (SDN-7) |
+| P3 precursor rules and C3 lag profiles | Confirmed situations with ordered episodes: at least 20 per rule and 30 per edge class (B-11) |
+| AH-3 baselines | At least 8 weeks of history per application |
+| Real PI-2 accuracy | 8–12 weeks of real alerts in a pilot (SDN-8, D10) |
+
+#### 9.10.5 Acceptance hooks for Abd (W6f writes the criteria)
+
+**C2 aliases**
+
+| # | Hook |
+|---|---|
+| A-1 | Without `aliases.json`, the base output equals today's apart from the new keys. |
+| A-2 | V-ALIAS gives the effects in 9.10.1. |
+| A-3 | Each of these fails at load, naming the file and the field: an alias to another country's component, a duplicate `(source, name)`, a name equal to a catalogue ID, or a non-APPROVED file. |
+| A-4 | An unaliased foreign-tool name stays unmapped (M1s). Nothing is guessed. |
+| A-5 | Every alert ID is in exactly one group, with and without aliases. |
+
+**Dependency graph**
+
+| # | Hook |
+|---|---|
+| A-6 | Built keys are unchanged, and G1–G10 are present on every situation. |
+| A-7 | Every node belongs to the report's country. |
+| A-8 | No status text reads "healthy". |
+| A-9 | Every `status_reason` and path statement has one label, and paths are INFERRED. |
+| A-10 | The leading candidate is the first node of every impact path. |
+| A-11 | Shuffled input gives the same graph. |
+| A-12 | Above `graph_max_nodes`, `omitted` is correct and no protected node is dropped. |
+
+**Root cause**
+
+| # | Hook |
+|---|---|
+| A-13 | Each non-leading candidate's `why_not` adds up to the score gap. |
+| A-14 | A tie names the deciding tie-break. |
+| A-15 | C13 fires exactly under its rule and changes no score. |
+
+**Predictive**
+
+| # | Hook |
+|---|---|
+| A-16 | PI-1 counts and statuses equal a hand count from the T8 window rules. |
+| A-17 | PI-2 reads `insufficient_history` under 7 days or under 3 episodes. |
+| A-18 | PI-2 statements say "Forecast, not observed" and are INFERRED. |
+| A-19 | Removing `forecast` leaves the report byte-identical. |
+
+**Everything**
+
+| # | Hook |
+|---|---|
+| A-20 | Nothing new changes a recommendation, tier, trigger, class or customer impact. Check: compare the reports with the new keys stripped. |
+
+#### 9.10.6 Work split, sizes and order
+
+| Step | Owner | Item | Size |
+|---|---|---|---|
+| 1 | Tala | `EDGE_CLASS` and graph additions G1–G10. This finishes Nour's N1 data. | S–M (about 1.5 days) |
+| 2 | Tala | `why_not`, C13 and `features[].name` | S (1 day) |
+| 3 | Tala | C2: loader, validation, `resolve_aliases`, the GROUP note, and V-ALIAS with its sources | S–M (1.5 days) |
+| 4 | Tala | PI-1 recurrence watch | S (0.5–1 day) |
+| 5 | Tala | Evaluation harness and its truth file | S–M (1 day) |
+| 6 | Tala | Planted-history option, then PI-2 | S + S (1.5 days) |
+| — | Omar | **R16** `GET /api/situations?country=XX` (G-7, now scheduled). It returns `situations_view`, to which Tala adds `candidates` (the full report shape), `affected_application_details` and `forecast`; `dependency_graph` is already there. Route rules as for R2. | XS–S (0.5–1 day) |
+| — | Omar | Add `direction` (`increase` or `decrease`, from `TriggerRule.direction`) to each `follow_up_review.triggers[]` item. This answers Nour's Q6. | XS |
+| — | Omar | **O-1:** confirm that report-backed servers take groups from `report.groups`. If any workflow path regroups raw alerts, it must call `resolve_aliases` first. | check |
+
+- **Effort:** about 7–8 developer-days for Tala and about 1 for Omar. W7b-2 and
+  W7c keep priority for Omar.
+- DC-1 validation and Increment 2 QA are not affected.
+
+#### 9.10.7 For Lara's oracle (flagged only, not edited)
+
+- **Base demonstration.** No change to groups, situations, ranking, roles,
+  confidence wording, recommendations, tiers, classes, follow-up counts or
+  heading text.
+- **New keys.**
+  - In `dependency_graph`: G1–G10.
+  - In each situation: `candidates[].why_not`, `features[].name` and
+    `forecast`.
+  - In `situations_view`: `candidates`, `affected_application_details` and
+    `forecast`.
+- **Enum additions to announce (rule 1.2.2).**
+  - Statement codes `GSTATUS`, `GPATH`, `RCWHY`, `C13`, `RWATCH` and `FCAST`.
+  - Graph node kind `service` and edge kind `serves`.
+  - Node `context` values.
+- **C13** is expected not to fire in the base demonstration. If it does in her
+  run, she tells me. On V-CAT she checks whether the confidence line changes.
+- **V-ALIAS** is new; the expected values are in 9.10.1. She builds her
+  expected results from this text.
+- **PI-2:** `insufficient_history` in every mobile banking snapshot.
+- **Accuracy** (synthetic test result, ADR-009). No value claim is made before
+  D10.
+
+  | Item | Measure |
+  |---|---|
+  | PI-1 | Exact match with her hand count |
+  | PI-2, on planted history | Brier score no worse than the `naive_recent` baseline, and calibration within 0.10 in each of 5 bins that has at least 20 cases |
+  | Ranking | precision@1, precision@3, and link precision and recall, from her own truth file |
+
+#### 9.10.8 SPONSOR DECISION NEEDED
+
+| # | Decision | Adam's recommendation | Default if undecided |
+|---|---|---|---|
+| **SDN-11** | May the recurrence outlook (PI-2, "forecast, not observed") be **shown to analysts**? PI-1 is already within T8 and N4. | Show it only after PI-2 passes Lara's synthetic accuracy gate, in its own panel with the base rate. Not on the executive view. | It is computed in JSON and the UI shows nothing. |
+
+Nothing else in 9.10 needs Emi:
+- C2 aliases are reference data under ADR-006 and decision 7.
+- The graph additions, `why_not`, C13 and PI-1 are read-only views of existing
+  rules.
+- N1 and N4 are already on Emi's list in the design handoff.
+
+**ADR-010 amendment (to write when Zain schedules it).** It covers two things:
+C2 alias resolution at the entry of the country analysis, and edge classes as
+labels only. Until then this section is the record.
+
+*Adam (Lead AI Architect), W5g, 2026-12-22. If it isn't in an ADR, it wasn't decided.*
