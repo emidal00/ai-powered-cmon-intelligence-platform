@@ -610,10 +610,16 @@ policy POL-XA-LOYALTY v2 stating `mandatory_call: false`. `transient_max` is
 10 min (default).
 
 **Base D1 (all PASS):**
-- XT-401: 10:00, `apm-agent`, CRITICAL, "Service unavailable", `state`
+- XT-401: 10:00, `apm-agent`, CRITICAL, "Login gateway unavailable", `state`
   PROBLEM, `login_failure_rate` 1.
-- XT-402: 10:04, `apm-agent`, INFO, "Service unavailable", `state` OK
+- XT-402: 10:04, `apm-agent`, INFO, "Login gateway unavailable", `state` OK
   (recovery after 4 min).
+- **(W6f)** The title was "Service unavailable" until W6f. Under BASE v1 that
+  title strips to no tokens ("service" is noise and "unavailable" is a state
+  word), so it could never match a condition, and the R1.20 and R12.28 key
+  and the "one condition" rule could not be tested. "Login gateway
+  unavailable" keeps the tokens `login` and `gateway`. Tala's fixture
+  (`tests/test_recovery_checks.py`) already uses it. No path result changes.
 - A `healthy=True` check from `synth-probe` at 10:06 with a matching
   condition, and the heartbeats R1.17 needs, so the episode is
   RECOVERY_VALIDATED at 10:30 and not flapping.
@@ -628,7 +634,7 @@ policy POL-XA-LOYALTY v2 stating `mandatory_call: false`. `transient_max` is
 | D2 | TEST-APP-LOYALTY is TIER1 | PASS | FAIL | PASS | PASS | PASS | PASS | PASS | CALL, Rule 1; line "CALL retained: K1 FAIL: …" |
 | D3 | POL-XA-LOYALTY has no `mandatory_call` | PASS | PASS | PASS | PASS | PASS | PASS | UNKNOWN | CALL, Rule 1; line "CALL retained: K6 UNKNOWN: …" |
 | D4 | recovery XT-402 at 10:12 (12 min), the `synth-probe` check at 10:14, and no impact field configured | PASS | PASS | FAIL | PASS | UNKNOWN | PASS | PASS | CALL, Rule 1; two lines, K2 first, then K4 |
-| D5 | XT-403: 10:01, `synth-probe`, MAJOR, "Service unavailable", so Rule 2 also holds | (shown) | (shown) | (shown) | (shown) | (shown) | (shown) | (shown) | CALL; Rule 1R not applied (R14.2); line "CALL retained: Rule 2 also applies (<Rule 2 reason, alert IDs>); recovery checks cannot change this recommendation." (W6e) |
+| D5 | XT-403: 10:01, `synth-probe`, MAJOR, "Login gateway unavailable" (W6f), so Rule 2 also holds | (shown) | (shown) | (shown) | (shown) | (shown) | (shown) | (shown) | CALL; Rule 1R not applied (R14.2); line "CALL retained: Rule 2 also applies (<Rule 2 reason, alert IDs>); recovery checks cannot change this recommendation." (W6e) |
 | D6 (W6e) | no `coverage_start`, so the data starts at 10:00 | PASS | PASS | PASS | UNKNOWN | PASS | PASS | PASS | CALL, Rule 1; line "CALL retained: K3 UNKNOWN: no data before 10:00:00 UTC; 24 h window not covered" |
 | D7 (W6e) | `apm-agent` has no expected interval in the source registry | UNKNOWN | PASS | PASS | PASS | PASS | PASS | PASS | CALL, Rule 1; line "CALL retained: K0 UNKNOWN: …", citing "monitoring availability UNKNOWN for apm-agent" |
 | D8 (W6e) | an ONGOING WARNING episode on a linked component in the situation | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | CALL, Rule 1; line "CALL retained: K5 FAIL: …" (K5 widened: any other problem episode above INFO) |
