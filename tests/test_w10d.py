@@ -163,3 +163,26 @@ def test_w10d_js_mirror_matches_python_on_tier_c_review_and_system_names(tmp_pat
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
     assert js["briefings"][iid] == wf_render(store, iid)
+
+
+def test_r12_4d_t2_reason_cites_alert_field_value_and_threshold():
+    from cmon.followup import material_changes
+    from test_followup import B, cur
+    o = {"application_id": "TEST-APP-LEDGER", "field": "txn_failure_rate", "alert_id": "XT-203", "value": "12",
+         "threshold": "5", "comparison": "gt", "threshold_text": "> 5"}
+    now = cur(customer_impact={"label": "OBSERVED", "status": "observed", "field": "txn_failure_rate",
+                               "alert_id": "XT-203", "observed": [o]})
+    (s,) = material_changes(B, now, ["XT-203"])
+    assert s.code == "T2" and "txn_failure_rate = 12 (threshold > 5) on XT-203" in s.text
+    base = cur(customer_impact=now["customer_impact"])
+    o2 = {**o, "field": "login_failure_rate", "alert_id": "XT-240", "value": "9", "threshold_text": ">= 3"}
+    more = cur(customer_impact={**now["customer_impact"], "observed": [o, o2]})
+    (s2,) = material_changes(base, more, ["XT-240"])
+    assert "login_failure_rate = 9 (threshold >= 3) for TEST-APP-LEDGER on XT-240" in s2.text
+
+
+def test_r12_4d_real_snapshot_observed_entries_carry_threshold_text():
+    rep = srv.load_mobile("T1", "V-IMPACT-HI")["XA"]
+    snaps = [wf._snapshot(a) for a in rep.assessments]
+    obs = [o for sn in snaps for o in (sn.get("customer_impact") or {}).get("observed") or ()]
+    assert obs and all(o.get("threshold_text") for o in obs)

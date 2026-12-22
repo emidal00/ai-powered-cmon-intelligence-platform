@@ -154,7 +154,11 @@ def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str]
                                                             str(o.get("alert_id"))))
     was = old.get("status") or "unknown"
     if was != "observed":
-        where = (f"{new.get('field')} on {new.get('alert_id')}" if new.get("field") else "an evidence field")
+        first = obs[0] if obs else None
+        if first is not None:  # R12.4 (R9.9): alert, field, value and threshold
+            where = f"{first.get('field')} = {first.get('value')}{_threshold(first)} on {first.get('alert_id')}"
+        else:
+            where = (f"{new.get('field')} on {new.get('alert_id')}" if new.get("field") else "an evidence field")
         return [("observed", f"customer impact OBSERVED ({where}; was {str(was).replace('_', ' ')} at approval)")]
     before = _observed_pairs(old)
     out = _impact_step_rises(old, new, _t)
@@ -162,9 +166,16 @@ def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str]
         pair = (str(o.get("application_id")), str(o.get("field")))
         if pair not in before:
             before.add(pair)
-            out.append((f"{pair[0]}/{pair[1]}", f"customer impact newly OBSERVED in {pair[1]} for {pair[0]} on "
-                                                f"{o.get('alert_id')} (not OBSERVED there at approval)"))
+            out.append((f"{pair[0]}/{pair[1]}", f"customer impact newly OBSERVED: {pair[1]} = {o.get('value')}"
+                                                f"{_threshold(o)} for {pair[0]} on {o.get('alert_id')} "
+                                                "(not OBSERVED there at approval)"))
     return out
+
+
+def _threshold(o: Mapping[str, Any]) -> str:
+    """" (threshold > 5)" from the observed entry's threshold_text (R12.4d), or "" when absent."""
+    t = o.get("threshold_text")
+    return f" (threshold {t})" if t else ""
 
 
 def _t3(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
