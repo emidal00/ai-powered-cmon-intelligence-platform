@@ -105,6 +105,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Adam ruled on Omar's 10 choices (§9.4): 8 confirmed, 2 corrected. #4: one `tier_assigned` entry at open for briefing-only datasets. #6: an out-of-scope open goes under the pseudo-record `open-attempt`. Also added to W7a-fix2: recompute before submit and approve, and a banner on legacy views. Abd to reword R10.3. **Disclosed prototype limit:** the legacy multi-country views are not country-segregated at the API layer; country-scoped servers are.
 - 2026-12-22: Omar's W7 phase 2 merged, with Tala's W8-fix on top (head bdff733). Zain re-ran: **604 passed**; analyst-flow e2e PASS; `mobile_demo` T1 XA exit 0 with real modules; demo still 3/1/1. Lara started W10 independent validation. Omar is on W7a-fix2, Tala on W8-fix2, and Adam is confirming Omar's 10 design choices (§9.4).
 - 2026-12-22: Adam answered Tala's questions (§9.3). No interface or oracle change; three small display and lint fixes went to Tala as W8-fix.
 - 2026-12-22: Tala's W8 phase 2 integrated (7 commits, cherry-picked). Zain re-ran: 459 passed; `python -m cmon.demo` still 3/1/1. With the stand-ins, T1 XA shows 19 alerts → 12 problem groups, 4 situations; the leader comes from generic rules (base mb-stor-01; V-NET, V-DB and V-CAT each change it). Lara's PASS has to wait until Omar's real modules are on the branch. Interface questions sent to Omar; two design questions sent to Adam.
