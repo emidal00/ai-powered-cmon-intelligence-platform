@@ -441,3 +441,30 @@ def test_r10_11_report_store_requires_a_country_scoped_server(monkeypatch):
 def test_r10_3_d_every_preview_export_requires_country():
     with pytest.raises(ValueError, match="needs --country"):
         export_preview(make_store(load_alerts("shift")), "shift")
+
+
+# --- W10-01: situation keys contain a colon; the browser percent-encodes it ------------------
+
+@pytest.mark.parametrize("encoded", [False, True])
+def test_w10_01_open_from_situation_with_colon_key_raw_and_encoded(monkeypatch, encoded):
+    import urllib.parse
+    import cmon.workflow as wf
+    from dev1_stubs import alert, report_from
+    from cmon.labels import Label, Statement
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"candidates": []})
+    r = Statement(Label.DERIVED, "stub", ("rules",), "TIER")
+    rep = report_from([alert("A1", 0, "Response time high", "WARNING")], {"XA:MB-017": ["xa-app01"]},
+                      {"XA:MB-017": ("A", (r,))})
+    app = srv.App(srv.make_country_store({"XA": rep}, "XA"), "mobile", "XA")
+    key = urllib.parse.quote("XA:MB-017", safe="") if encoded else "XA:MB-017"
+    assert ("%3A" in key) is encoded
+    code, inc = app.handle("POST", f"/api/situations/{key}/open",
+                           {"accepted_group_ids": [rep.groups[0].group_id], "analyst": "Ana"})
+    assert code == 201 and inc["situation_key"] == "XA:MB-017"
+
+
+def test_w10_01_encoded_slash_or_bad_escape_is_not_a_situation_route():
+    app = scoped("JO")
+    for path in ("/api/situations/XA%2FMB/open", "/api/situations/XA%ZZ/open", "/api/situations/%00/open",
+                 "/api/situations/%FF/open"):
+        assert app.handle("POST", path, {"analyst": "Ana"}, {})[0] in (400, 404)

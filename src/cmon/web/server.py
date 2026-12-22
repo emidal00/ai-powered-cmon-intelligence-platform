@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from importlib import resources
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 from cmon.briefing import build_briefing
 from cmon.grouping import group_alerts
@@ -56,7 +56,10 @@ from cmon.workflow import IncidentStore, WorkflowError
 MAX_BODY = 64 * 1024
 _INCIDENT_PATH = re.compile(
     r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|submit|decision|call|follow-up)$")
-_SITUATION_PATH = re.compile(r"^/api/situations/([A-Za-z0-9_.:-]{1,80})/open$")
+# The key may arrive percent-encoded (the browser encodes ":" as %3A, W10-01); it is
+# decoded once and must then be a plain situation key.
+_SITUATION_PATH = re.compile(r"^/api/situations/([A-Za-z0-9_.:%-]{1,240})/open$")
+_SITUATION_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 _LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1,9}))?$")
 # Any route under one incident: a change attempt here is recorded before it is refused.
 _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
@@ -213,7 +216,9 @@ class App:
                 return 201, st.incident_to_dict(inc)
             sit = _SITUATION_PATH.match(path)
             if sit:
-                key = sit.group(1)
+                key = unquote(sit.group(1), errors="replace")  # an invalid escape cannot match the key rule
+                if not _SITUATION_KEY.fullmatch(key):
+                    return 404, {"error": "not found"}
                 if not st.has_situation(key):
                     self._foreign(key, f"POST {path}", body.get("analyst", ""))  # same error as unknown
                 inc = st.open_from_situation(key, body.get("accepted_group_ids", []), body.get("analyst", ""))
