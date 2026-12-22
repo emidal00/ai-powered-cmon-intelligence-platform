@@ -256,6 +256,12 @@ Times in UTC. Recommendations are rule-based; customer impact is not in the data
 Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN for all groups.
 ```
 
+## Next phase (proposed, awaiting sponsor approval)
+
+The design for the CMON intelligence layer (architecture, ADRs, risk-based analyst flow,
+requirements, QA scenarios, backlog, production readiness and open decisions) is in
+[docs/next-phase/](docs/next-phase/README.md). None of it is implemented yet.
+
 ## Analyst web app
 
 ```bash
