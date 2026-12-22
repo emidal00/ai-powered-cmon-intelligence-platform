@@ -46,6 +46,7 @@ Agents live in `.claude/agents/`. The team uses these names:
 | Omar | Software Developer (Dev-1) | `cmon-builder` |
 | Tala | AI Developer (Dev-2) | `cmon-builder` |
 | Lara | QA Engineer | `qa-tester` |
+| Nour | Senior UI/UX & Product Designer | `ux-designer` |
 | Zain | Project Coordinator (the main Claude Code session) | — |
 
 The names are display names; agents are still invoked by their agent names.

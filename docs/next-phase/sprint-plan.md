@@ -1407,6 +1407,8 @@ for every older approved record. The replacement:
   reference, `as_of`).
 - Abd re-derives cases A11 and A12. A11, a new leading candidate caused by
   a new alert, now **creates** a T6 follow-up.
+  *Corrected by §9.8: A11 as written (a repeat plus a catalogue release)
+  still creates nothing. The scenario meant here is Abd's new case A13.*
 
 **Thresholds.**
 - They are resolved from the review profiles of every application of every
@@ -1416,6 +1418,9 @@ for every older approved record. The replacement:
 - Every reason names its threshold and source (R12.23 c), for example: "T8
   Calculated by rule: 3 problem alerts of interface_errors on mb-net-sw01
   within 30 min after approval (threshold 3 in 30 min, RP-XA-MB v1): …".
+  *Superseded by §9.8 (W6e-M2): T8 fires when the count **exceeds** the
+  threshold. The corrected example has 4 alerts and reads "(more than 3 in
+  30 min, RP-XA-MB v1)".*
 
 **Not material (replaces R12.10 (a), (b), (g)):**
 - (a) repeats below the recurrence threshold;
@@ -1701,3 +1706,124 @@ Also add one worked case per new code: D1, D2, D5, D6, D7, T8 and the
 CRITICAL floor.
 
 *Adam (Lead AI Architect), W5d, 2026-12-22.*
+
+### 9.8 Answers to Abd's W6e (W5e, binding)
+
+Input: ba-w6-notes §9. Everything here amends §9.7. The QA oracle is
+affected only where flagged at the end.
+
+**A11 and A12: confirmed.**
+- Abd is right. A11 as written (a repeat plus a catalogue release) gives
+  compare(B′, current) = empty and creates **nothing**. My §9.7.2 sentence
+  described a different scenario, which is now case **A13** (a new alert
+  makes a new leading candidate, giving T6). §9.7.2 is marked accordingly.
+- A12 gives T1 and T7, with **T3 and T6** under `reference_explained`.
+- A11's inputs stay as they are.
+
+**W6e-M1 (now SD-10 with Emi).** Abd's position: a global CRITICAL floor and
+a WARNING ceiling in RP-GLOBAL take back part of SD-2's explicit YES, and
+worked example C goes from 6 actions to 8. Mine: it is the safe direction,
+and it changes no demonstration count. It is right that Emi decides. Until
+she does, the rows follow §9.7. Either answer is a configuration change of
+size XS:
+- If she allows CRITICAL repeats to share a class, `max_severity` accepts
+  CRITICAL (the load error is removed). RP-GLOBAL's ceiling is then set to
+  whatever she states, and the 20-alert floor stays.
+- If she keeps them individual, nothing changes.
+
+| # | Ruling |
+|---|---|
+| W6e-M2 / Q1 | **Follow Emi's word "exceeded".** T8 fires when the number of post-baseline problem alerts of one key in one window is **greater than** `recurrence.count`. Exactly `count` alerts do not fire. The field keeps its name, and its meaning is "repeats allowed". Operator text: "more than <count> in <window> min". Effect on the demonstration profiles: RP-XA-MB fires on the 4th repeat, RP-GLOBAL on the 6th (Abd's R12.28 example of 6 against 5 already fits), and RP-XA-RPT on the 11th. The hypothetical T1→T2 estimate is unchanged at 0 (1 repeat). The validation range stays 2–100. |
+| Q2 | **Inclusive.** An alert belongs to the window when `alert.timestamp − anchor.timestamp ≤ window_minutes`. This matches grouping (`grouping.py`), the class span and K3. An alert at exactly anchor + window counts. The first alert later than that anchors a new window. |
+| Q3 | **Yes.** D5 satisfies precondition E, as T5 does, and for every code. Both are time-driven: a quiet period ending or a source going silent is new evidence even with no new alert. So D1 together with D5 and no new alert fires both, for example when validation enables Rule 1R. Under a reference change, B′ still separates what the reference data explains. |
+| Q4 | **One reason per recurrence key per baseline.** The dedup "new value" for T8 is the recurrence key `(resource_id, condition_key)`. A later window crossing on the same key, while the same follow-up is open, writes **no** further `follow_up_trigger`. The follow-up view shows the current count as information. This bounds the R12.15 approval blocking for a noisy source: the approver already knows the condition recurs. Once that follow-up is approved it becomes the baseline, and a new crossing fires again. A crossing on a **different** key is a new reason. |
+| Q5 | The tag is an alert **attribute** named `environment`, in `Alert.attributes`, so the model is unchanged. It is accepted only when the value, trimmed, equals `synthetic` exactly (case-sensitive). An absent attribute, or any other value, refuses unscoped start-up (R10.12). Built-in datasets are synthetic by construction and need no tag. Omar's loaders add it to the built-in files only if they are ever exported as files. |
+| Q6 | **16 hex characters** (64 bits) of SHA-256 over the UTF-8 bytes of `<country>` + U+001F + `<requested ID>`. This is pseudonymisation against casual reading, **not** secrecy: alert IDs have little entropy, so the hash could be brute-forced. Production replaces it with a keyed HMAC whose key is held by Security (production track), and the SIEM copy is the real control. Stated as a limit. |
+| Q7 | Broken-chain recovery: see below. |
+| Q8 | **Confirmed.** R9.13 is a display rule for the record view only. The `assessment_snapshot` (including `customer_impact`), the tier, and T2/D2 remain **per situation**, unchanged. Nothing in R9.13 writes a ledger entry or changes a trigger. |
+| Q9 | Exact texts: below. |
+
+**Q7: broken-chain recovery and where (f) refusals go.**
+
+*While the chain is broken:*
+- Nothing is appended to the broken chain. Extending untrusted history would
+  make it look continuous.
+- The **(f) refusals** and the **calls accepted under R2.10** are written to a
+  separate per-country **side log**, `ledger/<country>/side-<first bad seq>.jsonl`.
+  - The side log is its own hash chain.
+  - Its genesis entry records the first bad seq, the broken head hash and the
+    detection time.
+  - It follows R2.8's rate limit and count rule.
+- A call is never lost.
+
+*Restoration:* a two-person action, recorded, and never an in-place edit.
+1. **Quarantine.** The broken chain file is copied unchanged to
+   `ledger/<country>/quarantine/<UTC time>-broken.jsonl`, and its SHA-256 is
+   recorded. It is evidence and is never deleted.
+2. **Restore** from the last verified copy:
+   - in production, write-once storage, checked against the latest external
+     anchor (D22);
+   - in the prototype, an operator-supplied backup file.
+
+   The restored chain must verify (R2.5). In production its head must also
+   match the anchor. Entries after the last good seq that cannot be verified
+   are **not** re-inserted; they stay in quarantine.
+3. **Record.** The restorer (a platform administrator) and an approver who is
+   a different person under R2.9 append one `chain_restored` entry to the
+   restored chain. Its payload holds:
+   - the first bad seq;
+   - the quarantine file name and hash;
+   - the restored head seq and hash;
+   - the restoration source;
+   - the quarantined seqs that were lost;
+   - the side-log name, head hash and count;
+   - a reason.
+4. **Carry calls.** Each `administrator_called` from the side log is
+   re-appended with its original actor and time, plus
+   `recorded_during_broken_chain: true` and its side-log seq. The side log is
+   kept, not merged. Refusals are not re-appended.
+5. **Unlock** happens only after the chain, including `chain_restored`,
+   verifies.
+6. **Lost human actions** (quarantined reviews, submissions, approvals) are
+   **not replayed**, because replay would launder unverifiable entries. Each
+   affected record shows "entries after seq <n> quarantined on <date>; repeat
+   these actions", and the humans redo them.
+7. **No good copy exists.** The country's existing records stay read-only
+   permanently, as evidence. The same two people may start a **successor
+   chain**. Its genesis entry `chain_successor` cites the quarantine hash and
+   the last good seq, and new records open on it.
+
+*Delivery:*
+- Prototype: an offline command for steps 1–5 and 7. Omar, size S, in
+  Increment 3. It is not needed for the demonstration.
+- Until it exists, restoring the original entry stays the only unlock (R2.10
+  as written).
+- Production wraps this in the bank's security-incident procedure.
+
+**Q9: exact texts.**
+- **Explained change:** "Changed since approval, explained by the
+  reference-data change <file> v<old> → v<new>: <code> <one-line reason>".
+  With several files, list them in file-name order, separated by ", ".
+- **Ineligibility reasons**, in check order, joined by "; ", each after the
+  prefix "reviewed individually: ":
+  - "UNCLASSIFIED alert";
+  - "acknowledgement disabled (<profile> v<n>)";
+  - "severity <S> above <MAX> (<profile> v<n>)";
+  - "condition <id> excluded (<profile> v<n>)";
+  - "impact evidence required: <field> absent (<profile> v<n>)", or
+    "impact evidence required: <field> <value> above threshold <t>
+    (<profile> v<n>)".
+- **Chunking is not ineligibility.** "part <k> of <m>: split at <size>
+  alerts (<profile> v<n>)", or "split at <span> min (<profile> v<n>)".
+- **Cited profile:** when several applications apply, cite the profile that
+  set the strictest value. On a tie, cite the lowest `profile_id`.
+
+**Items for Emi.** Abd's list is SD-10 / W6e-M1 (a decision), plus Q10,
+C-5 / W6e-M3, W6e-M4, W6e-M5 and W6e-M6 (information). I agree with that
+list and add nothing. W6e-M2 is resolved here by following her word.
+
+**QA oracle: flagged only.** There is no base-demonstration change. T8
+boundary cases are expected to fire at count + 1. Lara's V-FU T8 sequences
+use the "exceeded" rule and the inclusive window edge.
+
+*Adam (Lead AI Architect), W5e, 2026-12-22.*
