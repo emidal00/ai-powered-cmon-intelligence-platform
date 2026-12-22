@@ -133,7 +133,24 @@ _WS_RUN = re.compile(f"[{_WS}]+")
 # Line breaks (as str.splitlines() sees them) and other characters that could
 # forge or disguise lines in the plain-text briefing.
 _LINE_BREAK = re.compile("[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
-_HIDDEN = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# Static tables (Unicode 15.1), identical in index.html, so Python and the browser agree
+# whatever Unicode version each runtime ships. No network.
+# General category Cf (format characters):
+_CF = ("\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e"
+       "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f"
+       "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f")
+_CC = "\x00-\x1f\x7f-\x9f"
+# Default_Ignorable_Code_Point, plus the braille blank U+2800, which also renders as nothing.
+_IGNORABLE = ("\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+              "\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3"
+              "\U0001d173-\U0001d17a\U000e0000-\U000e0fff")
+_JOINERS = "\u200c\u200d"  # ZWNJ, ZWJ: part of how some names are written (L1)
+_CF_NO_JOINERS = _CF.replace("\u200b-\u200f", "\u200b\u200e\u200f")
+_NAME_DROP = re.compile(f"[{_CC}{_CF_NO_JOINERS}]")
+_EDGE_JOINER = re.compile(f"(^|(?<= ))[{_JOINERS}]+|[{_JOINERS}]+(?= |$)")
+_KEY_DROP = re.compile(f"[{_CF}{_IGNORABLE}]")
+# Escaped in briefing lines: controls and format characters except ZWNJ/ZWJ (L1, L3).
+_HIDDEN = re.compile(f"[\x00-\x08\x0e-\x1f\x7f-\x9f{_CF_NO_JOINERS}]")
 
 
 def _clean(text: object, what: str = "text") -> str:
@@ -157,19 +174,24 @@ def one_line(text: object) -> str:
 
 def clean_name(name: str) -> str:
     """Display form of a typed name: whitespace runs become one space, and
-    control and format characters (Unicode Cc, Cf, e.g. zero-width space) are removed."""
+    control and format characters (Unicode Cc, Cf, e.g. zero-width space) are removed.
+    ZWNJ and ZWJ are kept inside a word, where some scripts need them (L1)."""
     name = _WS_RUN.sub(" ", name)
-    name = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf"))
+    name = _EDGE_JOINER.sub("", _WS_RUN.sub(" ", _NAME_DROP.sub("", name)).strip(" "))
     return _WS_RUN.sub(" ", name).strip(" ")
 
 
 def person_key(name: str | None) -> str:
-    """Comparison form for the four-eyes rule: NFKC, then clean_name, then lower().
+    """Comparison form for the four-eyes rule: NFKC, every Default_Ignorable_Code_Point
+    (variation selectors, Hangul fillers, CGJ, ZWJ/ZWNJ...) and the braille blank removed,
+    then clean_name, then lower(). Cross-script look-alikes (Cyrillic "А", Greek "Α",
+    dotted "İ") are not folded: a documented known limit of typed names (R2.9).
 
     NFKC folds look-alikes such as full-width "Ａｎａ" to "Ana". lower() rather
     than casefold() so the browser preview applies exactly the same rule.
     """
-    return clean_name(unicodedata.normalize("NFKC", name or "")).lower()
+    name = _KEY_DROP.sub("", name or "")
+    return clean_name(_KEY_DROP.sub("", unicodedata.normalize("NFKC", name))).lower()
 
 
 def same_person(a: str | None, b: str | None) -> bool:

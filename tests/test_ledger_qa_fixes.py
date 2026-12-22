@@ -265,7 +265,8 @@ def test_browser_text_rules_match_python(tmp_path):
     js = html[html.index("// Same text rules as cmon/workflow.py"):html.index("const cmp = ")]
     samples = [FORGED, "A\u200bna", "\uff21\uff4e\uff41", " A\u200b  n\ta\u202e ", "x\x00y\x1b\x7f\x85z",
                "\u2028\u2029\x0b\x0c\x1c\x1d\x1e\x1f", "Ana\u3000\u00a0Lee", "\ufeffBob\u2060", "caf\u00e9 \U0001F600",
-               "\u2163 \ufb01", "  padded\x1c "]
+               "\u2163 \ufb01", "  padded\x1c ", *D3B_INVISIBLE.values(), "Mi\u200cr  Ali\u200d", "\u200dAna",
+               "a\u2060b\ufeffc\u00add\u2061e\U000e0041", "\u0600x\U000110bd", "\u0410na", "\u0130na"]
     script = tmp_path / "text.js"
     script.write_text("class WorkflowError extends Error {}\n" + js
                       + "\nconst xs = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
@@ -275,3 +276,47 @@ def test_browser_text_rules_match_python(tmp_path):
                          check=True, timeout=30).stdout
     for sample, got in zip(samples, json.loads(out)):
         assert got == [one_line(sample), clean_name(sample), person_key(sample), sample.strip()], repr(sample)
+
+
+# --- W10b D3b: default-ignorable code points; L1 ZWJ/ZWNJ; L3 format characters --------------
+
+D3B_INVISIBLE = {"CGJ U+034F": "An\u034fa", "VS16 U+FE0F": "Ana\ufe0f", "VS17 U+E0100": "Ana\U000E0100",
+                 "Hangul filler U+3164": "Ana\u3164", "Hangul jungseong filler U+1160": "Ana\u1160",
+                 "Hangul choseong filler U+115F": "\u115fAna", "halfwidth Hangul filler U+FFA0": "Ana\uffa0",
+                 "braille blank U+2800": "Ana\u2800", "Khmer U+17B4": "An\u17b4a", "Mongolian FVS U+180B": "Ana\u180b",
+                 "reserved U+FFF0": "Ana\ufff0", "musical U+1D173": "An\U0001d173a", "tag U+E0001": "\U000e0001Ana",
+                 "unassigned DI U+E0FFF": "Ana\U000E0FFF", "ZWJ inside": "An\u200da", "ZWNJ inside": "A\u200cna"}
+
+
+@pytest.mark.parametrize("label", sorted(D3B_INVISIBLE))
+def test_d3b_default_ignorable_variants_of_the_analyst_cannot_approve(store, label):
+    name = D3B_INVISIBLE[label]
+    assert person_key(name) == "ana", label
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    store.submit(inc.incident_id, "Ana", "monitor")
+    with pytest.raises(WorkflowError, match="different person"):
+        store.decide(inc.incident_id, name, approve=True)
+
+
+def test_l1_zwj_and_zwnj_inside_a_name_are_kept_for_display_but_not_compared():
+    assert clean_name("Mi\u200cr  Ali\u200d") == "Mi\u200cr Ali"       # inside kept, at the edge removed
+    assert clean_name("\u200dAna") == "Ana" and clean_name("A \u200d na") == "A na"
+    assert person_key("Mi\u200cr") == person_key("Mir") == "mir"
+
+
+@pytest.mark.parametrize("name,label", [("\u0410na", "Cyrillic capital A"), ("An\u0430", "Cyrillic small a"),
+                                        ("\u0391na", "Greek capital Alpha"), ("\u0130na", "Turkish dotted I"),
+                                        ("A\u0301na", "combining acute (visibly different)")])
+def test_r2_9_known_limit_cross_script_lookalikes_are_not_folded(store, name, label):
+    """KNOWN LIMIT (R2.9): typed names are not authentication. Cross-script look-alikes
+    are different code points and are accepted as a different person; production compares
+    SSO identities. This test keeps the limit visible."""
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    store.submit(inc.incident_id, "Ana", "monitor")
+    assert store.decide(inc.incident_id, name, approve=True).status is Status.APPROVED, label
+
+
+def test_l3_format_characters_are_escaped_in_briefing_lines():
+    assert one_line("a\u2060b\ufeffc\u00add\u2061e\U000e0041") == "a\\u2060b\\ufeffc\\u00add\\u2061e\\ue0041"
+    assert one_line("Mi\u200cr") == "Mi\u200cr"  # ZWNJ/ZWJ kept (L1)
+    assert one_line("\u0600x\U000110bd") == "\\u0600x\\u110bd"
