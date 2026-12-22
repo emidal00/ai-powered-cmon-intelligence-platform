@@ -34,6 +34,7 @@ B = {
     "candidates": [{"resource_id": "xa-test-app07", "rank": 1, "score": 0.9}],
     "affected_applications": ["TEST-APP-LEDGER"], "effective_criticality": "TIER2", "max_severity": "MAJOR",
     "reference_versions": ["catalogue XA-TEST-CAT v3"], "alert_ids": ["XT-201", "XT-202", "XT-203"],
+    "alert_index": [],
 }
 
 
@@ -140,10 +141,14 @@ def test_r12_9_t7_equal_severity_and_severity_step_threshold_named():
 
 def test_r12_10_not_material_on_their_own():
     # (a) a repeat with T1-T7 unchanged (A8); (d) score change, same leader; (e) missing codes; (b) progress
-    progress = [{**B["episode_states"][0], "state": "RECOVERY_VALIDATED"}]
+    # (b) per-episode progress with another episode still ONGOING (W7b-2: D5 fires only when all are validated)
+    other = {"resource_id": "xa-test-db07", "condition_id": "pool_exhausted", "state": "ONGOING", "blockers": []}
+    two = cur(episode_states=[B["episode_states"][0], other])
+    progress = [{**B["episode_states"][0], "state": "RECOVERY_VALIDATED"}, other]
     for c in (cur(), cur(candidates=[{"resource_id": "xa-test-app07", "rank": 1, "score": 0.1}]),
-              cur(missing_codes=["M4"]), cur(episode_states=progress)):
+              cur(missing_codes=["M4"])):
         assert material_changes(B, c, ["XT-210"]) == ()
+    assert material_changes(two, cur(episode_states=progress), ["XT-210"]) == ()
     # a mixed change fires what its other part fires: lower recommendation, higher tier -> T3
     assert "T3" in codes(material_changes(B, cur(recommendation="no_action", tier="C"), ["X"]))
 
@@ -179,22 +184,27 @@ def test_r12_21_not_comparable_names_triggers_and_keys():
     no_ep = {k: v for k, v in B.items() if k != "episode_states"}
     cmp = compare(no_ep, cur(episode_states=[{**B["episode_states"][0], "state": "ONGOING"}]), [])
     assert cmp.triggers == () and not_comparable_line(cmp.not_comparable) == \
-        "Not comparable with this approval: T5 (snapshot has no episode_states)"
+        "Not comparable with this approval: T5, D5 (snapshot has no episode_states)"
     cmp = compare(no_ep, cur(recommendation="call_administrator"), ["XT-204"])
     assert [t.code for t in cmp.triggers] == ["T1"]
     bare = {k: v for k, v in B.items() if k not in ("customer_impact", "conflict_signals", "episode_states")}
     assert not_comparable_line(compare(bare, cur(), ["X"]).not_comparable) == (
-        "Not comparable with this approval: T2, T4, T5 (snapshot has no customer_impact, conflict_signals, "
-        "episode_states)")
+        "Not comparable with this approval: T2, T4, T5, D2, D5 (snapshot has no customer_impact, "
+        "conflict_signals, episode_states)")
     assert compare(B, cur(), ["X"]).not_comparable == ()
+    no_index = {k: v for k, v in B.items() if k != "alert_index"}
+    assert not_comparable_line(compare(no_index, cur(), ["X"]).not_comparable) == \
+        "Not comparable with this approval: T8 (snapshot has no alert_index)"
 
 
 def test_r12_23_a_every_sd8_factor_maps_to_a_table_row():
     factors = " ".join(r.factor for r in TRIGGER_TABLE)
     for f in ("severity", "customer impact", "affected services", "probable root cause", "recovery status",
-              "recommended action"):
-        assert f in factors  # recurrence risk (T8) and the D rows are W7b-2
-    assert [r.code for r in TRIGGER_TABLE] == ["T1", "T2", "T3", "T4", "T5", "T6", "T7"]
+              "recommended action", "recurrence risk"):
+        assert f in factors
+    assert [r.code for r in TRIGGER_TABLE] == ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8",
+                                               "D1", "D2", "D5", "D6", "D7"]
+    assert {r.code for r in TRIGGER_TABLE if r.direction == "decrease"} == {"D1", "D2", "D5", "D6", "D7"}
 
 
 # --------------------------------------------------------------------------------------
@@ -583,7 +593,8 @@ def test_b_prime_reassessment_at_store_level(monkeypatch):
 
 
 def test_mobile_t1_approved_then_t2_gives_no_follow_up_as_estimated():
-    """Adam's estimate (9.7.2): approve at T1, re-evaluate at T2: 0 follow-ups, XA and XB."""
+    """Adam's estimate (9.7.2): approve at T1, re-evaluate at T2: 0 follow-ups. W7b-2 actual: XA 0;
+    XB 1, a D5 on XB:MB-101 (its only problem episode is RECOVERY_VALIDATED at T2). Reported."""
     from cmon.web.server import load_mobile
     now = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
     t1, t2 = load_mobile("T1"), load_mobile("T2")
@@ -595,8 +606,10 @@ def test_mobile_t1_approved_then_t2_gives_no_follow_up_as_estimated():
             st.submit(inc.incident_id, "Ana", st.system_recommendation(inc).value, "synthetic")
             st.decide(inc.incident_id, "Bo", True, "ok")
         st.update_report(t2[c])
-        assert not [i for i in st.incidents.values() if i.follow_up_of], c
-        assert all(i.status is wf.Status.APPROVED for i in st.incidents.values())
+        fus = [i for i in st.incidents.values() if i.follow_up_of]
+        codes_ = sorted(c_ for i in st.incidents.values() for r in i.follow_ups_required for c_ in r["codes"])
+        assert (len(fus), codes_) == ((0, []) if c == "XA" else (1, ["D5"])), c
+        assert all(i.status is wf.Status.APPROVED for i in st.incidents.values() if not i.follow_up_of)
 
 
 # --------------------------------------------------------------------------------------

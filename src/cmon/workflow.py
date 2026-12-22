@@ -132,6 +132,9 @@ NOT_PREPARING = frozenset({"opened", "submitted", "returned", "approved", "admin
                            "follow_up_complete", "access_denied"})
 
 
+ESCALATION_BANNER = "Administrator call recommended now; no approval is needed to call. CMON sends nothing."
+
+
 def follow_up_id_for(parent_id: str, group_ids: tuple[str, ...]) -> str:
     """Deterministic ID of a system-opened follow-up: never equal to the parent's ID, even with
     the same groups, because the parent ID is part of the hashed key."""
@@ -1324,6 +1327,19 @@ class IncidentStore:
             new_ids[key] = ids
         return RecordComparison(tuple(comparisons), tuple(notes)), new_ids
 
+    def escalation_banner(self, inc: Incident) -> str:
+        """R12.30: shown on the approved record and its follow-up when a follow-up trigger T1 raised
+        the recommendation to CALL in this chain, or a current snapshot says ``mandatory_call``."""
+        chain = self.follow_up_chain(inc) if (inc.follow_up_of or self.follow_ups_of(inc.incident_id)) else []
+        if not chain:
+            return ""
+        t1_call = any(t["code"] == "T1" and t["new_value"] == Recommendation.CALL_ADMINISTRATOR.value
+                      for rec in chain for e in (*rec.follow_ups_required, *rec.follow_up_triggers)
+                      for t in e["triggers"])
+        mandatory = any(self._snap(a).get("mandatory_call") is True
+                        for a in (self._assessments.get(k) for k in {r.situation_key for r in chain} if k) if a)
+        return ESCALATION_BANNER if t1_call or mandatory else ""
+
     def follow_up_info(self, inc: Incident) -> list[str]:
         """Informational lines of an approved record's comparison (reference change, fallback,
         not comparable); they create nothing."""
@@ -1567,6 +1583,7 @@ class IncidentStore:
             "new_related_groups": self.new_related_groups(inc),
             # Linked follow-up review (SD-4b, SD-8, SD-9).
             "follow_up_of": inc.follow_up_of,
+            "escalation_banner": self.escalation_banner(inc),
             "follow_ups_required": [dict(r) for r in inc.follow_ups_required],
             "follow_up_triggers": [dict(t) for t in inc.follow_up_triggers],
             "triggers_since_submission": [dict(t) for t in self.triggers_since_submission(inc)],
@@ -1632,6 +1649,9 @@ def follow_up_lines(store: IncidentStore, inc: Incident) -> list[str]:
     Lines read only from the ledger appear only for records with follow-up entries, so a
     record without them reads exactly as before (and as the browser preview shows it)."""
     out: list[str] = []
+    banner = store.escalation_banner(inc)
+    if banner:
+        out.append(f"! {banner}")
     if inc.follow_up_of:
         out.append(f"Follow-up of {inc.follow_up_of} (opened by {SYSTEM_ACTOR}; nothing is approved automatically)")
     for r in inc.follow_ups_required:

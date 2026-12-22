@@ -502,9 +502,16 @@ record is never changed or reopened: after approval nothing is added to it excep
 compares each approved record's baseline (the `system_recommended` entry its
 `approved` entry references) with the current assessment of the same situations.
 The comparator is table-driven (one row per trigger code; W7b-1 builds the
-increase rows T1 to T7, and W7b-2 adds D1, D2, D5, D6, D7 and T8). Precondition E
-holds when an alert ID not in the baseline's `alert_ids` has arrived, or T5
-(a recovery regression) fires. When reference data changed, the baseline's own
+increase rows T1 to T8 and the decrease rows D1, D2, D5, D6 and D7, shown as "Lower
+than at approval"). T8 fires when more than `recurrence.count` post-approval
+problem alerts of one recurrence key fall in one window (anchored on the first,
+inclusive end), once per key per baseline. T7 and D7 use `severity_step` with a
+CRITICAL floor; T2 also fires when an OBSERVED field's maximum rises by
+`impact_step`. Precondition E holds when an alert ID not in the baseline's
+`alert_ids` has arrived, or a time-driven code (T5 regression, D5 recovery
+complete) fires. When a T1 reaches CALL, the approved record and its follow-up
+show "Administrator call recommended now; no approval is needed to call. CMON
+sends nothing."; a D1 or D5 follow-up never changes a recorded call. When reference data changed, the baseline's own
 alerts are re-assessed under the current reference data (B', the store's
 `reassess` hook) so only new evidence fires; without B' the narrow fallback gate
 applies and says so. Thresholds come from each snapshot's `follow_up_thresholds`

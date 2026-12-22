@@ -979,6 +979,7 @@ function viewApprovals(){
 
 function followUpPanel(i){  // R12.12-R12.17, 9.7.3 element 15: shown from the record's entries; the preview never creates follow-ups
   const L = [], link = id => `<a href="#inc-${esc(id)}">${esc(id)}</a>`;
+  if (i.escalation_banner) L.push(`<p class="err" id="escalation-banner"><b>${esc(i.escalation_banner)}</b></p>`);
   if (i.follow_up_of) L.push(`<p id="follow-up-of">Follow-up of ${link(i.follow_up_of)} (opened by cmon-system; nothing is approved automatically).</p>`);
   for (const r of (i.follow_ups_required || [])) L.push(`<p class="err">Follow-up review required: <b>${r.codes.map(esc).join(', ')}</b> → ${link(r.follow_up_record_id)}</p>`
     + `<ul>${r.triggers.map(t => `<li><span class="muted">Calculated by rule</span> ${esc(t.reason.startsWith(t.code) ? t.reason : t.code + ' ' + t.reason)}</li>`).join('')}</ul>`);

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from cmon.acknowledgement import FollowUpThresholds
@@ -108,8 +109,8 @@ class TriggerRule:
     direction: str                 # "increase" or "decrease"
     factor: str                    # Emi's SD-8 factor
     needs: tuple[str, ...]         # snapshot keys the row cannot be computed without
-    evaluate: Callable[[Mapping[str, Any], Mapping[str, Any], Any], list[tuple[str, str]]]
-    needs_evidence: bool = True    # False only for time-driven rows (T5, later D5)
+    evaluate: Callable[..., list[tuple[str, str]]]  # (baseline, current, thresholds, new_alert_ids)
+    needs_evidence: bool = True    # False only for time-driven rows (T5, D5), which also satisfy E
     threshold: str = "none"
 
 
@@ -134,7 +135,7 @@ class Comparison:
 # --------------------------------------------------------------------------------------
 
 
-def _t1(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t1(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     old, new = b.get("recommendation"), c.get("recommendation")
     if new in REC_ORDER and old in REC_ORDER and REC_ORDER[new] > REC_ORDER[old]:
         return [(new, f"recommendation is {REC_TEXT[new]} (was {REC_TEXT[old]} at approval)")]
@@ -145,7 +146,7 @@ def _observed_pairs(ci: Mapping[str, Any]) -> set[tuple[str, str]]:
     return {(str(o.get("application_id")), str(o.get("field"))) for o in ci.get("observed") or ()}
 
 
-def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     old, new = b.get("customer_impact") or {}, c.get("customer_impact") or {}
     if new.get("status") != "observed":
         return []
@@ -156,7 +157,7 @@ def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, 
         where = (f"{new.get('field')} on {new.get('alert_id')}" if new.get("field") else "an evidence field")
         return [("observed", f"customer impact OBSERVED ({where}; was {str(was).replace('_', ' ')} at approval)")]
     before = _observed_pairs(old)
-    out = []
+    out = _impact_step_rises(old, new, _t)
     for o in obs:
         pair = (str(o.get("application_id")), str(o.get("field")))
         if pair not in before:
@@ -166,14 +167,14 @@ def _t2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, 
     return out
 
 
-def _t3(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t3(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     old, new = b.get("tier"), c.get("tier")
     if new in TIER_ORDER and old in TIER_ORDER and TIER_ORDER[new] > TIER_ORDER[old]:
         return [(new, f"review tier {new} (was {old} at approval)")]
     return []
 
 
-def _t4(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t4(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     before = set(b.get("conflict_signals") or ())
     return [(s, f"conflict signal {s.removeprefix('SIG')} present (not present at approval)")
             for s in sorted(set(c.get("conflict_signals") or ()) - before)]
@@ -190,7 +191,7 @@ def _blocker_texts(e: Mapping[str, Any]) -> list[str]:
     return sorted(str(x.get("text", x)) if isinstance(x, Mapping) else str(x) for x in e.get("blockers") or ())
 
 
-def _t5(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t5(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     old, new = _episodes(b), _episodes(c)
     out = []
     for key in sorted(old.keys() & new.keys()):
@@ -212,7 +213,7 @@ def _leader(snap: Mapping[str, Any]) -> str | None:
     return str(ranked[0].get("resource_id")) if ranked else None
 
 
-def _t6(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, str]]:
+def _t6(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     out = []
     if "candidates" in b and "candidates" in c:
         old, new = _leader(b), _leader(c)
@@ -228,7 +229,7 @@ def _t6(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any) -> list[tuple[str, 
     return out
 
 
-def _t7(b: Mapping[str, Any], c: Mapping[str, Any], t: Any) -> list[tuple[str, str]]:
+def _t7(b: Mapping[str, Any], c: Mapping[str, Any], t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
     old, new = b.get("max_severity"), c.get("max_severity")
     if old not in SEVERITY_ORDER or new not in SEVERITY_ORDER:
         return []
@@ -238,6 +239,122 @@ def _t7(b: Mapping[str, Any], c: Mapping[str, Any], t: Any) -> list[tuple[str, s
         return [(new, f"maximum severity {new} (was {old} at approval; threshold: a rise of {step} level(s), "
                       f"or to CRITICAL, {_source(t)})")]
     return []
+
+
+def _impact_step_rises(old: Mapping[str, Any], new: Mapping[str, Any], t: Any) -> list[tuple[str, str]]:
+    """T2's SD-8 part: an OBSERVED field whose maximum rose by at least ``impact_step[field]``.
+    Off unless the profile sets a step and both snapshots carry values in ``observed``."""
+    steps = getattr(t, "impact_step", None) or {}
+    out = []
+    for field_, step in sorted(steps.items()):
+        def top(ci: Mapping[str, Any]) -> Decimal | None:
+            vals = [_dec(o.get("value")) for o in ci.get("observed") or () if o.get("field") == field_]
+            vals = [v for v in vals if v is not None]
+            return max(vals) if vals else None
+        was, now, s = top(old), top(new), _dec(step)
+        if was is not None and now is not None and s is not None and now - was >= s:
+            out.append((f"step:{field_}:{now}", f"customer impact {field_} maximum rose from {was} to {now} "
+                                                  f"(threshold: a rise of {step}, {_source(t)})"))
+    return out
+
+
+def _dec(v: Any) -> Decimal | None:
+    try:
+        d = Decimal(str(v))
+    except (InvalidOperation, ValueError):
+        return None
+    return d if d.is_finite() else None
+
+
+def _d1(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    old, new = b.get("recommendation"), c.get("recommendation")
+    if new in REC_ORDER and old in REC_ORDER and REC_ORDER[new] < REC_ORDER[old]:
+        return [(new, f"Lower than at approval: recommendation is {REC_TEXT[new]} (was {REC_TEXT[old]}); "
+                      "a call already recorded is not changed")]
+    return []
+
+
+def _d2(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    old, new = b.get("customer_impact") or {}, c.get("customer_impact") or {}
+    if old.get("status") != "observed":
+        return []
+    now = _observed_pairs(new) if new.get("status") == "observed" else set()
+    gone = sorted(_observed_pairs(old) - now)
+    if not gone and not _observed_pairs(old) and new.get("status") != "observed":
+        gone = [(str(old.get("field")), "")]  # an OBSERVED baseline without detail rows
+    return [(f"{app}/{fld}" if fld else f"{app}", f"Lower than at approval: customer impact no longer OBSERVED"
+             + (f" in {fld} for {app}" if fld else f" ({app})")) for app, fld in gone]
+
+
+def _problem_states(snap: Mapping[str, Any]) -> list[str]:
+    return [str(e.get("state")) for e in snap.get("episode_states") or ()]
+
+
+def _d5(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    now, was = _problem_states(c), _problem_states(b)
+    if now and all(x == "RECOVERY_VALIDATED" for x in now) and not (was and all(x == "RECOVERY_VALIDATED"
+                                                                               for x in was)):
+        return [("all_validated", f"Lower than at approval: every problem episode ({len(now)}) is "
+                                  "RECOVERY_VALIDATED; a call already recorded is not changed")]
+    return []
+
+
+def _d6(b: Mapping[str, Any], c: Mapping[str, Any], _t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    out = []
+    if "affected_applications" in b and "affected_applications" in c:
+        for app in sorted(set(b["affected_applications"] or ()) - set(c["affected_applications"] or ())):
+            out.append((f"app-gone:{app}", f"Lower than at approval: application {app} is no longer affected"))
+    if "effective_criticality" in b and "effective_criticality" in c:
+        old, new = b["effective_criticality"], c["effective_criticality"]
+        if new in CRITICALITY_ORDER and old in CRITICALITY_ORDER and CRITICALITY_ORDER[new] < CRITICALITY_ORDER[old]:
+            out.append((f"crit:{new}", f"Lower than at approval: effective criticality {new} (was {old})"))
+    return out
+
+
+def _d7(b: Mapping[str, Any], c: Mapping[str, Any], t: Any, _new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    old, new = b.get("max_severity"), c.get("max_severity")
+    if old not in SEVERITY_ORDER or new not in SEVERITY_ORDER:
+        return []
+    step = getattr(t, "severity_step", 1)
+    fall = SEVERITY_ORDER[old] - SEVERITY_ORDER[new]
+    if fall >= step or (fall > 0 and old == "CRITICAL"):
+        return [(new, f"Lower than at approval: maximum severity {new} (was {old}; threshold: a fall of {step} "
+                      f"level(s), or from CRITICAL, {_source(t)})")]
+    return []
+
+
+def _t8(b: Mapping[str, Any], c: Mapping[str, Any], t: Any, new: Sequence[str] = ()) -> list[tuple[str, str]]:
+    """Recurrence risk (9.7.2, 9.8 Q1, Q2, Q4): more than ``recurrence_count`` post-baseline problem
+    alerts of one key within ``recurrence_window_minutes``, the window anchored on the first such
+    alert and inclusive at its end; a later alert outside it anchors a new window. One reason
+    per recurrence key per baseline."""
+    count = int(getattr(t, "recurrence_count", 5))
+    window = int(getattr(t, "recurrence_window_minutes", 60))
+    fresh = set(new)
+    by_key: dict[tuple[str, str], list[tuple[datetime, str]]] = {}
+    for row in c.get("alert_index") or ():
+        if row.get("alert_id") not in fresh or row.get("event_type") == "recovery":
+            continue
+        k = (str(row.get("resource_id")), str(row.get("condition_key")))
+        by_key.setdefault(k, []).append((datetime.fromisoformat(row["timestamp"]), str(row["alert_id"])))
+    out = []
+    for (res, cond), rows in sorted(by_key.items()):
+        rows.sort()
+        start = 0
+        while start < len(rows):
+            anchor = rows[start][0]
+            end = start
+            while end + 1 < len(rows) and (rows[end + 1][0] - anchor).total_seconds() <= window * 60:
+                end += 1
+            members = rows[start:end + 1]
+            if len(members) > count:
+                cond_text = cond.removeprefix("tokens:") or "unclassified"
+                out.append((f"{res}|{cond}", f"{len(members)} problem alerts of {cond_text} on {res} within "
+                                             f"{window} min after approval (threshold: more than {count} in "
+                                             f"{window} min, {_source(t)}): {', '.join(a for _, a in members)}"))
+                break  # one reason per recurrence key per baseline (9.8 Q4)
+            start = end + 1
+    return out
 
 
 TRIGGER_TABLE: tuple[TriggerRule, ...] = (
@@ -250,6 +367,13 @@ TRIGGER_TABLE: tuple[TriggerRule, ...] = (
     TriggerRule("T6", "increase", "affected services / probable root cause",
                 ("candidates", "affected_applications", "effective_criticality"), _t6),
     TriggerRule("T7", "increase", "severity", ("max_severity",), _t7, threshold="severity_step"),
+    TriggerRule("T8", "increase", "recurrence risk", ("alert_index",), _t8, threshold="recurrence"),
+    # Decreases (SD-8 "either direction", 9.7.2): operator text "Lower than at approval".
+    TriggerRule("D1", "decrease", "recommended action", ("recommendation",), _d1),
+    TriggerRule("D2", "decrease", "customer impact", ("customer_impact",), _d2),
+    TriggerRule("D5", "decrease", "recovery status", ("episode_states",), _d5, needs_evidence=False),
+    TriggerRule("D6", "decrease", "affected services", ("affected_applications", "effective_criticality"), _d6),
+    TriggerRule("D7", "decrease", "severity", ("max_severity",), _d7, threshold="severity_step"),
 )
 # Codes that may still create a follow-up under the fallback reference gate (9.6.6 Q3).
 FALLBACK_GATE_CODES = ("T1", "T7")
@@ -273,7 +397,7 @@ def _run(b: Mapping[str, Any], c: Mapping[str, Any], key: str, new_ids: Sequence
         if missing and len(missing) == len(rule.needs):
             continue
         cites = () if not rule.needs_evidence else tuple(sorted(new_ids))
-        for value, reason in rule.evaluate(b, c, thresholds):
+        for value, reason in rule.evaluate(b, c, thresholds, new_ids):
             fired.append(Trigger(rule.code, key, value, f"Calculated by rule: {reason}; situation {key}", cites))
     return fired, not_comparable
 
@@ -304,7 +428,8 @@ def compare(baseline: Mapping[str, Any], current: Mapping[str, Any], new_alert_i
         notes.append(reference_note(changes))
     base = reassessed_baseline if reassessed_baseline is not None else baseline
     fired, not_comparable = _run(base, current, key, new_ids, thresholds, table)
-    evidence = bool(new_ids) or any(t.code == "T5" for t in fired)
+    time_driven = {r.code for r in table if not r.needs_evidence}
+    evidence = bool(new_ids) or any(t.code in time_driven for t in fired)  # T5 and D5 satisfy E (9.8 Q3)
     if not evidence:  # E fails: nothing is material (R12.2 c)
         fired = []
     explained: list[Trigger] = []
