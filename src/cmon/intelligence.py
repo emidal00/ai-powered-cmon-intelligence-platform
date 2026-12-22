@@ -35,7 +35,7 @@ from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
 from cmon.reference import (
     EDGE_CLASS, EDGE_CLASSES_VERSION, OWNERSHIP_MAX_AGE, UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds,
-    ownership_status, parse_impact_value,
+    ownership_status, parse_impact_value, ALIAS_ATTR_NAME, ALIAS_ATTR_REF, resolve_aliases,
 )
 
 ENVIRONMENT = "synthetic"
@@ -312,6 +312,8 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     ref = (reference or {}).get(country) or empty_reference(country)
     if ref.country != country:
         raise ValueError(f"reference data for {ref.country} passed as {country}")
+    alerts, used_hb = resolve_aliases(alerts, used_hb, ref)  # C2 (9.10.1): once, before grouping
+    used_hb.sort(key=lambda h: (h.country, h.resource_id, h.source, h.timestamp))
 
     gcfg = configs.get("grouping") or grouping.GroupingConfig()
     bcfg = configs.get("briefing") or briefing_mod.BriefingConfig()
@@ -513,9 +515,8 @@ def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: li
         monitored = bool(comp.monitored_by) if comp is not None else None
         heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == r) or \
             any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == r)
-        names = sorted({(a.source, dict(a.attributes).get("cmon.observed_resource_id"),
-                         dict(a.attributes).get("cmon.alias_ref")) for g in ctx.groups if g.resource_id == r
-                        for a in g.alerts if dict(a.attributes).get("cmon.observed_resource_id")})
+        names = sorted({(a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF))
+                        for g in ctx.groups if g.resource_id == r for a in g.alerts if a.attribute(ALIAS_ATTR_NAME)})
         nodes.append({
             "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
             "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
@@ -881,6 +882,13 @@ def _evidence_ids(g: Any) -> tuple[str, ...]:
 # --- point 1: what happened ----------------------------------------------------------
 
 
+def _alias_note(alerts: list[Alert]) -> str:
+    """C2 (9.10.1): "; reported as <name> by <source> (alias <ref>)" per distinct (source, name), sorted."""
+    seen = sorted({(a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF)) for a in alerts
+                   if a.attribute(ALIAS_ATTR_NAME)})
+    return "".join(f"; reported as {n} by {s_} (alias {r})" for s_, n, r in seen)
+
+
 def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
     problem = [g for g in groups if not _is_recovery(g)]
     rec = [g for g in groups if _is_recovery(g)]
@@ -904,7 +912,8 @@ def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
             continue
         out.append(Statement(Label.OBSERVED, f"{g.resource_id} ({g.category.value}), group {g.group_id}: {len(alerts)} "
                                              f"problem alert(s) from {srcs}, {span}, max {g.max_severity.name}; lead "
-                                             f"{g.lead_alert.alert_id} {g.lead_alert.title!r}", ids, "GROUP"))
+                                             f"{g.lead_alert.alert_id} {g.lead_alert.title!r}{_alias_note(alerts)}",
+                             ids, "GROUP"))
         unclassified = [c.alert_id for c in getattr(g, "classifications", ())
                         if str(getattr(c.event_type, "value", c.event_type)) == "unclassified"]
         if unclassified:
