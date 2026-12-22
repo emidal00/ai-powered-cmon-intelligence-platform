@@ -462,3 +462,83 @@ def test_situations_view_payload_is_precomputed_and_json():
     json.dumps(v)
     assert v["country"] == "ZZ" and v["situations"][0]["headings"][0]["title"] == "What happened"
     assert all(len(s["headings"]) == 9 for s in v["situations"])
+
+
+# --- W8-2 (sprint-plan 9.3): Related events show a spanning set; JSON keeps every link -------
+
+
+def _link_lines(a):
+    return [s for s in a.related_events if s.code == "LINK"]
+
+
+def test_w8_2_related_events_show_one_link_per_episode_after_the_first_and_count_the_rest():
+    rep = report(cascade())
+    a = main(rep)
+    sit = a.situation
+    n_eps = len(sit.episode_ids)
+    lines = _link_lines(a)
+    assert n_eps == 5 and len(sit.links) > n_eps - 1
+    assert len(lines) == n_eps - 1
+    further = [s for s in a.related_events if s.code == "LINKMORE"]
+    assert [s.text for s in further] == [f"{len(sit.links) - (n_eps - 1)} further links between these events "
+                                         "(full list in the JSON report)"]
+    assert further[0].label.value == "DERIVED"
+    # The chain is joined by its one-hop links (fewest hops first).
+    assert all(s.text.count("-[") == 1 for s in lines)
+    # One line per episode after the first, in first-problem order of the episode it joins.
+    joined = [s.text.split(":")[0] for s in lines]
+    assert joined == ["c-stor and c-host", "c-host and c-db", "c-db and c-svc", "c-svc and c-app"] or \
+        [set(j.split(" and ")) for j in joined] == [{"c-stor", "c-host"}, {"c-host", "c-db"}, {"c-db", "c-svc"},
+                                                     {"c-svc", "c-app"}]
+    # The JSON report keeps every link.
+    d = report_to_dict(rep)
+    sd = next(s for s in d["situations"] if s["situation_key"] == sit.situation_key)
+    assert len(sd["links"]) == len(sit.links)
+    # Text report and Situations view show the same spanning set.
+    text = render_report_text(rep)
+    assert sum(1 for s in lines if s.text in text) == len(lines)
+    view = next(s for s in situations_view(rep)["situations"] if s["situation_key"] == sit.situation_key)
+    rel = next(h for h in view["headings"] if h["title"] == "Related events")
+    assert sum(1 for x in rel["statements"] if x["code"] == "LINK") == n_eps - 1
+
+
+def test_w8_2_same_component_link_wins_over_a_path_and_no_further_line_when_all_shown():
+    # Two episodes on c-db (different conditions) and one on c-svc: three links, two shown.
+    alerts = [A("d1", 0, "c-db", "pool"), A("d2", 1, "c-db", "Slow query count high"), A("s1", 2, "c-svc", "err")]
+    a = main(report(alerts))
+    lines = _link_lines(a)
+    assert len(a.situation.episode_ids) == 3 and len(lines) == 2
+    assert any("same component" in s.text for s in lines)
+    two = main(report([A("d1", 0, "c-db", "pool"), A("s1", 2, "c-svc", "err")]))
+    assert len(_link_lines(two)) == 1 and not [s for s in two.related_events if s.code == "LINKMORE"]
+
+
+def test_w8_2_spanning_set_is_identical_under_input_shuffles():
+    alerts = cascade(crit=True)
+    want = [s.text for s in main(report(alerts)).related_events]
+    for seed in range(5):
+        shuffled = alerts[:]
+        random.Random(seed).shuffle(shuffled)
+        assert [s.text for s in main(report(shuffled)).related_events] == want
+
+
+# --- sprint-plan 9.3: SINGLE is keyed on one candidate; unmapped has no ranking -----------------
+
+
+def test_w8_single_candidate_with_several_episodes_shows_only_the_single_line():
+    from cmon.correlation import SINGLE
+    alerts = [A("d1", 0, "c-db", "pool", Severity.CRITICAL), A("d2", 1, "c-db", "Slow query count high")]
+    a = main(report(alerts))
+    assert len(a.situation.episode_ids) == 2 and len(a.situation.candidates) == 1
+    assert a.situation.sensitivity is None
+    rc = dict(headed_statements(a))["Probable root cause candidates (INFERRED, not a verified cause)"]
+    assert [s.text for s in rc] == [SINGLE]
+
+
+def test_w8_unmapped_situation_has_no_ranking_and_m1s_explains_why():
+    rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
+    lab = next(a for a in rep.assessments if not a.situation.mapped)
+    rc = dict(headed_statements(lab))["Probable root cause candidates (INFERRED, not a verified cause)"]
+    assert [s.code for s in rc] == ["NORANK"] and rc[0].label.value == "UNKNOWN"
+    assert "Missing information" in rc[0].text
+    assert "M1s" in codes(lab.missing_information)

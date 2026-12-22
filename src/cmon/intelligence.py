@@ -388,18 +388,70 @@ def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
 # --- point 2: related events ---------------------------------------------------------
 
 
+def spanning_links(sit: Situation, episodes: Iterable[Any]) -> tuple[tuple[str, Any], ...]:
+    """The links that join each episode after the first (sprint-plan 9.3, W8-2); display only.
+
+    Kruskal over the situation's links sorted by (hop count, later first-problem time of the pair,
+    earlier first-problem time, the two episode IDs). The tree is rooted at the earliest episode of each
+    connected part; each other episode gets the link to its parent. Returned as (episode_id, link) in the
+    order (first_problem_at, episode_id) of the joined episode.
+    """
+    emap = {e.episode_id: e for e in episodes}
+
+    def key(link: Any) -> tuple:
+        fa, fb = emap[link.episode_a].first_problem_at, emap[link.episode_b].first_problem_at
+        return (len(link.path), max(fa, fb), min(fa, fb), tuple(sorted((link.episode_a, link.episode_b))))
+
+    parent = {eid: eid for l in sit.links for eid in (l.episode_a, l.episode_b)}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    adj: dict[str, list[tuple[str, Any]]] = {eid: [] for eid in parent}
+    for link in sorted(sit.links, key=key):
+        ra, rb = find(link.episode_a), find(link.episode_b)
+        if ra != rb:
+            parent[ra] = rb
+            adj[link.episode_a].append((link.episode_b, link))
+            adj[link.episode_b].append((link.episode_a, link))
+    order = sorted(adj, key=lambda eid: (emap[eid].first_problem_at, eid))
+    joined: dict[str, Any] = {}
+    seen: set[str] = set()
+    for root in order:
+        if root in seen:
+            continue
+        seen.add(root)
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            for other, link in sorted(adj[node], key=lambda x: x[0]):
+                if other not in seen:
+                    seen.add(other)
+                    joined[other] = link
+                    stack.append(other)
+    return tuple((eid, joined[eid]) for eid in order if eid in joined)
+
+
 def _related_events(sit: Situation, episodes: list[Any]) -> tuple[Statement, ...]:
     if not sit.links:
         return (Statement(Label.DERIVED, "No related events: no other episode is linked to this one under rules L1-L3",
                           ("correlation rules L1-L3",), "LINK"),)
     emap = {e.episode_id: e for e in episodes}
     out = []
-    for link in sit.links:
+    shown = spanning_links(sit, episodes)
+    for _eid, link in shown:
         a, b = emap[link.episode_a], emap[link.episode_b]
         offset = b.first_problem_at - a.first_problem_at
         out.append(Statement(Label.DERIVED, f"{a.resource_id} and {b.resource_id}: {render_link(link)}; first problems "
                                             f"{_hms(a.first_problem_at)} and {_hms(b.first_problem_at)} "
                                             f"({_dur(abs(offset))} apart)", (link.catalogue_ref,), "LINK"))
+    further = len(sit.links) - len(shown)
+    if further:
+        out.append(Statement(Label.DERIVED, f"{further} further links between these events (full list in the JSON "
+                                            f"report)", (sit.links[0].catalogue_ref,), "LINKMORE"))
     out.append(Statement(Label.INFERRED, f"These {len(episodes)} episodes on "
                                          f"{len({e.resource_id for e in episodes})} components may be one operational "
                                          f"problem", (sit.links[0].catalogue_ref, "L1-L3"), "LINKED"))
@@ -518,12 +570,13 @@ def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, di
 
 
 def _root_cause(sit: Situation) -> tuple[Statement, ...]:
+    if not sit.candidates:  # sprint-plan 9.3: no ranking section; M1s says why
+        return (Statement(Label.UNKNOWN, "No candidates ranked: no catalogued component in this situation (see Missing "
+                                         "information)", (), "NORANK"),)
+    if len(sit.candidates) == 1:  # sprint-plan 9.3: keyed on one candidate, not one episode
+        return (sit.confidence,)
     out = [sit.confidence]
     for c in sit.candidates:
-        if len(sit.candidates) == 1:
-            out.append(Statement(Label.INFERRED, f"{c.resource_id}: single affected component (not scored)",
-                                 sit.confidence.refs, "CAND"))
-            continue
         feats = ", ".join(f"{f.code} {f.points:+d}" for f in c.features)
         out.append(Statement(Label.INFERRED, f"{c.rank}. {c.resource_id}: {ROLE_TEXT[c.role]}, probable-cause score "
                                              f"{c.score} ({feats})", sit.confidence.refs, "CAND"))

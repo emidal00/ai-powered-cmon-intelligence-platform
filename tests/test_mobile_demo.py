@@ -440,3 +440,16 @@ def test_demo_cli_names_a_missing_dev1_module_instead_of_a_traceback(monkeypatch
     with pytest.raises(SystemExit) as ei:
         md.main(["--snapshot", "T1", "--country", "XA"])
     assert ei.value.code == 2 and "cmon.lifecycle is not installed yet" in capsys.readouterr().err
+
+
+def test_w8_2_main_xa_t1_situation_shows_eight_link_lines_and_json_keeps_all():
+    rep = reports("T1")["XA"]
+    a = main(rep)
+    assert len(a.situation.episode_ids) == 9
+    lines = [s for s in a.related_events if s.code == "LINK"]
+    # 22 links: the 23 lines of phase 2 were 22 link lines plus the INFERRED "may be one problem" line.
+    assert len(lines) == 8 and len(a.situation.links) == 22
+    more = [s.text for s in a.related_events if s.code == "LINKMORE"]
+    assert more == ["14 further links between these events (full list in the JSON report)"]
+    d = next(s for s in report_to_dict(rep)["situations"] if s["situation_key"] == a.situation.situation_key)
+    assert len(d["links"]) == 22
