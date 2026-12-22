@@ -564,6 +564,9 @@ class IncidentStore:
     def incidents(self) -> dict[str, Incident]:
         return {iid: self._refresh(iid) for iid in self._incidents}
 
+    def has_situation(self, situation_key: str) -> bool:
+        return situation_key in self._assessments
+
     def has_incident(self, incident_id: str) -> bool:
         return incident_id in self._incidents
 

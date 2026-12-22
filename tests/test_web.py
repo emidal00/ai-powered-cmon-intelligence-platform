@@ -143,3 +143,95 @@ def test_preview_makes_no_external_requests_unless_asked():
     store = make_store(load_alerts("shift"))
     assert "fonts.googleapis.com" not in export_preview(store, "shift")
     assert "fonts.googleapis.com" in export_preview(store, "shift", web_fonts=True)
+
+
+# --- I-15: country-scoped server (R10.3 amended, R10.9, W5b-3) ----------------------------
+
+import argparse  # noqa: E402
+
+import cmon.web.server as srv  # noqa: E402
+
+
+def scoped(country="JO"):
+    args = argparse.Namespace(dataset="shift", seed=42, incidents=40, country=country, roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    return srv.App(store, "shift", country, others)
+
+
+def test_r10_3_state_needs_country_param():
+    app = scoped()
+    assert app.handle("GET", "/api/state", None, {})[0] == 400
+    code, body = app.handle("GET", "/api/state", None, {"country": "jo"})
+    assert code == 200 and {g["country"] for g in body["groups"]} == {"JO"} and body["country"] == "JO"
+
+
+def test_r10_3_other_country_state_is_404_and_logged_in_its_chain():
+    app = scoped()
+    code, body = app.handle("GET", "/api/state", None, {"country": "IQ"})
+    nowhere = app.handle("GET", "/api/state", None, {"country": "ZZ"})
+    assert (code, body) == nowhere == (404, {"error": "not found"})
+    iq = app.store.ledger.entries("IQ")
+    assert [e.action for e in iq] == ["access_denied"]
+    assert iq[0].payload["actor_scope"] == ("JO",) and not app.store.ledger.entries("ZZ")
+
+
+def test_r10_3_other_country_group_gets_same_error_and_is_logged():
+    app = scoped()
+    foreign = next(g for g, c in app.other_ids.items() if c == "IQ")
+    with pytest.raises(srv.WorkflowError) as e1:
+        app.handle("POST", "/api/incidents", {"group_ids": [foreign], "analyst": "Ana"})
+    with pytest.raises(srv.WorkflowError) as e2:
+        app.handle("POST", "/api/incidents", {"group_ids": ["grp-0000000000000000"], "analyst": "Ana"})
+    assert str(e1.value).split(":")[0] == str(e2.value).split(":")[0] == "unknown alert group"
+    iq = app.store.ledger.entries("IQ")
+    assert len(iq) == 1 and iq[0].actor == "Ana" and iq[0].payload["requested_id"] == foreign
+
+
+def test_r10_3_legacy_view_unchanged_without_country():
+    app = srv.App(make_store(load_alerts("shift")), "shift")
+    code, body = app.handle("GET", "/api/state", None, {})
+    assert code == 200 and len({g["country"] for g in body["groups"]}) == 4
+
+
+def test_r10_3_mobile_needs_country_and_export_needs_country():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country=None, roles=None,
+                              snapshot="T2", variant="base")
+    with pytest.raises(SystemExit, match="needs --country"):
+        srv.build(args)
+    with pytest.raises(ValueError, match="needs --country"):
+        export_preview(make_store(load_alerts("shift")), "mobile")
+
+
+def test_r10_3_scoped_export_contains_one_country():
+    store, _ = srv.build(argparse.Namespace(dataset="shift", seed=42, incidents=40, country="AE", roles=None,
+                                            snapshot="T2", variant="base"))
+    html = export_preview(store, "shift", country="AE")
+    assert '"country":"AE"' in html and '"JO-1001"' not in html and '"AE-3001"' in html
+
+
+def test_new_workflow_routes_over_app(monkeypatch):
+    import cmon.workflow as wf
+    from dev1_stubs import alert, report_from
+    from cmon.labels import Label, Statement
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"candidates": []})
+    r = Statement(Label.DERIVED, "stub", ("rules",), "TIER")
+    rep = report_from([alert("A1", 0, "Response time high", "WARNING"),
+                       alert("A2", 1, "Response time high", "WARNING", source="probe")],
+                      {"XA-S1": ["xa-app01"]}, {"XA-S1": ("A", (r,))})
+    app = srv.App(srv.make_country_store({"XA": rep}, "XA"), "mobile", "XA", {"XB-S1": "XB"})
+    g = rep.groups[0].group_id
+    code, inc = app.handle("POST", "/api/situations/XA-S1/open", {"accepted_group_ids": [g], "analyst": "Ana"})
+    assert code == 201 and inc["tier"] == "A"
+    iid = inc["incident_id"]
+    base = f"/api/incidents/{iid}"
+    assert app.handle("POST", base + "/review-group", {"group_id": g, "shown_alert_ids": ["A1", "A2"],
+                                                       "analyst": "Ana"})[0] == 200
+    assert app.handle("POST", base + "/call", {"analyst": "Ana", "at": "2026-01-15T09:00:00+00:00"})[0] == 200
+    assert app.handle("POST", base + "/submit", {"analyst": "Ana", "recommendation": "monitor"})[0] == 200
+    assert app.handle("POST", base + "/decision", {"approver": "Bo", "approve": True})[0] == 200
+    code, inc = app.handle("POST", base + "/follow-up", {"analyst": "Ana", "external_ref": "SYN-1"})
+    assert code == 200 and inc["follow_up"]["external_ref"] == "SYN-1" and len(inc["calls"]) == 1
+    with pytest.raises(srv.WorkflowError, match="unknown situation"):
+        app.handle("POST", "/api/situations/XB-S1/open", {"accepted_group_ids": [], "analyst": "Ana"})
+    assert [e.action for e in app.store.ledger.entries("XB")] == ["access_denied"]
