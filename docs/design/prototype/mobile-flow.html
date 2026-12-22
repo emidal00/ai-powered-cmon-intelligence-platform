@@ -87,6 +87,7 @@ details > summary { cursor:pointer; font-weight:700; min-height:44px; display:fl
 .blocked { border:1.5px solid var(--rec-call); }
 .tl { border-left:2px solid var(--border-strong); padding-left:12px; display:grid; gap:8px; font-size:13px; }
 .tl div b { font-family:"JetBrains Mono",Consolas,monospace; font-size:12px; }
+.r315 { margin:0; padding-left:22px; display:grid; gap:8px; } .r315 li { padding:10px 12px; } .r315 li::marker { color:var(--text-muted); font-weight:700; }
 .handoff { text-align:center; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; flex:1; padding:24px; }
 .err { color:var(--rec-call); font-size:13px; font-weight:700; }
 @media (max-width: 860px) {
@@ -140,7 +141,7 @@ function vHome() {
       <div class="row" style="align-items:center;justify-content:space-between"><span class="rec-call">CALL ADMINISTRATOR</span><span class="cc">XA</span></div>
       <h3 style="margin-top:10px">Administrator call recommended now</h3>
       <p class="small" style="margin-top:6px">Rule 1: CRITICAL <span class="mono">MB-009</span> connection pool exhausted on <span class="mono">mb-db-01</span>. Mobile Banking (synthetic), TIER1.</p>
-      <div class="line" style="margin-top:8px">${ev('inferred','Inferred, not confirmed')}<span>Leading candidate <span class="mono">mb-stor-01</span>. Suggested contact: XA Storage Team (ownership NOT VERIFIED)</span></div>
+      <div class="line" style="margin-top:8px">${ev('inferred','Inferred, not confirmed')}<span>Leading candidate <span class="mono">mb-stor-01</span>. Suggested first contact (INFERRED from ranking): XA Storage Team; ownership NOT VERIFIED (no verification record). CMON sends nothing.</span></div>
       <div class="line" style="margin-top:6px">${ev('unknown','Unknown')}<span>Customer impact: no business_txn_failure_rate field</span></div>
       <p class="small muted" style="margin-top:8px">You may call now: no review or approval needed first. CMON sends nothing.</p>
       ${callNote()}
@@ -162,7 +163,7 @@ function vRecord() {
       return `<div class="cls${d ? ' done' : ''}"><div class="grow"><div>${sev(k.sev)} <b class="mono">${k.res}</b></div><div class="small" style="margin-top:3px">${esc(k.t)}</div>
         <div class="small muted mono" style="margin-top:2px">${k.ids.join(' · ')}</div>${k.why ? `<div class="why">${k.why}</div>` : `<div class="prof">${k.prof}</div>`}</div>
         <button class="tap" data-cls="${k.k}" ${d ? 'disabled' : ''} aria-label="${d ? 'Reviewed' : (one ? 'Mark reviewed' : `Mark these ${k.ids.length} alerts reviewed (same evidence; alerts stay visible and recorded)`)}: ${k.res}">${d ? '✓ Done' : (one ? 'Reviewed' : `${k.ids.length} reviewed`)}</button></div>`; }).join('')}
-    <p class="small muted">Shared actions keep every alert visible and write each alert ID to the ledger. There is no "mark all" in Full review.</p>
+    <p class="small muted">Shared actions keep every alert visible and write each alert ID to the ledger. Full review has no shortcut that covers every alert at once.</p>
   </div>
   <div class="foot">
     <div class="row small" style="justify-content:space-between"><span><b>${c}</b> of 16 alerts covered</span><span>${S.done.size} of 10 actions</span></div>
@@ -193,20 +194,28 @@ function vInbox() {
   </div>`;
 }
 function vApprove() {
+  const E = [
+    ['System recommendation', '<span class="rec-call">CALL</span> Rule 1 · rules v1 · input <span class="mono">MB-009</span>. K0–K6 not shown: no CRITICAL episode has a linked recovery (R14.1)'],
+    ['Analyst decision', 'CALL, no override'],
+    ['Changes since submission', 'None. No alert added since submission'],
+    ['Tier and reasons', 'Full review: CRITICAL MB-009 · CALL · conflict signal 3 · TIER1 with CRITICAL'],
+    ['Highlighted alerts', '<span class="mono">MB-001, 003, 004, 006, 008, 009, 010, 011, 012, 014</span>'],
+    ['Reviews', CLASSES.map(k => `<span class="mono">${k.ids.join(', ')}</span> · ${k.ids.length > 1 ? 'class, same evidence' : 'individual'} · Analyst A`).join('<br>')],
+    ['Probable root cause candidates (INFERRED, not a verified cause)', 'Leading mb-stor-01 (7); alternatives mb-db-01 (5), mb-net-sw01 (4). Moderate rule support'],
+    ['Conflicting evidence', 'C10 array-health OK (MB-006) · C1 latency usually a symptom · C2 one source only · C7 higher severity on mb-db-01'],
+    ['Missing information', 'M1 xa-lab-srv99 not in catalogue · M2 mb-svc-auth not monitored · M4 customer impact UNKNOWN · M9 no contact for mb-svc-accounts · M11 unlinked recovery'],
+    ['Recovery state per episode', '9 episodes, all problem open; no recovery reported yet'],
+    ['Customer impact', 'UNKNOWN: no business_txn_failure_rate field'],
+    ['Administrator call', S.call ? `Call already placed at ${S.call} by Analyst A` : 'Not recorded'],
+    ['Correlated groups', '10 accepted, 0 rejected at opening'],
+    ['Earlier submissions and returns', S.comment ? `Returned by Analyst B: "${esc(S.comment)}"; resubmitted by Analyst A` : 'Submitted 09:14 by Analyst A; no returns'],
+    ['Approval history of this chain', 'DR-XA-0001 only (no follow-ups)'],
+  ];
   return `${sbar()}${appbar('Approve DR-XA-0001', 'inbox')}
   <div class="body">
     <div class="card okbanner small"><b>You may approve</b><p style="margin-top:4px">Analyst B did not open, prepare or submit this record (SD-9).</p></div>
-    <div class="card"><dl class="kv">
-      <dt>System</dt><dd><span class="rec-call">CALL</span> Rule 1 v1 · MB-009</dd>
-      <dt>Analyst</dt><dd>CALL, no override</dd>
-      <dt>Tier</dt><dd>Full review: CRITICAL · CALL · TIER1</dd>
-      <dt>Call</dt><dd>${S.call ? `Call already placed at ${S.call} by Analyst A` : 'Not recorded'}</dd>
-      <dt>Changes</dt><dd>None since submission</dd></dl></div>
-    <details class="card"><summary>Reviews: 10 actions, 16 alerts</summary><div class="small" style="display:grid;gap:4px">${CLASSES.map(k => `<div><span class="mono">${k.ids.join(', ')}</span> · ${k.ids.length > 1 ? 'class, same evidence' : 'individual'} · Analyst A</div>`).join('')}</div></details>
-    <details class="card"><summary>Probable root cause candidates (INFERRED, not a verified cause)</summary><div class="small">Leading mb-stor-01 (7), alternatives mb-db-01 (5), mb-net-sw01 (4). Moderate rule support. Conflicting: C1, C2, C7, C10.</div></details>
-    <details class="card"><summary>Missing information (5) · recovery · impact</summary><div class="small">M1 xa-lab-srv99 not in catalogue · M2 mb-svc-auth unmonitored · M4 customer impact UNKNOWN · M9 no contact for mb-svc-accounts · M11 unlinked recovery. No recovery yet on any episode.</div></details>
-    <details class="card"><summary>History and approval history of this chain</summary><div class="tl"><div><b>09:09</b> opened · Analyst A</div><div><b>09:10</b> administrator_called · Analyst A</div><div><b>09:11–09:13</b> 10 reviews · Analyst A</div><div><b>09:14</b> submitted · Analyst A</div></div></details>
-    <p class="small muted">All 15 approval elements (R3.15) are on this screen. Sections open with one tap and need no navigation.</p>
+    <p class="small muted">All 15 approval elements (R3.15), expanded on this screen. Scroll only; nothing to open.</p>
+    <ol class="r315">${E.map(([h,b]) => `<li class="card small"><b>${h}</b><div style="margin-top:3px">${b}</div></li>`).join('')}</ol>
   </div>
   <div class="foot"><div class="row"><button class="btn" data-act="return-sheet">Return</button><button class="btn primary" data-act="approve-sheet">Approve</button></div></div>`;
 }
@@ -222,7 +231,7 @@ function vDone() {
   <div class="body">
     <div class="card okbanner"><b>Decision approved</b><p class="small" style="margin-top:4px">Approved by Analyst B at 09:16 UTC. The CMON record ends here. Incident closure stays in the bank's incident management system (SD-4).</p></div>
     <div class="card small"><b>Approval history of this chain</b><div class="tl" style="margin-top:8px"><div><b>DR-XA-0001</b> submitted Analyst A 09:14 · approved Analyst B 09:16</div></div></div>
-    <div class="card small"><b>If material new evidence arrives</b><p class="muted" style="margin-top:4px">CMON opens a linked DRAFT follow-up review, marked "Lower than at approval" or "Higher than at approval". This record stays unchanged.</p></div>
+    <div class="card small"><b>If material new evidence arrives</b><p class="muted" style="margin-top:4px">CMON opens a linked DRAFT follow-up review, marked "Lower than at approval" or "Changed since approval", with "Follow-up review required: &lt;trigger codes&gt;". This record stays unchanged.</p></div>
   </div>
   <div class="foot"><button class="btn" data-act="restart">Start again</button></div>`;
 }

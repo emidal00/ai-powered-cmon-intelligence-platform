@@ -200,6 +200,12 @@ table.mx td { padding:4px; text-align:center; border-bottom:1px solid var(--bord
 table.mx td:first-child { text-align:left; white-space:nowrap; }
 .mx0 { color:var(--border-strong); }
 .mxc { min-width:34px; height:26px; border:1.5px solid; border-radius:6px; font-weight:800; font-size:12px; cursor:pointer; color:var(--text); background:var(--surface); }
+.avgrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.av { display:flex; gap:10px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-2); }
+.av h3 { font-size:12.5px; margin-bottom:3px; }
+.avn { flex:none; width:22px; height:22px; border-radius:50%; background:var(--surface-3); display:grid; place-items:center; font-size:11px; font-weight:800; }
+@media (max-width: 1100px) { .avgrid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 820px) { .avgrid { grid-template-columns:minmax(0,1fr); } }
 .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11.5px; color:var(--text-muted); }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
 
@@ -397,9 +403,9 @@ const NODES = {
 const EDGES = [['mb-app-mobile','mb-gw-01','routes via'],['mb-gw-01','mb-svc-auth','calls'],['mb-gw-01','mb-svc-accounts','calls'],['mb-gw-01','mb-svc-payments','calls'],
   ['mb-svc-accounts','mb-db-01','stores in'],['mb-svc-payments','mb-db-01','stores in'],['mb-db-01','mb-dbhost-01','runs on'],['mb-dbhost-01','mb-stor-01','stores in'],['mb-dbhost-01','mb-net-sw01','routes via']];
 const FEATURES = {
-  'mb-stor-01': [['F1','Deepest affected component',3,'derived','No affected component that mb-stor-01 depends on (XA-CAT-1)'],['F2','Explains other affected components',3,'derived','6 affected components depend on it'],['F3','Earliest problem',2,'derived','First problem 09:00:00, the earliest (MB-001)'],['F4','Condition type hint',-1,'inferred','Read latency is usually a symptom-type signal (DICT-XA-MB v1)'],['F5','Two or more sources',0,'observed','Only stor-mon reported a problem'],['F6','Highest severity',0,'observed','MAJOR; the highest is CRITICAL on mb-db-01'],['F7','Dependants started earlier',0,'derived','No dependant started earlier']],
-  'mb-db-01': [['F1','Deepest affected component',0,'derived','Depends on mb-dbhost-01, which is affected'],['F2','Explains other affected components',3,'derived','4 affected components depend on it'],['F3','Earliest problem',0,'derived','First problem 09:02:00'],['F4','Condition type hint',1,'inferred','Connection pool exhaustion is usually a cause-type signal'],['F5','Two or more sources',0,'observed','Only db-mon'],['F6','Highest severity',1,'observed','CRITICAL, the highest (MB-009)'],['F7','Dependants started earlier',0,'derived','None']],
-  'mb-net-sw01': [['F1','Deepest affected component',3,'derived','No affected provider'],['F2','Explains other affected components',3,'derived','Explains mb-dbhost-01 and its dependants'],['F3','Earliest problem',0,'derived','First problem 09:05:30'],['F4','Condition type hint',0,'inferred','No class hint'],['F5','Two or more sources',0,'observed','Only net-mon'],['F6','Highest severity',0,'observed','WARNING'],['F7','Dependants started earlier',-2,'derived','mb-dbhost-01 alerted 4 min earlier']],
+  'mb-stor-01': [['F1','Deepest affected component',3,'derived','No affected component that mb-stor-01 depends on (XA-CAT-1)'],['F2','Explains other affected components',3,'derived','6 affected components depend on it'],['F3','Earliest problem',2,'derived','First problem 09:00:00, the earliest (MB-001)'],['F4','Condition type hint (inferred)',-1,'inferred','Read latency is usually a symptom-type signal (DICT-XA-MB v1)'],['F5','Two or more sources',0,'observed','Only stor-mon reported a problem'],['F6','Highest severity',0,'observed','MAJOR; the highest is CRITICAL on mb-db-01'],['F7','A dependant started earlier (more than 60 s)',0,'derived','No dependant started earlier']],
+  'mb-db-01': [['F1','Deepest affected component',0,'derived','Depends on mb-dbhost-01, which is affected'],['F2','Explains other affected components',3,'derived','4 affected components depend on it'],['F3','Earliest problem',0,'derived','First problem 09:02:00'],['F4','Condition type hint (inferred)',1,'inferred','Connection pool exhaustion is usually a cause-type signal'],['F5','Two or more sources',0,'observed','Only db-mon'],['F6','Highest severity',1,'observed','CRITICAL, the highest (MB-009)'],['F7','A dependant started earlier (more than 60 s)',0,'derived','None']],
+  'mb-net-sw01': [['F1','Deepest affected component',3,'derived','No affected provider'],['F2','Explains other affected components',3,'derived','Explains mb-dbhost-01 and its dependants'],['F3','Earliest problem',0,'derived','First problem 09:05:30'],['F4','Condition type hint (inferred)',0,'inferred','No class hint'],['F5','Two or more sources',0,'observed','Only net-mon'],['F6','Highest severity',0,'observed','WARNING'],['F7','A dependant started earlier (more than 60 s)',-2,'derived','mb-dbhost-01 alerted 4 min earlier']],
 };
 const LBL = {observed:'Seen in alerts', derived:'Calculated by rule', inferred:'Inferred, not confirmed', unknown:'Unknown'};
 const REC = {call:['rec-call','CALL ADMINISTRATOR'], monitor:['rec-monitor','MONITOR'], none:['rec-none','NO ADMINISTRATOR ACTION NEEDED NOW']};
@@ -472,6 +478,7 @@ function countryPanel(c) {
     ${call.length ? `<div class="banner call" style="margin-bottom:12px"><div class="grow"><b>${call.length} situation needs an administrator call · ${c}</b><span class="small">${esc(call[0].key)} · ${esc(call[0].app)} · customer impact UNKNOWN</span></div><a class="btn call" href="#investigate" data-country="${c}">Investigate</a></div>`
       : `<div class="banner info" style="margin-bottom:12px"><div class="grow"><b>No administrator call recommended · ${c}</b><span class="small">${sits.length} situations, all MONITOR or no action</span></div></div>`}
     <div class="ring-wrap" style="margin-bottom:12px">${ring(c)}</div>
+    <div class="small" style="margin:-4px 0 12px"><b>By tier</b> <span class="cc">${c}</span> · ${['Full review','Key-evidence review','Quick review'].map(t => `${sits.filter(x => x.tier === t).length} ${t}`).join(' · ')}</div>
     <div class="grid g4 kpis-m2" style="gap:8px">
       <div class="kpi"><span class="cc">${c}</span><div class="v">${al.length}</div><div class="l">alerts received</div></div>
       <div class="kpi"><span class="cc">${c}</span><div class="v">${gr.length}</div><div class="l">alert groups</div></div>
@@ -561,7 +568,8 @@ const NODE_STATE = {
   T1: {'mb-app-mobile':'active','mb-gw-01':'active','mb-svc-auth':'none','mb-svc-accounts':'active','mb-svc-payments':'active','mb-db-01':'active','mb-dbhost-01':'active','mb-stor-01':'active','mb-net-sw01':'active'},
   T2: {'mb-app-mobile':'recovered','mb-gw-01':'recovered','mb-svc-auth':'none','mb-svc-accounts':'silent','mb-svc-payments':'silent','mb-db-01':'reported','mb-dbhost-01':'recovered','mb-stor-01':'recovered','mb-net-sw01':'active'},
 };
-const STATE_TXT = {active:'problem open', reported:'recovery reported, not confirmed', recovered:'recovery confirmed', silent:'problem open; source silent (M3)', none:'no alerts'};
+const STATE_TXT = {active:'Problem open', reported:'Recovery reported, not yet confirmed', recovered:'Recovery confirmed by evidence', silent:'Problem open; source silent (M3)', none:'No alerts'};
+const REC_EVID = {'mb-stor-01':['MB-020'], 'mb-dbhost-01':['MB-021'], 'mb-gw-01':['MB-024'], 'mb-app-mobile':['MB-025'], 'mb-db-01':['MB-022 (slow query)']};
 // candidates[].explained (engine output, same at T1 and T2)
 const EXPLAINED = {
   'mb-stor-01':['mb-app-mobile','mb-db-01','mb-dbhost-01','mb-gw-01','mb-svc-accounts','mb-svc-payments'],
@@ -595,7 +603,7 @@ function topoSVG() {
     const badge = s === 'recovered' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--ok)"/><path d="M${n.x+12},${n.y-16} l3,3 l5,-6" stroke="var(--surface)" stroke-width="2" fill="none"/>`
       : s === 'reported' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--ev-unknown)"/><text x="${n.x+16}" y="${n.y-12}" text-anchor="middle" style="font-size:11px;font-weight:800;fill:var(--surface)">?</text>`
       : s === 'silent' ? `<circle cx="${n.x+16}" cy="${n.y-16}" r="8" fill="var(--surface-3)" stroke="var(--ev-unknown)"/><text x="${n.x+16}" y="${n.y-12.5}" text-anchor="middle" style="font-size:9px;font-weight:800;fill:var(--ev-unknown)">M3</text>` : '';
-    return `<g class="node${sel === id ? ' sel' : ''}" tabindex="0" role="button" data-node="${id}" aria-label="${id}, ${roleTxt}, ${STATE_TXT[s]}${n.sev ? ', max ' + n.sev : ''}"${dim ? ' style="opacity:.35"' : ''}>
+    return `<g class="node${sel === id ? ' sel' : ''}" tabindex="0" role="button" data-node="${id}" aria-label="${id}, ${roleTxt}, ${STATE_TXT[s]}${n.sev ? ', max ' + n.sev : ''}"${dim ? ' style="opacity:.35"' : ''}><title>${id}: ${STATE_TXT[s]}</title>
       ${n.role === 'leading' ? `<circle class="lead-halo" cx="${n.x}" cy="${n.y}" r="29"/>` : ''}
       ${inEx ? `<circle cx="${n.x}" cy="${n.y}" r="27" fill="none" stroke="var(--accent)" stroke-width="2"/>` : ''}
       <circle class="ring" cx="${n.x}" cy="${n.y}" r="21" stroke="${col}"${dash} style="fill:${s === 'active' || s === 'silent' ? `color-mix(in srgb, ${col} 18%, var(--surface))` : 'var(--surface)'}"/>
@@ -614,7 +622,7 @@ function nodeDetail() {
   return `<div class="card-h"><h3 class="mono">${id}</h3>${cc('XA')}${n.sev ? sev(n.sev) : ''}<span class="spacer"></span><span class="small muted">${S.snap}</span></div>
    <div class="small" style="display:grid;gap:6px">
     <div>${ev('inferred')} Role: <b>${{leading:'leading candidate',alternative:'alternative candidate',symptom:'probable symptom',unmonitored:'not monitored'}[n.role]}</b>${n.score !== null ? `, probable-cause score ${n.score}` : ''}</div>
-    <div>${ev(s === 'none' ? 'unknown' : 'derived')} Episode state: <b>${STATE_TXT[s]}</b></div>
+    <div>${ev(s === 'none' ? 'unknown' : 'derived')} Episode state: <b>${STATE_TXT[s]}</b>${s === 'recovered' && REC_EVID[id] ? ': ' + REC_EVID[id].join(', ') + ' and heartbeat references (R1.21)' : ''}${s === 'reported' ? ' (connection pool, MB-023). Slow query: Recovery confirmed by evidence: MB-022' : ''}</div>
     ${ex ? `<div>${ev('derived')} Explains <b>${ex.length}</b> affected component${ex.length === 1 ? '' : 's'} (highlighted on the graph): ${ex.map(x => `<span class="mono">${x}</span>`).join(', ')}</div>` : ''}
     <div>${own}</div>
     ${n.role === 'unmonitored' ? `<div>${ev('unknown')} No source monitors mb-svc-auth, so its state is UNKNOWN (M2).</div>` : ''}
@@ -656,21 +664,21 @@ function vInvestigate() {
   ${callBanner()}
   ${t2 ? `<section class="card" style="border-color:var(--accent)" aria-labelledby="chg-h"><div class="card-h"><h2 id="chg-h">What changed since T1</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">09:08:30 → 09:45:00 UTC · 7 new alerts</span></div>
     ${stmt('observed','Recoveries on 5 components: storage, DB host, slow queries, gateway, mobile login',['MB-020','MB-021','MB-022','MB-024','MB-025'])}
-    ${stmt('derived','Connection pool recovery reported but <b>not confirmed</b>: policy needs a second source. CALL retained (K0 FAIL)',['MB-023'])}
+    ${stmt('derived','Connection pool: <b>Recovery reported, not yet confirmed</b>. The policy needs a second source. CALL retained (K0 FAIL)',['MB-023'])}
     ${stmt('unknown','svc-mon silent since 09:05 on both services; their problems stay open (M3, M5)',['MB-008','MB-010'])}
     ${stmt('observed','mb-net-sw01 interface errors again at 09:23 (ongoing)',['MB-026'])}
     ${stmt('derived','Ranking unchanged: mb-stor-01 still leading (7), alternatives mb-db-01 (5), mb-net-sw01 (4)',[])}
   </section>` : ''}
   <div class="grid g4 kpis-m2" style="gap:8px">
     <div class="kpi"><span class="cc">XA</span><div class="v">${t2 ? 23 : 16}</div><div class="l">alerts in this situation, 8 sources</div></div>
-    <div class="kpi"><span class="cc">XA</span><div class="v">${t2 ? '5 / 9' : '0 / 9'}</div><div class="l">episodes recovery confirmed</div></div>
+    <div class="kpi"><span class="cc">XA</span><div class="v">${t2 ? '5 / 9' : '0 / 9'}</div><div class="l">episodes "Recovery confirmed by evidence"</div></div>
     <div class="kpi"><span class="cc">XA</span><div class="v">TIER1</div><div class="l">Mobile Banking (synthetic), customer-facing</div></div>
     <div class="kpi"><span class="cc">XA</span><div class="v" style="color:var(--ev-unknown)">UNKNOWN</div><div class="l">customer impact: no business_txn_failure_rate field</div></div>
   </div>
   <div class="grid g-main">
    <section class="card" aria-labelledby="topo-h"><div class="card-h"><h2 id="topo-h">Application dependencies</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">XA-CAT-1 · arrow = depends on · select a candidate to see what it explains</span></div>
     <div class="scroll-x topo-wrap">${topoSVG()}</div><p class="small muted m-only">Swipe sideways to pan the graph.</p>
-    <div class="legend" style="margin-top:8px"><span><i style="background:var(--sev-critical)"></i>CRITICAL</span><span><i style="background:var(--sev-major)"></i>MAJOR</span><span><i style="background:var(--sev-warning)"></i>WARNING</span><span><i style="background:var(--ok)"></i>recovery confirmed</span><span><i style="background:var(--ev-unknown)"></i>recovery reported, not confirmed</span><span><i style="border:2px dashed var(--accent);background:none"></i>leading candidate (INFERRED, not a verified cause)</span><span><i style="border:2px solid var(--accent);background:none"></i>explained by the selected candidate</span><span><i style="border:2px dashed var(--border-strong);background:none"></i>not monitored</span><span><i style="width:16px;height:0;border-top:2px dashed var(--sev-critical);border-radius:0"></i>open problems on both ends</span></div>
+    <div class="legend" style="margin-top:8px"><span><i style="background:var(--sev-critical)"></i>CRITICAL</span><span><i style="background:var(--sev-major)"></i>MAJOR</span><span><i style="background:var(--sev-warning)"></i>WARNING</span><span><i style="background:var(--ok)"></i>Recovery confirmed by evidence</span><span><i style="background:var(--ev-unknown)"></i>Recovery reported, not yet confirmed</span><span><i style="border:2px dashed var(--accent);background:none"></i>leading candidate (INFERRED, not a verified cause)</span><span><i style="border:2px solid var(--accent);background:none"></i>explained by the selected candidate</span><span><i style="border:2px dashed var(--border-strong);background:none"></i>not monitored</span><span><i style="width:16px;height:0;border-top:2px dashed var(--sev-critical);border-radius:0"></i>open problems on both ends</span></div>
     <p class="small muted" style="margin-top:6px">Not linked: <span class="mono">xa-lab-srv99</span> (MB-018) is not in the catalogue, so it is not correlated (M1).</p>
    </section>
    <section class="card" id="node-detail" aria-live="polite">${nodeDetail()}</section>
@@ -715,7 +723,7 @@ function vXbSituation() {
 function callBanner() {
   const c = S.rec.call, t2 = S.snap === 'T2';
   return `<div class="banner call" id="call-banner"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="var(--rec-call)" stroke-width="2"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>
-    <div class="grow"><b>Administrator call recommended now · XA</b><span class="small">Rule 1: CRITICAL ${ref('MB-009')} "Connection pool exhausted" on mb-db-01.${t2 ? ` Recovery ${ref('MB-023')} is reported but not confirmed, so CALL is retained.` : ''} You may call now: no review or approval is needed first (SD-1). CMON sends nothing.</span>
+    <div class="grow"><b>Administrator call recommended now · XA</b><span class="small">Rule 1: CRITICAL ${ref('MB-009')} "Connection pool exhausted" on mb-db-01.${t2 ? ` Recovery ${ref('MB-023')} is reported but not confirmed, so CALL is retained.` : ''} You may call now: no review or approval is needed first (SD-1).<br>Suggested first contact (INFERRED from ranking): XA Storage Team; ownership NOT VERIFIED (no verification record in XA-CAT-1). CMON sends nothing.</span>
     ${c ? `<div class="small" style="margin-top:4px;color:var(--ok);font-weight:700">Call already placed at ${c.t} by ${esc(c.who)}</div>` : ''}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn call" type="button" data-act="call">${c ? 'Record another call' : 'Record administrator call'}</button><a class="btn" href="#decisions">Open decision record</a></div></div>`;
 }
@@ -732,7 +740,7 @@ function vRecommend() {
     <div><h3 class="small muted" style="margin-bottom:4px">Why</h3>
      ${stmt('derived','CALL ADMINISTRATOR from the mb-db-01 group: Rule 1, maximum severity CRITICAL reaches the CRITICAL threshold',['MB-009'])}
      ${stmt('derived',`Other groups in this situation: ${t2 ? 9 : 8} MONITOR. The situation takes the strongest group recommendation`,[])}
-     ${t2 ? stmt('derived','The episode that drove this CALL is recovery reported, not yet confirmed (recovery at 09:22:30); the recommendation stays CALL',['MB-023']) : ''}</div>
+     ${t2 ? stmt('derived','The episode that drove this CALL is Recovery reported, not yet confirmed (recovery at 09:22:30); the recommendation stays CALL',['MB-023']) : ''}</div>
     <div><h3 class="small muted" style="margin-bottom:4px">Why not lower</h3>
      ${stmt('derived','A lower recommendation does not apply: Rules 3 and 4 are checked only when Rules 1 and 2 do not fire',[])}
      ${stmt('derived','Not "no administrator action": problem alerts reach CRITICAL, at or above the MONITOR threshold',[])}
@@ -757,7 +765,7 @@ function vRecommend() {
    <div class="grid g3">
     ${cand.map((id,i) => `<div class="card flat" style="${i === 0 ? 'border-color:var(--accent)' : ''}"><div class="card-h"><span class="tag ${i === 0 ? 'tag-ok' : 'tag-later'}">${i === 0 ? 'Leading' : 'Alternative ' + i}</span><h3 class="mono">${id}</h3><span class="spacer"></span><b style="font-size:20px">${NODES[id].score}</b></div>
       <div class="bar" style="margin-bottom:6px"><span style="width:${NODES[id].score/7*100}%;background:${i === 0 ? 'var(--accent)' : 'var(--text-muted)'}"></span></div>
-      <div class="small" style="margin-bottom:6px">${ev('derived')} Explains ${EXPLAINED[id].length} affected components · ${NODE_STATE[S.snap][id] === 'recovered' ? '<span style="color:var(--ok);font-weight:700">recovery confirmed</span>' : STATE_TXT[NODE_STATE[S.snap][id]]}</div>${bars(id)}
+      <div class="small" style="margin-bottom:6px">${ev('derived')} Explains ${EXPLAINED[id].length} affected components · ${NODE_STATE[S.snap][id] === 'recovered' ? '<span style="color:var(--ok);font-weight:700">Recovery confirmed by evidence</span>' : STATE_TXT[NODE_STATE[S.snap][id]]}</div>${bars(id)}
       <button type="button" class="btn" style="margin-top:8px" data-go="node:${id}">Show what it explains</button></div>`).join('')}
    </div>
    <p class="small muted" style="margin-top:8px">Probable symptoms: mb-dbhost-01 (4), mb-svc-accounts (1), mb-svc-payments (1), mb-gw-01 (0), mb-app-mobile (−1). The points equal the engine's output for this scenario.</p>
@@ -785,7 +793,7 @@ function vDecisions() {
         <div class="small muted" style="margin-top:2px">${k.ids.map(i => `${ref(i)} ${A[i].t} ${A[i].src}`).join(' · ')}</div>
         ${k.individual ? `<div class="why">${esc(k.individual)}</div>` : ''}${k.note ? `<div class="small muted">${esc(k.note)}</div>` : ''}</div>
         ${done ? `<span class="done-mark">✓ Reviewed by ${esc(r.reviewer || 'Analyst A')}</span>` : `<button class="btn" type="button" data-cls="${k.k}" ${editable ? '' : 'disabled'}>${one ? 'Mark reviewed' : `Mark these ${k.ids.length} alerts reviewed`}</button>`}</div>`; }).join('')}</div>
-    <p class="small muted" style="margin-top:8px">${CLASSES.filter(k => k.ids.length > 1).length} class actions include "(same evidence; alerts stay visible and recorded)". There is no "mark all reviewed" in Full review.</p>
+    <p class="small muted" style="margin-top:8px">${CLASSES.filter(k => k.ids.length > 1).length} class actions include "(same evidence; alerts stay visible and recorded)". Full review has no shortcut that covers every alert at once.</p>
    </section>
    <div style="display:grid;gap:16px;align-content:start">
     <section class="card" aria-labelledby="dc-h"><div class="card-h"><h2 id="dc-h">Your decision</h2></div>
@@ -800,13 +808,14 @@ function vDecisions() {
       <div>Acting as <b>${esc(S.actor)}</b>: ${blocked ? `<span class="err">may not approve: opened, prepared or submitted this record (SD-9)</span>` : '<span style="color:var(--ok);font-weight:700">independent, may approve</span>'}</div></div>
      ${r.status === 'PENDING_APPROVAL' ? `<div class="field"><label for="appr-c">Comment (required to return)</label><textarea id="appr-c"></textarea></div><p class="err" id="appr-err" role="alert"></p>
        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-act="approve" ${blocked ? 'disabled' : ''}>Approve decision</button><button class="btn" type="button" data-act="return" ${blocked ? 'disabled' : ''}>Return to analyst</button></div>
-       <details style="margin-top:8px"><summary>Approval view checklist (R3.15, 15 elements on one screen)</summary><ol class="small" style="padding-left:18px;margin:4px 0">${['System recommendation, rule, version, input alerts (+ K0–K6 when shown)','Analyst decision, override direction, reason','Changes since submission','Tier and reasons','Highlighted alerts','Individual, group and class reviews with reviewer and time','Probable root cause candidates (INFERRED, not a verified cause)','Conflicting evidence','Missing information','Recovery state per episode','Customer impact and basis','Administrator call: when and by whom','Correlated groups accepted and rejected','Earlier submissions and return comments','Approval history of this chain'].map(x => `<li>${x}</li>`).join('')}</ol></details>`
+       <p class="small" style="margin-top:8px">${ev('derived')} All 15 approval elements (R3.15) are shown expanded below, on this screen.</p>`
       : r.status === 'APPROVED' ? `<p style="color:var(--ok);font-weight:700">Decision approved by ${esc(r.approver)} at ${r.approvedAt}.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" type="button" data-act="ext">Record external follow-up reference</button></div>
-        <div class="card flat" style="margin-top:10px;border-style:dashed"><b class="small">Show new evidence arriving after approval (illustrative)</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn" type="button" data-act="fu-lower">Recoveries confirmed (lower)</button><button class="btn" type="button" data-act="fu-higher">Repeat past threshold (higher)</button></div></div>`
+        <div class="card flat" style="margin-top:10px;border-style:dashed"><b class="small">Show new evidence arriving after approval (illustrative)</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn" type="button" data-act="fu-lower">Recoveries confirmed (lower)</button><button class="btn" type="button" data-act="fu-higher">Repeats past threshold (changed)</button></div></div>`
       : `<p class="small muted">Approval opens after submission. The approver must not have opened, prepared or submitted the record. The original approver may approve a later follow-up.</p>`}
     </section>
    </div>
   </div>
+  ${['PENDING_APPROVAL','APPROVED'].includes(r.status) ? approvalView() : ''}
   ${r.followUps.map(f => followUpCard(f)).join('')}
   <div class="grid g2">
    <section class="card" aria-labelledby="hi-h"><div class="card-h"><h2 id="hi-h">Decision history</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">from the XA ledger · append-only, hash-chained</span></div>
@@ -822,11 +831,34 @@ function vDecisions() {
   </div>
   ${removed(['No ticking 16 checkboxes: 10 actions here, each recording every alert ID it covers.','No retyping your name in a header field to approve: the four-eyes panel says who may approve and why.','No switching tabs to find the call: the call control is on top and works at any status.','No separate search for earlier versions: return comments, follow-ups and the chain history are on the record.'])}`;
 }
+function approvalView() {
+  const r = S.rec, rv = r.log.filter(e => e.a === 'group_reviewed');
+  const el = (n, title, body) => `<div class="av"><div class="avn">${n}</div><div style="min-width:0"><h3>${title}</h3><div class="small">${body}</div></div></div>`;
+  const dir = r.decision === 'call' ? 'none (system recommendation accepted)' : 'downgrade, reason: ' + esc(r.reason);
+  return `<section class="card" aria-labelledby="av-h" style="border-color:var(--accent)"><div class="card-h"><h2 id="av-h">Approval view: all 15 elements (R3.15)</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">expanded, no further navigation</span></div>
+   <div class="avgrid">
+   ${el(1,'System recommendation', `${rec('call')} Rule 1 · rules v1 · input ${ref('MB-009')}. K0–K6: not shown, no CRITICAL episode has a linked recovery (R14.1).`)}
+   ${el(2,'Analyst decision', `${rec(r.decision)} · override: ${dir}`)}
+   ${el(3,'Changes since submission', 'No change to the system recommendation. No alert added since submission.')}
+   ${el(4,'Tier and reasons', 'Full review: CRITICAL alert MB-009 · recommendation CALL · conflict signal 3 · TIER1 with a CRITICAL problem')}
+   ${el(5,'Highlighted alerts', refs(['MB-001','MB-003','MB-004','MB-006','MB-008','MB-009','MB-010','MB-011','MB-012','MB-014']))}
+   ${el(6,'Reviews (individual and class)', rv.map(e => `<div>${esc(e.d)} · ${esc(e.who)} ${e.t}</div>`).join(''))}
+   ${el(7,'Probable root cause candidates (INFERRED, not a verified cause)', 'Leading mb-stor-01 (7); alternatives mb-db-01 (5), mb-net-sw01 (4). Moderate rule support, margin 2.')}
+   ${el(8,'Conflicting evidence', 'C10 array-health OK during the latency episode (MB-006) · C1 read latency usually a symptom · C2 one source only · C7 higher severity on mb-db-01')}
+   ${el(9,'Missing information', 'M1 xa-lab-srv99 not in catalogue · M2 mb-svc-auth not monitored · M4 customer impact UNKNOWN · M9 no contact for mb-svc-accounts · M11 recovery with no matching problem')}
+   ${el(10,'Recovery state per episode', '9 episodes, all problem open (DETECTED or ONGOING); policy POL-XA-MB v1 (application), POL-XA-MB-5XX v1 (condition) for mb-gw-01; no blockers')}
+   ${el(11,'Customer impact', 'UNKNOWN: no business_txn_failure_rate field on any problem alert in this situation')}
+   ${el(12,'Administrator call', r.call ? `Call already placed at ${r.call.t} by ${esc(r.call.who)}` : 'No call recorded')}
+   ${el(13,'Correlated groups', '10 accepted, 0 rejected when the record was opened; none removed or added later')}
+   ${el(14,'Submissions and return comments', r.log.filter(e => e.a === 'submitted' || e.a === 'returned').map(e => `${e.a === 'submitted' ? 'Submitted' : 'Returned'} ${e.t} by ${esc(e.who)}: ${esc(e.d)}`).join('<br>') || 'None')}
+   ${el(15,'Approval history of this chain', [r.id, ...r.followUps.map(f => f.id)].join(' → ') + ' (table below, from the ledger)')}
+   </div></section>`;
+}
 function followUpCard(f) {
   const lower = f.dir === 'lower';
   return `<section class="card" style="border-color:${lower ? 'var(--ev-derived)' : 'var(--rec-call)'}" aria-labelledby="fu-${f.id}">
    <div class="card-h"><h2 id="fu-${f.id}">Follow-up review <span class="mono">${f.id}</span></h2>${cc('XA')}<span class="tag tag-later">${f.status}</span><span class="spacer"></span><span class="small muted">opened by cmon-system · linked to ${S.rec.id}</span></div>
-   <div class="banner ${lower ? 'lower' : 'call'}"><div class="grow"><b>${lower ? 'Lower than at approval' : 'Higher than at approval'}: follow-up review required</b><span class="small">${f.triggers.map(t => `<span class="tag ${lower ? 'tag-ok' : 'tag-later'}" style="margin-right:4px">${t[0]}</span>${esc(t[1])}`).join('<br>')}</span></div></div>
+   <div class="banner ${lower ? 'lower' : 'call'}"><div class="grow"><b>${lower ? 'Lower than at approval' : 'Changed since approval'}</b><span class="small" style="display:block;font-weight:700;margin:2px 0">Follow-up review required: ${f.triggers.map(t => t[0]).join(', ')}</span><span class="small">${f.triggers.map(t => `<span class="tag ${lower ? 'tag-ok' : 'tag-later'}" style="margin-right:4px">${t[0]}</span>${esc(t[1])}`).join('<br>')}</span></div></div>
    <p class="small" style="margin-top:8px">The approved record ${S.rec.id} is unchanged. Alerts reviewed there show as "reviewed in ${S.rec.id}". ${lower ? 'A lower risk still needs a human review and an independent approval. CMON approves nothing automatically and closes nothing.' : 'Administrator call recommended now; no approval is needed to call. CMON sends nothing.'}</p>
    <p class="small muted">Illustrative event. The real triggers come from the engine (R12.23–R12.31).</p>
   </section>`;
@@ -841,8 +873,8 @@ function vPredict() {
   <div class="banner concept"><div class="grow"><b>Concept only: not in the approved scope</b><span class="small">Shown to collect Emi's direction. Forecasting would need new data (history across shifts), new rules and Adam's feasibility review. The only approved piece shown here is the recurrence threshold T8, which is deterministic.</span></div></div>
   <div class="grid g2">
    <section class="card" style="border-style:dashed;border-color:var(--concept)"><div class="card-h"><h2>Recurrence watch</h2>${cc('XA')}<span class="tag tag-later">T8 approved (SD-8)</span></div>
-    <p class="small">${ev('derived')} mb-stor-01 read latency: 2 problem alerts in the last 30 min. The Mobile Banking profile threshold is 3 in 30 min (RP-XA-MB). One more repeat triggers a follow-up review (T8).</p>
-    <div class="bar" style="margin-top:10px"><span style="width:66%;background:var(--rec-monitor)"></span></div><div class="small muted" style="margin-top:4px">2 of 3 · XA</div>
+    <p class="small">${ev('derived')} mb-stor-01 read latency: <b>2 alerts</b>; follow-up when <b>more than 3</b> in 30 min (profile RP-XA-MB v1). Reaching 3 does not fire T8; a fourth within the window would.</p>
+    <div class="bar" style="margin-top:10px;position:relative"><span style="width:50%;background:var(--rec-monitor)"></span></div><div class="small muted" style="margin-top:4px;display:flex;justify-content:space-between"><span>2 alerts · XA</span><span>fires above 3</span></div>
    </section>
    <section class="card" style="border-style:dashed;border-color:var(--concept)"><div class="card-h"><h2>Latency trend forecast</h2>${cc('XA')}<span class="tag tag-concept">Concept</span></div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Concept chart: weekly latency episodes with a dashed forecast"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--concept)" stroke-width="1" opacity=".35"/></pattern></defs>
@@ -873,7 +905,7 @@ const INTENTS = [
     ['inferred','Suggested first contact: XA Storage Team (oncall-xa-storage), from the ranking',[]],
     ['derived','Ownership NOT VERIFIED: no verification record in XA-CAT-1',[]],
     ['derived','CMON sends nothing. You place the call and record it',[['Record call','route:decisions']]]]},
-  {k:'changed', q:'What changed since approval?', m:/chang|since|follow|approv/i, a:() => S.rec.followUps.length ? S.rec.followUps.map(f => ['derived', `${f.id}: ${f.dir === 'lower' ? 'Lower' : 'Higher'} than at approval: ${f.triggers.map(t => t[0]).join(', ')}`, [[f.id,'route:decisions']]])
+  {k:'changed', q:'What changed since approval?', m:/chang|since|follow|approv/i, a:() => S.rec.followUps.length ? S.rec.followUps.map(f => ['derived', `${f.id}: ${f.dir === 'lower' ? 'Lower than at approval' : 'Changed since approval'}. Follow-up review required: ${f.triggers.map(t => t[0]).join(', ')}`, [[f.id,'route:decisions']]])
      : [['derived', S.rec.status === 'APPROVED' ? 'No material new evidence since approval' : `${S.rec.id} is not approved yet (status ${S.rec.status.replace('_',' ')})`, [[S.rec.id,'route:decisions']]]]},
   {k:'handover', q:'Shift handover', m:/hand|summar|brief/i, a:() => [
     ['derived','XA: 1 situation with CALL (XA:MB-001, Mobile Banking, TIER1), 2 MONITOR, 1 no action',[]],
@@ -912,9 +944,9 @@ function act(a) {
   }
   if (a === 'ext') { r.log.push({t:now(), who:S.actor, a:'external_reference', d:'External follow-up reference recorded: SYN-INC-0042 (bank incident system, synthetic)'}); }
   if (a === 'fu-lower' || a === 'fu-higher') {
-    if (r.followUps.some(f => f.status !== 'APPROVED')) { const f = r.followUps[r.followUps.length-1]; f.triggers.push(a === 'fu-lower' ? ['D7','Maximum severity lower than at approval'] : ['T8','Repeat past the recurrence threshold']); r.log.push({t:now(), who:'cmon-system', a:'follow_up_updated', d:`Added trigger to ${f.id}`, sys:true}); }
+    if (r.followUps.some(f => f.status !== 'APPROVED')) { const f = r.followUps[r.followUps.length-1]; f.triggers.push(a === 'fu-lower' ? ['D7','Maximum severity lower than at approval'] : ['T8','Repeats more than the profile recurrence threshold (illustrative)']); r.log.push({t:now(), who:'cmon-system', a:'follow_up_updated', d:`Added trigger to ${f.id}`, sys:true}); }
     else { const n = r.followUps.length + 1, lower = a === 'fu-lower';
-      const f = {id:`${r.id}-F${n}`, status:'DRAFT', dir: lower ? 'lower' : 'higher', triggers: lower ? [['D5','Every problem episode is now confirmed recovered (illustrative)'],['D1','Recommendation CALL → MONITOR under Rule 1R, all K0–K6 PASS (illustrative)']] : [['T8','mb-stor-01 read latency: 3 repeats in 30 min, past the RP-XA-MB threshold (V-RECUR, illustrative)']]};
+      const f = {id:`${r.id}-F${n}`, status:'DRAFT', dir: lower ? 'lower' : 'higher', triggers: lower ? [['D5','Every problem episode now shows Recovery confirmed by evidence (illustrative)'],['D1','Recommendation CALL → MONITOR under Rule 1R, all K0–K6 PASS (illustrative)']] : [['T8','mb-stor-01 read latency: 4 problem alerts in 30 min, more than the RP-XA-MB threshold of 3 (illustrative)']]};
       r.followUps.push(f); r.log.push({t:now(), who:'cmon-system', a:'follow_up_opened', d:`${f.id} DRAFT: ${f.triggers.map(t => t[0]).join(', ')}. ${r.id} unchanged`, sys:true}); }
   }
   render();

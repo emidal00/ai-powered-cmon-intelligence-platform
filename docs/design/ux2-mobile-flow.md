@@ -29,16 +29,16 @@ never waits (SD-1). The design only removes scrolling, retyping and navigation b
 
 | # | Screen | What the analyst sees first | Taps | Requirement |
 |---|---|---|---|---|
-| 1 | **Now** (home, country XA) | A CALL card: rule, alert, application and criticality; leading candidate and suggested contact (INFERRED, ownership NOT VERIFIED); customer impact UNKNOWN; "You may call now… CMON sends nothing" | 0 | SD-1, R9.3, R9.9, R15 |
+| 1 | **Now** (home, country XA) | A CALL card: rule, alert, application and criticality; "Suggested first contact (INFERRED from ranking): XA Storage Team; ownership NOT VERIFIED (reason). CMON sends nothing." (R9.3 wording, Abd answer 3); customer impact UNKNOWN; "You may call now… CMON sends nothing" | 0 | SD-1, R9.3, R9.9, R15 |
 | 2 | **Record call** (bottom sheet) | When (now, UTC), who, record, "CMON doesn't place the call" | 2 (open, Save) | R3.12; API route R10 (call) |
 | 3 | **Decision record**, Full review | Record header with CALL preselected and the call time; the tier reasons line; 10 class cards, each with its reason (individual) or profile line (shared); a sticky footer with "n of 16 alerts covered" and the Submit button | 1 (Open decision record) | R4.9 (10 of 10 groups accepted, changeable), R3.1, R13.5, R16.5–R16.7 |
 | 4 | Review | One tap per class: "Reviewed" or "n reviewed" (accessible name: "Mark these n alerts reviewed (same evidence; alerts stay visible and recorded)") | **10** (required) | R3.4, R13.4, R3.18, SD-10 |
 | 5 | **Submit** (bottom sheet) | Decision, coverage, call | 2 (Submit, Submit) | R3.5; API route R8 (submit) |
 | 6 | Submitted | "Waiting for an independent approver"; "You can't approve this record: Analyst A opened, prepared and submitted it (SD-9)" | 0 | R2.9, SD-9 |
 | 7 | **Approvals** inbox (Analyst B's phone) | Card: record, country, CALL, tier, coverage, submitter, call time | 1 | R10.9 (own country only) |
-| 8 | **Approve** | "You may approve" eligibility banner; key-value summary (system, analyst decision, tier, call, changes since submission); collapsible sections for reviews, candidates, missing information, recovery, impact, history and the chain approval history. All 15 R3.15 elements are on one screen | 0 | R3.15, R2.9 |
+| 8 | **Approve** | "You may approve" eligibility banner, then **all 15 R3.15 elements expanded** as a numbered list: none in a collapsed section, tab or drawer (Abd F-1). The approver scrolls; nothing needs opening | 0 | R3.15, R2.9 |
 | 9 | Approve (bottom sheet) | Optional comment, "Approve decision" | 2 (Approve, Approve decision) | API route R9 (decision) |
-| 10 | Decision approved | Approved by and when; the record ends here (SD-4); chain history; what happens if material new evidence arrives (a linked follow-up, "Lower than at approval" or "Higher than at approval") | 0 | R3.16, R12, SD-4b, SD-8 |
+| 10 | Decision approved | Approved by and when; the record ends here (SD-4); chain history; what happens if material new evidence arrives (a linked follow-up, "Lower than at approval" or "Changed since approval", always with "Follow-up review required: <codes>") | 0 | R3.16, R12, SD-4b, SD-8 |
 
 **Return path.** On screen 8, "Return" opens a sheet with a **required** comment; an empty
 comment shows "A comment is required to return the record." The record shows "Returned to
@@ -71,8 +71,8 @@ Compared with the current portal on a phone, the redesign removes:
 2. **Bottom sheets confirm** irreversible or recorded actions (record call, submit, approve,
    return). Escape or Cancel closes them, and focus moves to the first control in the sheet.
 3. **The country chip is in every app bar.** One country per session (R10.9).
-4. **Long content collapses, never truncates.** Approval sections are `details` elements that
-   open with one tap. Nothing required is behind a second screen (R3.15).
+4. **Required content is never collapsed.** The 15 R3.15 approval elements are always expanded
+   (Abd F-1). Only optional context (graph, timeline) may collapse, below them.
 5. **The call is always one tap away.** "Record call" is on the home CALL card and in the record
    header at every status.
 6. **Progress is explicit.** "n of 16 alerts covered · n of 10 actions", and the disabled Submit
@@ -81,10 +81,11 @@ Compared with the current portal on a phone, the redesign removes:
 
 ## 5. Questions for Abd (UX-2)
 
-- **Q-M1** Is approving on a phone allowed under bank policy, or should approval stay
-  desktop-only (the flow works either way: screens 7 to 10 can be desktop)?
-- **Q-M2** Should the home CALL card name the suggested contact (shown here as INFERRED with
-  ownership status)?
+- **Q-M1** Is approving on a phone allowed under bank policy? Abd: open for Emi and bank
+  security at the pre-pilot gate (tied to TD-2). The flow works either way: screens 7 to 10
+  can be desktop-only.
+- **Q-M2** Answered (Abd 3): yes, the CALL card names the contact in the exact R9.3 wording, as
+  text, never a button that calls or pages.
 - **Q-M3** Is the two-tap call recording (sheet and save) right, or should recording also ask
   for the administrator's name?
 

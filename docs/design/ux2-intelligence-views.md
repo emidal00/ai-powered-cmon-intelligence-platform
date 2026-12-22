@@ -40,10 +40,10 @@ against them in one pass. Where they differ, theirs wins and I update the design
 | Node position | Columns from users (left) to infrastructure (right), by dependency depth | catalogue edges (W8f) |
 | Node label | `resource_id`; below it the role and score | `candidates[].resource_id, role, score` |
 | Category code in the node | APP, MID, DAT, SER, STO, NET | `groups[].category` / catalogue |
-| Ring colour | Max problem severity of the component's open episodes; **ok green** when every episode has recovery confirmed | `episodes[].max_severity, state` |
-| Ring style | Solid = problem open; **dashed** = recovery reported, not confirmed (RECOVERY_DETECTED) or not monitored (M2) | `episodes[].state`, M2 |
+| Ring colour | Max problem severity of the component's open episodes; **ok green** when every episode is RECOVERY_VALIDATED | `episodes[].max_severity, state` |
+| Ring style | Solid = problem open; **dashed** = "Recovery reported, not yet confirmed" (RECOVERY_DETECTED) or not monitored (M2) | `episodes[].state`, M2 |
 | Fill | Tinted while a problem is open, plain surface otherwise | `episodes[].state` |
-| Badge (top-right) | ✓ green = recovery confirmed; **?** amber = recovery reported, not confirmed; **M3** amber = the reporting source is silent | `episodes[].state`, `blockers[]`, M3 statements |
+| Badge (top-right) | ✓ green = RECOVERY_VALIDATED; **?** amber = RECOVERY_DETECTED; **M3** amber = the reporting source is silent. The badge is only a short mark: the exact R1.21 text is in the legend, the node's hover title, its accessible name and the side panel (Abd F-2) | `episodes[].state`, `blockers[]`, M3 statements |
 | Leading halo | Dashed teal ring around the leading candidate | `candidates[role=leading]` |
 | Explains overlay | Selecting a candidate draws a solid teal ring on every component it explains and dims the rest to 35 % | `candidates[].explained` |
 | Edge | Curved arrow, "A depends on B", labelled with its type (routes via, calls, stores in, runs on) | catalogue edges; `links[].path` uses the same names |
@@ -62,7 +62,7 @@ Rules:
 
 ### 2.2 Node side panel
 
-Order: role and score (INFERRED) → episode state (DERIVED) → "Explains n affected components"
+Order: role and score (INFERRED) → episode state (DERIVED), in the exact R1.21 text: "Recovery reported, not yet confirmed", or "Recovery confirmed by evidence" followed by the evidence alert IDs and heartbeat references → "Explains n affected components"
 (DERIVED, names them) → owner team and ownership VERIFIED or NOT VERIFIED (SD-5), or contact
 UNKNOWN (M9) → source silence (M3) if any → alert IDs (each opens its evidence) → "See score
 breakdown".
@@ -71,11 +71,11 @@ breakdown".
 
 | Component | T1 | T2 |
 |---|---|---|
-| mb-stor-01 (leading, 7) | problem open | recovery confirmed (MB-020) |
-| mb-dbhost-01 | problem open | recovery confirmed (MB-021) |
-| mb-db-01 (alternative, 5) | CRITICAL open | slow query confirmed (MB-022); **connection pool recovery reported, not confirmed** (MB-023, needs a second source) |
+| mb-stor-01 (leading, 7) | problem open | Recovery confirmed by evidence: MB-020 |
+| mb-dbhost-01 | problem open | Recovery confirmed by evidence: MB-021 |
+| mb-db-01 (alternative, 5) | CRITICAL open | slow query: Recovery confirmed by evidence: MB-022; connection pool: **Recovery reported, not yet confirmed** (MB-023, needs a second source) |
 | mb-svc-accounts, mb-svc-payments | problem open | still open; **svc-mon silent since 09:05** (M3, M5) |
-| mb-gw-01, mb-app-mobile | problem open | recovery confirmed (MB-024, MB-025) |
+| mb-gw-01, mb-app-mobile | problem open | Recovery confirmed by evidence: MB-024, MB-025 |
 | mb-net-sw01 (alternative, 4) | WARNING open | ongoing, repeated at 09:23 (MB-026) |
 | Recommendation | CALL (Rule 1) | **CALL retained**: K0, K1, K2, K5 FAIL; K3, K4, K6 UNKNOWN |
 
@@ -111,7 +111,7 @@ heartbeat liveness from M3 statements (Adam Q-U3 for structured gaps).
 | Who to contact | INFERRED suggestion; DERIVED ownership; "CMON never calls, pages or notifies anyone" | `contacts` (W8c, api-contracts 2.6) |
 | **Recovered CRITICAL checklist** | K0–K6 rows: code, name, evidence, PASS / FAIL / UNKNOWN chip; "Any FAIL or UNKNOWN keeps CALL". At T1: "Not shown: no CRITICAL episode has a linked recovery yet (R14.1)" | `recovery_checks` (W8c) |
 | Confidence banner | Engine wording ("moderate rule support"), margin, conflicting codes, sensitivity line | correlation-strategy §3 statements |
-| Candidate cards | Rank tag, score, bar, "Explains n", current episode state, F1–F7 rows (code, operator name, label, evidence, points), "Show what it explains" (jumps to the graph overlay) | `candidates[].features[{code, points, statement}]`, `explained`, `affected_providers` |
+| Candidate cards | Feature names per Abd answer 9: F4 "Condition type hint (inferred)", F7 "A dependant started earlier (more than 60 s)"; points always beside the name (R8.3). Rank tag, score, bar, "Explains n", current episode state, F1–F7 rows (code, operator name, label, evidence, points), "Show what it explains" (jumps to the graph overlay) | `candidates[].features[{code, points, statement}]`, `explained`, `affected_providers` |
 
 PASS, FAIL and UNKNOWN chips: PASS green outline; FAIL red outline on a red tint; UNKNOWN amber
 dotted. They follow the evidence-label shape rules, so they are never colour alone.
@@ -123,7 +123,7 @@ Emi), **Concept**.
 
 | Panel | Design | Status |
 |---|---|---|
-| Recurrence watch | "2 of 3 in 30 min" bar against the application profile threshold (T8); DERIVED | Approved data (R12.28); display optional (N4) |
+| Recurrence watch | "2 alerts; follow-up when more than 3 in 30 min (profile RP-XA-MB v1)". T8 fires only when the count **exceeds** the threshold, so reaching 3 never reads as fired (Abd F-4, §9.8); DERIVED | Approved data (R12.28); display optional (N4) |
 | Application health (AH-1) | Per application: HEALTHY, DEGRADED, IMPAIRED, UNKNOWN with reasons. Shown **next to** customer impact, never merged with it; UNKNOWN shown as it is | Proposal (SDN-10), Phase A |
 | Blast radius (AH-2) | The graph's explains overlay extended to transitive dependants and services, each marked "affected (own episode)", "may be affected (INFERRED)" or "no problem evidence" | Proposal, Phase A |
 | Baseline line (AH-3) | "Alert volume 6× its usual Tuesday 09:00 level (baseline BL-… v3)", or "baseline expired" (UNKNOWN) | Proposal, Phase B |
