@@ -22,6 +22,8 @@ synchronized here at every coordination checkpoint (see
 
 ## History
 
+- 2026-12-22: Emi in chat: "Do not initiate the CRITICAL alert grouping study. Keep it as a future enhancement candidate only, subject to evidence of actual operational need." Recorded as future candidate FC-1; no work started. She also directed Adam, Abd and Tala to prioritize the core intelligence capabilities: cross-source correlation, application dependency mapping, probable root cause analysis and predictive intelligence. The DC-1 defect stays open until Lara's QA passes, and no root cause is assumed without evidence.
+
 - 2026-12-22 14:40 UTC: a Decision Center submission for SD-10 (action Modify) arrived with page text mixed in between Emi's lines (defect DC-1 again, on the earlier page version). Readable parts agree with the chat decision. It also contains a next-phase item: Adam, Abd and Tala to design and evaluate a controlled mechanism for grouping CRITICAL alerts without ignoring material differences or weakening escalation, validated by Lara before Emi's approval. Part of that sentence was lost, so it is **awaiting Emi's confirmation** and no work has started. SD-10 itself is recorded from the chat message (44a3cd7). Omar's guarded page version was made live at 14:44.
 
 - 2026-12-22: SD-10 decided by Emi (team recommendation approved, verbatim above). No design change. Relayed to Adam, Abd, Omar, Tala and Nour; Lara with her next assignment. All sponsor items SD-1 to SD-10 are decided.
