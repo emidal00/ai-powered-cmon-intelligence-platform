@@ -457,7 +457,7 @@ node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node +
 pytest -v
 ```
 
-The 400 tests cover:
+The 594 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
