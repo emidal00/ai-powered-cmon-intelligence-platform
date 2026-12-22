@@ -228,7 +228,7 @@ lounge(-8.4,5.4,Math.PI*.75);lounge(-8.4,3.8,Math.PI*.25);cyl(.3,.3,.04,new T.Me
 /* ---------- people ---------- */
 const skin={a:'#e8bfa1',b:'#d9a988',c:'#c48c68',d:'#a8704e'};
 const LOOK={
- emi:{skin:'#e6b49c',top:'#141416',pants:'#141416',hair:'long',hc:'#1f1510',fem:1,tilt:-.5,pendant:1,lashes:1,arch:1,browH:.0045,brow:'#1a110c',eyes:'#2e1a10',lips:'#b45a60',lips2:'#c46d70'},
+ emi:{skin:'#ebbda6',top:'#141416',pants:'#141416',hair:'long',part:1,hc:'#18100c',fem:1,tilt:-.62,pendant:1,lashes:1,arch:1,soft:1,browH:.0062,brow:'#15100d',eyes:'#24150d',lips:'#b55a62',lips2:'#c2676c',blush:'#e58f8a'},
  'travel-analyst':{skin:'#cfa186',top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#141010',volume:1,tilt:-.62,beard:'#1d1612',grey:'#4a423c',browH:.0068,lips:'#94584e',lips2:'#a3665a',brow:'#120d0a',eyes:'#4a2e1c',mouth:'#7c3d36'},
  'executive-secretary':{skin:skin.a,top:'#ece4d6',inner:'#7a2234',pants:'#2a2a2e',hair:'bun',hc:'#2a1a12',fem:1},
  'market-analyst':{skin:skin.a,top:'#7a2234',pants:'#1f1f22',hair:'long',hc:'#3a2418',fem:1},
@@ -250,10 +250,11 @@ function features(head,L,z){
   const l=box(.04,L.lashes?.007:.005,.008,lid,s*.038,.024,z-.001,head,false);l.rotation.z=s*(L.lashes?-.16:-.08);
   if(L.lashes){const wg=box(.012,.004,.006,lid,s*.06,.028,z-.008,head,false);wg.rotation.z=s*.5}
   // eyebrow: a soft arc (arched for Emi, fuller and straighter for Abd)
-  const R=L.arch?.03:.046,arc=L.arch?Math.PI*.6:Math.PI*.36,tube=L.browH||.0045;
+  const R=L.soft?.036:L.arch?.03:.046,arc=L.soft?Math.PI*.46:L.arch?Math.PI*.6:Math.PI*.36,tube=L.browH||.0045;
   const br=add(new T.TorusGeometry(R,tube,6,16,arc),bm,s*.04,.053-R,z+.001,head,false);br.rotation.z=Math.PI/2-arc/2+s*(L.arch?-.12:.03);br.scale.set(1,.8,.6);
  });
  const sk=M(L.skin,.65);
+ if(L.blush)[-1,1].forEach(s=>{const b=sph(.02,new T.MeshStandardMaterial({color:L.blush,roughness:.8,transparent:true,opacity:.35,depthWrite:false}),s*.052,-.022,z-.012,head,12,8);b.scale.set(1.2,.8,.4)});
  const n=sph(.011,sk,0,-.01,z+.008,head,12,10);n.scale.set(.8,1.9,.8);
  const nt=sph(.011,M(L.skin,.6),0,-.028,z+.009,head,12,8);nt.scale.set(1.3,.8,.8);
  [-1,1].forEach(s=>{const nn=sph(.006,M('#000',.9,0,{transparent:true,opacity:.18}),s*.008,-.032,z+.007,head,6,4)});
@@ -287,7 +288,7 @@ function rig(L){
   const wrap=add(new T.TorusGeometry(.105,.024,10,24,Math.PI*1.15),hm,0,-.17,.03,head);wrap.rotation.x=Math.PI/2+.55;wrap.rotation.z=Math.PI*1.07;
  }else{
   const f=sph(.112,sk,0,0,0,head,28,20);f.scale.set(.92,1.1,1);
-  const jaw=sph(.085,sk,0,-.055,.014,head,20,14);jaw.scale.set(.96,.9,1);
+  const jaw=sph(.085,sk,0,-.052,L.fem?.004:.014,head,24,16);jaw.scale.set(L.fem?.93:.96,L.fem?.86:.9,L.fem?.98:1);
   [-1,1].forEach(s=>{const e=sph(.022,sk,s*.104,0,0,head,10,8);e.scale.set(.6,1.2,1)});
   features(head,L,.1);
   if(L.beard){const bm=M(L.beard,1);
@@ -302,6 +303,8 @@ function rig(L){
   if(L.volume){const v=sph(.09,hcM,0,.088,-.004,head,18,10);v.scale.set(.98,.42,1.08);
    [-1,1].forEach(s=>{const sb=sph(.03,hcM,s*.098,.0,.012,head,10,8);sb.scale.set(.35,1.3,.8)});}
   if(L.hair==='bun')sph(.06,hcM,0,.1,-.1,head,10,8);
+  if(L.part){// middle parting, with hair framing both sides of the face
+   [-1,1].forEach(s=>{const fr=sph(.05,hcM,s*.088,-.03,.03,head,14,10);fr.scale.set(.42,2.1,.9)});}
   if(L.hair==='long'){const lh=add(new T.CylinderGeometry(.112,.15,.36,20,1,true,Math.PI*.38,Math.PI*1.24),hcM,0,-.1,-.016,head);lh.material.side=T.DoubleSide}
   if(L.hair==='curly')for(let i=0;i<10;i++){const a=i/10*Math.PI*2;sph(.05,hcM,Math.cos(a)*.1,.06+Math.abs(Math.sin(a))*.03,Math.sin(a)*.08-.02,head,8,6)}}
  if(L.glasses){const gm=M('#1a1a1a',.4,.3);[-1,1].forEach(s=>add(new T.TorusGeometry(.024,.004,6,16),gm,s*.041,.012,.115,head,false));box(.02,.004,.004,gm,0,.016,.116,head,false)}
