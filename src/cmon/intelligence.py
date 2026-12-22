@@ -33,7 +33,8 @@ from cmon.correlation import (
 from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
 from cmon.reference import (
-    UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds, parse_impact_value,
+    OWNERSHIP_MAX_AGE, UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds,
+    ownership_status, parse_impact_value,
 )
 
 ENVIRONMENT = "synthetic"
@@ -63,7 +64,25 @@ NO_GAPS = "No gaps detected against the configured checks."
 M_ORDER = ("M1", "M1s", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11")
 M3_FACTOR = 2
 
-_CONFIG_NAMES = ("grouping", "briefing", "lifecycle", "correlation", "review")
+_CONFIG_NAMES = ("grouping", "briefing", "lifecycle", "correlation", "review", "intelligence")
+
+
+@dataclass(frozen=True)
+class IntelligenceConfig:
+    """Parameters of the situation assessment itself (sprint plan 9.6.2 and 9.6.3)."""
+    ownership_max_age: timedelta = OWNERSHIP_MAX_AGE  # SD-5 (R15.2)
+    transient_max: timedelta = timedelta(minutes=10)  # SD-3 K2, inclusive
+    recurrence_window: timedelta = timedelta(hours=24)  # SD-3 K3, inclusive
+
+    def __post_init__(self) -> None:
+        for name in ("ownership_max_age", "transient_max", "recurrence_window"):
+            v = getattr(self, name)
+            if not isinstance(v, timedelta) or v < timedelta(0):
+                raise ValueError(f"{name} must be a non-negative timedelta")
+
+    def describe(self) -> str:
+        return (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
+                f"recurrence_window {_dur(self.recurrence_window)}")
 
 
 # --------------------------------------------------------------------------------------
@@ -255,6 +274,7 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     lcfg = configs.get("lifecycle")
     ccfg = configs.get("correlation") or CorrelationConfig()
     rcfg = configs.get("review")
+    icfg = configs.get("intelligence") or IntelligenceConfig()
 
     refmap = {country: ref} if reference is not None else None
     groups = list(grouping.group_alerts(alerts, gcfg, reference=refmap))
@@ -267,7 +287,8 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     items = {i.group.group_id: i for i in brief.items}
     gmap = {g.group_id: g for g in groups}
     emap = {e.episode_id: e for e in episodes}
-    ctx = _Ctx(country, ref, as_of, groups, gmap, episodes, used_hb, items, bcfg, ccfg, briefing_mod, review, rcfg)
+    ctx = _Ctx(country, ref, as_of, groups, gmap, episodes, used_hb, items, bcfg, ccfg, briefing_mod, review, rcfg,
+               icfg)
     assessments = tuple(_assess(ctx, s, [gmap[g] for g in s.group_ids], [emap[e] for e in s.episode_ids])
                         for s in situations)
 
@@ -298,6 +319,7 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
         "lifecycle": _describe(lcfg) if lcfg is not None else "defaults",
         "correlation": ccfg.describe(),
         "review": _describe(rcfg) if rcfg is not None else "defaults",
+        "intelligence": icfg.describe(),
     }
     return CountryReport(country, as_of, ENVIRONMENT, ref.versions(), MappingProxyType(cfgs), ignored,
                          tuple(groups), brief, tuple(episodes), assessments, MappingProxyType(totals),
@@ -330,6 +352,7 @@ class _Ctx:
     briefing_mod: Any
     review: Any
     rcfg: Any
+    icfg: IntelligenceConfig
 
 
 # --------------------------------------------------------------------------------------
@@ -721,23 +744,27 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
 
 
 def _contacts(ctx: _Ctx, sit: Situation, driver: Any) -> list[Statement]:
-    """R9.3: component owner and on-call reference of the leading candidate, then the alternatives."""
+    """R9.3 and SD-5 (R15.5, R15.6): for the leading candidate, then the alternatives, one DERIVED line with the
+    catalogue owner and its ownership status followed by one INFERRED contact line. CMON never sends anything."""
     cat = ctx.ref.catalogue
     ranked = [c for c in sit.candidates if c.role == ROLE_LEADING] + \
              [c for c in sit.candidates if c.role == ROLE_ALTERNATIVE]
     targets = [(c.resource_id, ROLE_TEXT[c.role]) for c in ranked] or [(driver.resource_id, "the CALL group")]
-    out = []
+    out: list[Statement] = []
     for n, (rid, role) in enumerate(targets):
+        head = "Suggested first contact" if n == 0 else "Suggested contact"
         comp = cat.component(rid) if cat else None
-        first = "first " if n == 0 else ""
+        own = ownership_status(cat, rid, ctx.as_of, ctx.icfg.ownership_max_age)
         if comp is None or not comp.owner_team or not comp.oncall_ref:
             why = "not in the catalogue" if comp is None else "owner_team or oncall_ref missing (M9)"
-            out.append(Statement(Label.UNKNOWN, f"Suggested {first}contact for {rid} ({role}): contact UNKNOWN, {why} "
-                                                f"(pending D17; {CMON_SENDS_NOTHING})", (), "CONTACT"))
+            out.append(Statement(Label.UNKNOWN, f"{head} for {rid} ({role}): contact UNKNOWN, {why}; "
+                                                     f"{own.text}. {CMON_SENDS_NOTHING}.", (), "CONTACT"))
             continue
-        out.append(Statement(Label.INFERRED, f"Suggested {first}contact for {rid} ({role}): {comp.owner_team}, "
-                                             f"{comp.oncall_ref} (pending D17; {CMON_SENDS_NOTHING})",
-                             (cat.ref,), "CONTACT"))
+        team = f"{comp.owner_team} ({comp.oncall_ref})"
+        out.append(Statement(Label.DERIVED, f"Owner of {rid} ({role}): {team} in {cat.ref}; {own.text}",
+                                (cat.ref,), "OWNER"))
+        out.append(Statement(Label.INFERRED, f"{head} (INFERRED from ranking): {team}; {own.text}. "
+                                                  f"{CMON_SENDS_NOTHING}.", (cat.ref,), "CONTACT"))
     return out
 
 

@@ -503,3 +503,32 @@ def test_w10_04_05_situations_block_shows_operator_text_not_internal_names():
 def test_w10_04_cli_report_says_full_review():
     out = _cli("--snapshot", "T1", "--country", "XA")
     assert out.count("Full review") >= 1 and "review tier C" not in out
+
+
+# --- SD-5 (R15.7): V-OWNER changes the ownership status, nothing else --------------------------
+
+
+def _contact_lines(rep):
+    return [s for s in main(rep).recommendation_explanation if s.code in ("OWNER", "CONTACT")]
+
+
+@pytest.mark.parametrize("snapshot", ["T1", "T2"])
+def test_r15_7_base_contacts_are_all_not_verified_missing(snapshot):
+    lines = _contact_lines(reports(snapshot)["XA"])
+    assert lines and all("ownership NOT VERIFIED (no verification record in XA-CAT-1)" in s.text for s in lines)
+    assert all(s.label.value == "INFERRED" for s in lines if s.code == "CONTACT")
+    assert all(s.text.endswith("CMON sends nothing.") for s in lines if s.code == "CONTACT")
+
+
+def test_r15_7_v_owner_gives_one_verified_and_one_too_old_with_the_same_ranking():
+    base, var = main(reports("T1")["XA"]), main(reports("T1", "V-OWNER")["XA"])
+    assert [(c.resource_id, c.rank, c.score, c.role) for c in base.situation.candidates] == \
+           [(c.resource_id, c.rank, c.score, c.role) for c in var.situation.candidates]
+    assert base.recommendation is var.recommendation
+    contacts = [s for s in var.recommendation_explanation if s.code == "CONTACT"]
+    verified = [s for s in contacts if "ownership VERIFIED (" in s.text]
+    too_old = [s for s in contacts if "ownership NOT VERIFIED (verified " in s.text and "maximum 180 days" in s.text]
+    missing = [s for s in contacts if "ownership NOT VERIFIED (no verification record in XA-CAT-3)" in s.text]
+    assert len(verified) == 1 and len(too_old) == 1 and len(missing) == len(contacts) - 2
+    assert "28 days before as_of; XA-CAT-3" in verified[0].text and "400 days before as_of" in too_old[0].text
+    assert all(s.label.value == "INFERRED" for s in contacts)

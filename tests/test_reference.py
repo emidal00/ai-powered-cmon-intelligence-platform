@@ -454,3 +454,79 @@ def test_r7_8_impact_field_missing_threshold_or_comparison_names_file_and_field(
     doc = K.catalogue("ZZ", [K.app("APP-ZZ-A", fields=[field])], [K.comp("c-a", ["APP-ZZ-A"])])
     msg = _err(lambda: _ref(catalogue=doc))
     assert msg.startswith("ZZ/catalogue.json: ") and "customer_impact_evidence_fields[0]" in msg and missing in msg
+
+
+# --- SD-5 (R15.1-R15.4, worked example E): ownership verification --------------------------
+
+from datetime import datetime, timezone  # noqa: E402
+
+
+def _owner_catalogue(rows):
+    comps = []
+    for rid, owner, ver in rows:
+        k = K.comp(rid, ["APP-ZZ-A"], owner=owner)
+        if ver is not None:
+            k["ownership_verification"] = ver
+        comps.append(k)
+    return K.catalogue("ZZ", [K.app("APP-ZZ-A")], comps, version=5)
+
+
+EXAMPLE_E = [
+    ("zz-db11", "ZZ DB Team", {"source": "ZZ-OWN-REG-7", "verified_on": "2025-09-11", "verified_by_role": "service owner"}),
+    ("zz-lb11", "ZZ Network Team", {"source": "ZZ-OWN-REG-7", "verified_on": "2025-09-10"}),
+    ("zz-app11", "ZZ App Team", {"source": "ZZ-OWN-REG-7"}),
+    ("zz-mq11", "ZZ MQ Team", None),
+    ("zz-fs11", None, {"source": "ZZ-OWN-REG-7", "verified_on": "2026-03-01"}),
+]
+AS_OF_E = datetime(2026, 3, 10, 10, 30, tzinfo=timezone.utc)
+
+
+def test_r15_1_base_catalogue_loads_unchanged_and_field_is_optional():
+    from cmon.reference import load_country_reference, default_reference_root
+    ref = load_country_reference(default_reference_root(), "XA")
+    assert all(c.ownership_verification is None for c in ref.catalogue.components())
+
+
+@pytest.mark.parametrize("bad", ["2025-13-01", "10/09/2025", 20250910, ""])
+def test_r15_1_invalid_verified_on_fails_naming_file_and_field(bad):
+    doc = _owner_catalogue([("zz-x", "Team", {"source": "S", "verified_on": bad})])
+    msg = _err(lambda: _ref(catalogue=doc))
+    assert msg.startswith("ZZ/catalogue.json: ") and "components[0].ownership_verification.verified_on" in msg
+
+
+def test_r15_1_unknown_key_in_ownership_verification_fails():
+    doc = _owner_catalogue([("zz-x", "Team", {"source": "S", "verified_on": "2026-01-01", "by": "x"})])
+    assert "ownership_verification.by" in _err(lambda: _ref(catalogue=doc))
+
+
+def test_r15_2_to_r15_4_worked_example_e_statuses():
+    from cmon.reference import ownership_status
+    ref = _ref(catalogue=_owner_catalogue(EXAMPLE_E))
+    got = {rid: ownership_status(ref.catalogue, rid, AS_OF_E) for rid, _, _ in EXAMPLE_E}
+    assert got["zz-db11"].status == "VERIFIED"  # exactly 180 days
+    assert got["zz-db11"].basis == "source ZZ-OWN-REG-7, verified 2025-09-11 by service owner, 180 days before as_of; ZZ-CAT-5"
+    assert (got["zz-lb11"].status, got["zz-lb11"].reason) == ("NOT VERIFIED", "too old")
+    assert got["zz-lb11"].basis == "verified 2025-09-10, 181 days before as_of; maximum 180 days; ZZ-CAT-5"
+    assert (got["zz-app11"].status, got["zz-app11"].reason) == ("NOT VERIFIED", "incomplete")
+    assert got["zz-app11"].basis == "verification record incomplete: verified_on missing; ZZ-CAT-5"
+    assert (got["zz-mq11"].status, got["zz-mq11"].reason) == ("NOT VERIFIED", "missing")
+    assert got["zz-mq11"].basis == "no verification record in ZZ-CAT-5"
+    assert got["zz-fs11"].status == "UNKNOWN" and got["zz-fs11"].reason == "no owner"
+    assert got["zz-db11"].text == ("ownership VERIFIED (source ZZ-OWN-REG-7, verified 2025-09-11 by service owner, "
+                                   "180 days before as_of; ZZ-CAT-5)")
+    assert got["zz-mq11"].text == "ownership NOT VERIFIED (no verification record in ZZ-CAT-5)"
+
+
+def test_r15_2_max_age_is_configurable_and_future_date_is_not_verified():
+    from cmon.reference import ownership_status
+    ref = _ref(catalogue=_owner_catalogue(EXAMPLE_E + [
+        ("zz-fut", "ZZ Team", {"source": "ZZ-OWN-REG-7", "verified_on": "2026-03-11"})]))
+    assert ownership_status(ref.catalogue, "zz-lb11", AS_OF_E, max_age=timedelta(days=181)).status == "VERIFIED"
+    assert ownership_status(ref.catalogue, "zz-db11", AS_OF_E, max_age=timedelta(days=179)).status == "NOT VERIFIED"
+    fut = ownership_status(ref.catalogue, "zz-fut", AS_OF_E)
+    assert (fut.status, fut.reason) == ("NOT VERIFIED", "date after as_of")
+    assert fut.basis == "verification date 2026-03-11 is after as_of; ZZ-CAT-5"
+    noby = _ref(catalogue=_owner_catalogue([("zz-n", "T", {"source": "S", "verified_on": "2026-03-10"})]))
+    assert ownership_status(noby.catalogue, "zz-n", AS_OF_E).basis == "source S, verified 2026-03-10, 0 days before as_of; ZZ-CAT-5"
+    unmapped = ownership_status(ref.catalogue, "not-there", AS_OF_E)
+    assert unmapped.status == "UNKNOWN" and unmapped.reason == "not in catalogue"
