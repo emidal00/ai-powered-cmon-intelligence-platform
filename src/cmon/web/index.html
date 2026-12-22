@@ -484,9 +484,13 @@ class LocalEngine {
   system(inc){ return inc.system_recommendation; }
   systemPayload(ids){
     const items = this.itemsFor(ids), top = items[0], rec = top.recommendation;
-    return {recommendation: rec, rule_id: `R${top.rule}`, reason: top.reason, rule_set_version: this.base.rule_set_version,
+    const p = {recommendation: rec, rule_id: `R${top.rule}`, reason: top.reason, rule_set_version: this.base.rule_set_version,
             group_ids: items.map(g => g.group_id).sort(cmp), alert_ids: items.flatMap(g => g.alert_ids),
             evidence_alert_ids: items.filter(g => g.recommendation === rec).flatMap(g => g.alert_ids), ...this.situationSnapshot(ids)};
+    // R14.14 (SD-3): same as IncidentStore._system_payload: MONITOR under Rule 1R when every situation says so
+    if ((p.situations || []).length && p.situations.every(s => s.situation_rule === 'Rule 1R'))
+      Object.assign(p, {recommendation: 'monitor', rule_id: 'Rule 1R', reason: 'Situation: MONITOR under Rule 1R (all recovery checks passed; see checklist)'});
+    return p;
   }
   situationSnapshot(ids){
     const keys = [...new Set([...ids].filter(g => this.situationOf.has(g)).map(g => this.situationOf.get(g)))].sort(cmp);

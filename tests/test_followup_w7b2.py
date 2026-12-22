@@ -244,3 +244,42 @@ def test_a2_update_writes_no_entry_for_snapshot_detail_only_but_submit_records_i
     approved = next(e for e in hist if e.action == "approved")
     assert len(sysrecs) == n + 1 and approved.payload["system_recommended_seq"] == sysrecs[-1].seq
     assert list(sysrecs[-1].payload["situations"][0]["missing_codes"]) == ["M4"]
+
+
+# --- small items: R14.14 override direction under Rule 1R; coverage_start passed to analyse ---------
+
+
+def _v_sd3_store():
+    from cmon.web.server import load_mobile
+    rep = load_mobile("T2", "V-SD3")["XA"]
+    st = wf.IncidentStore.from_report(rep, clock=lambda: datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc))
+    a_ = next(x for x in rep.assessments if x.situation_rule == "Rule 1R")
+    inc = st.open_from_situation(a_.situation.situation_key, list(a_.situation.group_ids), "Ana")
+    return st, inc
+
+
+def test_r14_14_override_direction_is_against_the_situation_recommendation_under_rule_1r():
+    st, inc = _v_sd3_store()
+    sysrec = next(e for e in inc.history if e.action == "system_recommended").payload
+    assert (sysrec["recommendation"], sysrec["rule_id"]) == ("monitor", "Rule 1R")
+    assert st.system_recommendation(inc).value == "monitor"
+    st.review(inc.incident_id, st.alert_ids(inc), "Ana")
+    from cmon.briefing import Recommendation as R
+    from cmon.review import override_direction
+    for choice, direction in (("call_administrator", "up"), ("monitor", "none"), ("no_action", "down")):
+        assert override_direction(st.system_recommendation(st.get(inc.incident_id)), R(choice)) == direction
+
+
+def test_server_load_mobile_passes_coverage_start(monkeypatch):
+    import cmon.intelligence as intel
+    from cmon.mobile_scenario import load_bundle
+    from cmon.web.server import load_mobile
+    seen = {}
+    real = intel.analyse
+
+    def spy(*args, **kw):
+        seen["coverage_start"] = kw.get("coverage_start")
+        return real(*args, **kw)
+    monkeypatch.setattr(intel, "analyse", spy)
+    load_mobile("T2")
+    assert seen["coverage_start"] == load_bundle("T2", "base").coverage_start

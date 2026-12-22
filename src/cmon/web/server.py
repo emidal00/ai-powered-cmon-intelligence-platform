@@ -91,7 +91,8 @@ def load_mobile(snapshot: str = "T2", variant: str = "base") -> dict[str, Any]:
     from cmon.intelligence import analyse
     from cmon.mobile_scenario import load_bundle
     b = load_bundle(snapshot, variant)
-    return analyse(b.alerts, b.heartbeats, reference=b.reference, as_of=b.as_of)
+    return analyse(b.alerts, b.heartbeats, reference=b.reference, as_of=b.as_of,
+                   coverage_start=getattr(b, "coverage_start", None))  # SD-3 K3 (W6d-Q7)
 
 
 def make_country_store(reports: dict[str, Any], country: str, roles: dict[str, Any] | None = None,

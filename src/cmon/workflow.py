@@ -132,6 +132,8 @@ NOT_PREPARING = frozenset({"opened", "submitted", "returned", "approved", "admin
                            "follow_up_complete", "access_denied"})
 
 
+RULE_1R = "Rule 1R"
+RULE_1R_REASON = "Situation: MONITOR under Rule 1R (all recovery checks passed; see checklist)"
 ESCALATION_BANNER = "Administrator call recommended now; no approval is needed to call. CMON sends nothing."
 
 
@@ -749,7 +751,7 @@ class IncidentStore:
         items = self._items_for(group_ids)
         top = items[0]  # briefing order puts the strongest recommendation first
         rec = top.recommendation
-        return {
+        payload = {
             "recommendation": rec.value,
             "rule_id": f"R{top.rule}",
             "reason": top.reason,
@@ -759,6 +761,12 @@ class IncidentStore:
             "evidence_alert_ids": [a for i in items if i.recommendation is rec for a in i.group.alert_ids],
             **self._situation_snapshot(group_ids),
         }
+        sits = payload.get("situations") or []
+        if sits and all(s_.get("situation_rule") == RULE_1R for s_ in sits):
+            # R14.14 (SD-3): the record's recommendation, and so the override direction, is the
+            # situation recommendation, MONITOR under Rule 1R, not the strongest group's CALL.
+            payload.update(recommendation=Recommendation.MONITOR.value, rule_id=RULE_1R, reason=RULE_1R_REASON)
+        return payload
 
     def _situation_snapshot(self, group_ids: Iterable[str]) -> dict[str, Any]:
         keys = sorted({self._situation_of[g] for g in group_ids if g in self._situation_of})
