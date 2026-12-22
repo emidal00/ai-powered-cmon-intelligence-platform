@@ -87,6 +87,8 @@ class SituationAssessment:
     # Additive (not in I-11): the "Related events" lines and the tier input used.
     related_events: tuple[Statement, ...] = ()
     tier_input: Any = None
+    # Additive (sprint-plan 9.5.1, trigger T2): structured form of customer_impact for the snapshot.
+    customer_impact_detail: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -320,7 +322,7 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
     problem = [g for g in groups if not _is_recovery(g)]
     episodes = sorted(episodes, key=lambda e: (e.first_problem_at, e.episode_id))
     rec, driver = _situation_recommendation(ctx, problem)
-    impact, impact_observed, impact_gaps = _customer_impact(ctx, problem)
+    impact, impact_observed, impact_gaps, impact_detail = _customer_impact(ctx, problem)
     missing = _missing_information(ctx, groups, problem, episodes, impact_gaps)
     supporting, conflicting = _evidence(sit)
     tier_input = _tier_input(ctx, sit, groups, episodes, rec, missing, impact_observed)
@@ -332,7 +334,8 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         customer_impact=impact, recommendation_explanation=_explanation(ctx, sit, problem, episodes, rec, driver),
         missing_information=missing, review_tier=tier, tier_reasons=tuple(reasons),
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
-        related_events=_related_events(sit, episodes), tier_input=tier_input)
+        related_events=_related_events(sit, episodes), tier_input=tier_input,
+        customer_impact_detail=impact_detail)
 
 
 def _situation_recommendation(ctx: _Ctx, problem: list[Any]):
@@ -503,14 +506,25 @@ def _affected_applications(ctx: _Ctx, groups: list[Any]) -> tuple[Statement, ...
     return tuple(out)
 
 
-def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, dict[str, str]]:
-    """R9.9. Returns (statement, observed, {customer-facing application without observed impact: reason})."""
+def _impact_detail(status: str, field: str | None = None, alert_id: str | None = None,
+                   observed: Sequence[tuple[Any, Any, Any, Any]] = ()) -> Mapping[str, Any]:
+    """Structured customer impact for the snapshot (sprint-plan 9.5.1, T2); canonical-JSON safe."""
+    obs = sorted({(app.application_id, f.field, a.alert_id) for app, f, a, _v in observed})
+    return MappingProxyType({
+        "label": "OBSERVED" if status == "observed" else "UNKNOWN", "field": field, "alert_id": alert_id,
+        "status": status,
+        "observed": tuple(MappingProxyType({"application_id": x, "field": y, "alert_id": z}) for x, y, z in obs)})
+
+
+def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, dict[str, str], Mapping[str, Any]]:
+    """R9.9. Returns (statement, observed, {customer-facing application without observed impact: reason}, detail)."""
     ref = ctx.ref
     cat = ref.catalogue
     mapped = [g for g in problem if ref.is_mapped(g.resource_id)]
     if cat is None or not mapped:
         return (Statement(Label.UNKNOWN, "Customer impact UNKNOWN: no problem alert on a catalogued component, so no "
-                                         "customer-impact field applies", (), "IMPACT"), False, {})
+                                         "customer-impact field applies", (), "IMPACT"), False, {},
+                _impact_detail("unmapped"))
     apps: dict[str, Any] = {}
     for g in mapped:
         for a in cat.applications_of(g.resource_id):
@@ -547,23 +561,24 @@ def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, di
         app, f, a, v = observed[0]
         return (Statement(Label.OBSERVED, f"Customer-impact evidence present for {app.name}: {f.field} = {v} on "
                                           f"{a.alert_id} (threshold {f.threshold_text})", (a.alert_id,), "IMPACT"),
-                True, gaps)
+                True, gaps, _impact_detail("observed", f.field, a.alert_id, observed))
     if low:
         app, f, a, v = low[0]
         return (Statement(Label.UNKNOWN, f"No impact observed in {f.field} ({a.alert_id}: {v}, threshold "
                                          f"{f.threshold_text}); overall customer impact UNKNOWN", (a.alert_id,),
-                          "IMPACT"), False, gaps)
+                          "IMPACT"), False, gaps, _impact_detail("not_observed", f.field, a.alert_id))
     if not_numeric:
         app, f, a, raw = not_numeric[0]
         return (Statement(Label.UNKNOWN, f"{f.field} on {a.alert_id}: value not numeric ({raw!r}); overall customer "
-                                         f"impact UNKNOWN", (a.alert_id,), "IMPACT"), False, gaps)
+                                         f"impact UNKNOWN", (a.alert_id,), "IMPACT"), False, gaps,
+                _impact_detail("not_numeric", f.field, a.alert_id))
     if configured:
         fields_ = ", ".join(sorted({f.field for _, f in configured}))
         return (Statement(Label.UNKNOWN, f"Customer impact UNKNOWN: no {fields_} field on any problem alert in this "
-                                         f"situation", (), "IMPACT"), False, gaps)
+                                         f"situation", (), "IMPACT"), False, gaps, _impact_detail("no_field"))
     names = ", ".join(a.name for a in unconfigured)
     return (Statement(Label.UNKNOWN, f"UNKNOWN: no customer-impact field configured for {names}", (), "IMPACT"),
-            False, gaps)
+            False, gaps, _impact_detail("not_configured"))
 
 
 # --- points 4 and 5 ------------------------------------------------------------------
@@ -1008,7 +1023,28 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         "candidates": [{"resource_id": c.resource_id, "rank": c.rank, "score": c.score, "role": c.role}
                        for c in sit.candidates],
         "missing_codes": sorted({s.code for s in a.missing_information}),
+        # Additive (sprint-plan 9.5.1): inputs for follow-up triggers T2, T5 and T4.
+        "customer_impact": _impact_snapshot(a),
+        "episode_states": [
+            {"resource_id": e.resource_id, "condition_id": e.condition_id, "state": _state_name(e.state),
+             "blockers": _stmts(e.blockers)}
+            for e in sorted(ti.episodes if ti is not None else (),
+                            key=lambda e: (e.resource_id, e.condition_id or "", e.first_problem_at, e.episode_id))],
+        "conflict_signals": sorted({s.code for s in a.tier_reasons if s.code.startswith("SIG")}),
+        # Additive (sprint-plan 9.6.6 Q1): every alert of the situation's groups, problem and recovery,
+        # so precondition E can use new_alert_ids = current - baseline (late-delivered alerts count).
+        "alert_ids": sorted({x.alert_id for g in groups for x in g.alerts}),
     }
+
+
+def _impact_snapshot(a: SituationAssessment) -> dict:
+    d = a.customer_impact_detail
+    if d is None:  # an assessment built without the detail: derive what the statement carries
+        refs = a.customer_impact.refs
+        return {"label": a.customer_impact.label.value, "field": None, "alert_id": refs[0] if refs else None,
+                "status": "observed" if a.customer_impact.label is Label.OBSERVED else "unknown", "observed": []}
+    return {"label": d["label"], "field": d["field"], "alert_id": d["alert_id"], "status": d["status"],
+            "observed": [dict(o) for o in d["observed"]]}
 
 
 def report_to_dict(report: CountryReport) -> dict:

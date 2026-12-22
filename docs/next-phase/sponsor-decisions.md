@@ -1,30 +1,27 @@
 # Sponsor decisions log
 
-This file is the record of Emi's (CEO and sponsor) decisions on the open
-sponsor items. Zain (Project Coordinator) records a decision here only when
-Emi has made it herself, in her own words, and relays it to the team. Items
-not listed as decided still run on the team default in `open-decisions.md`.
+This file is the record of Emi's (CEO and sponsor) decisions. Zain (Project
+Coordinator) records a decision here only when Emi has made it herself, and
+relays it to the team. Decisions submitted in the CEO Decision Center are
+synchronized here at every coordination checkpoint (see
+`decision-center-sync.md`).
 
-| Item | Status | Decision (Emi's words, summarised) | Date | Recorded by | Relayed to |
-|---|---|---|---|---|---|
-| SD-1 | Pending | Not decided. Team default in use: no gate on administrator calls. | | | |
-| SD-2 | Pending | Not decided. Team default in use: no single review for repeats. | | | |
-| SD-3 | Pending | Not decided. Team default in use: CRITICAL with confirmed recovery still recommends a call. | | | |
-| SD-4 | Pending | Not decided. Team default in use: decision record only, no closure. | | | |
-| SD-4b | **Decided** | Preserve the original approved decision; do not reopen it. Create a linked follow-up review whenever new material evidence changes the risk, impact or recommendation. | 2026-12-22 | Zain | Adam (to define "material evidence" and scope), Omar, Abd, Lara |
-| SD-5 | Pending | Not decided. Team default in use: suggested contact labelled INFERRED. | | | |
+| Item | Status | Emi's decision (verbatim) | Effect on the design | Date | Source | Recorded by | Relayed to |
+|---|---|---|---|---|---|---|---|
+| SD-1 | **Decided** | Administrator calls must never be delayed by CMON review or approval. | Matches the team default; no change to the design. | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-2 | **Decided** | YES. Repeated alerts with equivalent evidence may be reviewed once as a group, while preserving all original alerts and audit records. Material differences require additional review. | **Changes the default** (it was No for tier C). Adam assesses design and scope; Abd writes criteria. | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-3 | **Decided** | CONDITIONAL. Confirmed recovery of a CRITICAL alert requires evaluation of application criticality, duration, recurrence, customer impact, residual risk and mandatory escalation policies. If evidence is insufficient, retain the administrator-call recommendation. | **Refines the default** (the call always stayed). Adam assesses; CALL stays wherever evidence is insufficient. | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-4 | **Decided** | CMON is a decision-support and intelligence platform. Incident closure remains within the bank's approved incident management system. | Matches the team default (no CLOSED status in CMON). | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-4b | **Decided** | Preserve approved records. Require a linked follow-up review when material new evidence changes the risk, impact or recommendation. | Re-confirmed. Implemented as sprint-plan §9.5 (W7b). | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-5 | **Decided** | CMON may recommend the appropriate technical contact, distinguishing verified ownership from inferred recommendations. No automatic calls or notifications to administrators. | **Refines the default**: verified ownership must be shown apart from INFERRED suggestions. Adam assesses. | 2026-12-22 | Emi in the coordination chat | Zain | Adam (W5c), Omar, Lara; Abd and Tala with their next assignment |
+| SD-6 | Pending | Accept that the legacy multi-country demonstration views are not segregated at the API layer (a disclosed prototype limit; country-scoped servers are segregated)? | Raised by Abd (W6b) and Adam (§9.4 #1). | | Decision Center | | |
+| SD-7 | Pending | Confirm the tier A (group acknowledgement) eligibility list in open-decisions D3. | BA has confirmed; sponsor confirmation outstanding. | | Decision Center | | |
+| SD-8 | Pending | SD-4b wording: does evidence that "changes" the risk, impact or recommendation mean increases only (Adam's §9.5), or also decreases such as a lower recommendation or a recovery? | Raised by Abd (W6c-Q2, conflict C-1). | | Decision Center | | |
+| SD-9 | Pending | May the person who approved the original record also approve its follow-up, provided the submitter and approver are different people? | Raised by Abd (W6c-Q4). BA recommends yes. | | Decision Center | | |
 
-## SD-4b: what was decided and what follows
+## History
 
-Emi's instruction: "For SD-4b, preserve the original approved decision and
-create a linked follow-up review whenever new material evidence changes the
-risk, impact or recommendation."
-
-- An approved record is never reopened or changed (this matches the default).
-- New evidence after approval is shown as "N alerts after approval, not
-  covered by this decision" (already built in W7).
-- **Change from the default:** a linked follow-up review is required, not just
-  allowed, when the new evidence is *material*: it changes the risk, the
-  impact or the recommendation. Adam defines "material" precisely and decides
-  whether the follow-up record ships in this delivery or in Increment 2; CMON
-  never closes or approves anything automatically.
+- 2026-12-22: SD-4b decided by Emi (first wording), recorded and relayed.
+- 2026-12-22: SD-1, SD-2, SD-3, SD-4, SD-5 decided and SD-4b re-confirmed by Emi in
+  one message; recorded by Zain and relayed to Adam (design impact), Omar and Lara; Abd
+  (criteria) and Tala receive them with their next assignment.

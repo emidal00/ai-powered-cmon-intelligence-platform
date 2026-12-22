@@ -572,3 +572,131 @@ def test_w8_fix2_no_leader_leaves_leading_group_ids_empty():
     rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
     lab = next(a for a in rep.assessments if not a.situation.mapped)
     assert lab.tier_input.leading_group_ids == ()
+
+
+# --- W8-fix3 (sprint-plan 9.5.1): snapshot keys for follow-up triggers T2, T4, T5 ----------
+
+
+EXISTING_SNAPSHOT_KEYS = {"situation_key", "situation_id", "as_of", "recommendation", "group_ids", "groups",
+                          "explanation", "rule_set_version", "reference_versions", "tier", "tier_reasons",
+                          "candidates", "missing_codes"}
+
+
+def _snap(rep, a=None):
+    from cmon.ledger import canonical_json
+    a = a or main(rep)
+    snap = assessment_snapshot(a, rep.as_of, "rules", rep.reference_versions)
+    canonical_json(snap)  # canonical-JSON safe: raises on NaN or non-JSON values
+    return snap
+
+
+def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
+    snap = _snap(report(cascade(crit=True)))
+    assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids"}
+    assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
+    assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
+    assert isinstance(snap["conflict_signals"], list)
+
+
+def test_w8_fix3_t2_customer_impact_observed_names_field_alert_and_application():
+    alerts = cascade()
+    alerts[4] = A("a5", 4, "c-app", "err", attrs={"txn_fail_pct": "12"})
+    ci = _snap(report(alerts))["customer_impact"]
+    assert ci["label"] == "OBSERVED" and ci["status"] == "observed"
+    assert ci["field"] == "txn_fail_pct" and ci["alert_id"] == "a5"
+    assert ci["observed"] == [{"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5"}]
+
+
+@pytest.mark.parametrize("value,status,field,alert", [
+    ("2", "not_observed", "txn_fail_pct", "a5"),
+    ("n/a", "not_numeric", "txn_fail_pct", "a5"),
+    (None, "no_field", None, None),
+])
+def test_w8_fix3_t2_customer_impact_unknown_variants(value, status, field, alert):
+    alerts = cascade()
+    if value is not None:
+        alerts[4] = A("a5", 4, "c-app", "err", attrs={"txn_fail_pct": value})
+    ci = _snap(report(alerts))["customer_impact"]
+    assert ci == {"label": "UNKNOWN", "field": field, "alert_id": alert, "status": status, "observed": []}
+
+
+def test_w8_fix3_t2_not_configured_and_unmapped():
+    ci = _snap(report(cascade(), ref=make_ref(impact=False)))["customer_impact"]
+    assert ci["status"] == "not_configured" and ci["label"] == "UNKNOWN"
+    rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
+    lab = next(a for a in rep.assessments if not a.situation.mapped)
+    assert _snap(rep, lab)["customer_impact"]["status"] == "unmapped"
+
+
+def test_w8_fix3_t5_episode_states_match_by_resource_and_condition_with_blockers():
+    alerts = cascade(crit=True) + [A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK)]
+    rep = report(alerts, as_of={"ZZ": T0 + timedelta(minutes=10)})
+    a = main(rep)
+    states = _snap(rep)["episode_states"]
+    assert len(states) == len(a.tier_input.episodes)
+    keys = [(e["resource_id"], e["condition_id"] or "") for e in states]
+    assert keys == sorted(keys)
+    pool = next(e for e in states if e["resource_id"] == "c-db" and e["condition_id"] == "pool")
+    assert pool["state"] == "RECOVERY_DETECTED" and pool["blockers"]
+    assert all(set(b) == {"label", "text", "refs", "code"} for b in pool["blockers"])
+    ongoing = next(e for e in states if e["resource_id"] == "c-stor")
+    assert ongoing["state"] in ("DETECTED", "ONGOING") and ongoing["blockers"] == []
+
+
+def test_w8_fix3_t4_conflict_signal_codes():
+    snap = _snap(report(cascade(crit=True)))
+    assert snap["conflict_signals"] == ["SIG3"]  # leader MONITOR, c-db CALL (W8-fix2)
+    alerts = cascade()
+    alerts[0] = A("a1", 0, "c-stor", "read", Severity.CRITICAL)
+    assert _snap(report(alerts))["conflict_signals"] == []
+
+
+def test_w8_fix3_new_keys_are_identical_under_shuffles():
+    alerts = cascade(crit=True) + [A("u1", 2, "lab-1", "misc"),
+                                   A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK),
+                                   A("a9", 5, "c-app", "err", attrs={"txn_fail_pct": "40"})]
+    hb = beats()
+
+    def snaps(al, h):
+        rep = report(al, hb=h)
+        return json.dumps([_snap(rep, a) for a in rep.assessments], sort_keys=True)
+    want = snaps(alerts, hb)
+    for seed in range(10):
+        a2, h2 = alerts[:], hb[:]
+        random.Random(seed).shuffle(a2)
+        random.Random(seed + 50).shuffle(h2)
+        assert snaps(a2, h2) == want
+
+
+# --- W8-fix4 (sprint-plan 9.6.6 Q1): alert_ids for precondition E ---------------------------
+
+
+def test_w8_fix4_snapshot_alert_ids_are_every_alert_of_the_situation_sorted():
+    alerts = cascade(crit=True) + [A("a1b", 0.5, "c-stor", "read"),
+                                   A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK),
+                                   A("u1", 2, "lab-1", "misc")]
+    rep = report(alerts)
+    a = main(rep)
+    snap = _snap(rep, a)
+    want = sorted(x.alert_id for g in a.tier_input.groups for x in g.alerts)
+    assert snap["alert_ids"] == want
+    assert {"a1", "a1b", "r3"} <= set(want) and "u1" not in want  # duplicates and recoveries in; other situation out
+    lab = next(x for x in rep.assessments if not x.situation.mapped)
+    assert _snap(rep, lab)["alert_ids"] == ["u1"]
+    all_ids = [i for x in rep.assessments for i in _snap(rep, x)["alert_ids"]]
+    assert sorted(all_ids) == sorted(x.alert_id for x in alerts)
+
+
+def test_w8_fix4_new_alert_ids_are_the_set_difference_against_a_baseline():
+    base = _snap(report(cascade()))
+    later = _snap(report(cascade() + [A("late", 3.5, "c-svc", "err")]))  # late-delivered: earlier timestamp
+    assert sorted(set(later["alert_ids"]) - set(base["alert_ids"])) == ["late"]
+
+
+def test_w8_fix4_alert_ids_identical_under_shuffles():
+    alerts = cascade(crit=True) + [A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK)]
+    want = json.dumps(_snap(report(alerts))["alert_ids"])
+    for seed in range(10):
+        a2 = alerts[:]
+        random.Random(seed).shuffle(a2)
+        assert json.dumps(_snap(report(a2))["alert_ids"]) == want

@@ -34,6 +34,13 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W7a-fix | Fix ledger defects D1–D5, C1 (other websites could add log entries), C2 | Omar (Dev-1) | **Done** (commit 0ebc597): 31 new tests, 192 pass; e2e PASS on server and preview | W10a |
 | W10b | Re-test of the ledger fixes | Lara | **Done**: all 7 original findings PASS; 2 new medium defects (D6: an unreadable entry other than the first leaves the incident actionable; D3b: invisible characters that aren't format characters still get past four-eyes). The ledger is **not done yet**. | W7a-fix |
 | W7a-fix2 | Fix D6, the invisible-character part of D3b, R3.17 (a new alert must be reviewed before approval) and R2.9 (the approver must differ from every submitter). Cross-script look-alikes (Cyrillic or Greek letters) are recorded as a known limit of typed names until bank sign-in exists (PR-01). | Omar (Dev-1) | **In progress**: D6 and D3b re-run on bdff733 and still open | W10b |
+| W7b | SD-4b follow-up review (sprint-plan §9.5): material-change comparator for triggers T1–T7; automatic DRAFT follow-up record opened by `cmon-system`, linked by `follow_up_of`; nothing is approved or closed automatically | Omar (Dev-1) | Queued after W7a-fix2 (size M) | W7a-fix2, W8-fix3, W6c |
+| W7c | SD-2 class review (one action per equivalence class; every alert ID kept in the ledger) and the SD-3 override direction (§9.6.1) | Omar (Dev-1) | Queued after W7b (size M) | W7b, W6d |
+| W8c | SD-3 recovered-CRITICAL checks K0–K6 and Rule 1R; SD-5 verified versus not-verified ownership; variants V-SD3 and V-OWNER (§9.6.2–3) | Tala (Dev-2) | Queued until Abd's W6d criteria land | W6d |
+| W8-fix4 | Snapshot key `alert_ids` (precondition E, §9.6.6 Q1) | Tala (Dev-2) | **Done**: integrated (642 passed) | §9.6 |
+| W6d | Criteria for SD-2, SD-3 and SD-5; R12 updates for §9.6.6; mark the "depends on SD-n" rows as decided; rename the R3.16 button | Abd | **In progress** | §9.6 |
+| W8-fix3 | `assessment_snapshot` gains `customer_impact`, `episode_states` and `conflict_signals` | Tala (Dev-2) | **Done**: integrated (639 passed) | §9.5 |
+| W6c | Acceptance criteria for SD-4b follow-up (T1–T7, the not-material cases, DRAFT creation, carried-over reviews, four-eyes) | Abd | **Done**: R12.1–R12.22; 7 conflicts noted; 2 questions for Emi (SD-8, SD-9), 8 for Adam | §9.5 |
 | W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | **Done (phase 2)**: merged; real modules run with Tala's, no stand-ins | W5 |
 | W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | **Done (phase 2)**: reference data, correlation and ranking, per-country report, XA/XB scenario with 10 variants, Situations view; 459 tests pass. End-to-end runs use test stand-ins until Omar's W7 modules land. | W5 |
 | W8-fix | Adam's rulings (sprint-plan §9.3): Related events shows one joining link per episode plus a count, with the full list kept in JSON; a lint warning for an ignored dictionary recovery_policy; the SINGLE confidence line keyed on one candidate | Tala (Dev-2) | **Done**: integrated | W8 |
@@ -72,18 +79,13 @@ approval.
 
 ## Decisions for Emi
 
-- **SD-4b: decided by Emi (2026-12-22).** Keep the approved decision. A linked follow-up review is required whenever new material evidence changes the risk, impact or recommendation. See `docs/next-phase/sponsor-decisions.md`.
+**SD-1 to SD-5 and SD-4b were decided by Emi on 2026-12-22.** See `docs/next-phase/sponsor-decisions.md`. SD-1 and SD-4 match the defaults. **SD-2** changes a default: repeats with equivalent evidence may be reviewed once as a group. **SD-3** and **SD-5** refine defaults. Adam is assessing the design impact (W5c).
 
-
-Each has a default that the team uses until Emi decides. Nothing is blocked.
-
-| # | Question | Team default |
-|---|---|---|
-| SD-1 (from Abd, BA-13) | May CMON's review or approval delay an administrator call? | No. A call can be recorded at any status; approval covers the recorded decision. |
-| SD-2 (BA-17) | May repeated alerts with identical evidence in a full-review group be reviewed once? | No, until there is pilot evidence. On the demo scenario, risk-based review saves 0 of 19 actions. |
-| SD-3 (BA-08) | Should a CRITICAL alert whose recovery is confirmed still recommend a call? | Yes, with the recovery state shown |
-| SD-4 (BA-10) | Is CMON's record a decision record only, with incident closure staying in the bank's incident system? | Yes. CMON has no closure step (D5 withdrawn). |
-| SD-5 (D17) | May CMON name a suggested first contact? | Yes, labelled INFERRED, with "CMON sends nothing" |
+Pending in the CEO Decision Center:
+- **SD-6**: accept that the legacy multi-country views are not API-segregated (disclosed prototype limit)?
+- **SD-7**: confirm the tier A eligibility list (D3).
+- **SD-8**: SD-4b: does "changes" mean increases only?
+- **SD-9**: may the original approver also approve the follow-up?
 
 ## Unresolved disagreements between Abd and Adam (for Emi to rule on if she wishes; none blocks work)
 
@@ -105,6 +107,12 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Tala's W8-fix4 (`alert_ids`) integrated. Zain re-ran: 642 passed; demo 3/1/1. W8c starts once W6d lands.
+- 2026-12-22: Adam's W5c (§9.6) gives designs for SD-2 (equivalence classes; review actions 19→13 at XA T1, hand-computed), SD-3 (checks K0–K6; CALL kept unless all pass, then MONITOR under Rule 1R), SD-5 (verified ownership within 180 days), and answers to Abd's W6c questions. Everything is in this delivery, queued behind the current work. The CEO Decision Center is live in the office preview, backed by its own database: 6 decisions recorded, 4 pending (SD-6 to SD-9).
+- 2026-12-22: Abd's W6c done (R12, follow-up criteria). Two questions became sponsor items SD-8 and SD-9; eight design questions went to Adam.
+- 2026-12-22: **Emi decided SD-1 to SD-5 and re-confirmed SD-4b**, recorded and relayed. Adam assesses the impact of the changed defaults (W5c) without interrupting the sprint. The CEO Decision Center is being built (Zain), separate from CMON.
+- 2026-12-22: Tala's W8-fix3 integrated. Zain re-ran: 639 passed; demo 3/1/1. W7b's data dependency is ready.
+- 2026-12-22: Adam's §9.5 turns SD-4b into rules: material change means triggers T1–T7; the system opens a linked DRAFT follow-up that still needs a human analyst and four-eyes approval. In this delivery as W7b (Omar, after W7a-fix2), with W8-fix3 (Tala) and W6c (Abd).
 - 2026-12-22: **Emi decided SD-4b**, recorded in `sponsor-decisions.md` and relayed. Tala's W8-fix2 integrated (619 passed): signal 3 now fires, with no tier change. Abd's W6b done: R10.3 rescoped, new R10.10 (banner) and R10.11 (no unscoped intelligence data), and the legacy views listed as a known gap.
 - 2026-12-22: Adam ruled on Omar's 10 choices (§9.4): 8 confirmed, 2 corrected. #4: one `tier_assigned` entry at open for briefing-only datasets. #6: an out-of-scope open goes under the pseudo-record `open-attempt`. Also added to W7a-fix2: recompute before submit and approve, and a banner on legacy views. Abd to reword R10.3. **Disclosed prototype limit:** the legacy multi-country views are not country-segregated at the API layer; country-scoped servers are.
 - 2026-12-22: Omar's W7 phase 2 merged, with Tala's W8-fix on top (head bdff733). Zain re-ran: **604 passed**; analyst-flow e2e PASS; `mobile_demo` T1 XA exit 0 with real modules; demo still 3/1/1. Lara started W10 independent validation. Omar is on W7a-fix2, Tala on W8-fix2, and Adam is confirming Omar's 10 design choices (§9.4).
