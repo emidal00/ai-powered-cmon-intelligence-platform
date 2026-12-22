@@ -88,7 +88,7 @@ class Report:
     totals: dict = field(default_factory=dict)
 
 
-def report_from(alerts, situations, tiers=None, country="XA"):
+def report_from(alerts, situations, tiers=None, country="XA", heartbeats=None, as_of=None):
     """A stub CountryReport. ``situations``: key -> list of resource IDs in it.
     ``tiers``: key -> (tier, reasons)."""
     from cmon.labels import Label, Statement
@@ -99,4 +99,8 @@ def report_from(alerts, situations, tiers=None, country="XA"):
         gids = tuple(sorted(g.group_id for g in groups if g.resource_id in resources))
         tier, reasons = (tiers or {}).get(key, ("C", (Statement(Label.DERIVED, "stub reason", ("rules",), "TIER"),)))
         assessments.append(Assessment(Situation(key, f"SIT-{n}", gids), tier, tuple(reasons)))
-    return Report(country, groups, briefing, tuple(assessments))
+    episodes = ()
+    if heartbeats is not None:
+        from cmon.lifecycle import build_episodes
+        episodes = tuple(build_episodes(groups, heartbeats, Reference(), as_of))
+    return Report(country, groups, briefing, tuple(assessments), episodes=episodes, as_of=as_of or T)

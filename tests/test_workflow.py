@@ -498,3 +498,40 @@ def test_briefing_only_store_keeps_existing_behaviour(store):
     g = inc.group_ids[0]
     with pytest.raises(WorkflowError, match="Full review"):
         store.review_group(inc.incident_id, g, list(store.items[g].group.alert_ids), "Ana")
+
+
+def test_r1_6_lifecycle_changed_entries_for_open_records(snap):
+    from dev1_stubs import at, beats
+    alerts = [p2a("A1", 0, "Response time high", "WARNING"), p2a("A2", 1, "Response time high", "WARNING"),
+              p2a("R1", 5, "Response time normal", "INFO")]
+    hbs = beats(("apm",), 0, 60)
+    sit = {"S1": ["xa-app01"]}
+    rep = report_from(alerts, sit, {"S1": ("C", (R,))}, heartbeats=hbs, as_of=at(10))
+    s = wf.IncidentStore.from_report(rep, clock=lambda: P2_NOW)
+    gids = [g.group_id for g in rep.groups if not g.is_recovery]
+    inc = s.open_from_situation("S1", gids, "Ana")
+    life = [e for e in s.get(inc.incident_id).events if e["action"] == "lifecycle_changed"]
+    assert [(e["payload"]["from_state"], e["payload"]["to_state"], e["payload"]["alert_id"]) for e in life] == [
+        (None, "DETECTED", "A1"), ("DETECTED", "ONGOING", "A2"), ("ONGOING", "RECOVERY_DETECTED", "R1")]
+    later = report_from(alerts, sit, {"S1": ("C", (R,))}, heartbeats=hbs, as_of=at(30))
+    s.update_report(later)
+    life = [e for e in s.get(inc.incident_id).events if e["action"] == "lifecycle_changed"]
+    assert life[-1]["payload"]["to_state"] == "RECOVERY_VALIDATED" and life[-1]["payload"]["alert_id"] == "checks passed"
+    n = len(s.ledger.entries())
+    s.update_report(later)  # identical recomputation adds nothing
+    assert len(s.ledger.entries()) == n
+
+
+def test_r3_8_new_alert_raises_tier_and_is_not_yet_reviewed(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    alerts = p2_alerts() + [p2a("A4", 3, "Response time high", "WARNING")]
+    s.update_report(report_from(alerts, {"S1": ["xa-app01", "xa-db01"], "S2": ["xa-app09"]},
+                                {"S1": ("B", (R,)), "S2": ("C", (R,))}))
+    inc = s.get(inc.incident_id)
+    assert inc.tier.value == "B" and "tier raised from A to B" in inc.review_needed and "A4" in inc.review_needed
+    assert s.not_yet_reviewed(inc) == ["A4"]
+    with pytest.raises(WorkflowError):
+        s.submit(inc.incident_id, "Ana", "monitor")

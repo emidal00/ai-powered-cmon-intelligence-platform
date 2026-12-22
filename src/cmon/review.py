@@ -191,8 +191,12 @@ def compute_tier(ti: TierInput, config: ReviewConfig | None = None) -> tuple[Rev
         fails.append(_d("Not a single episode"))
     if not ti.all_conditions_matched:
         fails.append(_d("Not every condition matched a dictionary condition"))
-    conditions = {g.condition_id for g in ti.groups if not g.is_recovery}
-    if len(conditions) > 1:
+    # One condition: every problem alert matched the same dictionary condition ID (R3.14).
+    per_alert = {c.alert_id: c.condition_id for g in ti.groups if not g.is_recovery for c in g.classifications}
+    unmatched = sorted(a for a, c in per_alert.items() if c is None)
+    if unmatched and ti.all_conditions_matched:
+        fails.append(_d(f"No dictionary condition matched for {', '.join(unmatched)}", unmatched))
+    if len({c for c in per_alert.values() if c is not None}) > 1:
         fails.append(_d("More than one condition"))
     if problems and max(a.severity for a in problems) - min(a.severity for a in problems) > 1:
         fails.append(_d("Severity spread above 1 level"))

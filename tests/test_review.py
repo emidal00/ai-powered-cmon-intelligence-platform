@@ -11,11 +11,23 @@ from cmon.lifecycle import build_episodes
 from cmon.review import (ReviewConfig, ReviewTier, TierInput, compute_tier, conflict_signals,
                          highlighted_alert_ids, override_direction)
 
+from cmon.models import Category
+from cmon.vocabulary import BASE_VOCABULARY, ConditionDef
+
 from dev1_stubs import Reference, alert, beats
 
+COND = ConditionDef(condition_id="COND-RT", name="Response time high", condition_class="performance",
+                    cause_hint="effect", match_tokens=(frozenset({"response", "time"}),), codes=(),
+                    categories=(Category.APPLICATION,), hint_overridden=False, source_ref="DICT-TEST v1")
 
-def ti(alerts, rec=Rec.MONITOR, episodes=(), **kw):
-    groups = tuple(group_alerts(alerts))
+
+class DictRef(Reference):
+    def vocabulary_for(self, resource_id):
+        return replace(BASE_VOCABULARY, conditions=(COND,), has_application_dictionary=True)
+
+
+def ti(alerts, rec=Rec.MONITOR, episodes=(), reference=None, **kw):
+    groups = tuple(group_alerts(alerts, reference=reference))
     base = dict(country="XA", situation_key="S1", groups=groups, episodes=tuple(episodes), recommendation=rec,
                 group_recommendations={g.group_id: rec for g in groups}, effective_criticality="TIER3",
                 mapped=True, single_episode=True, all_conditions_matched=True, mixed_criticality_components=(),
@@ -33,8 +45,25 @@ def test_r3_18_tier_operator_texts():
 
 
 def test_r3_2_tier_a_when_every_condition_holds():
-    tier, reasons = compute_tier(ti(QUIET))
+    tier, reasons = compute_tier(ti(QUIET, reference={"XA": DictRef()}))
     assert tier is ReviewTier.A and "(pending D3 confirmation)" in reasons[0].text
+
+
+def test_r3_14_unmatched_condition_alert_makes_tier_b():
+    # Without a dictionary condition, the alerts have class "unknown": tier B even if the flag says matched.
+    tier, reasons = compute_tier(ti(QUIET))
+    assert tier is ReviewTier.B and any("No dictionary condition matched for W1, W2" in r.text for r in reasons)
+
+
+def test_r3_14_two_conditions_make_tier_b():
+    alerts = QUIET + [alert("X1", 0, "Disk usage high", "WARNING", resource="xa-app02")]
+    cond2 = replace(COND, condition_id="COND-DISK", match_tokens=(frozenset({"filesystem", "usage"}),))
+
+    class TwoRef(Reference):
+        def vocabulary_for(self, resource_id):
+            return replace(BASE_VOCABULARY, conditions=(COND, cond2), has_application_dictionary=True)
+    tier, reasons = compute_tier(ti(alerts, reference={"XA": TwoRef()}))
+    assert tier is ReviewTier.B and any(r.text == "More than one condition" for r in reasons)
 
 
 @pytest.mark.parametrize("change,needle", [

@@ -217,6 +217,9 @@ def entry_detail(action: str, payload: Any) -> str:
         return f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
     if action == "follow_up_complete":
         return f"external reference {one_line(payload['external_ref'])}"
+    if action == "lifecycle_changed":
+        return (f"{payload['episode_id']} {payload['from_state'] or 'new'} -> {payload['to_state']} at "
+                f"{_history_time(payload['at'])} UTC ({one_line(payload['cause'])}; {payload['alert_id']})")
     if action in ("correlation_accepted", "correlation_rejected"):
         return f"{payload['situation_key']}: {', '.join(payload['group_ids']) or 'none'}"
     if action == "candidates_snapshot":
@@ -395,6 +398,55 @@ class IncidentStore:
         else:
             must = []
         return [a for a in must if a not in indiv], [a for a in alerts if a not in covered]
+
+    # -- lifecycle (R1.6) -------------------------------------------------------
+
+    def _record_lifecycle(self, incident_id: str) -> int:
+        """Add one ``lifecycle_changed`` entry per episode transition not yet recorded
+        for this record. A recomputation with no new transition adds nothing."""
+        if self.report is None:
+            return 0
+        inc = self._refresh(incident_id)
+        seen = {(e.payload["episode_id"], e.payload["at"], e.payload["to_state"], e.payload["alert_id"])
+                for e in inc.history if e.action == "lifecycle_changed"}
+        added = 0
+        mine = set(inc.group_ids)
+        for ep in sorted(self.report.episodes, key=lambda e: e.episode_id):
+            if not mine & set(ep.problem_group_ids):
+                continue
+            prev = None
+            for t in ep.transitions:
+                key = (ep.episode_id, t.at.isoformat(), t.to_state.value, t.alert_id or "checks passed")
+                if key not in seen:
+                    self._append(incident_id, inc.country, "system", "system", "lifecycle_changed", {
+                        "episode_id": ep.episode_id, "at": key[1], "from_state": prev,
+                        "to_state": key[2], "cause": t.cause, "alert_id": key[3]})
+                    seen.add(key)
+                    added += 1
+                prev = t.to_state.value
+        if added:
+            self._refresh(incident_id)
+        return added
+
+    def update_report(self, report: "CountryReport") -> list[str]:
+        """Replace the report (new alerts or a later ``as_of``) for the same country.
+
+        Like ``update_briefing``, plus new tier entries and lifecycle entries.
+        Returns the IDs of records whose system recommendation changed.
+        """
+        if self.report is None or report.country != self.report.country:
+            raise WorkflowError("update_report needs a report store of the same country")
+        self.report = report
+        self._assessments = {a.situation.situation_key: a for a in report.assessments}
+        self._situation_of = {g: a.situation.situation_key for a in report.assessments for g in a.situation.group_ids}
+        changed = self.update_briefing(report.briefing)
+        for iid in self._incidents:
+            self._record_lifecycle(iid)
+        return changed
+
+    def not_yet_reviewed(self, inc: Incident) -> list[str]:
+        """Alerts not covered by any individual or group review (R3.8)."""
+        return self.review_gaps(inc)[1]
 
     # -- evidence that arrived later (R3.17, W5b-2, W5b-4) ---------------------
 
@@ -642,7 +694,8 @@ class IncidentStore:
             self._append(incident_id, country, "system", "system", "candidates_snapshot",
                          {"situation_key": key, "situation_id": sid, "candidates": snap.get("candidates", [])})
         self._incidents[incident_id] = self._project(incident_id, country)
-        return self._incidents[incident_id]
+        self._record_lifecycle(incident_id)
+        return self._refresh(incident_id)
 
     def review(self, incident_id: str, alert_ids: list[str], analyst: str, reviewed: bool = True) -> Incident:
         inc = self._get_for_action(incident_id)
@@ -945,6 +998,7 @@ class IncidentStore:
             "situation_key": inc.situation_key,
             "rejected_group_ids": list(inc.rejected_group_ids),
             "submitters": list(inc.submitters),
+            "not_yet_reviewed": self.not_yet_reviewed(inc),
             "new_since_submission": self.new_since_submission(inc),
             "after_approval_alert_ids": self.after_approval_alert_ids(inc),
             "new_related_groups": self.new_related_groups(inc),
