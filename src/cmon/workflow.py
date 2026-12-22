@@ -104,6 +104,9 @@ class Incident:
     follow_up: dict[str, Any] | None = None     # follow_up_complete entry
     situation_key: str | None = None
     rejected_group_ids: tuple[str, ...] = ()
+    # Every analyst who submitted any version (R2.9) and the alerts the latest submission covered (R3.17).
+    submitters: tuple[str, ...] = ()
+    submitted_alert_ids: tuple[str, ...] = ()
 
 
 def incident_id_for(group_ids: tuple[str, ...]) -> str:
@@ -261,13 +264,13 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
             inc.highlighted_alert_ids = tuple(p["highlighted_alert_ids"])
             if p.get("review_needed"):
                 inc.review_needed = p["review_needed"]
-                if inc.status is Status.PENDING_APPROVAL:
-                    inc.status = Status.DRAFT
         elif e.action == "submitted":
             inc.recommendation = Recommendation(p["recommendation"])
             inc.justification, inc.analyst_note = p["justification"], p["note"]
             inc.system_at_submission = Recommendation(p["system_recommendation"])
             inc.override_direction = p.get("override_direction", "none")
+            inc.submitters += () if e.actor in inc.submitters else (e.actor,)
+            inc.submitted_alert_ids = tuple(p.get("alert_ids", ()))
             inc.status, inc.submitted_by = Status.PENDING_APPROVAL, e.actor
             inc.decided_by, inc.decision_comment, inc.review_needed = None, "", ""
         elif e.action in ("returned", "approved"):
@@ -307,6 +310,7 @@ class IncidentStore:
         self._incidents: dict[str, Incident] = {}
         # Refused HTTP change attempts: incident_id -> (time of last logged one, attempts not logged since).
         self._refusals: dict[str, tuple[datetime, int]] = {}
+        self._scope_refusals: dict[tuple[str, str], tuple[datetime, int]] = {}
         for e in self.ledger.entries():
             if e.action == "opened" and e.incident_id not in self._incidents:
                 self._incidents[e.incident_id] = self._placeholder(e)
@@ -342,7 +346,7 @@ class IncidentStore:
         store._set_briefing(report.briefing)
         store.ledger = ledger if ledger is not None else Ledger()
         store._clock = clock or (lambda: datetime.now(timezone.utc))
-        store._incidents, store._refusals = {}, {}
+        store._incidents, store._refusals, store._scope_refusals = {}, {}, {}
         for e in store.ledger.entries(country=report.country):
             if e.action == "opened" and e.incident_id not in store._incidents:
                 store._incidents[e.incident_id] = store._placeholder(e)
@@ -392,6 +396,36 @@ class IncidentStore:
             must = []
         return [a for a in must if a not in indiv], [a for a in alerts if a not in covered]
 
+    # -- evidence that arrived later (R3.17, W5b-2, W5b-4) ---------------------
+
+    def new_since_submission(self, inc: Incident) -> list[str]:
+        """Alerts now in the record that the latest submission did not cover."""
+        if inc.recommendation is None:
+            return []
+        covered = set(inc.submitted_alert_ids)
+        return [a for a in self.alert_ids(inc) if a not in covered]
+
+    def after_approval_alert_ids(self, inc: Incident) -> list[str]:
+        return self.new_since_submission(inc) if inc.status is Status.APPROVED else []
+
+    def new_related_groups(self, inc: Incident) -> list[dict[str, Any]]:
+        """Groups that joined the record's situation after it was opened: shown, never added."""
+        a = self._assessments.get(inc.situation_key or "")
+        if a is None:
+            return []
+        known = set(inc.group_ids) | set(inc.rejected_group_ids)
+        system = self.system_recommendation(inc) if self.group_items(inc) else inc.system_recommendation
+        out = []
+        for gid in a.situation.group_ids:
+            if gid in known or gid not in self.items:
+                continue
+            item = self.items[gid]
+            out.append({"group_id": gid, "recommendation": item.recommendation.value,
+                        "recommendation_label": item.recommendation.label,
+                        "first_seen": item.group.first_seen.isoformat(),
+                        "higher": system is not None and item.recommendation.priority < system.priority})
+        return out
+
     # -- country scope (R10.9) -------------------------------------------------
 
     def _check_scope(self, actor: str, country: str, incident_id: str, attempted: str, role: str) -> None:
@@ -401,11 +435,32 @@ class IncidentStore:
         if country in allowed:
             return
         reason = f"{actor} has no {country} scope"
-        if incident_id in self._incidents:
-            self.ledger.record_denied(country=country, incident_id=incident_id, actor=actor, actor_role=role,
-                                      attempted=attempted, reason=reason, at=self._now())
-            self._refresh(incident_id)
+        self.record_scope_refusal(country, incident_id, actor, role, attempted, reason,
+                                  sorted(allowed))
         raise WorkflowError(reason)
+
+    def record_scope_refusal(self, country: str, record_id: str, actor: str, role: str, attempted: str,
+                             reason: str, actor_scope: Iterable[str] = ()) -> bool:
+        """Log an out-of-scope attempt in the TARGET country's chain (R2.8 b, W5b-3).
+
+        At most one entry per record per REFUSAL_LOG_INTERVAL; later ones are
+        counted and the count goes into the next logged entry. Returns whether
+        an entry was written.
+        """
+        now = self._now()
+        key = (country, record_id)
+        last = self._scope_refusals.get(key)
+        if last is not None and now - last[0] < REFUSAL_LOG_INTERVAL:
+            self._scope_refusals[key] = (last[0], last[1] + 1)
+            return False
+        self.ledger.record_denied(country=country, incident_id=record_id, actor=actor, actor_role=role,
+                                  attempted=attempted, reason=reason, at=now,
+                                  extra={"actor_scope": list(actor_scope), "requested_id": record_id,
+                                         "repeats_not_logged": last[1] if last else 0})
+        self._scope_refusals[key] = (now, 0)
+        if record_id in self._incidents:
+            self._refresh(record_id)
+        return True
 
     # -- helpers ---------------------------------------------------------------
 
@@ -654,7 +709,7 @@ class IncidentStore:
         self._append(inc.incident_id, inc.country, analyst, "analyst", "submitted", {
             "recommendation": rec.value, "system_recommendation": system.value,
             "overrides_system": rec is not system, "override_direction": direction,
-            "justification": justification, "note": note,
+            "justification": justification, "note": note, "alert_ids": self.alert_ids(inc),
             "system_recommended_seq": sys_entry.seq, "system_recommended_hash": sys_entry.hash})
         return self._refresh(incident_id)
 
@@ -733,8 +788,9 @@ class IncidentStore:
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
         self._check_scope(approver, inc.country, incident_id, "approve" if approve else "return", "approver")
-        if same_person(approver, inc.submitted_by) or same_person(approver, inc.created_by):
-            reason = "the approver must be a different person from the analyst who opened or submitted it"
+        if same_person(approver, inc.created_by) or any(same_person(approver, s) for s in inc.submitters):
+            reason = ("the approver must be a different person from the analyst who opened it and from "
+                      "every analyst who submitted it")
             self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
                                       actor_role="approver", attempted="approve" if approve else "return",
                                       reason=reason, at=self._now())
@@ -743,6 +799,15 @@ class IncidentStore:
         comment = _clean(comment, "comment")
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
+        new = self.new_since_submission(inc)
+        if approve and new:
+            reason = (f"new alert(s) since submission not reviewed: {', '.join(new)}; "
+                      "return the record to the analyst")
+            self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
+                                      actor_role="approver", attempted="approve", reason=reason, at=self._now(),
+                                      extra={"new_alert_ids": new})
+            self._refresh(incident_id)
+            raise WorkflowError(reason)
         payload: dict[str, Any] = {"comment": comment}
         if approve:
             sys_entry = self._last(inc.incident_id, inc.country, "system_recommended")
@@ -879,6 +944,10 @@ class IncidentStore:
             "follow_up": dict(inc.follow_up) if inc.follow_up else None,
             "situation_key": inc.situation_key,
             "rejected_group_ids": list(inc.rejected_group_ids),
+            "submitters": list(inc.submitters),
+            "new_since_submission": self.new_since_submission(inc),
+            "after_approval_alert_ids": self.after_approval_alert_ids(inc),
+            "new_related_groups": self.new_related_groups(inc),
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -960,6 +1029,15 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
         if system and inc.system_at_submission and inc.system_at_submission is not system:
             lines.append(f"Note: the system recommendation changed from {inc.system_at_submission.label} "
                          f"to {system.label} after this was submitted.")
+    for g in store.new_related_groups(inc):
+        lines.append(("! " if g["higher"] else "") + f"New related group, not in this record: {g['group_id']} "
+                     f"({g['recommendation_label']}, first alert {g['first_seen'][11:19]} UTC)")
+    new = store.new_since_submission(inc)
+    if new and inc.status is Status.APPROVED:
+        lines.append(f"{len(new)} alerts after approval, not covered by this decision: {', '.join(new)}")
+    elif new and inc.status is Status.PENDING_APPROVAL:
+        lines.append(f"{len(new)} new alert(s) since submission, not yet reviewed: {', '.join(new)} "
+                     "(approval is refused; return the record to the analyst)")
     lines += ["", f"Customer impact: {CUSTOMER_IMPACT_UNKNOWN} - {IMPACT_BASIS}.", "",
               f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed):"]
     for a in alerts:

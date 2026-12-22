@@ -93,11 +93,12 @@ def classify(alert: Alert, vocab: Vocabulary, config: ClassifyConfig | None = No
         if prefix is None and not token_rec:
             event, basis, matched = EventType.PROBLEM, "default", None
         else:
-            matched = prefix.text if prefix is not None else token_rec[0].text
+            longest = lambda ps: min(ps, key=lambda p: (-len(p.words), p.text)).text
+            matched = prefix.text if prefix is not None else longest(token_rec)
             negations = match_phrases(vocab.negation_phrases, title, rid, src)
             problems = [p for p in match_phrases(vocab.problem_phrases, title, rid, src)]
             if negations:
-                event, basis, matched = EventType.UNCLASSIFIED, "negated", negations[0].text
+                event, basis, matched = EventType.UNCLASSIFIED, "negated", longest(negations)
             elif alert.severity > cfg.recovery_severity_ceiling:
                 event, basis = EventType.UNCLASSIFIED, "severity_guard"
             elif prefix is None and problems:

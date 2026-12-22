@@ -116,11 +116,16 @@ class Episode:
     blockers: tuple[Statement, ...]
     unhealthy_checks: tuple[Statement, ...]
     uncleared_sources: tuple[str, ...]
+    # Recovery alert IDs and heartbeat references that cleared or confirmed it (R1.21).
+    evidence_refs: tuple[str, ...] = ()
 
     @property
     def display_state(self) -> str:
-        """Operator text; a flapping episode always says so (R1.20)."""
-        return self.state.operator_text + (" (flapping)" if self.flapping else "")
+        """Operator text; validated recovery names its evidence; flapping always says so (R1.20, R1.21)."""
+        text = self.state.operator_text
+        if self.state is EpisodeState.RECOVERY_VALIDATED and self.evidence_refs:
+            text += ": " + ", ".join(self.evidence_refs)
+        return text + (" (flapping)" if self.flapping else "")
 
     def to_dict(self) -> dict[str, Any]:
         iso = lambda t: t.isoformat() if t else None
@@ -140,6 +145,7 @@ class Episode:
             "blockers": [s.to_dict() for s in self.blockers],
             "unhealthy_checks": [s.to_dict() for s in self.unhealthy_checks],
             "uncleared_sources": list(self.uncleared_sources),
+            "evidence_refs": list(self.evidence_refs),
         }
 
 
@@ -300,6 +306,7 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
     blockers: list[Statement] = []
     unhealthy: list[Statement] = []
     uncleared: list[str] = []
+    evidence: list[str] = []
     state, validated_at = rep.state, None
     transitions = list(rep.transitions)
     if state is EpisodeState.RECOVERY_DETECTED:
@@ -335,10 +342,16 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
                     blockers.append(Statement(Label.UNKNOWN, f"{s} not reporting since {since} "
                                               f"(expected every {_interval_text(interval)})", (s,), "M6"))
             # V3 clearing
-            cleared = (any(a.source == s and a.timestamp > last_problem_at for a in recovery_alerts)
-                       or any(h.source == s and h.healthy is True and r_at < h.timestamp <= as_of for h in on_r)
-                       or bool(getattr(info, "stateless", False)))
-            if not cleared:
+            by_alert = [a.alert_id for a in recovery_alerts if a.source == s and a.timestamp > last_problem_at]
+            by_check = sorted((h for h in on_r if h.source == s and h.healthy is True and r_at < h.timestamp <= as_of),
+                              key=lambda h: h.timestamp)
+            if by_alert:
+                evidence.append(by_alert[0])
+            elif by_check:
+                evidence.append(heartbeat_ref(by_check[0]))
+            elif getattr(info, "stateless", False):
+                evidence.append(f"{s} registered stateless")
+            else:
                 uncleared.append(s)
                 blockers.append(Statement(Label.UNKNOWN, f"{s} reported the problem and has not cleared it "
                                           f"(no recovery or healthy check from {s} after {_hms(last_problem_at)})",
@@ -361,6 +374,14 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
                       and ((h.condition_id is not None and h.condition_id == condition_id)
                            or (h.condition_id is None and policy.generic_check_confirms))]
             confirmed_at = min(times, default=None)
+            confirming = sorted([(a.timestamp, a.alert_id) for a in recovery_alerts
+                                 if a.source != first_src and a.timestamp >= r_at]
+                                + [(h.timestamp, heartbeat_ref(h)) for h in on_r if h.healthy is True
+                                   and h.source != first_src and r_at <= h.timestamp <= as_of
+                                   and ((h.condition_id is not None and h.condition_id == condition_id)
+                                        or (h.condition_id is None and policy.generic_check_confirms))])
+            if confirming and confirming[0][1] not in evidence:
+                evidence.append(confirming[0][1])
             if confirmed_at is None:
                 blockers.append(Statement(Label.UNKNOWN, "Confirmation required by policy: no recovery or healthy "
                                           f"check from a source other than {first_src} since {_hms(r_at)}",
@@ -383,4 +404,5 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
         recovery_at=rep.recovery_at, recovery_alert_ids=tuple(a.alert_id for a in recovery_alerts),
         flap_count=rep.flap_count, flapping=flapping, policy=policy, validated_at=validated_at,
         blockers=tuple(blockers), unhealthy_checks=tuple(unhealthy), uncleared_sources=tuple(uncleared),
+        evidence_refs=tuple(evidence) if state is EpisodeState.RECOVERY_VALIDATED else (),
     )
