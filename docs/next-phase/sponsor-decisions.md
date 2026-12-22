@@ -21,6 +21,8 @@ synchronized here at every coordination checkpoint (see
 
 ## History
 
+- 2026-12-22 09:12 UTC: a Decision Center submission for SD-6 (action Modify) arrived with every text field filled with the page's own text, caused by a fault in the page's form, so Emi's words could not be read. **Not recorded.** SD-6 was returned to Pending CEO Decision and the page fault was fixed (DOM-built form fields). Emi has been asked to submit again.
+
 - 2026-12-22: SD-4b decided by Emi (first wording), recorded and relayed.
 - 2026-12-22: SD-1, SD-2, SD-3, SD-4, SD-5 decided and SD-4b re-confirmed by Emi in
   one message; recorded by Zain and relayed to Adam (design impact), Omar and Lara; Abd

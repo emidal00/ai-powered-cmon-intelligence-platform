@@ -46,7 +46,7 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W8-fix | Adam's rulings (sprint-plan §9.3): Related events shows one joining link per episode plus a count, with the full list kept in JSON; a lint warning for an ignored dictionary recovery_policy; the SINGLE confidence line keyed on one candidate | Tala (Dev-2) | **Done**: integrated | W8 |
 | W8-fix2 | Fill TierInput.leading_group_ids so conflict signal 3 fires | Tala (Dev-2) | **In progress** | W7 |
 | W9 | Portal update: intelligence view, risk-based review, history | Omar or Tala | Waiting | W7, W8 | `src/cmon/web/*` |
-| W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | **In progress**: Lara validating bdff733 against final criteria and her own oracle; W7a-fix2 and W8-fix2 recorded as expected-open | W7–W9, W6 | QA report |
+| W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | **NOT DONE** (71 PASS, 7 FAIL): High W10-01, W10-02 → W7a-fix3 (Omar); re-test after the fix | W7–W9, W6 | QA report |
 | W11 | Updated portal preview and screenshots | Zain | Waiting | W10 PASS | preview page |
 
 Parallel where possible: W1 ∥ W2 ∥ W3 now; W7 ∥ W8 once the sprint plan is
@@ -107,6 +107,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Lara's W10 validation: **NOT DONE**. 71 PASS, 7 FAIL, 6 EXPECTED-OPEN, 3 not testable. The report is correct (88/88 demo runs match her oracle; held-out variants pass; no network; determinism holds). Two High defects block the browser path: W10-01, "Open decision record" returns 404 on the server (an encoded colon in the key); W10-02, the decision record always says customer impact UNKNOWN. Both went to Omar as W7a-fix3. Report: `docs/next-phase/reviews/qa-w10-validation.md`.
 - 2026-12-22: Tala's W8-fix4 (`alert_ids`) integrated. Zain re-ran: 642 passed; demo 3/1/1. W8c starts once W6d lands.
 - 2026-12-22: Adam's W5c (§9.6) gives designs for SD-2 (equivalence classes; review actions 19→13 at XA T1, hand-computed), SD-3 (checks K0–K6; CALL kept unless all pass, then MONITOR under Rule 1R), SD-5 (verified ownership within 180 days), and answers to Abd's W6c questions. Everything is in this delivery, queued behind the current work. The CEO Decision Center is live in the office preview, backed by its own database: 6 decisions recorded, 4 pending (SD-6 to SD-9).
 - 2026-12-22: Abd's W6c done (R12, follow-up criteria). Two questions became sponsor items SD-8 and SD-9; eight design questions went to Adam.
