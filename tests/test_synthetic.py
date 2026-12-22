@@ -72,3 +72,57 @@ def test_related_ratio_zero_adds_no_siblings():
     # (Output for a given seed did change once, when severities became per-incident.)
     assert generate_dataset(30, seed=7).alerts == generate_dataset(30, seed=7, related_ratio=0.0).alerts
     assert len(generate_dataset(30, seed=7).expected_groups) == 30
+
+
+# W5g step 6 (sprint-plan 9.10.4): planted recurrence history for PI-2 accuracy.
+
+
+def test_w5g_planted_history_is_seeded_and_reproducible():
+    from cmon.synthetic import generate_planted_history
+    a, b = generate_planted_history(14, seed=3), generate_planted_history(14, seed=3)
+    assert a.alerts == b.alerts and a.episodes == b.episodes
+    assert generate_planted_history(14, seed=4).alerts != a.alerts
+
+
+def test_w5g_planted_episodes_become_one_lifecycle_episode_each():
+    import collections
+    from cmon.intelligence import analyse
+    from cmon.synthetic import generate_planted_history
+    h = generate_planted_history(14, seed=7)
+    rep = analyse(h.alerts, [], None, {"JO": h.end})["JO"]
+    got = collections.Counter(e.resource_id for e in rep.episodes)
+    assert got == {k.resource_id: len(v) for k, v in h.episodes.items() if v}
+    assert all(e.first_problem_at in h.episodes[next(k for k in h.keys if k.resource_id == e.resource_id)]
+               for e in rep.episodes)
+
+
+def test_w5g_planted_rates_are_recovered_over_a_long_history():
+    from cmon.synthetic import generate_planted_history
+    h = generate_planted_history(400, seed=11)
+    for k, starts in h.episodes.items():
+        est = len(starts) / 400
+        assert abs(est - k.rate_per_day) <= 0.25 * k.rate_per_day + 0.03, (k, est)
+
+
+def test_w5g_planted_recurs_within_reads_the_true_starts():
+    from datetime import timedelta
+    from cmon.synthetic import generate_planted_history
+    h = generate_planted_history(14, seed=7)
+    k = max(h.keys, key=lambda k: k.rate_per_day)
+    t = h.episodes[k][1]
+    assert h.recurs_within(k, t - timedelta(minutes=1), timedelta(hours=1))
+    assert not h.recurs_within(k, t, timedelta(seconds=0))  # (t, t] is empty
+
+
+def test_w5g_planted_history_validates_and_cli_prints_json():
+    import pytest
+    from cmon.synthetic import PlantedKey, generate_planted_history
+    from cmon.models import Category
+    with pytest.raises(ValueError):
+        generate_planted_history(0)
+    with pytest.raises(ValueError):
+        generate_planted_history(7, keys=(PlantedKey("JO", "jo-db01", Category.DATABASE, "conn_pool", 0),))
+    out = subprocess.run([sys.executable, "-m", "cmon.synthetic", "--planted-days", "8", "--seed", "1"],
+                         capture_output=True, text=True, check=True).stdout
+    data = json.loads(out)
+    assert data and all(a["alert_id"].startswith("PLT-") for a in data)

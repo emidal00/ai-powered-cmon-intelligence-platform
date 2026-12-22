@@ -625,3 +625,15 @@ def test_q_u5_recovery_validated_status_reason_names_recovery_alerts_then_eviden
             pol = [r for e in eps[n["id"]] for r in e.policy.policy_refs]
             assert sr["refs"][len(ids):] and all(r in pol for r in sr["refs"][len(ids):])
     assert seen >= 1
+
+
+def test_w5g_a17_every_mobile_outlook_reads_insufficient_history():
+    for case in ("base", *variants()):
+        for snap in ("T1", "T2"):
+            b = load_bundle(snap, case)
+            reps = analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+            for rep in reps.values():
+                for s in report_to_dict(rep)["situations"]:
+                    for o in s["forecast"]["recurrence_outlook"]:
+                        assert o["status"] == "insufficient_history" and o["probability"] is None, (case, snap)
+                        assert o["statement"]["text"].startswith("Forecast, not observed: ")

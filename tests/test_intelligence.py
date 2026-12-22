@@ -19,7 +19,7 @@ import pytest
 
 import refkit as K
 from cmon.intelligence import (
-    HEADINGS, NO_GAPS, all_statements, analyse, assessment_snapshot, forbidden_phrases_in, headed_statements,
+    HEADINGS, NO_GAPS, IntelligenceConfig, all_statements, analyse, assessment_snapshot, forbidden_phrases_in, headed_statements,
     parse_impact_value, render_report_text, report_to_dict, situations_view,
 )
 from cmon.labels import label_rule_problems
@@ -1253,7 +1253,7 @@ def test_w5g_a16_pi1_counts_and_statuses_match_a_hand_count():
     assert w["statement"]["text"] == ("c-stor read_latency: 5 alerts since 10:00:00 (window to 11:00:00); "
                                       "more than 5 in 60 min is a material recurrence after an approval (RP-GLOBAL v1); "
                                       "1 more would exceed it. This counts toward T8 only after an approval baseline.")
-    assert f["recurrence_outlook"] == []
+    assert [o["status"] for o in f["recurrence_outlook"]] == ["insufficient_history"]  # 45 min of data
     [w] = _watch(report(_repeats([0, 10, 20, 30, 40, 60])), "c-stor")[0]  # 60 min exactly: inclusive
     assert (w["count"], w["status"]) == (6, "exceeded") and "it is already exceeded" in w["statement"]["text"]
     [w] = _watch(report(_repeats([0, 8, 16, 24, 32, 40, 48, 56, 64])), "c-stor")[0]  # 64 min: a new window
@@ -1292,3 +1292,103 @@ def test_w5g_situations_view_gains_candidates_details_and_watch_only():
     assert v["candidates"] == d["candidates"]
     assert v["affected_application_details"] == d["snapshot"]["affected_application_details"]
     assert v["forecast"] == {"recurrence_watch": d["forecast"]["recurrence_watch"]}  # no outlook (SDN-11)
+
+
+# --- W5g step 6 (9.10.4): PI-2 recurrence outlook, computed but hidden (SDN-11) -------------------
+
+
+DAY = 24 * 60
+
+
+def _episodes(days, rid="c-stor", kind="read"):
+    """One problem alert per listed day offset, each cleared 5 minutes later."""
+    out = []
+    for i, d in enumerate(days):
+        out += [A(f"p{i}", d * DAY, rid, kind), A(f"k{i}", d * DAY + 5, rid, kind, Severity.INFO, state="OK")]
+    return out
+
+
+def _outlook(rep, rid="c-stor"):
+    return [o for s in report_to_dict(rep)["situations"] for o in s["forecast"]["recurrence_outlook"]
+            if o["resource_id"] == rid]
+
+
+def test_w5g_pi2_poisson_probability_matches_a_hand_computation():
+    rep = report(_episodes([0, 2, 4, 6]), as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0})
+    o = _outlook(rep)[-1]
+    # 4 episodes in 192 h: rate 4/192 per hour; p = 1 - exp(-4/192 * 24) = 1 - exp(-0.5) = 0.393
+    assert o["status"] == "forecast" and o["probability"] == 0.39
+    assert o["base_rate"] == {"episodes": 4, "coverage_hours": 192.0} and o["horizon_hours"] == 24.0
+    assert o["method"] == "P1-poisson v1" and o["naive_recent"] is True  # 3 episodes in the last 7 days
+    assert set(o) == {"resource_id", "condition_key", "status", "probability", "horizon_hours", "base_rate",
+                      "naive_recent", "method", "statement"}
+
+
+def test_w5g_a17_pi2_insufficient_under_7_days_or_under_3_episodes():
+    short = _outlook(report(_episodes([0, 1, 2, 3]), as_of={"ZZ": T0 + timedelta(days=6)},
+                            coverage_start={"ZZ": T0}))[-1]
+    assert short["status"] == "insufficient_history" and short["probability"] is None
+    assert "needs 7 days of history; have 144 h 0 min" in short["statement"]["text"]
+    few = _outlook(report(_episodes([0, 7]), as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0}))[-1]
+    assert few["status"] == "insufficient_history" and "needs 3 episodes; have 2" in few["statement"]["text"]
+    assert few["base_rate"]["episodes"] == 2 and few["naive_recent"] is None
+    # Change the facts: one more episode passes the gate.
+    more = _outlook(report(_episodes([0, 4, 7]), as_of={"ZZ": T0 + timedelta(days=8)},
+                           coverage_start={"ZZ": T0}))[-1]
+    assert more["status"] == "forecast"
+
+
+def test_w5g_a18_pi2_statements_say_forecast_not_observed_and_are_inferred():
+    rep = report(_episodes([0, 2, 4, 6]), as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0})
+    for o in _outlook(rep):
+        st = o["statement"]
+        assert st["code"] == "FCAST" and st["text"].startswith("Forecast, not observed: ")
+        assert st["text"].endswith("It changes no recommendation, tier or trigger.")
+        if o["status"] == "forecast":
+            assert st["label"] == "INFERRED" and st["refs"] == ["P1-poisson v1", "SDN-11"]
+            assert "about 0.39" in st["text"]
+        else:
+            assert st["label"] == "UNKNOWN" and st["refs"] == []
+
+
+def test_w5g_pi2_naive_recent_needs_two_episodes_in_the_last_7_days():
+    o = _outlook(report(_episodes([0, 1, 2, 9]), as_of={"ZZ": T0 + timedelta(days=10)},
+                        coverage_start={"ZZ": T0}))[-1]
+    assert o["status"] == "forecast" and o["naive_recent"] is False  # only day 9 is in the last 7 days
+
+
+def test_w5g_pi2_is_hidden_from_the_analyst_view_text_report_and_ledger():
+    rep = report(_episodes([0, 2, 4, 6]), as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0})
+    assert any(o["status"] == "forecast" for o in _outlook(rep))
+    view = json.dumps(situations_view(rep))
+    assert "recurrence_outlook" not in view and "FCAST" not in view and "Forecast, not observed" not in view
+    assert "Forecast" not in render_report_text(rep)
+    snaps = json.dumps([s["snapshot"] for s in report_to_dict(rep)["situations"]])
+    assert "FCAST" not in snaps and "recurrence_outlook" not in snaps
+
+
+def test_w5g_pi2_changes_no_recommendation_or_tier(monkeypatch):
+    import cmon.intelligence as I
+    alerts = _episodes([0, 2, 4, 6])
+    kw = dict(as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0})
+    with_ = report_to_dict(report(alerts, **kw))
+    monkeypatch.setattr(I, "_recurrence_outlook", lambda *a, **k: [])
+    without = report_to_dict(report(alerts, **kw))
+    for d in (with_, without):
+        for s in d["situations"]:
+            s["forecast"].pop("recurrence_outlook")
+    assert json.dumps(with_, sort_keys=True) == json.dumps(without, sort_keys=True)
+
+
+def test_w5g_pi2_config_parameters_validate():
+    c = IntelligenceConfig()
+    assert (c.forecast_min_history, c.forecast_min_events, c.forecast_horizon) == (
+        timedelta(days=7), 3, timedelta(hours=24))
+    for bad in (dict(forecast_min_events=0), dict(forecast_horizon=timedelta(0)),
+                dict(forecast_min_history=timedelta(days=-1))):
+        with pytest.raises(ValueError):
+            IntelligenceConfig(**bad)
+    rep = report(_episodes([0, 2, 4, 6]), as_of={"ZZ": T0 + timedelta(days=8)}, coverage_start={"ZZ": T0},
+                 intelligence=IntelligenceConfig(forecast_horizon=timedelta(hours=48), forecast_min_events=5))
+    o = _outlook(rep)[-1]
+    assert o["status"] == "insufficient_history" and o["horizon_hours"] == 48.0

@@ -86,7 +86,13 @@ All alert IDs accounted for (5/5): IQ-2001, JO-1001, JO-1002, JO-1003, JO-1004
 ```bash
 python -m cmon.synthetic --incidents 10 --seed 7 > alerts.json
 python -m cmon.synthetic --incidents 10 --seed 7 --related-ratio 0.3   # add overlapping incidents
+python -m cmon.synthetic --planted-days 14 --seed 7   # recurrence keys planted at known rates (PI-2 checks)
 ```
+
+`generate_planted_history(days, seed, keys)` plants each key's episodes as a seeded
+Poisson process (default rates 0.1, 0.25, 0.5, 1 and 2 episodes a day). Each episode
+is one to three PROBLEM alerts and one OK alert. The true episode starts come back
+with the alerts, and `recurs_within(key, at, horizon)` gives the observed outcome.
 
 Each incident is one condition on one resource in one country. The generator
 emits one to four reworded alerts per incident, from different monitoring
@@ -358,6 +364,30 @@ fall and link precision must not drop) and exits 1 if the gate fails. Current re
 precision@1 1.00, precision@3 1.00, link precision 0.78, link recall 0.97,
 unmapped-alert rate 0.05. The false links are the coincident switch warnings, which
 CMON places in the main situation.
+
+**Forecast block (W5g, 9.10.4).** Each situation in `report_to_dict` has
+`forecast.recurrence_watch` (PI-1, DERIVED `RWATCH`). For each recurrence key it gives
+the latest T8 window, its count against the approved threshold, and a status:
+`below`, `next_exceeds`, `exceeded` or `window_closed`.
+It also has `forecast.recurrence_outlook` (PI-2, method `P1-poisson v1`):
+
+- The probability is p = 1 − exp(−episodes / coverage hours × 24 h).
+- The base rate and the `naive_recent` baseline are given alongside. `naive_recent`
+  is true when two or more episodes started in the last 7 days.
+- Each statement is code `FCAST` and begins "Forecast, not observed:". It is
+  INFERRED, or UNKNOWN when the status is `insufficient_history`.
+- The status is `insufficient_history` with less than `forecast_min_history`
+  (7 days) of data or fewer than `forecast_min_events` (3) episodes. This is the
+  case for every mobile banking snapshot.
+
+Under SDN-11 the outlook is computed but hidden. It is not in the Situations view,
+the text report or the ledger snapshot until Lara's accuracy gate passes, and it
+never goes on the executive view. It changes no recommendation, tier or trigger.
+
+`PYTHONPATH=src python tests/eval/forecast_check.py` scores the outlook on planted
+history (20 seeds, 28 days, every 12 h after day 8). This is a synthetic test result,
+not the gate. Current result: Brier score 0.194 for the outlook against 0.413 for
+`naive_recent`, and calibration within 0.03 in every bin.
 
 The expected values for the demonstration are kept in the QA-only oracle, not here.
 The code holds no scenario names. The tests prove that the conclusions come from the

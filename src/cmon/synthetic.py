@@ -9,6 +9,12 @@ alongside the alerts for testing.
 Run as a script to print alerts as JSON::
 
     python -m cmon.synthetic --incidents 10 --seed 7
+
+``generate_planted_history`` (W5g, sprint-plan 9.10.4) plants recurrence keys at
+known rates over N days, so the recurrence outlook (PI-2) can be checked for
+accuracy on synthetic data::
+
+    python -m cmon.synthetic --planted-days 14 --seed 7
 """
 
 from __future__ import annotations
@@ -18,7 +24,7 @@ import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from cmon.models import Alert, Category, Severity, alerts_to_json
+from cmon.models import Alert, Category, Severity, SourceState, alerts_to_json
 
 COUNTRIES: dict[str, str] = {"JO": "Amman", "IQ": "Baghdad", "AE": "Dubai", "SA": "Riyadh"}
 
@@ -149,6 +155,110 @@ def generate_dataset(
     return SyntheticDataset(alerts=alerts, expected_groups=expected)
 
 
+@dataclass(frozen=True)
+class PlantedKey:
+    """One recurrence key: one condition on one resource, recurring at ``rate_per_day`` episodes a day."""
+
+    country: str
+    resource_id: str
+    category: Category
+    condition: str
+    rate_per_day: float
+
+    @property
+    def title(self) -> str:
+        # One fixed wording per key, so every episode has the same condition key.
+        return CATALOG[self.category][1][self.condition][0]
+
+
+@dataclass(frozen=True)
+class PlantedHistory:
+    alerts: list[Alert]
+    keys: tuple[PlantedKey, ...]
+    # Ground truth: episode start times per key, in time order.
+    episodes: dict[PlantedKey, tuple[datetime, ...]]
+    start: datetime
+    end: datetime
+
+    def recurs_within(self, key: PlantedKey, at: datetime, horizon: timedelta) -> bool:
+        """True if a planted episode of ``key`` starts in (at, at + horizon]: the outcome a forecast predicts."""
+        return any(at < t <= at + horizon for t in self.episodes[key])
+
+
+DEFAULT_PLANTED_RATES: tuple[float, ...] = (0.1, 0.25, 0.5, 1.0, 2.0)
+
+
+def default_planted_keys(country: str = "JO", rates: tuple[float, ...] = DEFAULT_PLANTED_RATES
+                         ) -> tuple[PlantedKey, ...]:
+    """One key per rate, on distinct invented resources and conditions of one country."""
+    pairs = [(c, cond) for c in CATALOG for cond in sorted(CATALOG[c][1])]
+    out = []
+    for i, rate in enumerate(rates):
+        cat, cond = pairs[i % len(pairs)]
+        out.append(PlantedKey(country, f"{country.lower()}-{CATALOG[cat][0]}{i + 1:02d}", cat, cond, rate))
+    return tuple(out)
+
+
+def generate_planted_history(
+    days: int = 14,
+    seed: int = 42,
+    keys: tuple[PlantedKey, ...] | None = None,
+    start: datetime = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc),
+    max_duplicates: int = 3,
+    min_gap: timedelta = timedelta(hours=1),
+    recovery_after: tuple[int, int] = (5, 15),
+) -> PlantedHistory:
+    """Plant each key's episodes as a seeded Poisson process over ``days`` days.
+
+    Gaps between episode starts are exponential with mean ``1 / rate_per_day``;
+    a start closer than ``min_gap`` to the previous one is dropped, so episodes
+    stay distinct (a slight thinning at high rates). Each episode has
+    1..``max_duplicates`` PROBLEM alerts within two minutes from different
+    sources, then one OK alert ``recovery_after`` minutes later, so each
+    episode recovers before the next. The true episode starts are returned.
+    """
+    if days < 1 or max_duplicates < 1:
+        raise ValueError("days must be >= 1 and max_duplicates >= 1")
+    keys = default_planted_keys() if keys is None else tuple(keys)
+    if any(k.rate_per_day <= 0 for k in keys):
+        raise ValueError("rate_per_day must be positive")
+    rng = random.Random(seed)
+    end = start + timedelta(days=days)
+    alerts: list[Alert] = []
+    episodes: dict[PlantedKey, tuple[datetime, ...]] = {}
+    serial = 0
+    for k in keys:
+        starts: list[datetime] = []
+        t = start
+        while True:
+            t += timedelta(days=rng.expovariate(k.rate_per_day))
+            if t >= end:
+                break
+            t = t.replace(microsecond=0)
+            if starts and t - starts[-1] < min_gap:
+                continue
+            starts.append(t)
+        episodes[k] = tuple(starts)
+        base = rng.choices(list(Severity)[1:], weights=SEVERITY_WEIGHTS[1:])[0]
+        for t0 in starts:
+            count = rng.randint(1, max_duplicates)
+            sources = rng.sample(SOURCES, k=min(count, len(SOURCES)))
+            last = t0
+            for d in range(count):
+                serial += 1
+                last = t0 + timedelta(seconds=0 if d == 0 else rng.randint(1, 119))
+                alerts.append(Alert(f"PLT-{serial:06d}", last, k.country, k.resource_id, sources[d % len(sources)],
+                                    k.category, base, k.title, f"Synthetic planted {k.condition} on {k.resource_id}",
+                                    COUNTRIES.get(k.country), SourceState.PROBLEM))
+            serial += 1
+            ok_at = last + timedelta(minutes=rng.randint(*recovery_after))
+            alerts.append(Alert(f"PLT-{serial:06d}", ok_at, k.country, k.resource_id, sources[0], k.category,
+                                Severity.INFO, k.title, f"Synthetic planted {k.condition} cleared on {k.resource_id}",
+                                COUNTRIES.get(k.country), SourceState.OK))
+    alerts.sort(key=lambda a: (a.timestamp, a.alert_id))
+    return PlantedHistory(alerts, keys, episodes, start, end)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Generate synthetic CMON alerts as JSON.")
     parser.add_argument("--incidents", type=int, default=20)
@@ -156,7 +266,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-duplicates", type=int, default=4)
     parser.add_argument("--related-ratio", type=float, default=0.0,
                         help="share of incidents that also hit a second resource at the same time")
+    parser.add_argument("--planted-days", type=int, default=0,
+                        help="instead, plant recurrence keys at known rates over this many days (PI-2 accuracy)")
     args = parser.parse_args(argv)
+    if args.planted_days:
+        print(alerts_to_json(generate_planted_history(args.planted_days, args.seed).alerts))
+        return
     dataset = generate_dataset(args.incidents, args.seed, args.max_duplicates,
                                related_ratio=args.related_ratio)
     print(alerts_to_json(dataset.alerts))

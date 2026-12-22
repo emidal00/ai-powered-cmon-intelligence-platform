@@ -99,3 +99,11 @@ def test_w5g_s5_gate_flags_a_fall_in_precision_or_a_rise_in_false_links():
 def test_w5g_s5_summary_line_is_labelled_synthetic_test_result(results):
     text = harness.render(results)
     assert "Synthetic test result: precision@1 " in text and "link precision" in text and "unmapped-alert rate" in text
+
+
+def test_w5g_s6_forecast_check_runs_on_planted_history():
+    import forecast_check
+    rows = forecast_check.cases(seeds=[1], days=12, step=__import__("datetime").timedelta(hours=24))
+    assert rows and all(0.0 <= p <= 1.0 and q in (0.0, 1.0) for p, q, _ in rows)
+    text = forecast_check.render(rows)
+    assert text.startswith("PI-2 outlook on planted history (synthetic test result") and "Brier outlook" in text
