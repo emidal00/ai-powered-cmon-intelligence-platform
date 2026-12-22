@@ -246,3 +246,71 @@ Open questions from W6b:
    description and confirm she accepts it for the demonstration.
 
 Abd (Business Analyst), W6b
+
+## 7. W6c addendum: SD-4b follow-up review (sprint-plan 9.5)
+
+Input: Emi's SD-4b decision (sponsor-decisions.md) and Adam's binding rules in
+sprint-plan 9.5. This answers my open item 4.1 (new alerts after approval):
+never reopen; a linked follow-up review when the evidence is material.
+
+**Rows.** New section R12 in requirements.md, R12.1–R12.22, all marked
+"(SD-4b, W6c)", with two worked examples (comparator cases A1–A10, store
+walkthrough B). R2.1 and R2.7 reworded to add `follow_up_required`,
+`follow_up_trigger`, and the `follow_up_of` and `carried_reviewed_ids` keys of
+`opened`. One out-of-scope line added. analyst-flow.md section 4 gains the
+follow-up path and a note separating "follow-up complete" (R3.16) from the
+follow-up review. No ID was renumbered.
+
+**Coverage of the brief.** T1–T7: R12.3–R12.9, precondition E: R12.2. Not
+material: R12.10 (a)–(g), one test each. Reference data only: R12.11. DRAFT
+creation, `follow_up_required` and the unchanged approved record: R12.12,
+R12.1. One open follow-up and `follow_up_trigger`: R12.15 (chain: R12.16).
+Carried-over reviews: R12.14. Four-eyes with `cmon-system`: R12.17, R12.18.
+Country: R12.19. Export: R12.20. Older snapshots: R12.21. Determinism: R12.22.
+
+### 7.1 Conflicts found
+
+| # | Between | Conflict | Effect on the rows |
+|---|---|---|---|
+| C-1 | §9.5.1 "Not material: a lower recommendation, tier or severity" against Emi's wording "**changes** the risk, impact or recommendation" | Emi said "changes", not "raises". §9.5 treats only escalations as material. A CALL that new evidence would now make MONITOR changes the recommendation but gets no follow-up. This is probably what she meant (a de-escalation does not undo a call already made), but it is a narrowing of her words and she has not said it. | R12.10 (g) written to §9.5 and marked W6c-Q2. |
+| C-2 | §9.5.2 (2) "carried alerts count as reviewed; only new alerts need review under the follow-up's own tier" against R3.8 "if the new alert raises the tier, alerts covered only by a group review must be reviewed again as the new tier requires" | In worked example B the follow-up is tier C (Full review) but XT-201 to XT-203 may have had only a group review under tier B in A. R3.8 would make the analyst re-review them; §9.5 does not. At 3 a.m. this is a real difference: a full-review record where older evidence was never looked at one by one. | R12.14 follows §9.5, and requires the follow-up to show how each carried alert was reviewed in A (individual or group, by whom, when), so the analyst can see it. W6c-Q6 asks Adam to choose. |
+| C-3 | §9.5.1 precondition E (timestamp later than baseline `as_of`) against "no lost evidence" | An alert that arrives after approval with a timestamp before the baseline `as_of` (late delivery; R1.15 allows it) is evidence the approver never saw, but cannot satisfy E. Case A10: a late CRITICAL gives no trigger. The comparator already receives `new_alert_ids`, which would be the natural basis. | R12.2 (b) written to §9.5 and marked W6c-Q1. |
+| C-4 | §9.5.2 (2) "the system opens the follow-up with the groups" against R4.9 (analyst accepts or rejects each correlated group when opening) and R3.15 element 13 | Nobody accepts or rejects groups on a system-opened record. A group the analyst rejected when opening A (O-3, "k of n groups") will be pulled into the follow-up if it gets post-approval alerts, and it may already be in another record. | R12.13 written to §9.5, marked W6c-Q5. |
+| C-5 | §9.5.2 (3) "further triggers are appended as `follow_up_trigger`" against the comparison running on every store update | Every update is compared with the same baseline, so T1, T3 and T7 of worked example B keep firing on each update. Read literally, F1 would get a `follow_up_trigger` entry on every update, which buries the entries the approver must find (same argument as BA-11). | R12.15 writes an entry only for trigger reasons not yet recorded. W6c-Q7 asks Adam to confirm. |
+| C-6 | sprint-plan 9.1 W5b-4 ("the analyst may open a follow-up record ... Increment 2") against 9.5 (system creates it, this delivery) | Superseded, but 9.1 still reads as before. | R12 states it supersedes W5b-4. Adam to tidy 9.1 (not my file). |
+| C-7 | R12.1 "byte-for-byte unchanged" against entries already allowed on an APPROVED record | R3.12 (`administrator_called`), R3.16 (`follow_up_complete`), R1.6 (`lifecycle_changed`) and R2.8 (`access_denied`) can already append to an approved record. "Unchanged" therefore means: earlier entries byte-identical, status and decision unchanged, and R12 itself adds only `follow_up_required`. | Written that way in R12.1; no conflict with Emi's "preserve". |
+
+**Four-eyes: may the original approver approve the follow-up?** My
+assessment: **yes, it is acceptable under four-eyes**, and §9.5.2 (4) agrees
+with CLAUDE.md ("the approver must differ from the submitting analyst") and
+with R2.9. Four-eyes is about each decision having two different people, and
+the follow-up is a new decision on new evidence: the analyst who submits it
+and the person who approves it are still different. Forbidding the original
+approver would often leave no eligible approver on a night shift, which is the
+worst moment to block a decision on escalating evidence. Two points to state
+honestly:
+- With `cmon-system` as opener, the opener check of R2.9 removes no human, so
+  the follow-up has only the submitter exclusion. That still meets the hard
+  rule. R12.17 says so explicitly, and R12.18 stops a human from typing
+  `cmon-system` as an actor.
+- The residual risk is **self-confirmation**: the person who approved A judges
+  whether new evidence changes A's outcome. That is a governance preference,
+  not a four-eyes breach. It is for Emi (W6c-Q4); the rows follow §9.5 until
+  she says otherwise.
+
+### 7.2 Open questions
+
+| # | For | Question |
+|---|---|---|
+| W6c-Q1 | Adam | Should precondition E use "an alert ID not in the baseline" (`new_alert_ids`) instead of "a timestamp later than the baseline `as_of`", so a late-delivered alert counts (C-3)? |
+| W6c-Q2 | Emi, via Zain | Does "changes the risk, impact or recommendation" mean only increases? Today a lower recommendation, tier or severity, a recovery and a validated recovery never create a follow-up; they only show "N alerts after approval, not covered by this decision" (C-1). |
+| W6c-Q3 | Adam | With a new alert present (E holds), a trigger caused only by a reference-data change (for example a catalogue raising criticality to TIER1) does fire. Intended? Read as written, one trivial repeat alert plus a catalogue change creates a follow-up. |
+| W6c-Q4 | Emi, via Zain | Do you accept that the person who approved the original decision may also approve its follow-up (a different analyst must still submit it)? My recommendation: accept. |
+| W6c-Q5 | Adam | Should a group rejected when A was opened, or a group already in another open record, be pulled into the follow-up (C-4)? And how does the analyst remove a group from a system-opened follow-up? |
+| W6c-Q6 | Adam | Carried alerts that had only a group review in A, when the follow-up's tier is higher: count as reviewed (§9.5) or re-review as R3.8 requires (C-2)? |
+| W6c-Q7 | Adam | Confirm that `follow_up_trigger` is written only for new trigger reasons, not on every update (C-5). Also: should a `follow_up_trigger` on a PENDING_APPROVAL follow-up with no new alert (for example T5 from a source going silent) block approval as R3.17 does for new alerts? R12.15 only requires it to be shown in the approval view. |
+| W6c-Q8 | Adam | Is a human action typed as `cmon-system` (R12.18) logged as `access_denied` (R2.8), or only shown to the user? |
+| W6c-Q9 | Adam | Should "some checks not comparable with this approval" name the triggers concerned (for example "(T5)")? It would tell the analyst what was not checked. R12.21 uses the §9.5 text as written. |
+| W6c-Q10 | Adam | Operator wording: "Mark CMON follow-up complete" (R3.16) and "Follow-up review required" (R12) are easy to confuse at 3 a.m. Consider renaming one, for example "Record external follow-up reference". |
+
+Abd (Business Analyst), W6c

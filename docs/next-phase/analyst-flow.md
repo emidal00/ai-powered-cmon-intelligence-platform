@@ -98,6 +98,8 @@ flowchart TD
   AP -->|return with comment| O2[Analyst revises: earlier entries kept] --> SUB
   AP -->|approve| DONE[Decision approved<br/>recovery evidence keeps being linked]
   DONE -.->|optional| FU[Mark CMON follow-up complete<br/>external reference - SD-4]
+  DONE -->|material new evidence T1-T7<br/>approved record unchanged| FR[DRAFT follow-up review opened by cmon-system<br/>linked with follow_up_of - SD-4b]
+  FR --> T
 ```
 
 Notes:
@@ -113,6 +115,21 @@ Notes:
   approval (R3.17).
 - A group review carries the alert IDs shown to the analyst. It is rejected
   with "Group changed: N new alerts" if the group changed meanwhile (R3.11).
+- **After approval (SD-4b, W6c).** The approved record is never reopened or
+  changed. New alerts show on it as "N alerts after approval, not covered by
+  this decision". When the new evidence is material (a trigger T1–T7 of
+  requirements R12 fires), CMON writes "Follow-up review required:
+  <triggers>" on the approved record and opens a **DRAFT follow-up record**
+  as `cmon-system`, linked to it. The analyst works the follow-up like any
+  record: alerts already reviewed in the approved record are shown as
+  "reviewed in <record>" and count as reviewed; only the new alerts need
+  review, under the follow-up's own tier. It needs a human submission and a
+  four-eyes approval (R12.17). Later material changes are added to the same
+  open follow-up; CMON never approves or closes it (R12.12–R12.18).
+- Two different things carry the word "follow-up": "Mark CMON follow-up
+  complete" (R3.16, an external reference on an approved record) and the
+  follow-up **review** (R12). Marking follow-up complete never removes or
+  closes a follow-up review.
 
 ## 5. What the analyst sees (illustrative layout)
 
@@ -178,3 +195,6 @@ What replaces it:
   compares SSO identities.
 - Governance-relevant refusals are logged as `access_denied`; input mistakes
   are shown to the user and not logged (R2.8).
+- Material new evidence after approval never changes the approved decision;
+  it produces a linked DRAFT follow-up that a human must review, submit and
+  have approved by a different person (R12, SD-4b).

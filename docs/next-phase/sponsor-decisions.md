@@ -16,6 +16,8 @@ synchronized here at every coordination checkpoint (see
 | SD-5 | **Decided** | CMON may recommend the appropriate technical contact, distinguishing verified ownership from inferred recommendations. No automatic calls or notifications to administrators. | **Refines the default**: verified ownership must be shown apart from INFERRED suggestions. Adam assesses. | 2026-12-22 | Emi in the coordination chat | Zain | Adam, Abd, Omar, Tala, Lara |
 | SD-6 | Pending | Accept that the legacy multi-country demonstration views are not segregated at the API layer (a disclosed prototype limit; country-scoped servers are segregated)? | Raised by Abd (W6b) and Adam (§9.4 #1). | | Decision Center | | |
 | SD-7 | Pending | Confirm the tier A (group acknowledgement) eligibility list in open-decisions D3. | BA has confirmed; sponsor confirmation outstanding. | | Decision Center | | |
+| SD-8 | Pending | SD-4b wording: does evidence that "changes" the risk, impact or recommendation mean increases only (Adam's §9.5), or also decreases such as a lower recommendation or a recovery? | Raised by Abd (W6c-Q2, conflict C-1). | | Decision Center | | |
+| SD-9 | Pending | May the person who approved the original record also approve its follow-up, provided the submitter and approver are different people? | Raised by Abd (W6c-Q4). BA recommends yes. | | Decision Center | | |
 
 ## History
 

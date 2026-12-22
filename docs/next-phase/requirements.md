@@ -18,6 +18,11 @@ History of this file:
   R11 rows. In W6 the BA reviewed every v2.1 row and finalised the wording of
   the whole file. The changes and the BA's reasons are in
   [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md).
+- **W6c, after sponsor decision SD-4b**: the BA added section R12 (follow-up
+  review after material new evidence) from the Architect's binding rules in
+  [sprint-plan.md](sprint-plan.md) section 9.5, and added the two new ledger
+  actions to R2.1 and R2.7. Conflicts and open questions are in
+  [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md) section 7.
 
 How to read the markers:
 
@@ -27,6 +32,7 @@ How to read the markers:
 | (W6, Abd: reworded) | An earlier row reworded by the BA in W6 so that it is self-contained, agrees with v2.1, or can PASS as written. The intent is unchanged unless the notes say otherwise. |
 | (W6, Abd: new) | A criterion the BA added in W6 |
 | (W6b) | Reworded or added by the BA in W6b after the Architect's binding rulings on Omar's phase-2 design choices (sprint-plan section 9.4, O-1 to O-10). The reason is in [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md) section 6. |
+| (SD-4b, W6c) | Added or reworded by the BA in W6c after the sponsor decided SD-4b ([sponsor-decisions.md](sponsor-decisions.md)) and the Architect ruled sprint-plan section 9.5. The reason is in [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md) section 7. |
 | **Known gap** | A disclosed prototype exception that does not meet a sponsor requirement. It must be listed in the PR description and is removed in production. |
 | **Withdrawn** | Kept only so the ID stays stable. It is not tested. The reason is given. |
 | **Deferred** | Valid, but not in this delivery (sprint-plan section 1.2). It is not tested in this delivery. |
@@ -65,7 +71,7 @@ scenario, so that no example here is an answer key for the demonstration.
 
 | ID | Acceptance criterion |
 |---|---|
-| R2.1 | Each of these actions adds exactly one ledger entry with country, record ID, actor, role, UTC timestamp and payload: `opened`, `system_recommended` (recording rule in R2.4), `tier_assigned`, `reviewed`, `group_reviewed`, `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `submitted`, `returned`, `approved`, `administrator_called`, `follow_up_complete`, `lifecycle_changed`, `access_denied` and `review_needed` (R3.17). Refused actions follow R2.8. Feedback actions are deferred with R5. (W6, Abd: reworded, BA-03; W6b: `review_needed` added, sprint-plan 9.4 O-5) |
+| R2.1 | Each of these actions adds exactly one ledger entry with country, record ID, actor, role, UTC timestamp and payload: `opened`, `system_recommended` (recording rule in R2.4), `tier_assigned`, `reviewed`, `group_reviewed`, `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `submitted`, `returned`, `approved`, `administrator_called`, `follow_up_complete`, `lifecycle_changed`, `access_denied`, `review_needed` (R3.17), `follow_up_required` (R12.12) and `follow_up_trigger` (R12.15). Refused actions follow R2.8. Feedback actions are deferred with R5. (W6, Abd: reworded, BA-03; W6b: `review_needed` added, sprint-plan 9.4 O-5; SD-4b, W6c: `follow_up_required` and `follow_up_trigger` added, sprint-plan 9.5.2) |
 | R2.2 | No ledger entry can be changed or deleted through any API. Any attempt fails and is itself logged (R2.8). (W6, Abd: reworded) |
 | R2.3 | After submit (override with reason X) → return (comment Y) → resubmit (reason Z) → approve (comment W), the ledger and the briefing contain X, Y, Z and W, each with actor and time. |
 | R2.4 | A `system_recommended` entry, with rule ID, rule-set version, reference versions and evidence alert IDs, is added: (a) when the record is opened; (b) whenever the computed recommendation, rule or evidence set differs from the last recorded entry; (c) at every submit and approve, the recommendation is recomputed immediately before the `submitted` or `approved` entry is written; if it differs from the last `system_recommended` entry, a new `system_recommended` entry is written first. The `submitted` and `approved` payloads then carry `system_recommended_seq` and `system_recommended_hash`, which point to the last `system_recommended` entry, so they always identify the recommendation the human saw. An identical recomputation adds no entry, at submit and approve too. A changed recommendation adds an entry and keeps the old one. Test: submit with no change in between adds exactly one entry (`submitted`), whose `system_recommended_seq` equals the sequence number of the last `system_recommended` entry; submit after a change adds two (`system_recommended`, then `submitted` pointing to it). (W6, Abd: reworded, BA-11; W6b: (c) is a reference, not a new snapshot entry, sprint-plan 9.4 O-2) |
@@ -190,7 +196,7 @@ section 3; exact parameters are in correlation-strategy.md where cited.
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R2.7 | The ledger records `tier_assigned` (on open and whenever the tier or its reasons change), `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `group_reviewed` (with the covered alert IDs), `administrator_called`, `follow_up_complete`, `lifecycle_changed`, `access_denied` and `review_needed` (R3.17). `submitted` records the override direction (none, up or down) and, with `approved`, the reference to the recommendation seen (R2.4 c). `system_recommended` follows R2.4. Every record, including one opened from a briefing-only dataset, has a `tier_assigned` entry at open; for a briefing-only dataset it is tier C with the reason "briefing-only dataset; no tier computed". (v2.1, agreed by Abd; W6b: `review_needed`, the R2.4 c reference and the briefing-only `tier_assigned` entry added, sprint-plan 9.4 O-2, O-4, O-5) | BA-11, BA-12 |
+| R2.7 | The ledger records `tier_assigned` (on open and whenever the tier or its reasons change), `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `group_reviewed` (with the covered alert IDs), `administrator_called`, `follow_up_complete`, `lifecycle_changed`, `access_denied`, `review_needed` (R3.17), `follow_up_required` (R12.12) and `follow_up_trigger` (R12.15). The `opened` entry of a follow-up record carries `follow_up_of` and `carried_reviewed_ids` (R12.12, R12.13). `submitted` records the override direction (none, up or down) and, with `approved`, the reference to the recommendation seen (R2.4 c). `system_recommended` follows R2.4. Every record, including one opened from a briefing-only dataset, has a `tier_assigned` entry at open; for a briefing-only dataset it is tier C with the reason "briefing-only dataset; no tier computed". (v2.1, agreed by Abd; W6b: `review_needed`, the R2.4 c reference and the briefing-only `tier_assigned` entry added, sprint-plan 9.4 O-2, O-4, O-5; SD-4b, W6c: follow-up actions and `opened` keys added, sprint-plan 9.5.2) | BA-11, BA-12 |
 | R2.8 | **Refused actions.** These refusals add one `access_denied` entry (attempted action, reason, actor as typed, or "unauthenticated request" when there is no actor): (a) approve or return by a person who may not approve (R2.9); (b) any action, or any API read of a record ID, outside the actor's country scope (R10.3, R10.9); (c) any attempt to change or delete a ledger entry (R2.2); (d) approval refused because evidence changed since submission (R3.17). For (b), the entry is written in the target country's chain, under these record IDs: the existing record ID for an action on or read of a record; the pseudo-record `"open-attempt"` for an attempt to open a record, with `situation_key` and the requested group IDs in the payload (never the record ID the record would have had); and the pseudo-record `"state"`, actor "unauthenticated request", for `/api/state` asked for another country. For (b) and (c), at most one entry per record (or pseudo-record) per logging interval is written, and the next entry carries the count of refusals not logged. These refusals add **no** entry and are shown to the user only: missing override reason, missing return comment, submit before the required reviews, stale group review (R3.11), group review on tier C, unknown IDs, text too long, and an action not allowed in the current status. Test: each listed refusal changes the ledger length by exactly 1 or by 0 as stated. Test for `"open-attempt"`: after a refused open attempt on XB, a later real XB record's history does not begin with an `access_denied` entry. (W6, Abd: new; answers Lara's R2.1 question; W6b: chain and record IDs for (b), sprint-plan 9.4 O-6) | QA ledger testing |
 | R2.9 | **Same person (four-eyes).** The approver must not be the same person as the opener, or as any analyst who submitted any version of the record. In the prototype, typed names are compared after: Unicode NFKC normalisation, removal of control and format characters (Unicode Cc and Cf, for example a zero-width space), collapsing whitespace runs to one space and trimming, and lower-casing. The same rule applies to the three roles of R7.2. Same person: "Ana Lee", "ana lee", "  ANA   LEE ", "Ana Lee" followed by a zero-width space, "Ana" + no-break space + "Lee", full-width "Ａｎａ Ｌｅｅ". Different people (known limit of typed names): "Ana Lée", "A. Lee", and a name with a Cyrillic look-alike letter. The Python service and the browser preview give the same result for every example. Typed-name comparison prevents accidental self-approval only; it is not authentication. Production compares SSO identities (production-readiness.md). (W6, Abd: new; answers QA-HIS-06) | QA-HIS-06 |
 | R3.11 | A group review is accepted only if the alert IDs shown equal the group's current members. Otherwise it is rejected with "Group changed: N new alerts", and nothing is recorded as reviewed. (v2.1, agreed by Abd) | BA-16 |
@@ -250,8 +256,116 @@ section 3; exact parameters are in correlation-strategy.md where cited.
 |---|---|---|
 | R6.4 | `metrics.py` computes BA MEA-1 to MEA-6. Every figure is tagged with its environment ("synthetic test result"). No figure is called a saving without a baseline captured under D10. (v2.1, agreed by Abd) | BA-23, BA-33 |
 
+## R12. Follow-up review after material new evidence (SD-4b, W6c)
+
+**Operator need.** A shift lead approved a decision on the evidence of the
+time. New alerts arrive afterwards. The analyst on shift needs to know, without
+re-reading the whole record, whether the new evidence changes the risk, the
+customer impact or the recommendation. If it does, a linked review must be
+waiting in the queue. The approved decision must stay exactly as it was
+approved, as evidence of what was known and decided at that time.
+
+Sponsor decision (SD-4b, Emi): "preserve the original approved decision and
+create a linked follow-up review whenever new material evidence changes the
+risk, impact or recommendation." Binding rules: [sprint-plan.md](sprint-plan.md)
+section 9.5. These rows supersede sprint-plan 9.1 W5b-4's "the analyst may open
+a follow-up record (Increment 2)": the follow-up is now created by the system
+and is in this delivery (W7b). Conflicts the BA found are listed in
+[reviews/ba-w6-notes.md](reviews/ba-w6-notes.md) section 7. Rows that the
+section-7 questions could change are marked "(see W6c-Qn)".
+
+### Worked example A: the comparator on snapshots (one change at a time)
+
+These are unit-level cases for `material_changes(baseline_snapshot,
+current_snapshot, new_alert_ids)`. All data is synthetic and not part of the
+demonstration scenario. Each case starts from baseline **B** and changes only
+what the row says.
+
+Baseline **B**: country XA, `as_of` 2026-03-10 09:00:00 UTC, one situation
+(key `S-XA-1`), one group on `xa-test-app07` (mapped, application
+`TEST-APP-LEDGER`, TIER2) with alerts XT-201, XT-202, XT-203, "Response time
+high", MAJOR, source `apm-agent`. Snapshot values: recommendation MONITOR;
+tier B; conflict signals none; customer impact "No impact observed in
+`txn_failure_rate` (2, threshold 5)"; episode states
+`[{xa-test-app07, response_time_high, RECOVERY_DETECTED, blockers []}]`;
+leading candidate `xa-test-app07`; affected applications {TEST-APP-LEDGER};
+effective criticality TIER2; maximum severity MAJOR; catalogue XA-TEST-CAT v3.
+
+| Case | New alert IDs (time UTC) | Current snapshot differs from B only in | Expected codes | Expected informational line |
+|---|---|---|---|---|
+| A1 | XT-204 (09:06) | recommendation CALL | T1 | none |
+| A2 | XT-205 (09:06) | customer impact OBSERVED, XT-205 `txn_failure_rate` 9, threshold 5 | T2 | none |
+| A3 | XT-206 (09:06) | tier C | T3 | none |
+| A4 | XT-207 (09:06) | conflict signals {1} | T4 | none |
+| A5 | none | episode `(xa-test-app07, response_time_high)` is ONGOING | T5 | none |
+| A6 | XT-208 (09:06) | leading candidate `xa-test-db07` | T6 | none |
+| A7 | XT-209 (09:06) | maximum severity CRITICAL | T7 | none |
+| A8 | XT-210 (09:06) | nothing (a repeat of "Response time high", MAJOR) | none | none |
+| A9 | none | catalogue XA-TEST-CAT v4, effective criticality TIER1 | none | "Reference data changed since approval (XA-TEST-CAT v3 → XA-TEST-CAT v4)" |
+| A10 | XT-211 (08:59) | maximum severity CRITICAL | none (precondition E fails; see W6c-Q1) | none |
+
+In real updates one alert often fires several triggers at once (a CRITICAL
+alert typically fires T1, T3 and T7 together). The unit cases isolate them.
+
+### Worked example B: the store, end to end
+
+1. Record **A** (XA), groups holding XT-201 to XT-203, all reviewed. Analyst
+   `analyst-x` submits, approver `approver-y` approves. The `approved` entry
+   references baseline B (episode ONGOING in this example).
+2. XT-204 "Response time high", CRITICAL, 09:06, joins the same group. The
+   recommendation becomes CALL, the tier C, the maximum severity CRITICAL.
+   - A's chain gains exactly one `follow_up_required` entry: triggers T1, T3,
+     T7 with one-line reasons, baseline seq and hash, current snapshot
+     reference, follow-up record ID **F1**. All earlier entries of A are
+     byte-identical; A's status is still APPROVED.
+   - **F1** is DRAFT, opened by `cmon-system`, `follow_up_of: A`,
+     `carried_reviewed_ids: [XT-201, XT-202, XT-203]`, tier C. Only XT-204
+     needs review.
+   - A's record view shows "Follow-up review required: T1, T3, T7" with a link
+     to F1.
+3. XT-212, 09:09, from a second source two severity levels apart (conflict
+   signal 1), joins while F1 is still DRAFT. F1 gains one `follow_up_trigger`
+   entry (T4). No second follow-up record is created. A gains no entry.
+4. `analyst-x` reviews XT-204 and XT-212 and submits F1. Approval of F1 by
+   `analyst-x` is refused and logged (R2.8 a). Approval by `approver-y` (who
+   approved A) is accepted (R12.17; see W6c-Q4).
+5. XT-215, 09:20, on `xa-test-db07`, makes `xa-test-db07` the leading
+   candidate. F1 is now the baseline. F1 gains `follow_up_required` (T6), and
+   a new DRAFT record **F2** is created with `follow_up_of: F1`. A gains no
+   entry.
+
+### Criteria
+
+| ID | Acceptance criterion | From |
+|---|---|---|
+| R12.1 | **The approved record is never changed.** When any follow-up rule in R12 runs on an APPROVED record: every ledger entry that existed for it before the update is byte-identical afterwards (same sequence numbers, payloads and hashes, and its country's chain still verifies, R2.5); its status stays APPROVED; its `approved` entry and the `system_recommended` entry it references are unchanged; no entry `returned`, `submitted`, `approved`, `reviewed` or `group_reviewed` is added to it. The only entry any R12 rule adds to it is `follow_up_required` (R12.12). Test: hash the record's entries before and after worked example B steps 2, 3 and 5; the hashes of the earlier entries are equal and the only added entry is the one `follow_up_required` of step 2. (SD-4b, W6c) | sprint-plan 9.5 |
+| R12.2 | **Precondition E.** Material evidence needs E: at least one alert in the record's situations (matched by `situation_key`, including groups that joined after approval) has a timestamp later than the baseline's `as_of`, **or** T5 fires. The baseline is the `system_recommended` entry referenced by the latest `approved` entry (`system_recommended_seq` and `_hash`, R2.4 c). Tests: (a) case A5 (no new alert, T5) gives T5; (b) case A10 (a new alert ID whose timestamp is before the baseline's `as_of`, maximum severity now CRITICAL) gives no trigger; (c) a current snapshot differing from B in recommendation, tier and severity, with no new alert later than `as_of` and no T5, gives no trigger. (SD-4b, W6c; see W6c-Q1) | sprint-plan 9.5.1 |
+| R12.3 | **T1, recommendation.** With E, T1 fires when the recommendation of any situation of the record is higher than in the baseline, in the order NO ACTION < MONITOR < CALL. Tests: case A1 gives exactly T1; MONITOR → CALL and NO ACTION → MONITOR each fire; an equal recommendation does not. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.4 | **T2, impact.** With E, T2 fires when customer impact moves from UNKNOWN or "not observed" to OBSERVED, or when OBSERVED is newly present for a field or application that was not OBSERVED in the baseline. The reason cites the alert ID, field, value and threshold (R9.9). Tests: case A2 gives exactly T2; UNKNOWN → OBSERVED fires; baseline OBSERVED on `txn_failure_rate` of TEST-APP-LEDGER, current additionally OBSERVED on `login_failure_rate`, fires; OBSERVED on the same field and application with a higher value does not fire. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.5 | **T3, risk (tier).** With E, T3 fires when the review tier is higher than in the baseline, in the order A < B < C. Tests: case A3 gives exactly T3; A → B fires; C → C does not. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.6 | **T4, risk (conflict).** With E, T4 fires when a conflict signal (1–5, R3.4) is present that was not in the baseline. The reason names the signal number. Tests: case A4 gives exactly T4; baseline {1}, current {1, 4} fires naming 4; baseline {1}, current {1} does not. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.7 | **T5, risk (lifecycle regression).** T5 fires when an episode, matched by `(resource_id, condition_id)`, was RECOVERY_DETECTED or RECOVERY_VALIDATED in the baseline and is now ONGOING or DETECTED, or was RECOVERY_VALIDATED and now has a blocker (R1.17). T5 needs no new alert (R12.2). Tests: case A5 gives exactly T5; RECOVERY_VALIDATED → RECOVERY_VALIDATED with a new "not reporting since" blocker fires; matching uses `(resource_id, condition_id)`, so the same episode under a changed episode ID still fires; DETECTED → ONGOING does not fire. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.8 | **T6, risk (candidate, applications, criticality).** With E, T6 fires when the rank-1 candidate's `resource_id` differs from the baseline's, or an affected application appears that was not in the baseline, or the `effective_criticality` is higher than in the baseline. Tests: case A6 gives exactly T6; a new affected application fires; TIER2 → TIER1 fires; the same leading candidate with a different score does not fire (R12.10 d). (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.9 | **T7, risk (severity).** With E, T7 fires when the maximum severity in the record's situations is higher than in the baseline. Tests: case A7 gives exactly T7; MAJOR → MAJOR does not fire. (SD-4b, W6c) | sprint-plan 9.5.1 |
+| R12.10 | **Not material.** With E holding, each of these, on its own, fires no trigger, writes no `follow_up_required` or `follow_up_trigger` entry and creates no record, with one test each: (a) more repeats of an existing condition with T1–T7 unchanged (case A8); (b) recovery alerts, and progress from RECOVERY_DETECTED to RECOVERY_VALIDATED; (c) new heartbeats, or a quiet period ending; (d) score or wording changes with the same leading candidate; (e) a new or removed missing-information item, unless T5 fires; (f) reference-data changes alone (R12.11); (g) a lower recommendation, tier or severity, for example CALL → MONITOR. In every case the approved record still shows "N alerts after approval, not covered by this decision" with their IDs whenever such alerts exist (W7). A mixed change fires whatever its other parts fire: a lower recommendation together with a higher tier gives T3. (SD-4b, W6c; (g) see W6c-Q2) | sprint-plan 9.5.1 |
+| R12.11 | **Reference data changed, no new alert.** When the current reference versions differ from the baseline's and no alert in the record's situations is later than the baseline's `as_of` and T5 does not fire, then no trigger fires, even if values that T1–T7 compare have changed, and the record view shows only the informational line "Reference data changed since approval (<old> → <new>)" naming each changed file with its old and new version. No `follow_up_required` entry is written and no record is created. Test: case A9. (SD-4b, W6c; see W6c-Q3) | sprint-plan 9.5.1 |
+| R12.12 | **Automatic DRAFT follow-up.** When at least one trigger fires for an APPROVED record that has no open follow-up (R12.15), the store, in the same update: (1) writes one `follow_up_required` entry on the approved record with the trigger codes and one-line reasons, the baseline seq and hash, the current snapshot reference and the follow-up record ID; (2) creates one record with status DRAFT, whose `opened` entry has actor `cmon-system` and `follow_up_of: <approved record ID>`, followed by its `system_recommended` and `tier_assigned` entries (R2.4 a, R2.7). The approved record's view shows "Follow-up review required: <trigger codes>" with a link to the follow-up record; the follow-up shows "Follow-up of <approved record ID>" with a link back. Each trigger reason is a statement labelled "Calculated by rule" (DERIVED, R3.6) citing its code and alert IDs. This happens whether or not "Mark CMON follow-up complete" (R3.16) was recorded on the approved record. Test: worked example B step 2. (SD-4b, W6c) | sprint-plan 9.5.2 (1, 2) |
+| R12.13 | **What the follow-up holds.** The follow-up contains the current groups of the approved record's situations that hold post-approval alerts, plus the groups that joined those situations after approval. Its `opened` payload lists every alert ID of those groups. Every post-approval alert ID of the record's situations is in the follow-up or still listed on the approved record as "not covered by this decision"; none is dropped. The follow-up is a different record in the same country; R1.10 (each alert in exactly one group) is unchanged. Test: worked example B step 2 (F1 holds the group with XT-201 to XT-204). (SD-4b, W6c; see W6c-Q5) | sprint-plan 9.5.2 (2) |
+| R12.14 | **Carried-over reviewed alerts.** Alerts reviewed in the approved record are listed in the follow-up's `opened` payload as `carried_reviewed_ids`, count as reviewed in the follow-up, and are shown as "reviewed in <approved record ID>", together with how each was reviewed there (individually, or by a group review) and by whom and when (as R3.15 element 6). Only alerts not in `carried_reviewed_ids` need review, under the follow-up's own recomputed tier, and submit is refused naming them until they are reviewed (R3.4, R3.8). Tests: in worked example B, F1 submit is refused naming XT-204 until it is reviewed, and is never refused for XT-201 to XT-203; an alert that joined after approval is never in `carried_reviewed_ids`. (SD-4b, W6c; see W6c-Q6) | sprint-plan 9.5.2 (2) |
+| R12.15 | **One open follow-up per approved record.** While a follow-up is DRAFT, PENDING_APPROVAL or RETURNED, a further firing for the same approved record writes one `follow_up_trigger` entry on the follow-up (codes, one-line reasons, current snapshot reference) and creates no second record and adds no entry to the approved record. Because every update is compared with the same baseline, triggers already recorded keep firing; an entry is written only for trigger reasons not already recorded for that follow-up (in the `follow_up_required` entry or an earlier `follow_up_trigger`), and an update that fires only already-recorded reasons writes nothing. New alerts in the follow-up's groups follow R3.8 and, while it is PENDING_APPROVAL, R3.17. The approval view of the follow-up shows every `follow_up_trigger` written since its last `submitted` entry. Test: worked example B step 3: exactly one `follow_up_trigger` (T4) on F1, record count unchanged, A's entries unchanged. (SD-4b, W6c; see W6c-Q7) | sprint-plan 9.5.2 (3) |
+| R12.16 | **Chain of follow-ups.** Once a follow-up is APPROVED, its own referenced `system_recommended` entry is the baseline for later comparisons. A later firing writes `follow_up_required` on that follow-up and creates a new DRAFT record with `follow_up_of: <that follow-up's ID>`. The earlier approved record gains no entry. Test: worked example B step 5: F2 has `follow_up_of: F1`; A's entry count is unchanged from step 2. (SD-4b, W6c) | sprint-plan 9.5.2 (3) |
+| R12.17 | **Four-eyes on a follow-up.** `cmon-system` is not a person. For a follow-up, R2.9 applies to the human analysts: the approver must differ from every analyst who submitted any version of the follow-up, compared after R2.9 normalisation. The opener check of R2.9 is satisfied by `cmon-system` and adds no human exclusion. The approver and the submitters of the **approved** record are not excluded: the original approver may approve the follow-up, and the original submitter may submit it. Tests: X submits F, X approves → refused and logged (R2.8 a); X submits, Y returns, Z resubmits, X approves → refused; X submits, the original approver Y approves → accepted; "Analyst X" submits, "analyst  x" approves → refused. (SD-4b, W6c; see W6c-Q4) | sprint-plan 9.5.2 (4), R2.9 |
+| R12.18 | **Nothing is approved or closed automatically.** `cmon-system` is the actor of the follow-up's `opened` entry and may otherwise appear as actor only on entries the system writes (`system_recommended`, `tier_assigned`, `lifecycle_changed`, `review_needed`, `follow_up_required`, `follow_up_trigger`). It is never the actor of `reviewed`, `group_reviewed`, `correlation_accepted`, `correlation_rejected`, `submitted`, `returned`, `approved`, `administrator_called` or `follow_up_complete`. A human action whose typed actor name equals `cmon-system` after R2.9 normalisation (for example "CMON-System") is refused. A follow-up with no human action stays DRAFT through any number of updates. Test: apply 20 further updates to worked example B step 2 with no human action; F1 is still DRAFT and has no `submitted` or `approved` entry; a submit typed as "CMON-System" is refused. (SD-4b, W6c; logging of the refused impersonation: see W6c-Q8) | sprint-plan 9.5 |
+| R12.19 | **Same country, country-scoped servers only.** The follow-up has the approved record's country, and all its entries and the `follow_up_required` entry are in that country's chain. Alerts of another country never fire a trigger for it. Follow-ups exist only on country-scoped servers (R10.11). Tests: on an `--country XA` server, adding XB alerts with the same resource IDs, titles and times as worked example B step 2 creates no follow-up and leaves every XA chain unchanged; the XB chain gains no follow-up entry; on an unscoped server no follow-up record exists and the follow-up routes answer as R10.11. (SD-4b, W6c) | sprint-plan 9.5.2 (5), R10.11 |
+| R12.20 | **Export shows, never simulates.** A preview export (R10.3 d) shows "Follow-up review required: <trigger codes>" and the follow-up link only if the `follow_up_required` entry existed when the export was made, and shows existing follow-up records as exported. The browser copy of the workflow rules never creates a follow-up record, never writes `follow_up_required` or `follow_up_trigger`, and never acts as `cmon-system`. Tests: export after worked example B step 2 shows the flag for A and F1 as DRAFT; export before step 2 shows neither; in the exported preview, approving, returning or adding notes never adds a record whose opener is `cmon-system` or any `follow_up_*` entry. (SD-4b, W6c) | sprint-plan 9.5.2 (6) |
+| R12.21 | **Older snapshots: not comparable.** If the baseline snapshot lacks a key a trigger needs (`customer_impact` for T2, `conflict_signals` for T4, `episode_states` for T5), that trigger is "not comparable": it does not fire, the other triggers are still evaluated, and the record view shows "some checks not comparable with this approval". A baseline that has all three keys never shows that line. Tests: a baseline without `episode_states` plus case A5's change gives no trigger and shows the line; the same baseline plus case A1's change gives T1 and shows the line; baseline B shows no such line. (SD-4b, W6c; see W6c-Q9) | sprint-plan 9.5.1 |
+| R12.22 | **Determinism.** The same alerts and the same update sequence give the same triggers, the same reasons, the same `follow_up_required` and `follow_up_trigger` payloads and the same follow-up record IDs. Test: run worked example B twice from empty stores, and once with the alerts inside each update shuffled; the ledger payloads and record IDs are identical. (SD-4b, W6c) | sprint-plan 9.5.2 (7) |
+
 ## Out of scope for this delivery
 
+- Reopening, changing, re-approving or closing an approved record; automatic
+  approval, submission or closure of a follow-up record; follow-up creation in
+  the exported preview or on unscoped servers (SD-4b, W6c; R12).
 - Production integration, SSO, a database, notifications and deployment. These
   follow the separate track in production-readiness.md.
 - Any external AI API.

@@ -36,7 +36,7 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W7a-fix2 | Fix D6, the invisible-character part of D3b, R3.17 (a new alert must be reviewed before approval) and R2.9 (the approver must differ from every submitter). Cross-script look-alikes (Cyrillic or Greek letters) are recorded as a known limit of typed names until bank sign-in exists (PR-01). | Omar (Dev-1) | **In progress**: D6 and D3b re-run on bdff733 and still open | W10b |
 | W7b | SD-4b follow-up review (sprint-plan §9.5): material-change comparator for triggers T1–T7; automatic DRAFT follow-up record opened by `cmon-system`, linked by `follow_up_of`; nothing is approved or closed automatically | Omar (Dev-1) | Queued after W7a-fix2 (size M) | W7a-fix2, W8-fix3, W6c |
 | W8-fix3 | `assessment_snapshot` gains `customer_impact`, `episode_states` and `conflict_signals` | Tala (Dev-2) | **Done**: integrated (639 passed) | §9.5 |
-| W6c | Acceptance criteria for SD-4b follow-up (T1–T7, the not-material cases, DRAFT creation, carried-over reviews, four-eyes) | Abd | **In progress** | §9.5 |
+| W6c | Acceptance criteria for SD-4b follow-up (T1–T7, the not-material cases, DRAFT creation, carried-over reviews, four-eyes) | Abd | **Done**: R12.1–R12.22; 7 conflicts noted; 2 questions for Emi (SD-8, SD-9), 8 for Adam | §9.5 |
 | W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | **Done (phase 2)**: merged; real modules run with Tala's, no stand-ins | W5 |
 | W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | **Done (phase 2)**: reference data, correlation and ranking, per-country report, XA/XB scenario with 10 variants, Situations view; 459 tests pass. End-to-end runs use test stand-ins until Omar's W7 modules land. | W5 |
 | W8-fix | Adam's rulings (sprint-plan §9.3): Related events shows one joining link per episode plus a count, with the full list kept in JSON; a lint warning for an ignored dictionary recovery_policy; the SINGLE confidence line keyed on one candidate | Tala (Dev-2) | **Done**: integrated | W8 |
@@ -80,6 +80,8 @@ approval.
 Pending in the CEO Decision Center:
 - **SD-6**: accept that the legacy multi-country views are not API-segregated (disclosed prototype limit)?
 - **SD-7**: confirm the tier A eligibility list (D3).
+- **SD-8**: SD-4b: does "changes" mean increases only?
+- **SD-9**: may the original approver also approve the follow-up?
 
 ## Unresolved disagreements between Abd and Adam (for Emi to rule on if she wishes; none blocks work)
 
@@ -101,6 +103,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Abd's W6c done (R12, follow-up criteria). Two questions became sponsor items SD-8 and SD-9; eight design questions went to Adam.
 - 2026-12-22: **Emi decided SD-1 to SD-5 and re-confirmed SD-4b**, recorded and relayed. Adam assesses the impact of the changed defaults (W5c) without interrupting the sprint. The CEO Decision Center is being built (Zain), separate from CMON.
 - 2026-12-22: Tala's W8-fix3 integrated. Zain re-ran: 639 passed; demo 3/1/1. W7b's data dependency is ready.
 - 2026-12-22: Adam's §9.5 turns SD-4b into rules: material change means triggers T1–T7; the system opens a linked DRAFT follow-up that still needs a human analyst and four-eyes approval. In this delivery as W7b (Omar, after W7a-fix2), with W8-fix3 (Tala) and W6c (Abd).
