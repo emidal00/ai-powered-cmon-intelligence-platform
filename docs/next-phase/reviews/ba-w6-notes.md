@@ -214,3 +214,35 @@ No new sponsor decision comes from W6. These still stand:
   needs the sponsor because it touches SD-4.
 
 Abd (Business Analyst)
+
+## 6. W6b addendum: Architect's rulings on Omar's phase-2 choices (sprint-plan 9.4)
+
+Rows changed in requirements.md are marked "(W6b)". No ID was renumbered.
+
+| Ruling | Effect on criteria | Rows |
+|---|---|---|
+| O-1 (legacy views unscoped, disclosed exception) | Meaning changed. R10.3 (amended) now applies to country-scoped servers only and records the legacy-view exception as a **known gap** against the sponsor's API-layer segregation correction, removed in production. R10.7 and R10.9 scoped the same way so they do not fail on legacy views. New R10.10 (exact banner text, present on every unscoped view, absent on scoped views and exports) and R10.11 (no situation, intelligence report, ledger read or intelligence-record workflow on an unscoped server). A "Known gaps" section was added at the end of the file. | R10.3, R10.3 (amended), R10.7, R10.9, R10.10, R10.11 |
+| O-2 (snapshot is a reference) | Meaning changed. R2.4 (c) read as "a `system_recommended` entry at every submit and approve". Now: recompute, write a new entry only if it differs, and reference it with `system_recommended_seq` and `system_recommended_hash`. | R2.4, R2.7 |
+| O-3 ("k of n groups") | No change to meaning; display detail inside R4.9. | none |
+| O-4 (briefing-only: one `tier_assigned`, tier C) | R2.7 already required `tier_assigned` at open; Omar's choice would have failed it. Stated explicitly so QA tests the briefing-only case. | R2.7 |
+| O-5 (`review_needed`) | Meaning changed: a new ledger action. Status stays PENDING_APPROVAL; one entry per update. | R2.1, R2.7, R3.17 |
+| O-6 (`"open-attempt"`, `"state"`) | Meaning changed for R2.8 (b): target chain and pseudo-record IDs. This also answers my open item 4.3 (target country's chain). | R2.8, R10.3 (amended) |
+| O-7 (identical per route) | Meaning changed: R10.3 (amended) said "the same 404" everywhere; now identical status and body per route (GET 404, POST 400 "unknown incident"). | R10.3 (amended) |
+| O-8 (recovery linking order, prefix rule) | No change: R1.3 already restricts the both-phrase rule to token phrases, and R1.13 already allows a problem after the recovery inside the group. | none |
+| O-9 (one-condition rule) | No change: matches R3.14. | none |
+| O-10 (blocker time format) | No change to meaning; display format under R1.17. | none |
+
+Open questions from W6b:
+1. **Status code for R10.11** (for Adam). The ruling says intelligence routes
+   are not served unscoped but not with which status. R10.11 accepts any 4xx;
+   Adam may pin 404 (route absent) or 400 (needs `--country`).
+2. **Logging of `/api/state` without `?country=`** (for Adam). O-6 says "a
+   refused `/api/state`" is logged as `"state"`. The current server code logs
+   only a request naming another country, and R10.3 (amended) (a) says the
+   missing-parameter 400 adds no ledger entry. Adam to confirm this reading.
+3. **Sponsor visibility of the known gap** (for Emi, via Zain). The legacy-view
+   exception does not meet her API-layer segregation correction. Adam has
+   ruled it acceptable for the prototype; Emi should see it in the PR
+   description and confirm she accepts it for the demonstration.
+
+Abd (Business Analyst), W6b
