@@ -425,6 +425,7 @@ class IncidentStore:
             if e.action == "opened" and e.incident_id not in self._incidents:
                 self._incidents[e.incident_id] = self._placeholder(e)
                 self._refresh(e.incident_id)
+        self._follow_approved()
 
     def _set_briefing(self, briefing: Briefing) -> None:
         self.briefing = briefing
@@ -470,7 +471,19 @@ class IncidentStore:
             if e.action == "opened" and e.incident_id not in store._incidents:
                 store._incidents[e.incident_id] = store._placeholder(e)
                 store._refresh(e.incident_id)
+        store._follow_approved()
         return store
+
+    def _follow_approved(self) -> None:
+        """After a rebuild from the ledger, map each approved record to the current groups that
+        hold its approval-time alerts (in memory only, R12.1; ba-w6-notes 10.3 conditions 1-2)."""
+        where = {a: i.group.group_id for i in self.briefing.items for a in i.group.alert_ids}
+        for iid, inc in self._incidents.items():
+            if inc.status is Status.APPROVED and not self.alert_ids(inc):
+                gids = tuple(sorted({where[a] for a in inc.submitted_alert_ids if a in where}))
+                if gids:
+                    self._live_groups[iid] = gids
+                    self._refresh(iid)
 
     # -- review tiers ----------------------------------------------------------
 
@@ -575,6 +588,12 @@ class IncidentStore:
             return []
         covered = set(inc.submitted_alert_ids)
         return [a for a in self.alert_ids(inc) if a not in covered]
+
+    def alerts_not_loaded(self, inc: Incident) -> list[str]:
+        """Approval-time alert IDs (from the ledger) of a submitted or approved record that are
+        not among the alerts loaded in this store, for example after a ledger-only rebuild."""
+        loaded = {a for item in self.items.values() for a in item.group.alert_ids}
+        return [a for a in inc.submitted_alert_ids if a not in loaded]
 
     def after_approval_alert_ids(self, inc: Incident) -> list[str]:
         return self.new_since_submission(inc) if inc.status is Status.APPROVED else []
@@ -1164,10 +1183,15 @@ class IncidentStore:
         owner: dict[str, str] = {}
         for iid in self._incidents:
             inc = self._refresh(iid)
-            lost = [a for a in self.alert_ids(inc) if a not in where]
+            mine = self.alert_ids(inc)
+            if not mine and inc.status is Status.APPROVED:
+                # Rebuilt from the ledger: follow the approved record by its approval-time alert
+                # IDs, never by group IDs alone (ba-w6-notes 10.3 condition 1).
+                mine = [a for a in inc.submitted_alert_ids if a in where]
+            lost = [a for a in mine if a not in where]
             if lost:
                 raise WorkflowError(f"update would lose evidence of {iid}: {', '.join(lost)}")
-            gids = tuple(sorted({where[a] for a in self.alert_ids(inc)}))
+            gids = tuple(sorted({where[a] for a in mine}))
             for g in gids:
                 if g in owner and self.chain_root(owner[g]) != self.chain_root(iid):
                     raise WorkflowError(f"group {g} would belong to both {owner[g]} and {iid}")
@@ -1179,6 +1203,8 @@ class IncidentStore:
         for iid, gids in plan.items():
             inc = self._incidents[iid]
             if inc.status is Status.APPROVED:
+                if not gids:
+                    continue  # its alerts are not loaded (a ledger-only view): nothing to follow
                 # R12.1: an approved record is never changed. Its alerts are followed into their
                 # current groups in memory only (no ledger entry); later alerts show as "not
                 # covered by this decision", and material changes go to a follow-up (SD-4b).
@@ -1691,6 +1717,7 @@ class IncidentStore:
             "not_yet_reviewed": self.not_yet_reviewed(inc),
             "new_since_submission": self.new_since_submission(inc),
             "after_approval_alert_ids": self.after_approval_alert_ids(inc),
+            "alerts_not_loaded": self.alerts_not_loaded(inc),
             "new_related_groups": self.new_related_groups(inc),
             # Linked follow-up review (SD-4b, SD-8, SD-9).
             # Linked follow-up review: new keys under follow_up_review (api-contracts G-6);
@@ -1890,6 +1917,11 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     if inc.follow_up:
         lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
                      f"by {one_line(inc.follow_up['actor'])}")
+    missing = store.alerts_not_loaded(inc)
+    if missing:  # ba-w6-notes 10.3 condition 3: a ledger-only rebuild never shows "0 alerts after approval"
+        lines.append(f"Alerts not loaded in this view (rebuilt from the ledger without alert data): "
+                     f"{len(missing)} approval-time alert(s) {', '.join(missing)}; alerts after approval "
+                     "cannot be shown")
     pending = store.not_yet_reviewed(inc)
     by_group = [a.alert_id for a in alerts
                 if a.alert_id in inc.group_covered_alert_ids and a.alert_id not in inc.reviewed_alert_ids]

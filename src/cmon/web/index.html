@@ -520,6 +520,7 @@ class LocalEngine {
     const must = tier === 'C' ? alerts : tier === 'B' ? alerts.filter(a => inc.highlighted_alert_ids.includes(a)) : [];
     return [must.filter(a => !indiv.has(a)), alerts.filter(a => !covered.has(a))];
   }
+  alertsNotLoaded(inc){ const loaded = new Set([...this.groups.values()].flatMap(g => g.alert_ids)); return inc.submitted_alert_ids.filter(a => !loaded.has(a)); }
   newSinceSubmission(inc){ if (!inc.recommendation) return []; const c = new Set(inc.submitted_alert_ids); return this.alertIds(inc).filter(a => !c.has(a)); }
   newRelatedGroups(inc){
     const s = this.situations.get(inc.situation_key || ''); if (!s) return [];
@@ -813,6 +814,8 @@ class LocalEngine {
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
       + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
+    const missing = this.alertsNotLoaded(inc);  // same as IncidentStore.alerts_not_loaded / briefing line
+    if (missing.length) L.push(`Alerts not loaded in this view (rebuilt from the ledger without alert data): ${missing.length} approval-time alert(s) ${missing.join(', ')}; alerts after approval cannot be shown`);
     const pending = this.reviewGaps(inc)[1];
     const byGroup = alerts.map(a => a.alert_id).filter(a => inc.group_covered_alert_ids.includes(a) && !inc.reviewed_alert_ids.includes(a));
     const [impact, basis] = this.customerImpact(inc);
