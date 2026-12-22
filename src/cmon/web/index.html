@@ -210,7 +210,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 <!-- SITUATIONS:END -->
 <footer class="band"><div class="wrap">
   <p>Names are typed in, not signed in: the rule that a different person approves compares names only, so this prototype is not an access control.</p>
-  <p>All alerts, hosts and names are synthetic. Recommendations come from transparent rules, with no AI model. Customer impact is UNKNOWN because the alerts carry no customer or service data. Nothing is sent outside this app: "submitted" means waiting in the approval queue.</p>
+  <p>All alerts, hosts and names are synthetic. Recommendations come from transparent rules, with no AI model. Customer impact stays UNKNOWN unless a named evidence field above its threshold supports it. Nothing is sent outside this app: "submitted" means waiting in the approval queue.</p>
   <p id="reset-row" hidden><button class="btn" id="reset-btn">Reset preview</button> <span class="muted">Clears the incidents this browser has stored.</span></p>
 </div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -538,6 +538,13 @@ class LocalEngine {
     this.append(inc.incident_id, inc.country, 'system', 'system', 'system_recommended', payload);
     return this.last(inc.incident_id, inc.country, 'system_recommended');
   }
+  customerImpact(inc){  // W10-02, R9.9: same rule as IncidentStore.customer_impact
+    const keys = [...new Set(inc.group_ids.filter(g => this.situationOf.has(g)).map(g => this.situationOf.get(g)))].sort(cmp);
+    const st = keys.map(k => this.situations.get(k)?.customer_impact).filter(Boolean);
+    if (!st.length) return ['UNKNOWN', IMPACT];
+    const obs = st.find(s => s.label === 'OBSERVED');
+    return obs ? ['OBSERVED', obs.text] : ['UNKNOWN', [...new Set(st.map(s => s.text))].join('; ')];
+  }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
   open(groupIds, analyst){ return this.openWith(groupIds, analyst, null, []); }
   openSituation(key, accepted, analyst){
@@ -713,7 +720,8 @@ class LocalEngine {
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
     const pending = this.reviewGaps(inc)[1];
     const byGroup = alerts.map(a => a.alert_id).filter(a => inc.group_covered_alert_ids.includes(a) && !inc.reviewed_alert_ids.includes(a));
-    L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed`
+    const [impact, basis] = this.customerImpact(inc);
+    L.push('', `Customer impact: ${impact} - ${oneLine(basis).replace(/\.+$/, '')}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed`
       + (byGroup.length ? ` individually, ${byGroup.length} by group review` : '') + (pending.length && byGroup.length ? `, ${pending.length} not yet reviewed` : '') + '):');
     for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : inc.group_covered_alert_ids.includes(a.alert_id) ? 'g' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
     if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${oneLine(inc.decided_by)}` + (inc.decision_comment ? `: ${oneLine(inc.decision_comment)}` : ''));
@@ -727,7 +735,7 @@ class LocalEngine {
   toDict(inc){
     const v = this.ledger.verify(inc.country);
     return {...inc, status_label: statusLabel(inc.status), alert_ids: this.alertIds(inc), system_recommendation: this.system(inc),
-            customer_impact: 'UNKNOWN', events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq},
+            customer_impact: this.customerImpact(inc)[0], customer_impact_basis: this.customerImpact(inc)[1], events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq},
             read_only_reason: v.ok ? '' : `the ${inc.country} chain failed verification at seq ${v.first_bad_seq}`,
             not_yet_reviewed: this.reviewGaps(inc)[1], new_since_submission: this.newSinceSubmission(inc),
             after_approval_alert_ids: inc.status === 'approved' ? this.newSinceSubmission(inc) : [], new_related_groups: this.newRelatedGroups(inc),
@@ -932,7 +940,7 @@ function viewIncident(i){
     <h2>${esc(i.incident_id)}</h2>${i.read_only_reason ? `<p class="err" id="read-only">Read-only: ${esc(i.read_only_reason)}. Review, submit, approve and return are refused; a call can still be recorded.</p>` : ''}${i.integrity_error ? `<p class="err" id="integrity-error">${esc(i.integrity_error)}. Actions are blocked; the state shown is the last one that could be read.</p>` : ''}
     <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
     <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
-    <div class="impact">Customer impact: <b>UNKNOWN</b> – ${IMPACT}.</div></div>
+    <div class="impact" id="record-impact">Customer impact: <b>${esc(i.customer_impact)}</b> – ${esc((i.customer_impact_basis || IMPACT).replace(/\.+$/, ''))}.</div></div>
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>

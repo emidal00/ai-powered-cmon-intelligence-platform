@@ -468,3 +468,57 @@ def test_w10_01_encoded_slash_or_bad_escape_is_not_a_situation_route():
     for path in ("/api/situations/XA%2FMB/open", "/api/situations/XA%ZZ/open", "/api/situations/%00/open",
                  "/api/situations/%FF/open"):
         assert app.handle("POST", path, {"analyst": "Ana"}, {})[0] in (400, 404)
+
+
+# --- W10-02: the decision record shows the situation's customer-impact status and basis ------
+
+def _impact_record(variant):
+    from datetime import timedelta
+    now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
+    store = srv.make_country_store(srv.load_mobile("T1", variant), "XA", clock=lambda: now)
+    state = store.to_state()
+    sit = next(s for s in state["situations"] if s["situation_key"] == "XA:MB-001")
+    store.open_from_situation("XA:MB-001", sit["group_ids"], "Ana")
+    import cmon.workflow as wf
+    return store, state, now, sit, wf.incident_id_for(tuple(sorted(sit["group_ids"])))
+
+
+def test_w10_02_record_shows_observed_impact_with_field_alert_and_threshold():
+    store, _, _, _, iid = _impact_record("V-IMPACT-HI")
+    d = store.incident_to_dict(store.get(iid))
+    line = next(x for x in d["briefing_text"].splitlines() if x.startswith("Customer impact:"))
+    assert line.startswith("Customer impact: OBSERVED - Customer-impact evidence present for ")
+    assert "business_txn_failure_rate = 12 on MB-014 (threshold > 5)" in line
+    assert "no customer, service or business-impact data in alerts" not in d["briefing_text"]
+    assert d["customer_impact"] == "OBSERVED" and "MB-014" in d["customer_impact_basis"]
+
+
+def test_w10_02_base_variant_stays_unknown_with_the_reports_basis():
+    store, _, _, _, iid = _impact_record("base")
+    d = store.incident_to_dict(store.get(iid))
+    line = next(x for x in d["briefing_text"].splitlines() if x.startswith("Customer impact:"))
+    assert line.startswith("Customer impact: UNKNOWN - ") and d["customer_impact"] == "UNKNOWN"
+    assert "no customer, service or business-impact data in alerts" not in line
+
+
+def test_w10_02_briefing_only_record_keeps_the_unknown_basis():
+    store = make_store(load_alerts("shift"))
+    inc = store.open_incident([store.briefing.items[0].group.group_id], "Ana")
+    d = store.incident_to_dict(inc)
+    assert "Customer impact: UNKNOWN - no customer, service or business-impact data in alerts." in d["briefing_text"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize("variant", ["V-IMPACT-HI", "base"])
+def test_w10_02_js_mirror_shows_the_same_customer_impact(tmp_path, variant):
+    store, state, now, sit, iid = _impact_record(variant)
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": now.isoformat(),
+                               "ops": [["openSituation", "XA:MB-001", sit["group_ids"], "Ana"]]}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == ["ok"]
+    assert js["briefings"][iid] == wf_render(store, iid)
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}

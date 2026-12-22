@@ -641,6 +641,21 @@ class IncidentStore:
     def group_items(self, inc: Incident) -> list[GroupBriefing]:
         return self._items_for(inc.group_ids)
 
+    def customer_impact(self, inc: Incident) -> tuple[str, str]:
+        """(status, basis) for the record, from the situation assessments of its groups (W10-02, R9.9).
+
+        OBSERVED only when an assessment says so, which needs a named evidence
+        field above its threshold; otherwise UNKNOWN with the assessments' basis.
+        A record without a situation keeps the briefing's UNKNOWN basis."""
+        keys = sorted({self._situation_of[g] for g in inc.group_ids if g in self._situation_of})
+        stmts = [s for s in (getattr(self._assessments.get(k), "customer_impact", None) for k in keys) if s is not None]
+        if not stmts:
+            return CUSTOMER_IMPACT_UNKNOWN, IMPACT_BASIS
+        observed = [s for s in stmts if s.label is Label.OBSERVED]
+        if observed:
+            return "OBSERVED", observed[0].text
+        return CUSTOMER_IMPACT_UNKNOWN, "; ".join(dict.fromkeys(s.text for s in stmts))
+
     def alert_ids(self, inc: Incident) -> list[str]:
         return [a for item in self.group_items(inc) for a in item.group.alert_ids]
 
@@ -1073,7 +1088,8 @@ class IncidentStore:
             "submitted_by": inc.submitted_by,
             "decided_by": inc.decided_by,
             "decision_comment": inc.decision_comment,
-            "customer_impact": CUSTOMER_IMPACT_UNKNOWN,
+            "customer_impact": self.customer_impact(inc)[0],
+            "customer_impact_basis": self.customer_impact(inc)[1],
             "events": list(inc.events),
             "chain": {"ok": v.ok, "entries": v.entries, "first_bad_seq": v.first_bad_seq},
             "integrity_error": inc.integrity_error,
@@ -1131,6 +1147,8 @@ class IncidentStore:
                                     "group_ids": list(a.situation.group_ids),
                                     "tier": ReviewTier(a.review_tier).value,
                                     "tier_reasons": [st.to_dict() for st in a.tier_reasons],
+                                    **({"customer_impact": a.customer_impact.to_dict()}
+                                       if getattr(a, "customer_impact", None) is not None else {}),
                                     "snapshot": _snapshot(a)}
                                    for k, a in sorted(self._assessments.items())]
             state["episodes"] = [{"episode_id": ep.episode_id, "problem_group_ids": list(ep.problem_group_ids),
@@ -1224,7 +1242,8 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     pending = store.not_yet_reviewed(inc)
     by_group = [a.alert_id for a in alerts
                 if a.alert_id in inc.group_covered_alert_ids and a.alert_id not in inc.reviewed_alert_ids]
-    lines += ["", f"Customer impact: {CUSTOMER_IMPACT_UNKNOWN} - {IMPACT_BASIS}.", "",
+    impact, basis = store.customer_impact(inc)
+    lines += ["", f"Customer impact: {impact} - {one_line(basis).rstrip('.')}.", "",
               f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed"
               + (f" individually, {len(by_group)} by group review" if by_group else "")
               + (f", {len(pending)} not yet reviewed" if pending and by_group else "") + "):"]
