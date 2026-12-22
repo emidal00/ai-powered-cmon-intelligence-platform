@@ -535,3 +535,18 @@ def test_r3_8_new_alert_raises_tier_and_is_not_yet_reviewed(snap):
     assert s.not_yet_reviewed(inc) == ["A4"]
     with pytest.raises(WorkflowError):
         s.submit(inc.incident_id, "Ana", "monitor")
+
+
+def test_r3_18_record_wording_has_no_unqualified_banned_terms(snap):
+    from dev1_stubs import at, beats
+    alerts = [p2a("A1", 0, "Response time high", "WARNING"), p2a("R1", 5, "Response time normal", "INFO")]
+    rep = report_from(alerts, {"S1": ["xa-app01"]}, {"S1": ("A", (R,))}, heartbeats=beats(("apm",), 0, 60),
+                      as_of=at(30))
+    s = wf.IncidentStore.from_report(rep, clock=lambda: P2_NOW)
+    g = next(x.group_id for x in rep.groups if not x.is_recovery)
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.review_group(inc.incident_id, g, ["A1"], "Ana")
+    text = wf.render_incident_briefing(s, s.get(inc.incident_id)).lower()
+    assert "recovery confirmed by evidence" in text and "quick review" in text
+    for banned in ("acknowledge", "suppress", "validated", "closed", "root cause confirmed"):
+        assert banned not in text, banned

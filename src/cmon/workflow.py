@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 from cmon.briefing import Briefing, CUSTOMER_IMPACT_UNKNOWN, GroupBriefing, IMPACT_BASIS, Recommendation
 from cmon.labels import Label, Statement
 from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError
+from cmon.lifecycle import STATE_TEXT, EpisodeState
 from cmon.review import TIER_RULES_REF, TIER_TEXT, ReviewTier, highest_tier, highlighted_alert_ids, override_direction
 
 if TYPE_CHECKING:  # interface I-11, provided by cmon.intelligence
@@ -218,7 +219,8 @@ def entry_detail(action: str, payload: Any) -> str:
     if action == "follow_up_complete":
         return f"external reference {one_line(payload['external_ref'])}"
     if action == "lifecycle_changed":
-        return (f"{payload['episode_id']} {payload['from_state'] or 'new'} -> {payload['to_state']} at "
+        st = lambda v: STATE_TEXT[EpisodeState(v)] if v else "new"
+        return (f"{payload['episode_id']} {st(payload['from_state'])} -> {st(payload['to_state'])} at "
                 f"{_history_time(payload['at'])} UTC ({one_line(payload['cause'])}; {payload['alert_id']})")
     if action in ("correlation_accepted", "correlation_rejected"):
         return f"{payload['situation_key']}: {', '.join(payload['group_ids']) or 'none'}"

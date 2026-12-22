@@ -326,7 +326,10 @@ def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
     if args.dataset == "mobile":
         if not country:
             raise SystemExit("--dataset mobile needs --country (one country per server, SEG-2)")
-        reports = load_mobile(args.snapshot, args.variant)
+        try:
+            reports = load_mobile(args.snapshot, args.variant)
+        except ImportError as exc:
+            raise SystemExit(f"the mobile dataset needs cmon.mobile_scenario and cmon.intelligence ({exc})") from None
         others: dict[str, str] = {}
         for c, r in reports.items():
             if c == country:

@@ -389,7 +389,7 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
         if not blockers:
             state = EpisodeState.RECOVERY_VALIDATED
             validated_at = max(quiet_end, confirmed_at) if confirmed_at else quiet_end
-            transitions.append(Transition(validated_at, state, "recovery validated: quiet period, monitoring "
+            transitions.append(Transition(validated_at, state, "recovery confirmed by evidence: quiet period, monitoring "
                                           "availability, clearing" + (" and confirmation" if confirmed_at else ""),
                                           None))
 

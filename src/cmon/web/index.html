@@ -225,6 +225,8 @@ const ACTOR_ROLES = ['system', 'analyst', 'approver', 'unknown'];
 // Review tiers (cmon/review.py, cmon/workflow.py): same texts and rules.
 const TIER_TEXT = {A: 'Quick review', B: 'Key-evidence review', C: 'Full review'};
 const TIER_RANK = {A: 0, B: 1, C: 2};
+const STATE_TEXT = {DETECTED: 'Problem detected', ONGOING: 'Problem ongoing', RECOVERY_DETECTED: 'Recovery reported, not yet confirmed',
+  RECOVERY_VALIDATED: 'Recovery confirmed by evidence'};  // cmon.lifecycle.STATE_TEXT (R1.21)
 const TIER_RULES_REF = 'Review tier rules v2.1';
 const BRIEFING_ONLY_REASON = 'No situation assessment for this dataset (briefing only): every alert is reviewed individually';
 const PRIORITY = {call_administrator: 0, monitor: 1, no_action: 2};
@@ -279,7 +281,7 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
   if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '');
   if (action === 'follow_up_complete') return `external reference ${oneLine(p.external_ref)}`;
-  if (action === 'lifecycle_changed') return `${p.episode_id} ${p.from_state || 'new'} -> ${p.to_state} at ${histTime(p.at)} UTC (${oneLine(p.cause)}; ${p.alert_id})`;
+  if (action === 'lifecycle_changed') return `${p.episode_id} ${p.from_state ? STATE_TEXT[p.from_state] : 'new'} -> ${STATE_TEXT[p.to_state]} at ${histTime(p.at)} UTC (${oneLine(p.cause)}; ${p.alert_id})`;
   if (action === 'correlation_accepted' || action === 'correlation_rejected') return `${p.situation_key}: ${p.group_ids.join(', ') || 'none'}`;
   if (action === 'candidates_snapshot') return `${p.situation_key}: ${p.candidates.length} candidate(s)`;
   if (action === 'returned' || action === 'approved') return oneLine(p.comment);
