@@ -190,7 +190,7 @@ def test_r12_21_not_comparable_names_triggers_and_keys():
     assert [t.code for t in cmp.triggers] == ["T1"]
     bare = {k: v for k, v in B.items() if k not in ("customer_impact", "conflict_signals", "episode_states")}
     assert not_comparable_line(compare(bare, cur(), ["X"]).not_comparable) == (
-        "Not comparable with this approval: T2, T4, T5, D2, D5 (snapshot has no customer_impact, "
+        "Not comparable with this approval: T2, D2, T4, T5, D5 (snapshot has no customer_impact, "
         "conflict_signals, episode_states)")
     assert compare(B, cur(), ["X"]).not_comparable == ()
     no_index = {k: v for k, v in B.items() if k != "alert_index"}
@@ -657,3 +657,22 @@ def test_r2_9_sd9_x_submits_y_returns_z_resubmits_x_approves_refused():
     _submit(st, iid, "Z")
     with pytest.raises(wf.WorkflowError, match="this approver submitted it"):
         st.decide(iid, "X", True, "")
+
+
+def test_r12_21a_c_not_comparable_codes_pair_each_t_with_its_d_in_r12_21_order():
+    """Lara W10d re-test R12.4-21a: the line lists T2, D2, T4, T5, D5, T8, not TRIGGER_TABLE order.
+    Her baseline has no alert_index, so T8 is also not comparable."""
+    no_idx = {k: v for k, v in B.items() if k != "alert_index"}
+    a = {k: v for k, v in no_idx.items() if k != "episode_states"}  # R12.21a
+    cmp = compare(a, cur(episode_states=[{**B["episode_states"][0], "state": "ONGOING"}]), [])
+    assert cmp.triggers == () and not_comparable_line(cmp.not_comparable) == \
+        "Not comparable with this approval: T5, D5, T8 (snapshot has no episode_states, alert_index)"
+    c = {k: v for k, v in no_idx.items() if k not in ("customer_impact", "conflict_signals", "episode_states")}
+    assert not_comparable_line(compare(c, cur(), ["X"]).not_comparable) == (  # R12.21c
+        "Not comparable with this approval: T2, D2, T4, T5, D5, T8 (snapshot has no customer_impact, "
+        "conflict_signals, episode_states, alert_index)")
+    # Input order does not matter.
+    pairs = [("T8", "alert_index"), ("D5", "episode_states"), ("D2", "customer_impact"), ("T2", "customer_impact")]
+    assert not_comparable_line(pairs) == not_comparable_line(pairs[::-1]) == (
+        "Not comparable with this approval: T2, D2, D5, T8 (snapshot has no customer_impact, episode_states, "
+        "alert_index)")

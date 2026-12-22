@@ -19,6 +19,7 @@ CMON sends nothing. No network, no model, no clock: the same inputs and
 from __future__ import annotations
 
 import importlib
+import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -75,18 +76,32 @@ class IntelligenceConfig:
     transient_max: timedelta = timedelta(minutes=10)  # SD-3 K2, inclusive
     recurrence_window: timedelta = timedelta(hours=24)  # SD-3 K3, inclusive
     graph_max_nodes: int = 60  # 9.10.2 G10
+    # 9.10.4 PI-2 recurrence outlook (hidden from analysts until Lara's accuracy gate, SDN-11).
+    forecast_min_history: timedelta = timedelta(days=7)
+    forecast_min_events: int = 3
+    forecast_horizon: timedelta = timedelta(hours=24)
 
     def __post_init__(self) -> None:
-        for name in ("ownership_max_age", "transient_max", "recurrence_window"):
+        for name in ("ownership_max_age", "transient_max", "recurrence_window", "forecast_min_history"):
             v = getattr(self, name)
             if not isinstance(v, timedelta) or v < timedelta(0):
                 raise ValueError(f"{name} must be a non-negative timedelta")
         if not isinstance(self.graph_max_nodes, int) or self.graph_max_nodes < 1:
             raise ValueError("graph_max_nodes must be a positive integer")
+        if not isinstance(self.forecast_min_events, int) or self.forecast_min_events < 1:
+            raise ValueError("forecast_min_events must be a positive integer")
+        if not isinstance(self.forecast_horizon, timedelta) or self.forecast_horizon <= timedelta(0):
+            raise ValueError("forecast_horizon must be a positive timedelta")
 
     def describe(self) -> str:
-        return (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
+        text = (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
                 f"recurrence_window {_dur(self.recurrence_window)}")
+        # PI-2 parameters only when one differs from its default, so default output stays byte-identical.
+        if (self.forecast_min_history, self.forecast_min_events, self.forecast_horizon) != \
+                (timedelta(days=7), 3, timedelta(hours=24)):
+            text += (f", forecast_min_history {_span(self.forecast_min_history)}, forecast_min_events "
+                     f"{self.forecast_min_events}, forecast_horizon {_hours(self.forecast_horizon)}")
+        return text
 
 
 # --------------------------------------------------------------------------------------
@@ -404,6 +419,8 @@ class _Ctx:
     rcfg: Any
     icfg: IntelligenceConfig
     data_start: datetime | None = None
+    # PI-2: episode start times per (resource_id, condition_key), built on first use.
+    episode_starts: dict | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -459,7 +476,86 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
 def _forecast(ctx: _Ctx, groups: list[Any], thresholds: Any) -> dict:
     """9.10.4. PI-1 recurrence watch (DERIVED, against the approved T8 threshold); the outlook (PI-2) is
     added separately and stays hidden from analysts until its accuracy gate passes (SDN-11)."""
-    return {"recurrence_watch": _recurrence_watch(ctx, groups, thresholds), "recurrence_outlook": []}
+    return {"recurrence_watch": _recurrence_watch(ctx, groups, thresholds),
+            "recurrence_outlook": _recurrence_outlook(ctx, groups)}
+
+
+FORECAST_METHOD = "P1-poisson v1"
+NAIVE_RECENT_WINDOW = timedelta(days=7)
+_FCAST_TAIL = "It changes no recommendation, tier or trigger."
+
+
+def _hm(td: timedelta) -> str:
+    m = max(int(td.total_seconds()) // 60, 0)
+    return f"{m // 60} h {m % 60} min"
+
+
+def _hours(td: timedelta) -> str:
+    """A horizon in hours, as 9.10.4 states it ("24 h"); "h min" when not whole hours."""
+    s = int(td.total_seconds())
+    return f"{s // 3600} h" if s % 3600 == 0 else _hm(td)
+
+
+def _span(td: timedelta) -> str:
+    """A configured span in words: "7 days", "1 day", "36 h", else "h min"."""
+    s = int(td.total_seconds())
+    if s and s % 86400 == 0:
+        return f"{s // 86400} day{'s' if s // 86400 != 1 else ''}"
+    return f"{s // 3600} h" if s % 3600 == 0 else _hm(td)
+
+
+def _episode_starts(ctx: _Ctx) -> dict[tuple[str, str], list[datetime]]:
+    """Episode start times per (resource_id, condition_key); the key is that of the episode's first problem
+    alert, the same key PI-1 and T8 use."""
+    if ctx.episode_starts is None:
+        out: dict[tuple[str, str], list[datetime]] = {}
+        for e in ctx.episodes:
+            index = _alert_index([ctx.gmap[g] for g in e.problem_group_ids if g in ctx.gmap])
+            rows = [r for r in index if r["event_type"] == "problem"] or index
+            if rows:
+                out.setdefault((e.resource_id, rows[0]["condition_key"]), []).append(e.first_problem_at)
+        ctx.episode_starts = {k: sorted(v) for k, v in out.items()}
+    return ctx.episode_starts
+
+
+def _recurrence_outlook(ctx: _Ctx, groups: list[Any]) -> list[dict]:
+    """PI-2 (9.10.4): INFERRED forecast, not observed. Episodes of the key in [data_start, as_of] over the
+    coverage hours give a Poisson rate; p = 1 - exp(-rate x horizon). Gated on history and episode count.
+    Computed only; never in the analyst or executive views until Lara's accuracy gate passes (SDN-11)."""
+    cfg = ctx.icfg
+    start = ctx.data_start or ctx.as_of
+    coverage = max(ctx.as_of - start, timedelta(0))
+    hours = coverage.total_seconds() / 3600
+    horizon_h = cfg.forecast_horizon.total_seconds() / 3600
+    keys = sorted({(r["resource_id"], r["condition_key"]) for r in _alert_index(groups)
+                   if r["event_type"] == "problem"})
+    starts = _episode_starts(ctx)
+    out = []
+    for rid, key in keys:
+        times = [t for t in starts.get((rid, key), []) if start <= t <= ctx.as_of]
+        n = len(times)
+        base = {"episodes": n, "coverage_hours": round(hours, 2)}
+        lead = f"Forecast, not observed: {rid} {key}:"
+        needs = []
+        if coverage < cfg.forecast_min_history:
+            needs.append(f"needs {_span(cfg.forecast_min_history)} of history; have {_hm(coverage)}")
+        if n < cfg.forecast_min_events:
+            needs.append(f"needs {cfg.forecast_min_events} episodes; have {n}")
+        item = {"resource_id": rid, "condition_key": key, "horizon_hours": round(horizon_h, 2), "base_rate": base,
+                "method": FORECAST_METHOD}
+        if needs:
+            out.append({**item, "status": "insufficient_history", "probability": None, "naive_recent": None,
+                        "statement": Statement(Label.UNKNOWN, f"{lead} {'; '.join(needs)}. {_FCAST_TAIL}", (),
+                                               "FCAST").to_dict()})
+            continue
+        p = 1 - math.exp(-(n / hours) * horizon_h)
+        recent = sum(1 for t in times if t >= ctx.as_of - NAIVE_RECENT_WINDOW) >= 2
+        text = (f"{lead} {n} episodes in {_hm(coverage)} of data; at that base rate the chance of another "
+                f"episode in the next {round(horizon_h)} h is about {p:.2f} ({FORECAST_METHOD}, no seasonality). "
+                f"{_FCAST_TAIL}")
+        out.append({**item, "status": "forecast", "probability": round(p, 2), "naive_recent": recent,
+                    "statement": Statement(Label.INFERRED, text, (FORECAST_METHOD, "SDN-11"), "FCAST").to_dict()})
+    return out
 
 
 def _recurrence_watch(ctx: _Ctx, groups: list[Any], th: Any) -> list[dict]:
@@ -643,8 +739,11 @@ def _status_reason(ctx: _Ctx, status: str, e: Any, monitored: bool | None, heard
         return Statement(Label.OBSERVED, f"Recovery reported, not yet confirmed{why}",
                          tuple(e.recovery_alert_ids[:1]) or ("lifecycle rules",), "GSTATUS")
     if status == "RECOVERY_VALIDATED" and e is not None:
-        return Statement(Label.DERIVED, "Recovery confirmed by evidence",
-                         tuple(e.policy.policy_refs) or ("lifecycle rules",), "GSTATUS")
+        # Q-U5 (9.10.2): name the evidence, recovery alerts first, then the episode's evidence_refs (R1.21).
+        ids = tuple(dict.fromkeys((*e.recovery_alert_ids, *e.evidence_refs)))
+        text = "Recovery confirmed by evidence" + (f": {', '.join(ids)}" if ids else "")
+        refs = tuple(dict.fromkeys((*ids, *e.policy.policy_refs)))
+        return Statement(Label.DERIVED, text, refs or ("lifecycle rules",), "GSTATUS")
     if status == "RECOVERY_ONLY":
         return Statement(Label.UNKNOWN, "Recovery with no matching problem (M11)", (), "GSTATUS")
     if monitored and heard:

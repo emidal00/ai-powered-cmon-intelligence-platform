@@ -597,3 +597,43 @@ def test_c2_a5_every_alert_in_exactly_one_group_with_and_without_aliases():
         b = load_bundle("T1", v)
         ids = sorted(a.alert_id for rep in reports("T1", v).values() for g in rep.groups for a in g.alerts)
         assert ids == sorted(a.alert_id for a in b.alerts)
+
+
+@pytest.mark.parametrize("case", ["base", "V-SD3"])
+def test_q_u5_recovery_validated_status_reason_names_recovery_alerts_then_evidence(case):
+    """Adam's Q-U5 answer (9.10.2): "Recovery confirmed by evidence: <ids>"; ids = recovery alert IDs, then
+    the episode's evidence_refs; refs = those ids, then the policy refs (R1.21)."""
+    b = load_bundle("T2", case)
+    rep = analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)["XA"]
+    eps = {}
+    for e in rep.episodes:
+        eps.setdefault(e.resource_id, []).append(e)
+    seen = 0
+    for sit in report_to_dict(rep)["situations"]:
+        for n in sit["dependency_graph"]["nodes"]:
+            if n.get("status") != "RECOVERY_VALIDATED":
+                continue
+            seen += 1
+            sr = n["status_reason"]
+            assert sr["label"] == "DERIVED" and sr["code"] == "GSTATUS"
+            prefix = "Recovery confirmed by evidence: "
+            assert sr["text"].startswith(prefix)
+            ids = sr["text"][len(prefix):].split(", ")
+            assert any(ids == list(dict.fromkeys((*e.recovery_alert_ids, *e.evidence_refs)))
+                       for e in eps[n["id"]]), (n["id"], ids)
+            assert sr["refs"][:len(ids)] == ids
+            pol = [r for e in eps[n["id"]] for r in e.policy.policy_refs]
+            assert sr["refs"][len(ids):] and all(r in pol for r in sr["refs"][len(ids):])
+    assert seen >= 1
+
+
+def test_w5g_a17_every_mobile_outlook_reads_insufficient_history():
+    for case in ("base", *variants()):
+        for snap in ("T1", "T2"):
+            b = load_bundle(snap, case)
+            reps = analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+            for rep in reps.values():
+                for s in report_to_dict(rep)["situations"]:
+                    for o in s["forecast"]["recurrence_outlook"]:
+                        assert o["status"] == "insufficient_history" and o["probability"] is None, (case, snap)
+                        assert o["statement"]["text"].startswith("Forecast, not observed: ")

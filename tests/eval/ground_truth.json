@@ -1,5 +1,5 @@
 {
-  "description": "Development ground truth for the correlation evaluation harness (Tala, Dev-2). The injected fault of each case, declared from how the case is built (demonstration-scenario.md section 5): the base story starts at the storage array; V-NET injects the switch first and removes the storage alerts; V-DB keeps and retimes only the database-led alerts. Variants that do not change the injected fault inherit the base. V-CAT is excluded (null): its catalogue no longer has the path, so correctness is not defined there. XB is not scored. This is NOT the QA oracle (never read by developers) and no src/ code reads this file.",
+  "description": "Development ground truth for the correlation evaluation harness (Tala, Dev-2), declared from how each case is built (demonstration-scenario.md sections 3 and 6), never from the program's output. injected_fault: the base story starts at the storage array; V-NET injects the switch first and removes the storage alerts; V-DB keeps and retimes only the database-led alerts; V-CAT is null (its catalogue no longer has the path, so the leader is not defined; its membership is still scored). membership: the true situations of the country, as lists of alert IDs. Alert IDs not in a case's input are ignored; input alerts in no list are each their own situation (MB-017 reporting, MB-018 lab host, MB-019 backup). The base incident is the storage cascade up the dependency path, with its recoveries and the array-health reading taken during the episode (MB-006); the switch warnings are a coincident, separate condition. Variants that add alerts list them where they belong by construction. This is NOT the QA oracle (never read by developers); Lara writes her own truth file; no src/ code reads this file.",
   "country": "XA",
   "injected_fault": {
     "base": "mb-stor-01",
@@ -7,5 +7,210 @@
     "V-DB": "mb-db-01",
     "V-CAT": null
   },
-  "default": "base"
+  "default": "base",
+  "membership": {
+    "base": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ]
+    },
+    "V-NET": {
+      "incident": [
+        "MBN-1",
+        "MBN-2",
+        "MBN-3",
+        "MBN-4",
+        "MB-012",
+        "MB-016",
+        "MB-004",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015"
+      ]
+    },
+    "V-RECUR": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025",
+        "MBR-1"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ]
+    },
+    "V-NEGATION": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025",
+        "MBX-1"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ]
+    },
+    "V-ALIAS": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025",
+        "MBA-1",
+        "MBA-2"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ]
+    },
+    "V-ALIAS-NOFILE": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025",
+        "MBA-1",
+        "MBA-2"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ]
+    },
+    "V-SD3": {
+      "incident": [
+        "MB-001",
+        "MB-002",
+        "MB-003",
+        "MB-004",
+        "MB-005",
+        "MB-006",
+        "MB-007",
+        "MB-008",
+        "MB-009",
+        "MB-010",
+        "MB-011",
+        "MB-013",
+        "MB-014",
+        "MB-015",
+        "MB-020",
+        "MB-021",
+        "MB-022",
+        "MB-023",
+        "MB-024",
+        "MB-025"
+      ],
+      "switch": [
+        "MB-012",
+        "MB-016",
+        "MB-026"
+      ],
+      "loyalty_db": [
+        "SD3-1",
+        "SD3-2"
+      ]
+    }
+  }
 }

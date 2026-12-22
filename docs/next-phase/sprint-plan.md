@@ -2178,15 +2178,34 @@ CMON has.
   `forecast_min_events` (3) episodes.
   - Otherwise the status is `insufficient_history`, labelled UNKNOWN: "needs 7
     days of history; have 0 h 35 min".
+  - When both conditions fail, the statement lists both needs, history first
+    and then episodes. Example: "needs 7 days of history (have 0 h 35 min) and
+    3 episodes (have 1)".
+  - When the gate passes, the status is `forecast` and the label is INFERRED.
 - **Method `P1-poisson v1`:**
   - λ = episodes / coverage hours;
   - p = 1 − exp(−λ · `forecast_horizon`), with a 24 h horizon;
   - p is formatted to two decimals;
   - there is no seasonality, because that needs weeks of data.
 - **Item:** `{resource_id, condition_key, status, probability, horizon_hours, base_rate:{episodes, coverage_hours}, naive_recent, method, statement}`.
-  - `naive_recent` is "recurred in the last 7 days", the baseline to beat.
-  - The statement is code `FCAST`. It begins "Forecast, not observed:" and ends
-    "It changes no recommendation, tier or trigger."
+  - `status` is `forecast` (computed, INFERRED) or `insufficient_history`
+    (UNKNOWN).
+  - `naive_recent` means the key **recurred** in the last 7 days. It is true
+    only when **2 or more** episodes of the key started in
+    (`as_of` − 7 d, `as_of`], because one episode on its own is not a
+    recurrence. It is the baseline to beat.
+  - The statement has code `FCAST` for both statuses. It always begins
+    "Forecast, not observed:". A computed item ends "It changes no
+    recommendation, tier or trigger."
+  - **Configuration text.** `IntelligenceConfig.describe()` leaves out the
+    forecast parameters while they hold their defaults, so the base report's
+    configuration line stays byte-identical (A-1). Replay stays possible,
+    because every item carries `method`, `horizon_hours` and `base_rate`, and
+    the gate values appear in the UNKNOWN text. **Correction (XS, Tala):** when
+    any forecast parameter differs from its default, `describe()` appends all
+    three, so a report never hides a non-default setting.
+  - These choices were made by Tala and merged in c741c8c. I confirmed them in
+    W5g, with the one correction above.
 - **In the mobile banking demonstration** every outlook reads
   `insufficient_history`, because the data covers under an hour. This is the
   honest result.
@@ -2195,6 +2214,25 @@ CMON has.
 - **New `IntelligenceConfig` parameters:** `forecast_min_history` 7 d,
   `forecast_min_events` 3, `forecast_horizon` 24 h, and `graph_max_nodes` 60
   from 9.10.2.
+
+**Harness finding (W5g step 5, c741c8c): known limit, no change now.**
+- Every false link in the synthetic harness comes from the coincident switch
+  WARNINGs (MB-012, MB-016, MB-026). They join the main situation through
+  `mb-dbhost-01 -[routes_via]-> mb-net-sw01`: one hop, inside the window.
+- Topology and timing alone cannot tell a coincident fault on a real provider
+  from a contributing one. This is a limit already accepted in ADR-010 and
+  roadmap §1.
+- It does no harm to the decision: the switch is ranked and shown with its
+  own conflicts, the recommendation comes from the strongest group, and no
+  tier or trigger changes.
+- It is **not a design change now.** The only evidence is our own planted
+  truth on one scenario, and changing a rule to fit that would be
+  overfitting.
+- It becomes a **design question later**, under C1 per-class parameters (for
+  example a shorter window or a severity floor on `network` edges). That
+  question opens only once labelled false merges from a pilot show the
+  pattern. The roadmap §1 gate then applies: precision@1 does not fall, and
+  the false-link rate falls.
 
 **Needs data CMON does not collect (not in this increment):**
 
