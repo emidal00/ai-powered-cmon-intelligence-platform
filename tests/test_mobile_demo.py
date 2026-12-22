@@ -489,5 +489,6 @@ def test_w8_fix3_snapshots_carry_the_new_keys_and_reports_stay_valid(variant):
                 canonical_json(snap)
                 assert snap["customer_impact"]["label"] == a.customer_impact.label.value
                 assert len(snap["episode_states"]) == len(a.tier_input.episodes)
+                assert snap["alert_ids"] == sorted(x.alert_id for g in a.tier_input.groups for x in g.alerts)
                 assert snap["conflict_signals"] == sorted({s.code for s in a.tier_reasons
                                                            if s.code.startswith("SIG")})

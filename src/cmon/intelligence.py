@@ -1031,6 +1031,9 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
             for e in sorted(ti.episodes if ti is not None else (),
                             key=lambda e: (e.resource_id, e.condition_id or "", e.first_problem_at, e.episode_id))],
         "conflict_signals": sorted({s.code for s in a.tier_reasons if s.code.startswith("SIG")}),
+        # Additive (sprint-plan 9.6.6 Q1): every alert of the situation's groups, problem and recovery,
+        # so precondition E can use new_alert_ids = current - baseline (late-delivered alerts count).
+        "alert_ids": sorted({x.alert_id for g in groups for x in g.alerts}),
     }
 
 
