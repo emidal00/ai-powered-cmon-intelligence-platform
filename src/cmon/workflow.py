@@ -182,6 +182,8 @@ _CF_NO_JOINERS = _CF.replace("\u200b-\u200f", "\u200b\u200e\u200f")
 _NAME_DROP = re.compile(f"[{_CC}{_CF_NO_JOINERS}]")
 _EDGE_JOINER = re.compile(f"(^|(?<= ))[{_JOINERS}]+|[{_JOINERS}]+(?= |$)")
 _KEY_DROP = re.compile(f"[{_CF}{_IGNORABLE}]")
+# Blank-rendering fillers that count as a space in person_key (R2.9 W6f, QA W10b3-01).
+_FILLER = re.compile("[\u115f\u1160\u3164\uffa0\u2800]")
 # Escaped in briefing lines: controls and format characters except ZWNJ/ZWJ (L1, L3).
 _HIDDEN = re.compile(f"[\x00-\x08\x0e-\x1f\x7f-\x9f{_CF_NO_JOINERS}]")
 
@@ -217,14 +219,18 @@ def clean_name(name: str) -> str:
 def person_key(name: str | None) -> str:
     """Comparison form for the four-eyes rule: NFKC, every Default_Ignorable_Code_Point
     (variation selectors, Hangul fillers, CGJ, ZWJ/ZWNJ...) and the braille blank removed,
-    then clean_name, then lower(). Cross-script look-alikes (Cyrillic "А", Greek "Α",
+    then clean_name, then lower(). The blank fillers U+115F, U+1160, U+3164, U+FFA0 and
+    U+2800 become a space first (W10b3-01), so a name made only of them is still empty. Cross-script look-alikes (Cyrillic "А", Greek "Α",
     dotted "İ") are not folded: a documented known limit of typed names (R2.9).
 
     NFKC folds look-alikes such as full-width "Ａｎａ" to "Ana". lower() rather
     than casefold() so the browser preview applies exactly the same rule.
     """
-    name = _KEY_DROP.sub("", name or "")
-    return clean_name(_KEY_DROP.sub("", unicodedata.normalize("NFKC", name))).lower()
+    # W10b3-01 (R2.9, W6f): a blank-rendering filler counts as a space, so "Ana" U+2800 "Lee"
+    # has the same key as "Ana Lee". Replaced before and after NFKC (which maps U+3164 and
+    # U+FFA0 to U+1160); zero-width format characters are still removed.
+    name = _KEY_DROP.sub("", _FILLER.sub(" ", name or ""))
+    return clean_name(_KEY_DROP.sub("", _FILLER.sub(" ", unicodedata.normalize("NFKC", name)))).lower()
 
 
 def same_person(a: str | None, b: str | None) -> bool:
@@ -876,6 +882,14 @@ class IncidentStore:
                                          always_count=True)
                 raise WorkflowError(reason)
         self._refuse_system_actor(country, OPEN_ATTEMPT, analyst, "analyst", "open")
+        v = self.ledger.verify(country)
+        if not v.ok:  # R2.10 (W6e, A-11): a broken chain refuses opening a new record as well
+            reason = (f"cannot open a new record: the {country} chain failed verification at seq "
+                      f"{v.first_bad_seq} ({v.reason}); state changes are refused (tamper-evident check)")
+            self._governance_refusal(country, OPEN_ATTEMPT, "broken_chain", analyst, "analyst", "open", reason,
+                                     {"first_bad_seq": v.first_bad_seq, "group_ids": list(ids),
+                                      "situation_key": situation.situation.situation_key if situation else None})
+            raise WorkflowError(reason)
         self._record_system(incident_id, country, ids, None)
         if self.report is not None:
             self._record_tier(incident_id, country, self._tier_payload(ids), None)
@@ -1078,8 +1092,14 @@ class IncidentStore:
         if grounds:
             reason = ("the approver must be a different person from everyone who initiated, prepared or "
                       f"submitted this record (this approver {', '.join(grounds)} it)")
+            extra: dict[str, Any] = {"reasons": ["four_eyes"]}
+            v = self.ledger.verify(inc.country)
+            if not v.ok:  # R2.8 W6e "one refusal, every reason": name the broken chain too
+                reason += (f"; also, incident {inc.incident_id} is read-only: the {inc.country} chain failed "
+                           f"verification at seq {v.first_bad_seq} ({v.reason})")
+                extra = {"reasons": ["four_eyes", "broken_chain"], "first_bad_seq": v.first_bad_seq}
             self._governance_refusal(inc.country, inc.incident_id, "four_eyes", approver, "approver", attempted,
-                                     reason)
+                                     reason, extra)
             raise WorkflowError(reason)
         self._require_intact_chain(inc, approver, "approver", attempted)
         comment = _clean(comment, "comment")
