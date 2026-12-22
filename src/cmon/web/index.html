@@ -256,6 +256,10 @@ const EDGE_JOINER = /(^|(?<= ))[\u200c\u200d]+|[\u200c\u200d]+(?= |$)/gu;
 const cleanName = n => n.replace(WS_RUN, ' ').replace(NAME_DROP, '').replace(WS_RUN, ' ').replace(/^ +| +$/g, '').replace(EDGE_JOINER, '')
   .replace(WS_RUN, ' ').replace(/^ +| +$/g, '');
 const personKey = n => cleanName((n || '').replace(KEY_DROP, '').normalize('NFKC').replace(KEY_DROP, '')).toLowerCase();
+function impactBasisText(impact, basis){  // same as cmon.workflow.impact_basis_text (W10b2-07)
+  for (const p of [`Customer impact ${impact}: `, `${impact}: `]) if (basis.startsWith(p) && basis.length > p.length) { basis = basis.slice(p.length); break; }
+  return basis.replace(/\.+$/, '');
+}
 const samePerson = (a, b) => !!personKey(a) && personKey(a) === personKey(b);
 const cleanText = (t, what) => {
   if (t == null) return '';
@@ -526,6 +530,12 @@ class LocalEngine {
     this.append(id, country, actor, role, 'access_denied', payload);
     this.refusals.set(key, [now, 0]); this.save(); return true;
   }
+  requireComparable(name, role, country, id, attempted){  // W10b2-01: same rule as IncidentStore._require_comparable_name
+    if (personKey(name)) return;
+    const reason = `${role} name is required: the name typed has no visible characters, so it cannot be compared (R2.9)`;
+    this.governanceRefusal(country, id, 'blank_name', name, role, attempted, reason);
+    throw new WorkflowError(reason);
+  }
   requireIntact(inc, actor, role, attempted){  // W10b D6: a broken chain makes its records read-only
     const v = this.ledger.verify(inc.country); if (v.ok) return;
     const reason = `incident ${inc.incident_id} is read-only: the ${inc.country} chain failed verification at seq ${v.first_bad_seq} (${v.reason}); state changes are refused (tamper-evident check)`;
@@ -568,6 +578,7 @@ class LocalEngine {
     const id = incidentId(ids);
     if (this.index.has(id)) throw new WorkflowError(`incident ${id} already exists`);
     const c = countries[0];
+    this.requireComparable(analyst, 'analyst', c, 'open-attempt', 'open');
     this.append(id, c, 'system', 'system', 'system_recommended', this.systemPayload(ids));
     this.append(id, c, 'system', 'system', 'tier_assigned', this.isReport ? this.tierPayload(ids)  // O-4: always a tier entry
       : {tier: 'C', reasons: [], reason: 'briefing-only dataset; no tier computed', highlighted_alert_ids: []});
@@ -583,7 +594,8 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   review(id, alertIds, analyst, reviewed=true){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireIntact(inc, analyst, 'analyst', 'review'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'review');
+    this.requireIntact(inc, analyst, 'analyst', 'review'); this.editable(inc);
     const allowed = new Set(this.alertIds(inc));
     const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
     if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
@@ -593,7 +605,8 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   submit(id, {analyst, recommendation, justification='', note=''}){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireIntact(inc, analyst, 'analyst', 'submit'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'submit');
+    this.requireIntact(inc, analyst, 'analyst', 'submit'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
     if (direction === 'down') {
@@ -620,6 +633,7 @@ class LocalEngine {
   reviewGroup(id, groupId, shown, analyst){
     const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
     if (!Array.isArray(shown) || shown.some(a => typeof a !== 'string')) throw new WorkflowError('shown_alert_ids must be a list of IDs');
+    this.requireComparable(analyst, 'analyst', inc.country, id, 'review group');
     this.requireIntact(inc, analyst, 'analyst', 'review group'); this.editable(inc);
     if (!inc.group_ids.includes(groupId) || !this.groups.has(groupId)) throw new WorkflowError(`group ${groupId} is not in incident ${id}`);
     const members = this.groups.get(groupId).alert_ids, fresh = members.filter(a => !shown.includes(a)), gone = shown.filter(a => !members.includes(a));
@@ -637,7 +651,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   recordCall(id, analyst, at=null, note=''){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'record call');
     const now = this.now();
     let when = now;
     if (at != null) { const t = typeof at === 'string' && /([+-]\d\d:\d\d|Z)$/.test(at) ? new Date(at) : null;
@@ -650,7 +664,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   followUp(id, analyst, ref){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'follow-up complete');
     this.requireIntact(inc, analyst, 'analyst', 'follow-up complete');
     if (inc.status !== 'approved') throw new WorkflowError('follow-up can be marked complete only after the decision is approved');
     ref = cleanText(ref, 'external reference');
@@ -662,13 +676,14 @@ class LocalEngine {
     const inc = this.getForAction(id); approver = this.actor(approver, 'approver');
     if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
     const attempted = approve ? 'approve' : 'return';
-    this.requireIntact(inc, approver, 'approver', attempted);
+    this.requireComparable(approver, 'approver', inc.country, id, attempted);
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
-    if (samePerson(approver, inc.created_by) || inc.submitters.some(s => samePerson(approver, s))) {
+    if (samePerson(approver, inc.created_by) || inc.submitters.some(s => samePerson(approver, s))) {  // before the chain check (W10b2-04)
       const reason = 'the approver must be a different person from the analyst who opened it and from every analyst who submitted it';
       this.governanceRefusal(inc.country, id, 'four_eyes', approver, 'approver', attempted, reason);
       throw new WorkflowError(reason);
     }
+    this.requireIntact(inc, approver, 'approver', attempted);
     comment = cleanText(comment, 'comment');
     if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
     const fresh = this.newSinceSubmission(inc);
@@ -721,7 +736,7 @@ class LocalEngine {
     const pending = this.reviewGaps(inc)[1];
     const byGroup = alerts.map(a => a.alert_id).filter(a => inc.group_covered_alert_ids.includes(a) && !inc.reviewed_alert_ids.includes(a));
     const [impact, basis] = this.customerImpact(inc);
-    L.push('', `Customer impact: ${impact} - ${oneLine(basis).replace(/\.+$/, '')}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed`
+    L.push('', `Customer impact: ${impact} - ${impactBasisText(impact, oneLine(basis))}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed`
       + (byGroup.length ? ` individually, ${byGroup.length} by group review` : '') + (pending.length && byGroup.length ? `, ${pending.length} not yet reviewed` : '') + '):');
     for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : inc.group_covered_alert_ids.includes(a.alert_id) ? 'g' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
     if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${oneLine(inc.decided_by)}` + (inc.decision_comment ? `: ${oneLine(inc.decision_comment)}` : ''));
@@ -940,7 +955,7 @@ function viewIncident(i){
     <h2>${esc(i.incident_id)}</h2>${i.read_only_reason ? `<p class="err" id="read-only">Read-only: ${esc(i.read_only_reason)}. Review, submit, approve and return are refused; a call can still be recorded.</p>` : ''}${i.integrity_error ? `<p class="err" id="integrity-error">${esc(i.integrity_error)}. Actions are blocked; the state shown is the last one that could be read.</p>` : ''}
     <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
     <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
-    <div class="impact" id="record-impact">Customer impact: <b>${esc(i.customer_impact)}</b> – ${esc((i.customer_impact_basis || IMPACT).replace(/\.+$/, ''))}.</div></div>
+    <div class="impact" id="record-impact">Customer impact: <b>${esc(i.customer_impact)}</b> – ${esc(impactBasisText(i.customer_impact, i.customer_impact_basis || IMPACT))}.</div></div>
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>

@@ -171,6 +171,27 @@ class App:
                                         [self.country] if self.country else [])
         return 404, {"error": f"unknown incident: {any_id}" if any_id.startswith("INC-") else "not found"}
 
+    def _foreign_open(self, group_ids: list[str], situation_key: str | None, attempted: str,
+                      actor: str = "") -> None:
+        """A refused open of another country's situation or groups: one entry per refusal in the
+        owner's chain, under the pseudo-record "open-attempt", with the situation key and the
+        requested group IDs (R2.8 b, O-6; W10b2-03). Unknown IDs are not logged."""
+        owners: dict[str, None] = {}
+        for any_id in ([situation_key] if situation_key else []) + list(group_ids):
+            owner = self.other_ids.get(any_id)
+            if owner is not None and owner != self.country:
+                owners.setdefault(owner, None)
+        if not owners:
+            return
+        from cmon.workflow import OPEN_ATTEMPT, UNAUTHENTICATED, clean_name
+        who = clean_name(actor) if isinstance(actor, str) and clean_name(actor) else UNAUTHENTICATED
+        role = "unknown" if who == UNAUTHENTICATED else "analyst"
+        for owner in owners:
+            self.store.record_open_refusal(
+                owner, who, role, attempted, f"outside this server's country scope ({self.country})",
+                [self.country] if self.country else [],
+                [g for g in group_ids if self.other_ids.get(g) == owner], situation_key)
+
     def handle(self, method: str, path: str, body: dict[str, Any] | None,
                query: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
         st = self.store
@@ -208,10 +229,9 @@ class App:
             body = body or {}
             if path == "/api/incidents":
                 gids = body.get("group_ids", [])
-                if isinstance(gids, list):
-                    for g in gids:
-                        if isinstance(g, str) and g not in st.items:  # logged if foreign; same error
-                            self._foreign(g, "POST /api/incidents", body.get("analyst", ""))
+                if isinstance(gids, list):  # logged once under "open-attempt" if foreign; same error
+                    self._foreign_open([g for g in gids if isinstance(g, str) and g not in st.items],
+                                       None, "POST /api/incidents", body.get("analyst", ""))
                 inc = st.open_incident(gids, body.get("analyst", ""))
                 return 201, st.incident_to_dict(inc)
             sit = _SITUATION_PATH.match(path)
@@ -219,8 +239,10 @@ class App:
                 key = unquote(sit.group(1), errors="replace")  # an invalid escape cannot match the key rule
                 if not _SITUATION_KEY.fullmatch(key):
                     return 404, {"error": "not found"}
-                if not st.has_situation(key):
-                    self._foreign(key, f"POST {path}", body.get("analyst", ""))  # same error as unknown
+                if not st.has_situation(key):  # same error as unknown; logged under "open-attempt"
+                    acc = body.get("accepted_group_ids", [])
+                    self._foreign_open([g for g in acc if isinstance(g, str)] if isinstance(acc, list) else [],
+                                       key, f"POST {path}", body.get("analyst", ""))
                 inc = st.open_from_situation(key, body.get("accepted_group_ids", []), body.get("analyst", ""))
                 return 201, st.incident_to_dict(inc)
             m = _INCIDENT_PATH.match(path)
@@ -400,8 +422,12 @@ def main(argv: list[str] | None = None) -> None:
     store, others = build(args)
     country = args.country.upper() if args.country else None
     if args.export:
+        try:
+            html = export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country)
+        except ValueError as exc:  # a clean one-line message, not a traceback (W10b2-05)
+            raise SystemExit(str(exc)) from None
         with open(args.export, "w", encoding="utf-8") as fh:
-            fh.write(export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country))
+            fh.write(html)
         print(f"Wrote preview to {args.export}")
         return
     httpd = serve(store, args.dataset, args.host, args.port, country, others)
