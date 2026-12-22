@@ -46,7 +46,8 @@ def test_r3_18_tier_operator_texts():
 
 def test_r3_2_tier_a_when_every_condition_holds():
     tier, reasons = compute_tier(ti(QUIET, reference={"XA": DictRef()}))
-    assert tier is ReviewTier.A and "(pending D3 confirmation)" in reasons[0].text
+    assert tier is ReviewTier.A and reasons[0].text == "Every quick-review condition holds"
+    assert "pending D3" not in reasons[0].text  # removed by sprint-plan 9.7.1
 
 
 def test_r3_14_unmatched_condition_alert_makes_tier_b():
@@ -173,3 +174,12 @@ def test_ba_22_highlighted_alerts():
 def test_compute_tier_is_deterministic():
     t = ti(QUIET, single_episode=False)
     assert compute_tier(t) == compute_tier(replace(t))
+
+
+def test_9_7_1_review_re_exports_the_equivalence_class_names():
+    import cmon.acknowledgement as ack
+    import cmon.review as review
+    for name in ("equivalence_classes", "EvidenceClass", "classes_to_dict", "classes_for_group", "resolve_profile",
+                 "FollowUpThresholds"):
+        assert getattr(review, name) is getattr(ack, name)
+    assert not hasattr(review, "TIER_A_NOTE")

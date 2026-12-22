@@ -14,7 +14,7 @@ Tier A, "Quick review": one "Mark group reviewed" covers the group. Only when
 Tier B, "Key-evidence review": otherwise. The highlighted alerts are reviewed
   individually and a group review covers the rest.
 
-Tier A rules are shown as "(pending D3 confirmation)". An analyst downgrade
+An analyst downgrade
 override (to a lower recommendation) makes the tier C; an upgrade does not
 (R3.13). Every reason is a DERIVED statement citing the tier rules and the
 alert IDs behind it (R3.1). Pure and deterministic.
@@ -31,11 +31,16 @@ from cmon.grouping import AlertGroup
 from cmon.labels import Label, Statement
 from cmon.models import Alert, Severity
 
+# SD-7 equivalence classes are Tala's (acknowledgement.py, W8d); re-exported here under the
+# sprint-plan 9.6.1 names (9.7.1). review.py does not change them.
+from cmon.acknowledgement import (EvidenceClass, FollowUpThresholds, MemberDifference, ResolvedProfile,  # noqa: F401,E402
+                                  classes_for_group, classes_to_dict, equivalence_classes, resolve_profile,
+                                  review_action_count)
+
 if TYPE_CHECKING:
     from cmon.lifecycle import Episode
 
 TIER_RULES_REF = "Review tier rules v2.1"
-TIER_A_NOTE = "(pending D3 confirmation)"
 
 
 class ReviewTier(str, Enum):
@@ -216,7 +221,7 @@ def compute_tier(ti: TierInput, config: ReviewConfig | None = None) -> tuple[Rev
         fails.append(_d(f"{len(problems)} problem alerts, more than {cfg.burst_threshold}"))
     if fails:
         return ReviewTier.B, tuple(fails)
-    return ReviewTier.A, (_d(f"Every quick-review condition holds {TIER_A_NOTE}", ()),)
+    return ReviewTier.A, (_d("Every quick-review condition holds", ()),)
 
 
 def override_direction(system: Recommendation, chosen: Recommendation) -> str:
