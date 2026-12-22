@@ -259,10 +259,19 @@ Binding rules (BA-05, QA-D-02 to QA-D-05, QA-D-08):
 - **Replay.** Replay problem and linked recovery alerts in
   `(timestamp, alert_id)` order with the architecture section 3.3 state
   machine. `recovery_at` is the first recovery after the last problem.
-  A problem after a recovery adds 1 to `flap_count`. `flapping` is true when
-  the cycles (recurrences + 1) whose recoveries fall in
-  `[as_of − flap_window, as_of]` number at least 3, counted over all episodes
-  of the same key and condition.
+  A problem after a recovery adds 1 to `flap_count`; the field keeps that
+  meaning. **Flapping (W5b, aligned with R1.20):**
+  - a *cycle* is a completed problem run followed by a linked recovery,
+    counted once, at its first recovery alert;
+  - a run that has not recovered is not a cycle;
+  - `flapping` is true when the cycles whose recovery time falls in
+    `[as_of − flap_window, as_of]` (inclusive) number at least
+    `flap_threshold_cycles` (3), counted over all episodes of the same key and
+    condition.
+
+  Example: P-R-P-R-P has 2 cycles, so it is not flapping (it is tier C
+  anyway, through conflict signal 2). The earlier wording "(recurrences + 1)"
+  is withdrawn.
 - **Reports of source s on resource r** = heartbeats `(country, r, s)` with
   `healthy ≠ False` and `ts ≤ as_of`, plus alerts from s on r with
   `ts ≤ as_of` that are **not members of this episode**. The recovery alert
@@ -479,12 +488,12 @@ builds `IncidentStore.from_report` for **one country**:
 | Step | Deliverable | Criteria (requirements.md) |
 |---|---|---|
 | 0 | Ledger (in progress) | R2.1–R2.7, R10.4 |
-| 1 | `labels.py`; models extension | R3.6, R1.1, R4.3 |
+| 1 | `labels.py`; models extension | R3.6, R1.1 (R4.3 is withdrawn; customer impact is R9.9, Dev-2 step 5) |
 | 2 | `classify.py` with negation and severity guards | R1.1–R1.3, R1.16 |
 | 3 | Grouping with recovery groups | R1.4, R1.5, R1.10, R1.13, R1.14 |
-| 4 | Lifecycle with recovery evidence | R1.6–R1.8, R1.11, R1.12, R1.15, R1.17 |
+| 4 | Lifecycle with recovery evidence | R1.6–R1.8, R1.15, R1.17, R1.19, R1.20 (R1.11 and R1.12 are withdrawn) |
 | 5 | `briefing.decide_alerts`, problem-only rules | R9.1 |
-| 6 | `review.py` and workflow enforcement: group review, staleness, override direction, `record_call`, situation open with accept/reject, country scope; JS mirror | R3.1–R3.5, R3.8–R3.12, R10.3 |
+| 6 | `review.py` and workflow enforcement: group review, staleness, override direction, `record_call`, situation open with accept/reject, country scope; approval refused on unreviewed new alerts; the same-person rule against every earlier submitter; refused-action logging; JS mirror | R3.1–R3.5, R3.8–R3.18, R2.8, R2.9, R10.3, R10.9; section 9 items W5b-2 to W5b-4 |
 | 7 | `metrics.py` | R6.1–R6.4 |
 
 ## 5. Dev-2 work package
@@ -505,7 +514,7 @@ builds `IncidentStore.from_report` for **one country**:
 | 2 | `reference.py`: loaders and validation for the catalogue, dictionaries, `sources.json` and `policies.json`; policy resolution; `effective_criticality` | R7.1–R7.6, R7.8, R4.1, R4.2, R10.2 |
 | 3 | Frozen reference data and scenario files (demonstration-scenario.md); hashes recorded | R8.6 |
 | 4 | `correlation.py` (correlation-strategy.md sections 2–5) | R4.7, R8.1–R8.9 |
-| 5 | `intelligence.py`: assembly, labels, explanation (rule, counterfactual, watch and escalate, contacts), customer impact with thresholds, missing information, TierInput, per-country reports | R9.1–R9.8, R4.3–R4.6, R10.1 |
+| 5 | `intelligence.py`: assembly, labels, explanation (rule, counterfactual, watch and escalate, contacts), customer impact with thresholds, missing information, TierInput, per-country reports | R9.1–R9.12 (R9.5 withdrawn), R4.4, R4.6, R10.1 |
 | 6 | `mobile_scenario.py`, `mobile_demo.py`, the Situations view, preview export per country | R9.7, MB-1 to MB-9 |
 
 ## 6. Shared-file rules
@@ -538,3 +547,79 @@ The expected results are only in the QA oracle
 ([qa-oracle/mobile-banking-oracle.md](qa-oracle/mobile-banking-oracle.md)).
 **Developers must not read the oracle.** QA builds the expected-value tests
 from it, in its own test files.
+
+## 9. W5b clarifications (Adam, after Abd's W6 and the phase-1 handoffs)
+
+These are clarifications. No signature in section 3 changes. The additive
+items are marked as such. The oracle is unchanged: no expected value depends
+on any of them. The base scenario has at most one completed cycle per
+episode, and V-RECUR and V-NEGATION already give 1 and "not flapping".
+
+### 9.1 Answers to the open questions
+
+| # | Question | Ruling |
+|---|---|---|
+| W5b-1 | Flap counting | Completed cycles only, as in R1.20; I-7 text corrected above. **No oracle change.** |
+| W5b-2 | A new group joins the situation after a record was opened | See below |
+| W5b-3 | Which chain records a cross-country `access_denied` | See below |
+| W5b-4 | New evidence after approval | See below |
+| W5b-5 | D-2 compromise and D-4 safeguard | Both accepted for the **backlog** (B-21, B-22 in backlog.md). They are not in this delivery, and nothing changes for Tala now. |
+
+**W5b-2: a group joins the situation after the record was opened.**
+- It is **shown, never added automatically**. Adding it silently would change
+  the evidence the analyst reviewed.
+- The record view and the approval view (R3.15) show "New related group, not
+  in this record". The line gives the group ID, its recommendation and its
+  first alert time.
+- If that group's recommendation is higher than the record's, the line is
+  highlighted.
+- *Additive, Increment 2:* `IncidentStore.add_groups(incident_id, group_ids,
+  analyst, reason)`.
+  - Allowed in DRAFT and RETURNED. In PENDING_APPROVAL the record must be
+    returned first (consistent with R3.17).
+  - Logged as `correlation_accepted` with `"added_after_open": true`.
+  - The added alerts need review under the current tier.
+- Detection: compare the record's group set with the current situation
+  (looked up by `situation_key`).
+
+**W5b-3: which chain records a cross-country `access_denied`.**
+- It is recorded in the **target country's chain**, that is, the country
+  that owns the requested data. The data owner's country-scoped auditors are
+  the ones who must see attempts on their data (E5). Writing it there puts no
+  foreign identifier into the actor's chain.
+- Payload: the actor name, the actor's country scope, the action or route,
+  and the requested ID.
+- An ID that exists in no country is **not** logged as `access_denied`,
+  because it is not a scope violation (R2.8). The HTTP response is identical
+  in both cases (R10.3).
+- `/api/state?country=XB` by an actor scoped only to XA is recorded in XB's
+  chain.
+- The rate limit is as in R2.8.
+- Production adds a SIEM copy, so the actor's home-country security team also
+  sees the attempt (production-readiness section 3).
+
+**W5b-4: new evidence after approval.**
+- It **never reopens** an approved record. The approved decision and its
+  ledger entries stay as they are.
+- The record shows "N alerts after approval, not covered by this decision",
+  with their IDs.
+- *Additive, Increment 2:* the analyst may open a **follow-up record** for the
+  new groups. Its `opened` ledger payload carries `follow_up_of: <approved
+  record ID>`.
+- This follows the SD-4 default. It is listed for the sponsor as SD-4b in
+  open-decisions.md.
+
+### 9.2 Phase-1 implementation choices: confirmed or corrected
+
+| Owner | Choice | Ruling |
+|---|---|---|
+| Omar | A blank or absent `state` means no state (`None`) | **Confirmed.** It matches the scenario tables, where a blank state means no state field. |
+| Omar | The label citation rule is checked by `label_rule_problems`, not when a `Statement` is built | **Confirmed**, on one condition: report tests (Dev-2) and QA assert that `label_rule_problems` returns nothing for every statement in every `CountryReport` of the demonstration and its variants. |
+| Omar | Numeric attributes are stored as strings | **Confirmed.** The impact comparison (Dev-2) parses with `Decimal` at comparison time. A value that is not a number is never "above threshold" and is reported as "value not numeric" (customer impact UNKNOWN). |
+| Tala | Optional `source` keyword on `state_stripped_tokens` | **Confirmed.** A phrase with `sources` applies only when `source` is given and listed. With `source=None`, source-restricted phrases are not applied. |
+| Tala | Longest-first stripping "with gaps" | **Confirmed, if "gaps" means a removed run acts as a separator.** Phrases match only contiguous tokens of the original title, never across a removed run, and never non-contiguous tokens. |
+| Tala | An empty set after stripping stays empty | **Confirmed.** There is no EXACT fallback for state-stripped tokens. Two empty sets on the same key give `same_condition = (True, 0.0, "key_only")` (I-5, QA-D-06). |
+| Tala | Prefix matching is lower-cased, longest first, then alphabetical | **Confirmed.** |
+| Tala | Categories restrict both code and token matching; the lowest `condition_id` wins on shared codes | **Confirmed.** A shared code within one dictionary also raises a load-time lint warning (R7.8). |
+| Tala | `SYNONYMS` and `NOISE_WORDS` move to `vocabulary.py` and are re-exported from `similarity.py` | **Confirmed.** Existing imports and the 135 tests must keep working unchanged. |
+| Tala | `Vocabulary` is hashable | **Confirmed.** Caches are still keyed by `(country, resource_id)` (R10.8), never by the `Vocabulary` object alone. |

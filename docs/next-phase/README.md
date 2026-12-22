@@ -29,8 +29,8 @@ incident-management system.
 | [adr/](adr/) | Architect | ADR-001 to ADR-009 updated to accepted where the sponsor approved; new ADR-010 to ADR-013 proposed |
 | [open-decisions.md](open-decisions.md) | All | All 15 decisions with status, default, risks and dependencies; new D16–D23 |
 | [production-readiness.md](production-readiness.md) | Architect | Production architecture; tamper-evident audit design; segregation per layer; production backlog |
-| [requirements.md](requirements.md) | Business Analyst | Acceptance criteria. v2 additions by the Architect are marked and **pending BA review**. |
-| [analyst-flow.md](analyst-flow.md) | Business Analyst | Risk-based review. The tier A correction is marked and **pending BA review**. |
+| [requirements.md](requirements.md) | Business Analyst | Acceptance criteria. v2 additions by the Architect were marked pending BA review. **W6 status: finalised by Abd** ("(v2.1, agreed by Abd)", 0 disputes; see [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md)). |
+| [analyst-flow.md](analyst-flow.md) | Business Analyst | Risk-based review. The tier A correction was marked pending BA review. **W6 status: finalised by Abd**: the v2.1 note is merged into the body. Sponsor confirmation of the tier A list (D3) is still pending. |
 | [qa-validation-scenarios.md](qa-validation-scenarios.md) | QA Engineer | v1 scenarios. **Not yet updated for v2.** QA needs to add scenarios for R1.11–R1.15 and R7–R10, and variants V1–V5. |
 | [backlog.md](backlog.md) | All | Backlog mapped to the approved and brought-forward scope and to sprints |
 

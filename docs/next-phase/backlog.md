@@ -5,6 +5,19 @@ scope and brought five items forward. The sprint assignment and dependency
 graph are in [sprint-plan.md](sprint-plan.md). Sizes are relative: S is a few
 days, M is about a week, L is two weeks or more. Synthetic data only.
 
+> **v2.1:** the sprint column below is historical. The binding delivery
+> split (Increments 1 and 2, packages Dev-1 and Dev-2) is
+> [sprint-plan.md](sprint-plan.md) section 1.
+
+## Accepted for the backlog after the review round (W5b; not in this delivery)
+
+| ID | Item | Size | From |
+|---|---|---|---|
+| B-21 | Conflicting item on any candidate: "depends on alternative X, whose problem started earlier (by N s)". Display only, with no score change. Addresses the V-CAT pattern, where a downstream CRITICAL leads its earlier upstream host. | S | Abd D-2 compromise |
+| B-22 | When the shared-infrastructure observation fires, list the highest-ranked component of each affected application with its owner, so the analyst can contact both teams | S | Abd D-4 safeguard; Lara CE-8 |
+| B-23 | "Near miss" note: two episodes 3 hops apart, within the window, not linked (limit 2) | S | Abd D-1 |
+| B-24 | Health signals on providers of affected components shown as context (for example "storage reported healthy during the network fault") | S | Abd D-6; architect-response D-6 |
+
 ## Approved for development (sponsor "Next Sprint Scope")
 
 | ID | Item | Size | Criteria | Sprint |

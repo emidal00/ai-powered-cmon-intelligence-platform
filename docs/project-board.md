@@ -9,7 +9,7 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Emi decides
 |---|---|---|---|---|---|---|
 | 👑 | **Emi** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
 | 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | W6 done; on call for requirement questions |
-| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | **W5b**: answering 4 design questions from Abd |
+| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | W5b done; on call for design questions |
 | 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7** phase 2: recovery, lifecycle, tiers, metrics |
 | 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8** phase 2: catalogue, correlation, explanations, scenario |
 | 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | W10b done; next: re-test W7a-fix2, then validate W7/W8 |
@@ -70,6 +70,9 @@ approval.
 
 ## Decisions for Emi
 
+- **SD-4b**: should new evidence reopen an approved record? Default in use: no. The record shows the alerts its decision doesn't cover, and the analyst can open a linked follow-up record.
+
+
 Each has a default that the team uses until Emi decides. Nothing is blocked.
 
 | # | Question | Team default |
@@ -100,6 +103,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: W5b done (Adam). These are clarifications only: no interface or oracle change. Flap counting is aligned with R1.20; a cross-country `access_denied` entry goes in the target country's chain; groups that join after a record is opened are shown, not added; new evidence never reopens an approved record (new sponsor decision **SD-4b**). Abd's D-2 and D-4 proposals are in the backlog (B-21 to B-24). Clarifications relayed to Omar and Tala.
 - 2026-12-22: W6 done (Abd). Follow-ups: design questions to Adam (W5b); two workflow rules added to Omar's queue (W7a-fix2).
 - 2026-12-22: the Emira Works virtual office page now shows Abd as Technology Business Analyst (CMON and AIOps) and names the whole team; Emi wears a hijab and a tailored suit.
 - 2026-12-22: W10b done (Lara). The ledger isn't done until D6 and D3b are fixed; queued for Omar after phase 2.

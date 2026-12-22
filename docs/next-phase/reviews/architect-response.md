@@ -37,7 +37,7 @@ Abbreviations used in the "Where" column:
 | CS | [correlation-strategy.md](../correlation-strategy.md) |
 | DS | [demonstration-scenario.md](../demonstration-scenario.md) |
 | OR | [qa-oracle/mobile-banking-oracle.md](../qa-oracle/mobile-banking-oracle.md) |
-| REQ | [requirements.md](../requirements.md), section R11 "(v2.1, Architect, pending BA)" |
+| REQ | [requirements.md](../requirements.md), section R11, originally marked "(v2.1, Architect, pending BA)"; now "(v2.1, agreed by Abd)" after W6 |
 | OD | [open-decisions.md](../open-decisions.md), v2.1 short list |
 
 ## 1. Business Analyst findings
@@ -224,3 +224,23 @@ decisions that need the sponsor now":
 
 The disagreements D-1 to D-4 can be decided by the sponsor or delegated to
 the team. The Architect's proposed rulings are the defaults.
+
+## 5. W6 status (added after Abd's W6; sections 1–4 above are kept as written)
+
+Abd finalised requirements.md and analyst-flow.md
+([ba-w6-notes.md](ba-w6-notes.md)) with no disputed criteria. His positions on
+section 3:
+
+| Disagreement | Abd's position | Outcome |
+|---|---|---|
+| D-1 hop limit | Concedes | 2 hops. Backlog item B-23 ("near miss"). |
+| D-2 ranking | Compromise: concedes the method | Additive scoring. His display-only conflict item becomes backlog item B-21. |
+| D-3 labels | Maintains the DERIVED rule, as adopted | Lara still confirms she can test it as a table |
+| D-4 shared infrastructure | Compromise: flag now | His per-application owner list becomes backlog item B-22 |
+| D-5 H-10 | Concedes | — |
+| D-6 V-NET | Concedes | Backlog item B-24 |
+
+The open questions Abd routed to the Architect are answered in sprint-plan
+section 9.1 (W5b-1 to W5b-5). New evidence after approval is listed for the
+sponsor as SD-4b, with the default "do not reopen". The QA oracle is unchanged
+by W5b.

@@ -1,6 +1,6 @@
 # ADR-004: Risk-based review tiers replace per-alert acknowledgement
 
-**Status:** accepted by the sponsor (decision 5). The tier A eligibility list is pending BA confirmation (D3). This is subject to independent BA and QA review.  
+**Status:** accepted by the sponsor (decision 5). The tier A eligibility list is pending BA confirmation (D3). *W6 status: the BA confirmed the list (requirements R3.14, ba-w6-notes.md); sponsor confirmation of D3 is still pending.* This is subject to independent BA and QA review.  
 **Date:** 2026-12-22 (v1); updated 2026-12-22 (v2)
 
 ## Context
