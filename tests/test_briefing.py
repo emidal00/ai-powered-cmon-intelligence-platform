@@ -258,3 +258,43 @@ def test_reworded_same_condition_on_another_resource_is_flagged(make_alert):
     b = brief(alerts)
     assert all(len(i.related_group_ids) == 1 for i in b.items)
     assert all(len(i.observations) == 1 for i in b.items)
+
+
+# --- R9.1: rules on problem and UNCLASSIFIED alerts only; decide_alerts (I-8) -------------
+
+from cmon.briefing import decide_alerts  # noqa: E402
+
+from dev1_stubs import alert as p2_alert  # noqa: E402
+
+
+def test_r9_1_decide_alerts_matches_group_rules_and_empty_is_rule_4():
+    cfg = BriefingConfig()
+    rec, rule, reason = decide_alerts([], cfg)
+    assert (rec, rule) == (Recommendation.NO_ACTION, 4) and "recovery only" in reason
+    crit = [p2_alert("A1", 0, "Pool exhausted", "CRITICAL")]
+    assert decide_alerts(crit, cfg)[:2] == (Recommendation.CALL_ADMINISTRATOR, 1)
+    assert decide_alerts(crit, cfg, severity_cap="MINOR")[0] is Recommendation.MONITOR
+
+
+def test_r9_1_recovery_group_is_no_action_and_not_counted():
+    alerts = [p2_alert("P1", 0, "Response time high", "MINOR"),
+              p2_alert("R1", 5, "Response time back to normal", "INFO")]
+    b = build_briefing(group_alerts(alerts))
+    rec_item = next(i for i in b.items if i.group.is_recovery)
+    assert rec_item.recommendation is Recommendation.NO_ACTION and rec_item.rule == 4
+    assert sum(b.count(r) for r in Recommendation) == 1 and b.recovery_group_count == 1
+    text = render_text(b)
+    assert "1 recovery-only group(s), not counted." in text
+    assert any(o.startswith("Recovery of problem group") for o in rec_item.observations)
+
+
+def test_r9_1_r1_16_unclassified_critical_counts_as_problem_and_is_flagged():
+    b = build_briefing(group_alerts([p2_alert("U1", 0, "Connection pool not back to normal", "CRITICAL",
+                                              resource="xa-test-db01", category="database")]))
+    item = b.items[0]
+    assert item.recommendation is Recommendation.CALL_ADMINISTRATOR and item.rule == 1
+    assert any(o.startswith("Flagged:") for o in item.observations)
+
+
+def test_r9_1_no_recovery_text_without_recoveries():
+    assert "recovery" not in render_text(build_briefing(group_alerts(demo_alerts()))).lower()

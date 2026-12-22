@@ -143,3 +143,192 @@ def test_preview_makes_no_external_requests_unless_asked():
     store = make_store(load_alerts("shift"))
     assert "fonts.googleapis.com" not in export_preview(store, "shift")
     assert "fonts.googleapis.com" in export_preview(store, "shift", web_fonts=True)
+
+
+# --- I-15: country-scoped server (R10.3 amended, R10.9, W5b-3) ----------------------------
+
+import argparse  # noqa: E402
+
+import cmon.web.server as srv  # noqa: E402
+
+
+def scoped(country="JO"):
+    args = argparse.Namespace(dataset="shift", seed=42, incidents=40, country=country, roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    return srv.App(store, "shift", country, others)
+
+
+def test_r10_3_state_needs_country_param():
+    app = scoped()
+    assert app.handle("GET", "/api/state", None, {})[0] == 400
+    code, body = app.handle("GET", "/api/state", None, {"country": "jo"})
+    assert code == 200 and {g["country"] for g in body["groups"]} == {"JO"} and body["country"] == "JO"
+
+
+def test_r10_3_other_country_state_is_404_and_logged_in_its_chain():
+    app = scoped()
+    code, body = app.handle("GET", "/api/state", None, {"country": "IQ"})
+    nowhere = app.handle("GET", "/api/state", None, {"country": "ZZ"})
+    assert (code, body) == nowhere == (404, {"error": "not found"})
+    iq = app.store.ledger.entries("IQ")
+    assert [e.action for e in iq] == ["access_denied"]
+    assert iq[0].payload["actor_scope"] == ("JO",) and not app.store.ledger.entries("ZZ")
+
+
+def test_r10_3_other_country_group_gets_same_error_and_is_logged():
+    app = scoped()
+    foreign = next(g for g, c in app.other_ids.items() if c == "IQ")
+    with pytest.raises(srv.WorkflowError) as e1:
+        app.handle("POST", "/api/incidents", {"group_ids": [foreign], "analyst": "Ana"})
+    with pytest.raises(srv.WorkflowError) as e2:
+        app.handle("POST", "/api/incidents", {"group_ids": ["grp-0000000000000000"], "analyst": "Ana"})
+    assert str(e1.value).split(":")[0] == str(e2.value).split(":")[0] == "unknown alert group"
+    iq = app.store.ledger.entries("IQ")
+    assert len(iq) == 1 and iq[0].actor == "Ana" and iq[0].payload["requested_id"] == foreign
+
+
+def test_r10_3_legacy_view_unchanged_without_country():
+    app = srv.App(make_store(load_alerts("shift")), "shift")
+    code, body = app.handle("GET", "/api/state", None, {})
+    assert code == 200 and len({g["country"] for g in body["groups"]}) == 4
+
+
+def test_r10_3_mobile_needs_country_and_export_needs_country():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country=None, roles=None,
+                              snapshot="T2", variant="base")
+    with pytest.raises(SystemExit, match="needs --country"):
+        srv.build(args)
+    with pytest.raises(ValueError, match="needs --country"):
+        export_preview(make_store(load_alerts("shift")), "mobile")
+
+
+def test_r10_3_scoped_export_contains_one_country():
+    store, _ = srv.build(argparse.Namespace(dataset="shift", seed=42, incidents=40, country="AE", roles=None,
+                                            snapshot="T2", variant="base"))
+    html = export_preview(store, "shift", country="AE")
+    assert '"country":"AE"' in html and '"JO-1001"' not in html and '"AE-3001"' in html
+
+
+def test_new_workflow_routes_over_app(monkeypatch):
+    import cmon.workflow as wf
+    from dev1_stubs import alert, report_from
+    from cmon.labels import Label, Statement
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"candidates": []})
+    r = Statement(Label.DERIVED, "stub", ("rules",), "TIER")
+    rep = report_from([alert("A1", 0, "Response time high", "WARNING"),
+                       alert("A2", 1, "Response time high", "WARNING", source="probe")],
+                      {"XA-S1": ["xa-app01"]}, {"XA-S1": ("A", (r,))})
+    app = srv.App(srv.make_country_store({"XA": rep}, "XA"), "mobile", "XA", {"XB-S1": "XB"})
+    g = rep.groups[0].group_id
+    code, inc = app.handle("POST", "/api/situations/XA-S1/open", {"accepted_group_ids": [g], "analyst": "Ana"})
+    assert code == 201 and inc["tier"] == "A"
+    iid = inc["incident_id"]
+    base = f"/api/incidents/{iid}"
+    assert app.handle("POST", base + "/review-group", {"group_id": g, "shown_alert_ids": ["A1", "A2"],
+                                                       "analyst": "Ana"})[0] == 200
+    assert app.handle("POST", base + "/call", {"analyst": "Ana", "at": "2026-01-15T09:00:00+00:00"})[0] == 200
+    assert app.handle("POST", base + "/submit", {"analyst": "Ana", "recommendation": "monitor"})[0] == 200
+    assert app.handle("POST", base + "/decision", {"approver": "Bo", "approve": True})[0] == 200
+    code, inc = app.handle("POST", base + "/follow-up", {"analyst": "Ana", "external_ref": "SYN-1"})
+    assert code == 200 and inc["follow_up"]["external_ref"] == "SYN-1" and len(inc["calls"]) == 1
+    with pytest.raises(srv.WorkflowError, match="unknown situation"):
+        app.handle("POST", "/api/situations/XB-S1/open", {"accepted_group_ids": [], "analyst": "Ana"})
+    assert [e.action for e in app.store.ledger.entries("XB")] == ["access_denied"]
+
+
+# --- the browser workflow mirror gives the same ledger entries and hashes (report store) ---
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+NODE = shutil.which("node") or ("/opt/node22/bin/node" if os.path.exists("/opt/node22/bin/node") else None)
+
+
+def _parity_case(monkeypatch, tier):
+    import cmon.workflow as wf
+    from cmon.labels import Label, Statement
+    from dev1_stubs import alert, at, beats, report_from
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"situation_key": a.situation.situation_key,
+                                                    "candidates": [{"resource_id": "xa-app01", "rank": 1}]})
+    r = Statement(Label.DERIVED, f"stub reason {tier}", ("Review tier rules v2.1",), "TIER")
+    alerts = [alert("A1", 0, "Response time high", "WARNING", source="apm"),
+              alert("A2", 1, "Response time high", "WARNING", source="probe"),
+              alert("A3", 2, "Response time high", "WARNING", source="apm"),
+              alert("R1", 6, "Response time normal", "INFO", source="apm"),
+              alert("D1", 0, "Disk usage high", "WARNING", resource="xa-db01")]
+    rep = report_from(alerts, {"XA-S1": ["xa-app01", "xa-db01"]}, {"XA-S1": (tier, (r,))},
+                      heartbeats=beats(("apm", "probe"), 0, 40), as_of=at(30))
+    now = datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)
+    store = wf.IncidentStore.from_report(rep, clock=lambda: now)
+    state = store.to_state()
+    app = next(g.group_id for g in rep.groups if g.resource_id == "xa-app01" and not g.is_recovery)
+    members = list(store.items[app].group.alert_ids)
+    iid = wf.incident_id_for((app,))
+    py_ops = [
+        ("open_from_situation", ("XA-S1", [app], "Ana"), ("openSituation", "XA-S1", [app], "Ana")),
+        ("review_group", (iid, app, members[:2], "Ana"), ("reviewGroup", iid, app, members[:2], "Ana")),
+        ("review", (iid, ["A1", "A2"], "Ana"), ("review", iid, ["A1", "A2"], "Ana", True)),
+        ("review_group", (iid, app, members, "Ana"), ("reviewGroup", iid, app, members, "Ana")),
+        ("record_call", (iid, "Ana", datetime(2026, 1, 15, 9, 55, tzinfo=timezone.utc), "DBA paged"),
+         ("recordCall", iid, "Ana", "2026-01-15T09:55:00+00:00", "DBA paged")),
+        ("submit", (iid, "Ana", "no_action", "batch job", ""),
+         ("submit", iid, {"analyst": "Ana", "recommendation": "no_action", "justification": "batch job", "note": ""})),
+        ("review", (iid, ["A3"], "Ana"), ("review", iid, ["A3"], "Ana", True)),
+        ("submit", (iid, "Ana", "no_action", "batch job", ""),
+         ("submit", iid, {"analyst": "Ana", "recommendation": "no_action", "justification": "batch job", "note": ""})),
+        ("decide", (iid, " ana ", True, ""), ("decide", iid, {"approver": " ana ", "approve": True, "comment": ""})),
+        ("decide", (iid, "Bo", True, "ok"), ("decide", iid, {"approver": "Bo", "approve": True, "comment": "ok"})),
+        ("follow_up_complete", (iid, "Ana", "SYN-42"), ("followUp", iid, "Ana", "SYN-42")),
+    ]
+    results = []
+    for name, args, _ in py_ops:
+        try:
+            getattr(store, name)(*args)
+            results.append("ok")
+        except wf.WorkflowError as e:
+            results.append(f"error: {e}")
+    return store, state, now, [js for _, _, js in py_ops], results, iid
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize("tier", ["A", "B", "C"])
+def test_js_mirror_matches_python_ledger_and_briefing(monkeypatch, tmp_path, tier):
+    store, state, now, js_ops, py_results, iid = _parity_case(monkeypatch, tier)
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": now.isoformat(), "ops": js_ops}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == py_results
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["briefings"][iid] == wf_render(store, iid)
+
+
+def wf_render(store, iid):
+    import cmon.workflow as wf
+    return wf.render_incident_briefing(store, store.get(iid))
+
+
+def test_i_15_mobile_dataset_one_country_with_real_modules():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    app = srv.App(store, "mobile", "XA", others)
+    code, st = app.handle("GET", "/api/state", None, {"country": "XA"})
+    assert code == 200 and {g["country"] for g in st["groups"]} == {"XA"} and st["situations"]
+    assert app.handle("GET", "/api/state", None, {})[0] == 400
+    key = st["situations"][0]["situation_key"]
+    code, inc = app.handle("POST", f"/api/situations/{key}/open",
+                           {"accepted_group_ids": st["situations"][0]["group_ids"], "analyst": "Ana"})
+    assert code == 201 and inc["situation_key"] == key and inc["tier"] in ("A", "B", "C")
+    xb_key = next(k for k, c in others.items() if c == "XB")
+    with pytest.raises(srv.WorkflowError):
+        app.handle("POST", "/api/incidents", {"group_ids": [xb_key], "analyst": "Ana"})
+    assert [e.action for e in store.ledger.entries("XB")] == ["access_denied"]
+    html = export_preview(store, "mobile", country="XA")
+    assert '"situations":{' in html and not any(k in html for k in others)

@@ -23,6 +23,15 @@ to a ledger route, get 405 and are recorded in the ledger as ``access_denied``
 by "unauthenticated request" (at most one logged per incident per minute; the
 rest are counted into the next logged entry). Every write route requires
 ``Content-Type: application/json``; other requests get 415 and are not logged.
+
+Country scope (R10.3, R10.9, SEG-2). ``--dataset mobile`` needs ``--country``
+and serves that one country's report (``cmon.mobile_scenario.load_bundle`` and
+``cmon.intelligence.analyse``). Any dataset can be limited with ``--country``.
+A country-scoped server answers ``/api/state`` only with ``?country=`` (400
+without it). An ID that belongs to another country gets the same 404 as an
+unknown ID, and the attempt is logged as ``access_denied`` in that country's
+chain; an ID that exists in no country is not logged. ``--export`` of the
+mobile dataset needs ``--country`` and contains only that country.
 """
 
 from __future__ import annotations
@@ -33,8 +42,10 @@ import re
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
 from importlib import resources
 from typing import Any
+from urllib.parse import parse_qs
 
 from cmon.briefing import build_briefing
 from cmon.grouping import group_alerts
@@ -43,7 +54,9 @@ from cmon.models import Alert
 from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
-_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/(review|submit|decision)$")
+_INCIDENT_PATH = re.compile(
+    r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|submit|decision|call|follow-up)$")
+_SITUATION_PATH = re.compile(r"^/api/situations/([A-Za-z0-9_.:-]{1,80})/open$")
 _LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1,9}))?$")
 # Any route under one incident: a change attempt here is recorded before it is refused.
 _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
@@ -70,6 +83,29 @@ def make_store(alerts: list[Alert], **kwargs: Any) -> IncidentStore:
     return IncidentStore(build_briefing(group_alerts(alerts)), **kwargs)
 
 
+def load_mobile(snapshot: str = "T2", variant: str = "base") -> dict[str, Any]:
+    """The mobile-banking scenario analysed per country (Dev-2's load_bundle and analyse, I-11, I-15)."""
+    from cmon.intelligence import analyse
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle(snapshot, variant)
+    return analyse(b.alerts, b.heartbeats, reference=b.reference, as_of=b.as_of)
+
+
+def make_country_store(reports: dict[str, Any], country: str, roles: dict[str, Any] | None = None,
+                       **kwargs: Any) -> IncidentStore:
+    if country not in reports:
+        raise ValueError(f"no data for country {country!r}; available: {', '.join(sorted(reports))}")
+    return IncidentStore.from_report(reports[country], roles=roles or {"*": {country}}, **kwargs)
+
+
+def situations_boot(store: IncidentStore) -> dict[str, Any]:
+    """The read-only Situations view data (Dev-2's situations_view) for a report store, one country."""
+    if store.report is None:
+        return {}
+    from cmon.intelligence import situations_view
+    return {"situations": situations_view(store.report)}
+
+
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     html = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":")).replace("</", "<\\/")
@@ -78,25 +114,66 @@ def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     return html
 
 
-def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False) -> str:
+def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, country: str | None = None) -> str:
     """Self-contained preview. With ``web_fonts`` it loads the typeface from Google Fonts
-    (a third-party request); without it, it uses the system font and calls nothing."""
-    return render_page({"mode": "preview", "dataset": dataset, "state": store.to_state()}, external_fonts=web_fonts)
+    (a third-party request); without it, it uses the system font and calls nothing.
+    A country-scoped store exports only its own country (R10.3)."""
+    if dataset == "mobile" and not country:
+        raise ValueError("--export of the mobile dataset needs --country")
+    return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
+                        **situations_boot(store)}, external_fonts=web_fonts)
 
 
 class App:
-    def __init__(self, store: IncidentStore, dataset: str) -> None:
+    def __init__(self, store: IncidentStore, dataset: str, country: str | None = None,
+                 other_ids: dict[str, str] | None = None) -> None:
+        """``country``: the one country served (None for a legacy multi-country view).
+        ``other_ids``: group, situation and record IDs of the other countries -> country,
+        so attempts on them can be logged in the owner's chain (W5b-3)."""
         self.store, self.dataset, self.lock = store, dataset, threading.Lock()
+        self.country, self.other_ids = country, dict(other_ids or {})
+        self.countries = sorted(set(self.other_ids.values()) | ({country} if country else set()))
 
-    def handle(self, method: str, path: str, body: dict[str, Any] | None) -> tuple[int, dict[str, Any]]:
+    def _foreign(self, any_id: str, attempted: str, actor: str = "") -> tuple[int, dict[str, Any]] | None:
+        """Same 404 as an unknown ID for another country's ID, logged in that country's chain."""
+        owner = self.other_ids.get(any_id)
+        if owner is None:
+            for e in self.store.ledger.entries(incident_id=any_id):
+                if e.action == "opened" and e.country != self.country:
+                    owner = e.country
+                    break
+        if owner is None or owner == self.country:
+            return None
+        from cmon.workflow import UNAUTHENTICATED, clean_name
+        who = clean_name(actor) if isinstance(actor, str) and clean_name(actor) else UNAUTHENTICATED
+        self.store.record_scope_refusal(owner, any_id, who, "unknown" if who == UNAUTHENTICATED else "analyst",
+                                        attempted, f"outside this server's country scope ({self.country})",
+                                        [self.country] if self.country else [])
+        return 404, {"error": f"unknown incident: {any_id}" if any_id.startswith("INC-") else "not found"}
+
+    def handle(self, method: str, path: str, body: dict[str, Any] | None,
+               query: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
         st = self.store
+        query = query or {}
         with self.lock:
             if method == "GET" and path == "/api/state":
-                return 200, {**st.to_state(), "dataset": self.dataset}
+                if self.country is not None:
+                    want = query.get("country", "").upper()
+                    if not want:
+                        return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                    if want != self.country:
+                        if want in self.countries:
+                            self.store.record_scope_refusal(want, "state", "unauthenticated request", "unknown",
+                                                            f"GET /api/state?country={want}",
+                                                            f"outside this server's country scope ({self.country})",
+                                                            [self.country])
+                        return 404, {"error": "not found"}
+                return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
             ledger = _LEDGER_PATH.match(path)
             if method == "GET" and ledger and ledger.group(2) is None:
                 if not st.has_incident(ledger.group(1)):
-                    return 404, {"error": f"unknown incident: {ledger.group(1)}"}
+                    return self._foreign(ledger.group(1), f"GET {path}") or (
+                        404, {"error": f"unknown incident: {ledger.group(1)}"})
                 return 200, st.incident_ledger(ledger.group(1))
             target = _ANY_INCIDENT_PATH.match(path)
             if (method in MUTATING or (method == "POST" and ledger)) and target:
@@ -107,18 +184,50 @@ class App:
                 return 404, {"error": "not found"}
             body = body or {}
             if path == "/api/incidents":
-                inc = st.open_incident(body.get("group_ids", []), body.get("analyst", ""))
+                gids = body.get("group_ids", [])
+                if isinstance(gids, list):
+                    for g in gids:
+                        if isinstance(g, str) and g not in st.items:  # logged if foreign; same error
+                            self._foreign(g, "POST /api/incidents", body.get("analyst", ""))
+                inc = st.open_incident(gids, body.get("analyst", ""))
+                return 201, st.incident_to_dict(inc)
+            sit = _SITUATION_PATH.match(path)
+            if sit:
+                key = sit.group(1)
+                if not st.has_situation(key):
+                    self._foreign(key, f"POST {path}", body.get("analyst", ""))  # same error as unknown
+                inc = st.open_from_situation(key, body.get("accepted_group_ids", []), body.get("analyst", ""))
                 return 201, st.incident_to_dict(inc)
             m = _INCIDENT_PATH.match(path)
             if not m:
                 return 404, {"error": "not found"}
             incident_id, action = m.groups()
+            if not st.has_incident(incident_id):
+                # Log it if another country owns the ID; the response is the same
+                # "unknown incident" either way (raised by the store below).
+                self._foreign(incident_id, f"POST {path}", body.get("approver" if action == "decision"
+                                                                     else "analyst", ""))
             if action == "review":
                 inc = st.review(incident_id, body.get("alert_ids", []), body.get("analyst", ""),
                                 reviewed=body.get("reviewed", True))
+            elif action == "review-group":
+                inc = st.review_group(incident_id, body.get("group_id", ""), body.get("shown_alert_ids", []),
+                                      body.get("analyst", ""))
             elif action == "submit":
                 inc = st.submit(incident_id, body.get("analyst", ""), body.get("recommendation", ""),
                                 body.get("justification", ""), body.get("note", ""))
+            elif action == "call":
+                at = body.get("at")
+                if at is not None:
+                    try:
+                        at = datetime.fromisoformat(at) if isinstance(at, str) else None
+                    except ValueError:
+                        at = None
+                    if at is None:
+                        raise WorkflowError("the call time must be an ISO 8601 time with a UTC offset")
+                inc = st.record_call(incident_id, body.get("analyst", ""), at, body.get("note", ""))
+            elif action == "follow-up":
+                inc = st.follow_up_complete(incident_id, body.get("analyst", ""), body.get("external_ref", ""))
             else:
                 inc = st.decide(incident_id, body.get("approver", ""), body.get("approve"),
                                 body.get("comment", ""))
@@ -127,7 +236,8 @@ class App:
     def _refuse(self, method: str, path: str, incident_id: str,
                 ledger: re.Match[str] | None) -> tuple[int, dict[str, Any]]:
         if not self.store.has_incident(incident_id):
-            return 404, {"error": f"unknown incident: {incident_id}"}
+            return self._foreign(incident_id, f"{method} {path}") or (
+                404, {"error": f"unknown incident: {incident_id}"})
         seq = int(ledger.group(2)) if ledger and ledger.group(2) else None
         try:
             self.store.refuse_ledger_change(incident_id, f"{method} {path}", seq)
@@ -137,7 +247,7 @@ class App:
 
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
-    page = render_page({"mode": "server", "dataset": app.dataset})
+    page = render_page({"mode": "server", "dataset": app.dataset, "country": app.country, **situations_boot(app.store)})
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CMON"
@@ -161,11 +271,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._send(status, json.dumps(data).encode("utf-8"), "application/json")
 
         def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
+            path, _, qs = self.path.partition("?")
             if path in ("/", "/index.html"):
                 self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             else:
-                self._json(*app.handle("GET", path, None))
+                query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
+                self._json(*app.handle("GET", path, None, query))
 
         def do_PUT(self) -> None:
             self._write("PUT")
@@ -208,13 +319,50 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(store: IncidentStore, dataset: str, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset)))
+def serve(store: IncidentStore, dataset: str, host: str = "127.0.0.1", port: int = 8765,
+          country: str | None = None, other_ids: dict[str, str] | None = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset, country, other_ids)))
+
+
+def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
+    """The store for the chosen dataset and country, plus the other countries' IDs."""
+    country = args.country.upper() if args.country else None
+    roles = None
+    if args.roles:
+        with open(args.roles, encoding="utf-8") as fh:
+            roles = {k: set(v) for k, v in json.load(fh).items()}
+    if args.dataset == "mobile":
+        if not country:
+            raise SystemExit("--dataset mobile needs --country (one country per server, SEG-2)")
+        try:
+            reports = load_mobile(args.snapshot, args.variant)
+        except ImportError as exc:
+            raise SystemExit(f"the mobile dataset needs cmon.mobile_scenario and cmon.intelligence ({exc})") from None
+        others: dict[str, str] = {}
+        for c, r in reports.items():
+            if c == country:
+                continue
+            others.update({g.group_id: c for g in r.groups})
+            others.update({a.situation.situation_key: c for a in r.assessments})
+        return make_country_store(reports, country, roles), others
+    alerts = load_alerts(args.dataset, args.seed, args.incidents)
+    if country is None:
+        return make_store(alerts), {}
+    mine = [a for a in alerts if a.country == country]
+    if not mine:
+        raise SystemExit(f"no {args.dataset} alerts for country {country}")
+    others = {g.group_id: g.country for g in group_alerts([a for a in alerts if a.country != country])}
+    return make_store(mine, roles=roles or {"*": {country}}), others
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="CMON analyst web app (synthetic data only).")
-    p.add_argument("--dataset", choices=["shift", "demo", "synthetic"], default="shift")
+    p.add_argument("--dataset", choices=["shift", "demo", "synthetic", "mobile"], default="shift")
+    p.add_argument("--country", help="serve or export one country only (mandatory for mobile)")
+    p.add_argument("--snapshot", default="T2", help="mobile dataset snapshot (T1 or T2)")
+    p.add_argument("--variant", default="base", help="mobile dataset variant")
+    p.add_argument("--roles", metavar="FILE",
+                   help="JSON {name: [countries]} of synthetic country scopes (default: anyone, this country)")
     p.add_argument("--seed", type=int, default=42, help="synthetic dataset seed")
     p.add_argument("--incidents", type=int, default=40, help="synthetic dataset size")
     p.add_argument("--host", default="127.0.0.1")
@@ -224,14 +372,16 @@ def main(argv: list[str] | None = None) -> None:
                    help="with --export: load the typeface from Google Fonts (a third-party request)")
     args = p.parse_args(argv)
 
-    store = make_store(load_alerts(args.dataset, args.seed, args.incidents))
+    store, others = build(args)
+    country = args.country.upper() if args.country else None
     if args.export:
         with open(args.export, "w", encoding="utf-8") as fh:
-            fh.write(export_preview(store, args.dataset, web_fonts=args.web_fonts))
+            fh.write(export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country))
         print(f"Wrote preview to {args.export}")
         return
-    httpd = serve(store, args.dataset, args.host, args.port)
-    print(f"CMON analyst app ({args.dataset} data): http://{args.host}:{httpd.server_port}/")
+    httpd = serve(store, args.dataset, args.host, args.port, country, others)
+    scope = f", country {country}" if country else ""
+    print(f"CMON analyst app ({args.dataset} data{scope}): http://{args.host}:{httpd.server_port}/")
     if args.host not in ("127.0.0.1", "localhost"):
         print("Warning: reachable from other devices, with no login. Synthetic data only.")
     print("Press Ctrl+C to stop.")

@@ -227,3 +227,326 @@ def test_briefing_keeps_return_history_after_resubmit(store):
     assert "Decision history (UTC, append-only ledger):" in text  # B-01: renamed from "History (UTC):"
     assert "Shift lead B returned: Check CPU again." in text
     assert text.count("Analyst A submitted") == 2 and "Shift lead B approved" in text
+
+
+# === Phase 2 (I-13): tiers, group review, calls, situations, scope, W5b/W6 criteria ===========
+
+from datetime import timedelta  # noqa: E402
+
+import cmon.workflow as wf  # noqa: E402
+from cmon.labels import Label, Statement  # noqa: E402
+
+from dev1_stubs import alert as p2a, report_from  # noqa: E402
+
+P2_NOW = datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)
+R = Statement(Label.DERIVED, "stub tier reason", ("Review tier rules v2.1",), "TIER")
+
+
+@pytest.fixture(autouse=False)
+def snap(monkeypatch):
+    # cmon.intelligence.assessment_snapshot is Dev-2's; a stand-in with the same role.
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"situation_key": a.situation.situation_key,
+                                                    "situation_id": a.situation.situation_id,
+                                                    "review_tier": a.review_tier,
+                                                    "candidates": [{"resource_id": "xa-db01", "rank": 1}]})
+
+
+def p2_alerts():
+    # S1: app01 (WARNING x2 from two sources, one more from apm) and db01; S2: app09.
+    return [p2a("A1", 0, "Response time high", "WARNING", source="apm"),
+            p2a("A2", 1, "Response time high", "WARNING", source="probe"),
+            p2a("A3", 2, "Response time high", "WARNING", source="apm"),
+            p2a("D1", 0, "Disk usage high", "WARNING", resource="xa-db01"),
+            p2a("Z1", 0, "Cache slow", "WARNING", resource="xa-app09")]
+
+
+def p2_store(tier="A", roles=None, alerts=None, ledger=None, clock=None):
+    rep = report_from(alerts or p2_alerts(), {"S1": ["xa-app01", "xa-db01"], "S2": ["xa-app09"]},
+                      {"S1": (tier, (R,)), "S2": ("C", (R,))})
+    return wf.IncidentStore.from_report(rep, ledger=ledger, roles=roles, clock=clock or (lambda: P2_NOW))
+
+
+def g_of(store, resource):
+    return next(g for g, i in store.items.items() if i.group.resource_id == resource)
+
+
+def acts(store, inc):
+    return [e["action"] for e in store.get(inc.incident_id).events]
+
+
+def test_r3_2_open_from_situation_records_accept_reject_and_snapshot(snap):
+    s = p2_store("A")
+    inc = s.open_from_situation("S1", [g_of(s, "xa-app01")], "Ana")
+    assert acts(s, inc) == ["system_recommended", "tier_assigned", "opened", "correlation_accepted",
+                            "correlation_rejected", "candidates_snapshot"]
+    inc = s.get(inc.incident_id)
+    assert inc.tier.value == "A" and inc.situation_key == "S1"
+    assert inc.rejected_group_ids == (g_of(s, "xa-db01"),)
+    sysrec = next(e for e in inc.events if e["action"] == "system_recommended")
+    assert sysrec["payload"]["situations"][0]["situation_key"] == "S1"
+
+
+def test_open_from_situation_rejects_foreign_group(snap):
+    s = p2_store()
+    with pytest.raises(WorkflowError, match="not in situation S1"):
+        s.open_from_situation("S1", [g_of(s, "xa-app09")], "Ana")
+    with pytest.raises(WorkflowError, match="unknown situation"):
+        s.open_from_situation("S9", [], "Ana")
+
+
+def test_r3_2_tier_a_group_review_covers_group_then_submit(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    with pytest.raises(WorkflowError, match="not covered"):
+        s.submit(inc.incident_id, "Ana", "monitor")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    inc = s.submit(inc.incident_id, "Ana", "monitor")
+    assert inc.status is Status.PENDING_APPROVAL and inc.override_direction == "none"
+    gr = next(e for e in inc.events if e["action"] == "group_reviewed")
+    assert gr["payload"]["covered_alert_ids"] == ["A1", "A2", "A3"]
+
+
+def test_r3_3_tier_b_highlighted_first_then_group_review(snap):
+    s = p2_store("B")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    hl = list(s.get(inc.incident_id).highlighted_alert_ids)
+    assert set(hl) == {"A1", "A2"}  # lead/highest + one per source; A3 is not highlighted
+    shown = list(s.items[g].group.alert_ids)
+    with pytest.raises(WorkflowError, match="highlighted alerts first"):
+        s.review_group(inc.incident_id, g, shown, "Ana")
+    s.review(inc.incident_id, hl, "Ana")
+    s.review_group(inc.incident_id, g, shown, "Ana")
+    covered = next(e for e in s.get(inc.incident_id).events if e["action"] == "group_reviewed")
+    assert covered["payload"]["covered_alert_ids"] == ["A3"]
+    assert s.submit(inc.incident_id, "Ana", "monitor").status is Status.PENDING_APPROVAL
+
+
+def test_r3_4_tier_c_group_review_refused_and_every_alert_needed(snap):
+    s = p2_store("C")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    n = len(s.ledger.entries())
+    with pytest.raises(WorkflowError, match="Full review"):
+        s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    with pytest.raises(WorkflowError, match="A1, A2, A3"):
+        s.submit(inc.incident_id, "Ana", "monitor")
+    assert len(s.ledger.entries()) == n  # R2.8: input refusals are not logged
+
+
+def test_r3_11_stale_group_review_rejected(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    n = len(s.ledger.entries())
+    with pytest.raises(WorkflowError, match="Group changed: 1 new alerts"):
+        s.review_group(inc.incident_id, g, ["A1", "A2"], "Ana")
+    assert len(s.ledger.entries()) == n
+
+
+def test_r3_5_r3_13_downgrade_override_forces_tier_c_upgrade_does_not(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    with pytest.raises(WorkflowError, match="downgrade"):
+        s.submit(inc.incident_id, "Ana", "no_action", justification="looks fine")
+    s.review(inc.incident_id, ["A1", "A2", "A3"], "Ana")
+    with pytest.raises(WorkflowError, match="justification is required"):
+        s.submit(inc.incident_id, "Ana", "no_action")
+    inc = s.submit(inc.incident_id, "Ana", "no_action", justification="known batch job")
+    assert inc.tier.value == "C" and inc.override_direction == "down"
+    assert any(r["code"] == "OVERRIDE" for r in inc.tier_reasons)
+    s2 = p2_store("A")
+    inc2 = s2.open_from_situation("S1", [g], "Ana")
+    s2.review_group(inc2.incident_id, g, list(s2.items[g].group.alert_ids), "Ana")
+    inc2 = s2.submit(inc2.incident_id, "Ana", "call_administrator", justification="customer complaints")
+    assert inc2.tier.value == "A" and inc2.override_direction == "up"
+
+
+def test_r3_12_record_call_in_any_status(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.record_call(inc.incident_id, "Ana", P2_NOW - timedelta(minutes=5), "called DBA on duty")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    s.submit(inc.incident_id, "Ana", "monitor")
+    s.record_call(inc.incident_id, "Ana")
+    s.decide(inc.incident_id, "Bo", True)
+    inc = s.record_call(inc.incident_id, "Ana", note="follow-up call")
+    assert len(inc.calls) == 3 and inc.calls[0]["at"] == "2026-01-15T09:55:00+00:00"
+    with pytest.raises(WorkflowError, match="future"):
+        s.record_call(inc.incident_id, "Ana", P2_NOW + timedelta(minutes=1))
+
+
+def test_r3_16_follow_up_complete_only_after_approval(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    with pytest.raises(WorkflowError, match="only after"):
+        s.follow_up_complete(inc.incident_id, "Ana", "CHG-1")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    s.submit(inc.incident_id, "Ana", "monitor")
+    s.decide(inc.incident_id, "Bo", True)
+    inc = s.follow_up_complete(inc.incident_id, "Ana", "TICKET-SYN-001")
+    assert inc.follow_up["external_ref"] == "TICKET-SYN-001" and inc.status is Status.APPROVED
+
+
+def test_r10_9_country_scope_refused_and_logged_in_target_chain(snap):
+    roles = {"Ana": {"XA"}, "Bo": {"XA"}, "Cy": {"XB"}}
+    now = [P2_NOW]
+    s = p2_store("A", roles=roles, clock=lambda: now[0])
+    g = g_of(s, "xa-app01")
+    with pytest.raises(WorkflowError, match="no XA scope"):
+        s.open_from_situation("S1", [g], "Cy")
+    now[0] += timedelta(minutes=2)
+    inc = s.open_from_situation("S1", [g], "Ana")
+    with pytest.raises(WorkflowError, match="no XA scope"):
+        s.record_call(inc.incident_id, "Cy")
+    denied = [e for e in s.ledger.entries("XA") if e.action == "access_denied"]
+    assert len(denied) == 2 and all(e.actor == "Cy" for e in denied)
+    assert denied[0].payload["actor_scope"] == ("XB",)
+    assert list(s.ledger.entries("XB")) == []
+    # Rate limit: a repeat within the interval is counted, not logged (R2.8 b).
+    with pytest.raises(WorkflowError):
+        s.record_call(inc.incident_id, "Cy")
+    assert len([e for e in s.ledger.entries("XA") if e.action == "access_denied"]) == 2
+
+
+def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit():
+    # Briefing-only store (tier C): XT-1, XT-2 reviewed and submitted; XT-3 joins the same group.
+    a = [p2a("XT-1", 0, "Pool exhausted", "MAJOR"), p2a("XT-2", 1, "Pool exhausted", "MAJOR")]
+    clock = [P2_NOW]
+    s = IncidentStore(build_briefing(group_alerts(a)), clock=lambda: clock[0])
+    inc = s.open_incident([s.briefing.items[0].group.group_id], "Ana")
+    s.review(inc.incident_id, ["XT-1", "XT-2"], "Ana")
+    s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
+    s.update_briefing(build_briefing(group_alerts(a + [p2a("XT-3", 2, "Pool exhausted", "MAJOR")])))
+    n = len(s.ledger.entries())
+    with pytest.raises(WorkflowError, match="XT-3.*return the record to the analyst"):
+        s.decide(inc.incident_id, "Bo", True)
+    assert len(s.ledger.entries()) == n + 1 and s.ledger.entries()[-1].action == "access_denied"
+    assert "XT-3" in render_incident(s, inc)
+    s.record_call(inc.incident_id, "Ana")  # never blocked
+    s.decide(inc.incident_id, "Bo", False, "please review XT-3")
+    s.review(inc.incident_id, ["XT-3"], "Ana")
+    s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
+    assert s.decide(inc.incident_id, "Bo", True).status is Status.APPROVED
+
+
+def render_incident(s, inc):
+    return wf.render_incident_briefing(s, s.get(inc.incident_id))
+
+
+def test_r2_9_approver_differs_from_every_submitter():
+    s = IncidentStore(build_briefing(group_alerts(shift_alerts())), clock=lambda: NOW)
+    inc = ready(s, [s.briefing.items[-1].group.group_id], "X")
+    sysrec = s.system_recommendation(inc).value
+    s.submit(inc.incident_id, "X", sysrec)
+    s.decide(inc.incident_id, "Y", False, "check again")
+    s.submit(inc.incident_id, "Z", sysrec)
+    with pytest.raises(WorkflowError, match="every analyst who submitted"):
+        s.decide(inc.incident_id, " x ", True)
+    assert s.get(inc.incident_id).events[-1]["action"] == "access_denied"
+    assert s.decide(inc.incident_id, "W", True).status is Status.APPROVED
+
+
+def test_r2_8_input_refusals_add_no_entry(store):
+    inc = store.open_incident([store.briefing.items[0].group.group_id], "Ana")
+    n = len(store.ledger.entries())
+    for bad in (lambda: store.submit(inc.incident_id, "Ana", "monitor"),          # before reviews
+                lambda: store.review(inc.incident_id, ["NOPE"], "Ana"),          # unknown ID
+                lambda: store.decide(inc.incident_id, "Bo", True),               # wrong status
+                lambda: store.submit(inc.incident_id, "Ana", "bogus")):          # unknown value
+        with pytest.raises(WorkflowError):
+            bad()
+    assert len(store.ledger.entries()) == n
+
+
+def test_w5b_4_alerts_after_approval_are_shown_not_covered():
+    a = [p2a("XT-1", 0, "Pool exhausted", "MAJOR")]
+    s = IncidentStore(build_briefing(group_alerts(a)), clock=lambda: P2_NOW)
+    inc = ready(s, [s.briefing.items[0].group.group_id], "Ana")
+    s.submit(inc.incident_id, "Ana", s.system_recommendation(inc).value)
+    s.decide(inc.incident_id, "Bo", True)
+    s.update_briefing(build_briefing(group_alerts(a + [p2a("XT-2", 1, "Pool exhausted", "MAJOR")])))
+    d = s.incident_to_dict(s.get(inc.incident_id))
+    assert d["status"] == "approved" and d["after_approval_alert_ids"] == ["XT-2"]
+    assert "1 alerts after approval, not covered by this decision: XT-2" in d["briefing_text"]
+
+
+def test_w5b_2_new_related_group_is_shown_never_added(snap):
+    s = p2_store("A")
+    inc = s.open_from_situation("S1", [g_of(s, "xa-app01"), g_of(s, "xa-db01")], "Ana")
+    assert s.new_related_groups(s.get(inc.incident_id)) == []
+    # A new group joins S1 after the record was opened.
+    alerts = p2_alerts() + [p2a("N1", 3, "Pool exhausted", "CRITICAL", resource="xa-mw01")]
+    rep = report_from(alerts, {"S1": ["xa-app01", "xa-db01", "xa-mw01"], "S2": ["xa-app09"]},
+                      {"S1": ("A", (R,)), "S2": ("C", (R,))})
+    s2 = wf.IncidentStore.from_report(rep, ledger=s.ledger, clock=lambda: P2_NOW)
+    inc2 = s2.get(inc.incident_id)
+    new = s2.new_related_groups(inc2)
+    assert [n["group_id"] for n in new] == [g_of(s2, "xa-mw01")] and new[0]["higher"]
+    assert g_of(s2, "xa-mw01") not in inc2.group_ids
+    assert "! New related group, not in this record" in wf.render_incident_briefing(s2, inc2)
+
+
+def test_briefing_only_store_keeps_existing_behaviour(store):
+    inc = store.open_incident([store.briefing.items[0].group.group_id], "Ana")
+    assert [e["action"] for e in inc.events] == ["system_recommended", "opened"]
+    g = inc.group_ids[0]
+    with pytest.raises(WorkflowError, match="Full review"):
+        store.review_group(inc.incident_id, g, list(store.items[g].group.alert_ids), "Ana")
+
+
+def test_r1_6_lifecycle_changed_entries_for_open_records(snap):
+    from dev1_stubs import at, beats
+    alerts = [p2a("A1", 0, "Response time high", "WARNING"), p2a("A2", 1, "Response time high", "WARNING"),
+              p2a("R1", 5, "Response time normal", "INFO")]
+    hbs = beats(("apm",), 0, 60)
+    sit = {"S1": ["xa-app01"]}
+    rep = report_from(alerts, sit, {"S1": ("C", (R,))}, heartbeats=hbs, as_of=at(10))
+    s = wf.IncidentStore.from_report(rep, clock=lambda: P2_NOW)
+    gids = [g.group_id for g in rep.groups if not g.is_recovery]
+    inc = s.open_from_situation("S1", gids, "Ana")
+    life = [e for e in s.get(inc.incident_id).events if e["action"] == "lifecycle_changed"]
+    assert [(e["payload"]["from_state"], e["payload"]["to_state"], e["payload"]["alert_id"]) for e in life] == [
+        (None, "DETECTED", "A1"), ("DETECTED", "ONGOING", "A2"), ("ONGOING", "RECOVERY_DETECTED", "R1")]
+    later = report_from(alerts, sit, {"S1": ("C", (R,))}, heartbeats=hbs, as_of=at(30))
+    s.update_report(later)
+    life = [e for e in s.get(inc.incident_id).events if e["action"] == "lifecycle_changed"]
+    assert life[-1]["payload"]["to_state"] == "RECOVERY_VALIDATED" and life[-1]["payload"]["alert_id"] == "checks passed"
+    n = len(s.ledger.entries())
+    s.update_report(later)  # identical recomputation adds nothing
+    assert len(s.ledger.entries()) == n
+
+
+def test_r3_8_new_alert_raises_tier_and_is_not_yet_reviewed(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
+    alerts = p2_alerts() + [p2a("A4", 3, "Response time high", "WARNING")]
+    s.update_report(report_from(alerts, {"S1": ["xa-app01", "xa-db01"], "S2": ["xa-app09"]},
+                                {"S1": ("B", (R,)), "S2": ("C", (R,))}))
+    inc = s.get(inc.incident_id)
+    assert inc.tier.value == "B" and "tier raised from A to B" in inc.review_needed and "A4" in inc.review_needed
+    assert s.not_yet_reviewed(inc) == ["A4"]
+    with pytest.raises(WorkflowError):
+        s.submit(inc.incident_id, "Ana", "monitor")
+
+
+def test_r3_18_record_wording_has_no_unqualified_banned_terms(snap):
+    from dev1_stubs import at, beats
+    alerts = [p2a("A1", 0, "Response time high", "WARNING"), p2a("R1", 5, "Response time normal", "INFO")]
+    rep = report_from(alerts, {"S1": ["xa-app01"]}, {"S1": ("A", (R,))}, heartbeats=beats(("apm",), 0, 60),
+                      as_of=at(30))
+    s = wf.IncidentStore.from_report(rep, clock=lambda: P2_NOW)
+    g = next(x.group_id for x in rep.groups if not x.is_recovery)
+    inc = s.open_from_situation("S1", [g], "Ana")
+    s.review_group(inc.incident_id, g, ["A1"], "Ana")
+    text = wf.render_incident_briefing(s, s.get(inc.incident_id)).lower()
+    assert "recovery confirmed by evidence" in text and "quick review" in text
+    for banned in ("acknowledge", "suppress", "validated", "closed", "root cause confirmed"):
+        assert banned not in text, banned

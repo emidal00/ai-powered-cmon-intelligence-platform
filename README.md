@@ -168,6 +168,31 @@ evidence is merged away), and an unusual phrasing could rarely merge two
 conditions that share most of their words. Grouping runs on a batch of alerts,
 not as a live stream.
 
+### Recovery alerts, episodes and recovery evidence (next phase, `cmon.classify`, `cmon.lifecycle`)
+
+- **Classification.** A source `state` field decides (OK, RESOLVED, CLEARED,
+  RECOVERED give RECOVERY; PROBLEM gives PROBLEM). Without one, a recovery
+  prefix ("Recovered:") or phrase ("back to normal") gives RECOVERY, unless the
+  title also has a negation ("not back to normal"), the severity is above INFO,
+  or a token recovery phrase comes with a problem phrase: those are
+  UNCLASSIFIED, decided as problems and flagged. Everything else is PROBLEM.
+  With no reference data, every existing alert is a problem, so PR #1 groups,
+  IDs and the demo are unchanged.
+- **Recovery groups.** A recovery is never counted, never raises a severity
+  and never changes a recommendation. It goes into a recovery group linked to
+  the problem group with the same country, resource, category and condition
+  (at most 24 h after its last problem), or into an unlinked recovery group.
+- **Episodes at `as_of`.** Problem groups of one condition chain into an
+  episode (30 min gap). A reported recovery is "Recovery reported, not yet
+  confirmed" until, at the country's `as_of`, the quiet period (15 min) is over,
+  every problem source is still reporting (silence never counts; the recovery
+  alert itself is not a sign of life), every problem source has cleared, no
+  check is unhealthy, and a second source confirms when the policy says so.
+  Then it is "Recovery confirmed by evidence", with the alerts and heartbeats
+  that showed it. Each failed check is an UNKNOWN blocker naming the source and
+  its last report. Three completed problem-recovery cycles within 60 minutes
+  make the episode "flapping".
+
 ## Operator briefing
 
 `build_briefing(groups)` gives one recommendation per group, and
@@ -261,7 +286,16 @@ Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN f
 The design for the CMON intelligence layer (architecture, ADRs, risk-based analyst flow,
 requirements, QA scenarios, backlog, production readiness and open decisions) is in
 [docs/next-phase/](docs/next-phase/README.md). Implemented so far: the
-append-only decision ledger (backlog B-01, see "Decision history" below).
+append-only decision ledger (backlog B-01, see "Decision history" below);
+evidence labels and the alert, state and heartbeat model; event
+classification, recovery groups and episodes with recovery evidence (above);
+review tiers and their enforcement in the workflow and the preview
+(`cmon.review`, `cmon.workflow`); and the per-country measurement instrument
+(`cmon.metrics`, every figure tagged "synthetic test result"; no saving is
+reported without a D10 baseline). The catalogue, dictionaries, correlation,
+situation reports and the mobile-banking scenario are built in parallel
+(`cmon.reference`, `cmon.correlation`, `cmon.intelligence`,
+`cmon.mobile_scenario`).
 
 ## Intelligence layer and the mobile banking demonstration (Dev-2 package)
 
@@ -311,7 +345,32 @@ python -m cmon.web                       # http://127.0.0.1:8765/ with the synth
 python -m cmon.web --dataset synthetic --incidents 60 --seed 7
 python -m cmon.web --host 0.0.0.0        # reachable from a phone on the same trusted network
 python -m cmon.web --export preview.html # self-contained preview file, no server needed
+python -m cmon.web --country JO          # one country only: /api/state then needs ?country=JO
+python -m cmon.web --dataset mobile --snapshot T2 --country XA   # mobile-banking scenario (one country)
 ```
+
+**Country scope.** `--country` limits a server or an export to one country;
+`--dataset mobile` always needs it. A scoped server answers `/api/state` only
+with `?country=` (400 without). Another country's state, group, situation or
+record ID gets the same response as an unknown ID, and the attempt is logged as
+`access_denied` in that country's chain. `--roles FILE` (JSON
+`{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
+action checks them. Without `--country`, the multi-country shift view works as
+before.
+
+**Review tiers.** Each record has a tier: "Quick review" (A: "Mark group
+reviewed (alerts stay visible and recorded)" covers the group), "Key-evidence
+review" (B: review the highlighted alerts, then mark the group reviewed) or
+"Full review" (C: every alert individually). Tiers come from the situation
+assessment; a briefing-only dataset such as the shift is always a full review,
+as before. A group review is refused if the group changed since it was shown
+("Group changed: N new alerts"). Recommending something weaker than the system
+(a downgrade) makes the record a full review; a stronger one needs only a
+reason. "Record administrator call" works in every status and never waits for
+review or approval; "Mark CMON follow-up complete" (after approval) records an
+external reference. Approval is refused, and logged, while alerts that joined
+after submission are unreviewed; the record then shows them, and after approval
+it shows "N alerts after approval, not covered by this decision".
 
 The app uses only the standard library. It loads no external fonts or scripts
 and calls nothing outside the machine. The exported preview is the same: it
@@ -321,8 +380,8 @@ Google Fonts. Incidents are kept in memory until the server stops.
 **There is no login.** Names are typed in, and the four-eyes rule compares
 names only, ignoring case, extra spaces, invisible characters (such as a
 zero-width space) and compatibility look-alikes (full-width "Ａｎａ" is "Ana",
-by NFKC normalisation). The approver must differ from both
-the analyst who opened the incident and the one who submitted it. That makes it
+by NFKC normalisation). The approver must differ from the analyst who opened
+the incident and from every analyst who submitted any version of it. That makes it
 a workflow aid, not an access control. Real use needs sign-in, for example
 through the bank's single sign-on. Only use `--host 0.0.0.0` on a trusted
 network, and only with synthetic data.
@@ -383,7 +442,10 @@ The same rules are in `cmon.workflow` (Python) and, for the exported preview,
 in the page itself. `tests/e2e/analyst_flow.js` runs the whole flow at iPhone
 size against either one. It checks the decision history and chain line, and
 writes `<prefix>-briefing.txt`; the server and preview briefings are identical
-once timestamps are masked:
+once timestamps are masked. `tests/e2e/mirror_parity.js` runs the preview's
+engine in Node with a fixed clock, and `tests/test_web.py` checks it writes the
+same ledger entries and hashes, and the same briefing, as the Python workflow
+for review tiers A, B and C:
 
 ```bash
 node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node + Playwright
@@ -395,7 +457,7 @@ node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node +
 pytest -v
 ```
 
-The 192 tests cover:
+The 594 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
@@ -426,6 +488,15 @@ The 192 tests cover:
 - the briefing's decision rules, thresholds, customer impact, observations,
   country separation, deterministic output, and the absence of
   network/LLM imports
+- next phase: classification with negation and severity guards
+  (`test_classify.py`), recovery groups and the hard rules with recoveries
+  (`test_grouping.py`), problem-only rules (`test_briefing.py`), episodes and
+  recovery evidence V1-V5, flapping and `as_of` (`test_lifecycle.py`), review
+  tiers and conflict signals (`test_review.py`), tier enforcement, group
+  review, calls, situations, country scope and new-evidence rules
+  (`test_workflow.py`), metrics (`test_metrics.py`), the country-scoped server
+  and the browser mirror parity (`test_web.py`). `tests/dev1_stubs.py` stands
+  in for the reference data and situation reports until those modules land.
 
 ## Project agents
 

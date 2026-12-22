@@ -290,6 +290,15 @@ function sha256hex(text){  // SHA-256 of the UTF-8 bytes; synchronous (crypto.su
   return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
 const ACTOR_ROLES = ['system', 'analyst', 'approver', 'unknown'];
+// Review tiers (cmon/review.py, cmon/workflow.py): same texts and rules.
+const TIER_TEXT = {A: 'Quick review', B: 'Key-evidence review', C: 'Full review'};
+const TIER_RANK = {A: 0, B: 1, C: 2};
+const STATE_TEXT = {DETECTED: 'Problem detected', ONGOING: 'Problem ongoing', RECOVERY_DETECTED: 'Recovery reported, not yet confirmed',
+  RECOVERY_VALIDATED: 'Recovery confirmed by evidence'};  // cmon.lifecycle.STATE_TEXT (R1.21)
+const TIER_RULES_REF = 'Review tier rules v2.1';
+const BRIEFING_ONLY_REASON = 'No situation assessment for this dataset (briefing only): every alert is reviewed individually';
+const PRIORITY = {call_administrator: 0, monitor: 1, no_action: 2};
+const overrideDirection = (sys, chosen) => chosen === sys ? 'none' : PRIORITY[chosen] < PRIORITY[sys] ? 'up' : 'down';
 class LocalLedger {
   constructor(chains){ this.chains = chains && typeof chains === 'object' && !Array.isArray(chains) ? chains : {}; }  // country -> [[body, hash]], append-only
   append({country, incident_id, actor, actor_role, action, payload, at}){
@@ -333,29 +342,50 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'system_recommended') return `${REC[p.recommendation]} (rule ${p.rule_id}, ${p.rule_set_version}); evidence ${p.evidence_alert_ids.join(', ')}`;
   if (action === 'reviewed') return p.reviewed ? p.alert_ids.join(', ') : `unmarked ${p.alert_ids.join(', ')}`;
   if (action === 'submitted') return REC[p.recommendation] + (p.overrides_system ? ` (overrides system) instead of ${REC[p.system_recommendation]}` : '')
-    + (p.justification ? `; justification: ${oneLine(p.justification)}` : '') + (p.note ? `; note: ${oneLine(p.note)}` : '');
+    + (p.justification ? `; justification: ${oneLine(p.justification)}` : '') + (p.note ? `; note: ${oneLine(p.note)}` : '')
+    + ((p.override_direction || 'none') !== 'none' ? `; override: ${p.override_direction}grade` : '');
+  if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + p.reasons.map(r => oneLine(r.text)).join('; ')
+    + (p.review_needed ? `; review needed: ${oneLine(p.review_needed)}` : '');
+  if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
+  if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '');
+  if (action === 'follow_up_complete') return `external reference ${oneLine(p.external_ref)}`;
+  if (action === 'lifecycle_changed') return `${p.episode_id} ${p.from_state ? STATE_TEXT[p.from_state] : 'new'} -> ${STATE_TEXT[p.to_state]} at ${histTime(p.at)} UTC (${oneLine(p.cause)}; ${p.alert_id})`;
+  if (action === 'correlation_accepted' || action === 'correlation_rejected') return `${p.situation_key}: ${p.group_ids.join(', ') || 'none'}`;
+  if (action === 'candidates_snapshot') return `${p.situation_key}: ${p.candidates.length} candidate(s)`;
   if (action === 'returned' || action === 'approved') return oneLine(p.comment);
   if (action === 'access_denied') return `${oneLine(p.attempted)} refused: ${oneLine(p.reason)}`
     + ('target_seq' in p ? ` (target: ${p.target_incident_id} seq ${p.target_seq})` : 'requested_seq' in p ? ` (seq ${p.requested_seq} is not an entry of this incident)` : '')
     + (p.repeats_not_logged ? `; ${p.repeats_not_logged} more refused attempt(s) since the last logged one` : '');
   return '';
 }
+const EMPTY_REVIEW = () => ({tier: null, tier_reasons: [], highlighted_alert_ids: [], group_covered_alert_ids: [], review_needed: '', override_direction: 'none',
+  calls: [], follow_up: null, situation_key: null, rejected_group_ids: [], submitters: [], submitted_alert_ids: []});
 function projectIncident(entries){  // same rules as cmon.workflow.project_incident
   const o = entries.find(e => e.action === 'opened');
   if (!o) throw new WorkflowError("no 'opened' entry in the ledger for this incident");
   const inc = {incident_id: o.incident_id, country: o.country, group_ids: [...o.payload.group_ids], created_by: o.actor, created_at: o.at, status: 'draft',
                reviewed_alert_ids: [], recommendation: null, justification: '', analyst_note: '', submitted_by: null, decided_by: null, decision_comment: '',
-               system_recommendation: null, system_at_submission: null};
-  const rev = new Set();
+               system_recommendation: null, system_at_submission: null, ...EMPTY_REVIEW()};
+  const rev = new Set(), cov = new Set();
   for (const e of entries) {
     const p = e.payload;
     if (e.action === 'system_recommended') { inc.system_recommendation = p.recommendation; inc.group_ids = [...p.group_ids]; }
     else if (e.action === 'reviewed') p.alert_ids.forEach(a => p.reviewed ? rev.add(a) : rev.delete(a));
-    else if (e.action === 'submitted') Object.assign(inc, {recommendation: p.recommendation, justification: p.justification, analyst_note: p.note,
-      system_at_submission: p.system_recommendation, status: 'pending_approval', submitted_by: e.actor, decided_by: null, decision_comment: ''});
+    else if (e.action === 'group_reviewed') p.covered_alert_ids.forEach(a => cov.add(a));
+    else if (e.action === 'tier_assigned') { Object.assign(inc, {tier: p.tier, tier_reasons: p.reasons.map(r => ({...r})), highlighted_alert_ids: [...p.highlighted_alert_ids]});
+      if (p.review_needed) inc.review_needed = p.review_needed; }
+    else if (e.action === 'submitted') { Object.assign(inc, {recommendation: p.recommendation, justification: p.justification, analyst_note: p.note,
+      system_at_submission: p.system_recommendation, override_direction: p.override_direction || 'none', status: 'pending_approval', submitted_by: e.actor,
+      decided_by: null, decision_comment: '', review_needed: '', submitted_alert_ids: [...(p.alert_ids || [])]});
+      if (!inc.submitters.includes(e.actor)) inc.submitters.push(e.actor); }
     else if (e.action === 'returned' || e.action === 'approved') Object.assign(inc, {status: e.action, decided_by: e.actor, decision_comment: p.comment});
+    else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at});
+    else if (e.action === 'follow_up_complete') inc.follow_up = {actor: e.actor, external_ref: p.external_ref, at: e.at};
+    else if (e.action === 'correlation_accepted') inc.situation_key = p.situation_key;
+    else if (e.action === 'correlation_rejected') inc.rejected_group_ids = [...p.group_ids];
   }
   inc.reviewed_alert_ids = [...rev].sort(cmp);
+  inc.group_covered_alert_ids = [...cov].sort(cmp);
   inc.events = entries.map(e => ({...e, detail: entryDetail(e.action, e.payload)}));
   return inc;
 }
@@ -364,6 +394,11 @@ class LocalEngine {
     this.base = state;
     this.groups = new Map(state.groups.map(g => [g.group_id, g]));
     this.order = new Map(state.groups.map((g,i) => [g.group_id, i]));
+    this.situations = new Map((state.situations || []).map(s => [s.situation_key, s]));
+    this.situationOf = new Map([...this.situations.values()].flatMap(s => s.group_ids.map(g => [g, s.situation_key])));
+    this.isReport = Array.isArray(state.situations);
+    this.episodes = state.episodes || [];
+    this.alertTime = new Map(state.groups.flatMap(g => g.alerts.map(a => [a.alert_id, Date.parse(a.timestamp)])));
     this.key = 'cmon-preview-ledger-' + incidentId(state.groups.map(g => g.group_id)).slice(4);  // one ledger per exported briefing
     this.ledger = new LocalLedger(store.get(this.key));
     this.index = new Map();  // incident_id -> country, from the 'opened' entries
@@ -382,7 +417,7 @@ class LocalEngine {
       const v = this.ledger.verify(c);
       const prev = this.cache.get(id) || {incident_id: id, country: c, group_ids: [], created_by: '', created_at: '1970-01-01T00:00:00+00:00', status: 'draft',
         reviewed_alert_ids: [], recommendation: null, justification: '', analyst_note: '', submitted_by: null, decided_by: null, decision_comment: '',
-        system_recommendation: null, system_at_submission: null, events: []};
+        system_recommendation: null, system_at_submission: null, events: [], ...EMPTY_REVIEW()};
       return {...prev, integrity_error: `the ledger entries of this incident cannot be read; the ${c} chain ` + (v.ok ? 'verifies' : `failed verification at seq ${v.first_bad_seq}`)};
     }
   }
@@ -397,7 +432,55 @@ class LocalEngine {
     const items = this.itemsFor(ids), top = items[0], rec = top.recommendation;
     return {recommendation: rec, rule_id: `R${top.rule}`, reason: top.reason, rule_set_version: this.base.rule_set_version,
             group_ids: items.map(g => g.group_id).sort(cmp), alert_ids: items.flatMap(g => g.alert_ids),
-            evidence_alert_ids: items.filter(g => g.recommendation === rec).flatMap(g => g.alert_ids)};
+            evidence_alert_ids: items.filter(g => g.recommendation === rec).flatMap(g => g.alert_ids), ...this.situationSnapshot(ids)};
+  }
+  situationSnapshot(ids){
+    const keys = [...new Set([...ids].filter(g => this.situationOf.has(g)).map(g => this.situationOf.get(g)))].sort(cmp);
+    return keys.length ? {situations: keys.map(k => this.situations.get(k).snapshot)} : {};
+  }
+  groupTier(gid){ const g = this.groups.get(gid);
+    return this.situationOf.has(gid) ? [g.tier, g.tier_reasons] : ['C', [{label: 'DERIVED', text: BRIEFING_ONLY_REASON, refs: [TIER_RULES_REF], code: 'TIER'}]]; }
+  highlighted(gids){
+    const ids = new Set(gids.flatMap(g => this.groups.get(g).highlighted_alert_ids));
+    return [...ids].sort((a, b) => cmp(this.alertTime.get(a), this.alertTime.get(b)) || cmp(a, b));
+  }
+  tierPayload(ids, extra=null, force=null){
+    const gids = this.itemsFor(ids).map(g => g.group_id);
+    const tiers = gids.map(g => this.groupTier(g)[0]).concat(force ? [force] : []);
+    const tier = tiers.reduce((a, b) => TIER_RANK[b] > TIER_RANK[a] ? b : a, tiers.length ? tiers[0] : 'C');
+    const reasons = [];
+    for (const g of gids) { const [t, rs] = this.groupTier(g); if (t === tier) for (const r of rs) if (!reasons.some(x => canon(x) === canon(r))) reasons.push(r); }
+    if (extra) reasons.push(extra);
+    return {tier, reasons, highlighted_alert_ids: this.highlighted(gids)};
+  }
+  reviewGaps(inc){
+    const alerts = this.alertIds(inc), indiv = new Set(inc.reviewed_alert_ids), covered = new Set([...inc.reviewed_alert_ids, ...inc.group_covered_alert_ids]);
+    const tier = inc.tier || 'C';
+    const must = tier === 'C' ? alerts : tier === 'B' ? alerts.filter(a => inc.highlighted_alert_ids.includes(a)) : [];
+    return [must.filter(a => !indiv.has(a)), alerts.filter(a => !covered.has(a))];
+  }
+  newSinceSubmission(inc){ if (!inc.recommendation) return []; const c = new Set(inc.submitted_alert_ids); return this.alertIds(inc).filter(a => !c.has(a)); }
+  newRelatedGroups(inc){
+    const s = this.situations.get(inc.situation_key || ''); if (!s) return [];
+    const known = new Set([...inc.group_ids, ...inc.rejected_group_ids]), sys = this.system(inc);
+    return s.group_ids.filter(g => !known.has(g) && this.groups.has(g)).map(g => { const o = this.groups.get(g);
+      return {group_id: g, recommendation: o.recommendation, recommendation_label: REC[o.recommendation], first_seen: o.first_seen, higher: !!sys && PRIORITY[o.recommendation] < PRIORITY[sys]}; });
+  }
+  last(id, country, action){ return this.ledger.entries(country, id).filter(e => e.action === action).pop(); }
+  recordLifecycle(id){
+    if (!this.isReport) return;
+    const inc = this.get(id), mine = new Set(inc.group_ids);
+    const seen = new Set(inc.events.filter(e => e.action === 'lifecycle_changed').map(e => canon([e.payload.episode_id, e.payload.at, e.payload.to_state, e.payload.alert_id])));
+    for (const ep of [...this.episodes].sort((a, b) => cmp(a.episode_id, b.episode_id))) {
+      if (!ep.problem_group_ids.some(g => mine.has(g))) continue;
+      let prev = null;
+      for (const t of ep.transitions) {
+        const key = [ep.episode_id, t.at, t.to_state, t.alert_id || 'checks passed'];
+        if (!seen.has(canon(key))) { this.append(id, inc.country, 'system', 'system', 'lifecycle_changed',
+          {episode_id: ep.episode_id, at: t.at, from_state: prev, to_state: t.to_state, cause: t.cause, alert_id: key[3]}); seen.add(canon(key)); }
+        prev = t.to_state;
+      }
+    }
   }
   actor(name, role){
     if (name != null && typeof name !== 'string') throw new WorkflowError('text fields must be strings');
@@ -407,7 +490,17 @@ class LocalEngine {
     return n;
   }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
-  open(groupIds, analyst){
+  open(groupIds, analyst){ return this.openWith(groupIds, analyst, null, []); }
+  openSituation(key, accepted, analyst){
+    const s = typeof key === 'string' ? this.situations.get(key) : null;
+    if (!s) throw new WorkflowError(`unknown situation: ${key}`);
+    if (!Array.isArray(accepted) || accepted.some(g => typeof g !== 'string')) throw new WorkflowError('accepted_group_ids must be a list of IDs');
+    const ids = [...new Set(accepted)].sort(cmp);
+    const outside = ids.filter(g => !s.group_ids.includes(g));
+    if (outside.length) throw new WorkflowError(`group(s) not in situation ${key}: ${outside.join(', ')}`);
+    return this.openWith(ids, analyst, s, s.group_ids.filter(g => !ids.includes(g)));
+  }
+  openWith(groupIds, analyst, sit, rejected){
     analyst = this.actor(analyst, 'analyst');
     const ids = [...new Set(groupIds)].sort();
     if (!ids.length) throw new WorkflowError('select at least one alert group');
@@ -420,8 +513,16 @@ class LocalEngine {
     if (this.index.has(id)) throw new WorkflowError(`incident ${id} already exists`);
     const c = countries[0];
     this.append(id, c, 'system', 'system', 'system_recommended', this.systemPayload(ids));
+    if (this.isReport) this.append(id, c, 'system', 'system', 'tier_assigned', this.tierPayload(ids));
     this.append(id, c, analyst, 'analyst', 'opened', {group_ids: ids, alert_ids: this.itemsFor(ids).flatMap(g => g.alert_ids)});
+    if (sit) {
+      const k = sit.situation_key, sid = sit.situation_id;
+      this.append(id, c, analyst, 'analyst', 'correlation_accepted', {situation_key: k, situation_id: sid, group_ids: ids});
+      this.append(id, c, analyst, 'analyst', 'correlation_rejected', {situation_key: k, situation_id: sid, group_ids: rejected});
+      this.append(id, c, 'system', 'system', 'candidates_snapshot', {situation_key: k, situation_id: sid, candidates: sit.snapshot.candidates || []});
+    }
     this.index.set(id, c);
+    this.recordLifecycle(id);
     this.save(); return this.toDict(this.get(id));
   }
   review(id, alertIds, analyst, reviewed=true){
@@ -437,25 +538,86 @@ class LocalEngine {
   submit(id, {analyst, recommendation, justification='', note=''}){
     const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
-    const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
-    if (missing.length) throw new WorkflowError(`review every alert before submitting; not reviewed: ${missing.join(', ')}`);
-    const sys = this.system(inc); justification = cleanText(justification, 'justification'); note = cleanText(note, 'note');
+    const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
+    if (direction === 'down') {
+      const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
+      if (missing.length) throw new WorkflowError(`recommending ${REC[recommendation]} instead of the system's ${REC[sys]} is a downgrade and needs a full review (tier C); review every alert individually first; not reviewed: ${missing.join(', ')}`);
+    } else {
+      const [must, uncovered] = this.reviewGaps(inc), tier = inc.tier || 'C';
+      if (must.length && tier === 'C') throw new WorkflowError(`review every alert before submitting; not reviewed: ${must.join(', ')}`);
+      if (must.length) throw new WorkflowError(`review the highlighted alerts individually before submitting; not reviewed: ${must.join(', ')}`);
+      if (uncovered.length) throw new WorkflowError(`review these alerts or mark their group reviewed before submitting; not covered: ${uncovered.join(', ')}`);
+    }
+    justification = cleanText(justification, 'justification'); note = cleanText(note, 'note');
     if (recommendation !== sys && !justification) throw new WorkflowError(`a justification is required to recommend ${REC[recommendation]} instead of the system's ${REC[sys]}`);
-    this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys, justification, note});
+    if (direction === 'down' && this.isReport && inc.tier !== 'C') {
+      const reason = {label: 'DERIVED', text: `Analyst chose ${REC[recommendation]} instead of the system's ${REC[sys]} (downgrade override)`, refs: [TIER_RULES_REF], code: 'OVERRIDE'};
+      const payload = this.tierPayload(inc.group_ids, reason, 'C'), last = this.last(id, inc.country, 'tier_assigned');
+      if (!last || canon(last.payload) !== canon(payload)) this.append(id, inc.country, 'system', 'system', 'tier_assigned', payload);
+    }
+    const s = this.last(id, inc.country, 'system_recommended');
+    this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys,
+      override_direction: direction, justification, note, alert_ids: this.alertIds(inc), system_recommended_seq: s.seq, system_recommended_hash: s.hash});
+    this.save(); return this.toDict(this.get(id));
+  }
+  reviewGroup(id, groupId, shown, analyst){
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    if (!Array.isArray(shown) || shown.some(a => typeof a !== 'string')) throw new WorkflowError('shown_alert_ids must be a list of IDs');
+    this.editable(inc);
+    if (!inc.group_ids.includes(groupId) || !this.groups.has(groupId)) throw new WorkflowError(`group ${groupId} is not in incident ${id}`);
+    const members = this.groups.get(groupId).alert_ids, fresh = members.filter(a => !shown.includes(a)), gone = shown.filter(a => !members.includes(a));
+    if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);
+    if (gone.length) throw new WorkflowError(`Group changed: ${gone.length} alerts no longer in the group`);
+    const tier = inc.tier || 'C';
+    if (tier === 'C') throw new WorkflowError('Full review (tier C): every alert must be reviewed individually');
+    let covered = [...members];
+    if (tier === 'B') {
+      const hl = members.filter(a => inc.highlighted_alert_ids.includes(a)), missing = hl.filter(a => !inc.reviewed_alert_ids.includes(a));
+      if (missing.length) throw new WorkflowError(`review the highlighted alerts first; not reviewed: ${missing.join(', ')}`);
+      covered = members.filter(a => !hl.includes(a));
+    }
+    this.append(id, inc.country, analyst, 'analyst', 'group_reviewed', {group_id: groupId, tier, covered_alert_ids: covered});
+    this.save(); return this.toDict(this.get(id));
+  }
+  recordCall(id, analyst, at=null, note=''){
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    const now = this.now();
+    let when = now;
+    if (at != null) { const t = typeof at === 'string' && /([+-]\d\d:\d\d|Z)$/.test(at) ? new Date(at) : null;
+      if (!t || isNaN(t)) throw new WorkflowError('the call time must be a timezone-aware time');
+      when = new Date(Math.floor(t.getTime()/1000)*1000).toISOString().replace('.000Z', '+00:00'); }
+    if (Date.parse(when) > Date.parse(now)) throw new WorkflowError('the call time cannot be in the future');
+    this.append(id, inc.country, analyst, 'analyst', 'administrator_called', {at: when, note: cleanText(note, 'note')});
+    this.save(); return this.toDict(this.get(id));
+  }
+  followUp(id, analyst, ref){
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    if (inc.status !== 'approved') throw new WorkflowError('follow-up can be marked complete only after the decision is approved');
+    ref = cleanText(ref, 'external reference');
+    if (!ref) throw new WorkflowError('an external reference is required');
+    this.append(id, inc.country, analyst, 'analyst', 'follow_up_complete', {external_ref: ref});
     this.save(); return this.toDict(this.get(id));
   }
   decide(id, {approver, approve, comment=''}){
     const inc = this.getForAction(id); approver = this.actor(approver, 'approver');
     if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
-    if (samePerson(approver, inc.submitted_by) || samePerson(approver, inc.created_by)) {
-      const reason = 'the approver must be a different person from the analyst who opened or submitted it';
+    if (samePerson(approver, inc.created_by) || inc.submitters.some(s => samePerson(approver, s))) {
+      const reason = 'the approver must be a different person from the analyst who opened it and from every analyst who submitted it';
       this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: approve ? 'approve' : 'return', reason});
       this.save(); throw new WorkflowError(reason);
     }
     comment = cleanText(comment, 'comment');
     if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
-    this.append(id, inc.country, approver, 'approver', approve ? 'approved' : 'returned', {comment});
+    const fresh = this.newSinceSubmission(inc);
+    if (approve && fresh.length) {
+      const reason = `new alert(s) since submission not reviewed: ${fresh.join(', ')}; return the record to the analyst`;
+      this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: 'approve', reason, new_alert_ids: fresh});
+      this.save(); throw new WorkflowError(reason);
+    }
+    const payload = {comment};
+    if (approve) { const s = this.last(id, inc.country, 'system_recommended'); Object.assign(payload, {system_recommended_seq: s.seq, system_recommended_hash: s.hash}); }
+    this.append(id, inc.country, approver, 'approver', approve ? 'approved' : 'returned', payload);
     this.save(); return this.toDict(this.get(id));
   }
   ledgerFor(id){ const inc = this.get(id); return {incident_id: id, country: inc.country, assurance: TAMPER_NOTE, entries: inc.events, verify: this.ledger.verify(inc.country)}; }
@@ -476,8 +638,25 @@ class LocalEngine {
       if (inc.analyst_note) L.push(`Analyst note: ${oneLine(inc.analyst_note)}`);
       if (sys && inc.system_at_submission && inc.system_at_submission !== sys) L.push(`Note: the system recommendation changed from ${REC[inc.system_at_submission]} to ${REC[sys]} after this was submitted.`);
     }
-    L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed):`);
-    for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
+    for (const g of this.newRelatedGroups(inc)) L.push((g.higher ? '! ' : '') + `New related group, not in this record: ${g.group_id} (${g.recommendation_label}, first alert ${g.first_seen.slice(11, 19)} UTC)`);
+    const fresh = this.newSinceSubmission(inc);
+    if (fresh.length && inc.status === 'approved') L.push(`${fresh.length} alerts after approval, not covered by this decision: ${fresh.join(', ')}`);
+    else if (fresh.length && inc.status === 'pending_approval') L.push(`${fresh.length} new alert(s) since submission, not yet reviewed: ${fresh.join(', ')} (approval is refused; return the record to the analyst)`);
+    const tier = inc.tier || 'C';
+    L.push('', `Review: ${TIER_TEXT[tier]} (tier ${tier})`);
+    for (const r of (inc.tier_reasons.length ? inc.tier_reasons.map(r => r.text) : [BRIEFING_ONLY_REASON])) L.push(`  - ${oneLine(r)}`);
+    if (inc.review_needed) L.push(`Review needed: ${oneLine(inc.review_needed)}`);
+    if (inc.highlighted_alert_ids.length && tier !== 'C') L.push(`Highlighted alerts: ${inc.highlighted_alert_ids.join(', ')}`);
+    for (const e of inc.events) if (e.action === 'group_reviewed')
+      L.push(`Group review by ${oneLine(e.actor)} at ${histTime(e.at)} UTC: ${e.payload.group_id} covers ${e.payload.covered_alert_ids.join(', ') || 'no further alerts'}`);
+    if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`);
+    for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : ''));
+    if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
+    const pending = this.reviewGaps(inc)[1];
+    const byGroup = alerts.map(a => a.alert_id).filter(a => inc.group_covered_alert_ids.includes(a) && !inc.reviewed_alert_ids.includes(a));
+    L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed`
+      + (byGroup.length ? ` individually, ${byGroup.length} by group review` : '') + (pending.length && byGroup.length ? `, ${pending.length} not yet reviewed` : '') + '):');
+    for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : inc.group_covered_alert_ids.includes(a.alert_id) ? 'g' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
     if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${oneLine(inc.decided_by)}` + (inc.decision_comment ? `: ${oneLine(inc.decision_comment)}` : ''));
     L.push('', 'Decision history (UTC, append-only ledger):');
     for (const e of inc.events) L.push(`  ${('#' + e.seq).padEnd(4)} ${histTime(e.at)}  [${oneLine(e.actor_role)}] ${oneLine(e.actor)} ${oneLine(e.action)}` + (e.detail ? `: ${e.detail}` : ''));
@@ -489,14 +668,19 @@ class LocalEngine {
   toDict(inc){
     const v = this.ledger.verify(inc.country);
     return {...inc, status_label: statusLabel(inc.status), alert_ids: this.alertIds(inc), system_recommendation: this.system(inc),
-            customer_impact: 'UNKNOWN', events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq}, briefing_text: this.briefing(inc)};
+            customer_impact: 'UNKNOWN', events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq},
+            not_yet_reviewed: this.reviewGaps(inc)[1], new_since_submission: this.newSinceSubmission(inc),
+            after_approval_alert_ids: inc.status === 'approved' ? this.newSinceSubmission(inc) : [], new_related_groups: this.newRelatedGroups(inc),
+            briefing_text: this.briefing(inc)};
   }
   state(){
     const all = this.all();
     const incs = [...all].sort((a,b) => cmp(a.created_at, b.created_at) || cmp(a.incident_id, b.incident_id));
-    return {total_alerts: this.base.total_alerts, rule_set_version: this.base.rule_set_version,
+    const st = {total_alerts: this.base.total_alerts, rule_set_version: this.base.rule_set_version,
             groups: this.base.groups.map(g => ({...g, incident_id: all.find(i => i.group_ids.includes(g.group_id))?.incident_id || null})),
             incidents: incs.map(i => this.toDict(i))};
+    for (const k of ['country', 'situations', 'episodes']) if (k in this.base) st[k] = this.base[k];
+    return st;
   }
 }
 
@@ -515,9 +699,17 @@ const api = preview ? {
   review: async (id, alertIds, analyst, reviewed) => engine.review(id, alertIds, analyst, reviewed),
   submit: async (id, p) => engine.submit(id, p),
   decide: async (id, p) => engine.decide(id, p),
+  reviewGroup: async (id, g, shown, analyst) => engine.reviewGroup(id, g, shown, analyst),
+  recordCall: async (id, analyst, at, note) => engine.recordCall(id, analyst, at, note),
+  followUp: async (id, analyst, ref) => engine.followUp(id, analyst, ref),
+  openSituation: async (key, accepted, analyst) => engine.openSituation(key, accepted, analyst),
   ledger: async id => engine.ledgerFor(id),
 } : {
-  state: () => call('GET', '/api/state'),
+  state: () => call('GET', '/api/state' + (boot.country ? `?country=${encodeURIComponent(boot.country)}` : '')),
+  reviewGroup: (id, group_id, shown_alert_ids, analyst) => call('POST', `/api/incidents/${id}/review-group`, {group_id, shown_alert_ids, analyst}),
+  recordCall: (id, analyst, at, note) => call('POST', `/api/incidents/${id}/call`, {analyst, at: at || undefined, note: note || ''}),
+  followUp: (id, analyst, external_ref) => call('POST', `/api/incidents/${id}/follow-up`, {analyst, external_ref}),
+  openSituation: (key, accepted_group_ids, analyst) => call('POST', `/api/situations/${encodeURIComponent(key)}/open`, {accepted_group_ids, analyst}),
   open: (ids, analyst) => call('POST', '/api/incidents', {group_ids: ids, analyst}),
   review: (id, alert_ids, analyst, reviewed) => call('POST', `/api/incidents/${id}/review`, {alert_ids, analyst, reviewed}),
   submit: (id, p) => call('POST', `/api/incidents/${id}/submit`, p),
@@ -525,6 +717,12 @@ const api = preview ? {
   ledger: id => call('GET', `/api/incidents/${id}/ledger`),
 };
 window.cmonLedger = id => api.ledger(id);  // read-only: entries and chain verification
+// For the Situations view (Dev-2): open a decision record from a situation with the accepted groups.
+window.cmonOpenSituation = async (key, accepted) => {
+  const r = await act(() => api.openSituation(key, accepted, prefs.analyst), null, r => `Opened ${r.incident_id}`);
+  if (r) location.hash = `inc-${r.incident_id}`;
+  return r;
+};
 
 // ---- UI state ----
 let S = null;
@@ -540,7 +738,7 @@ const sbadge = i => `<span class="badge b-status b-${i.status === 'pending_appro
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
 
 function renderHeader(){
-  const n = r => S.groups.filter(g => g.recommendation === r).length;
+  const n = r => S.groups.filter(g => g.recommendation === r && g.kind !== 'recovery').length;  // recovery groups are not counted (R1.18)
   const call = n('call_administrator'), mon = n('monitor'), none = n('no_action'), total = S.groups.length || 1;
   const pending = S.incidents.filter(i => i.status === 'pending_approval').length;
   $('headline').textContent = call ? `${call} alert group${call === 1 ? '' : 's'} need${call === 1 ? 's' : ''} an administrator call` : 'No alert group needs an administrator call';
@@ -612,6 +810,7 @@ function viewGroup(g){
         <dt>Sources</dt><dd>${g.sources.map(esc).join(', ')}</dd><dt>Reason</dt><dd>${esc(g.reason)}</dd>
       </dl>
       ${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}
+      ${g.tier ? `<p class="tier" id="group-tier"><b>${TIER_TEXT[g.tier]}</b> (tier ${esc(g.tier)})</p><ul class="reasons">${(g.tier_reasons || []).map(r => `<li>${esc(r.text)}</li>`).join('')}</ul>` : ''}
       <div class="impact">Customer impact: <b>UNKNOWN</b> – ${esc(g.impact_basis)}.</div>
     </div>
     <div class="panel"><h3>Evidence: ${g.count} original alert${g.count === 1 ? '' : 's'}</h3>${alertList(g, null, false)}</div>
@@ -639,7 +838,8 @@ function viewIncident(i){
   if (!i) return `<a class="back" href="#incidents">← Incidents</a><div class="empty">That incident does not exist${preview ? ' in this browser' : ''}.</div>`;
   const editable = i.status === 'draft' || i.status === 'returned';
   const gs = i.group_ids.map(G).filter(Boolean).sort((a, b) => S.groups.indexOf(a) - S.groups.indexOf(b));
-  const all = i.reviewed_alert_ids.length === i.alert_ids.length;
+  const tier = i.tier || 'C';
+  const all = i.not_yet_reviewed.length === 0 && (tier !== 'C' || i.reviewed_alert_ids.length === i.alert_ids.length);
   const d = drafts[i.incident_id] || {};
   const chosen = d.rec || i.recommendation || i.system_recommendation;
   const step = !all && editable ? 0 : editable ? 1 : 2;
@@ -676,13 +876,24 @@ function viewIncident(i){
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>
-      ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}`).join('')}
+      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? ': review every alert individually.' : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
+      ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
+      ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
+      ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}
+        ${editable && tier !== 'C' ? `<button class="btn" data-group-review="${esc(g.group_id)}" data-shown="${esc(g.alert_ids.join(','))}">Mark group reviewed (alerts stay visible and recorded)</button>` : ''}`).join('')}
+      <p class="err" id="review-err" role="alert"></p>
     </div>
     <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Incident briefing</h3><button class="btn" id="copy-btn">Copy</button></div>
       <pre id="briefing-text">${esc(i.briefing_text)}</pre></div>
   </div><div>
     <div class="panel" id="recommend"><h3>2 Recommend</h3>${recPanel}</div>
     <div class="panel" id="approval"><h3>3 Approval</h3>${approval}</div>
+    <div class="panel" id="calls"><h3>Administrator call</h3>
+      ${i.calls.map(c => `<p>Call already placed at ${esc(histTime(c.at).slice(11, 16))} by <b>${ub(c.actor)}</b>${c.note ? ' – ' + ub(c.note) : ''}</p>`).join('') || '<p class="muted">No call recorded.</p>'}
+      <p class="hint">Recording a call never waits for review or approval. CMON does not place the call.</p>
+      <p class="err" id="call-err" role="alert"></p><button class="btn" id="call-btn">Record administrator call</button>
+      ${i.status === 'approved' ? (i.follow_up ? `<p>CMON follow-up complete: ${ub(i.follow_up.external_ref)}</p>`
+        : `<label class="f" for="follow-ref">External reference</label><input type="text" id="follow-ref" autocomplete="off"><p class="err" id="follow-err" role="alert"></p><button class="btn" id="follow-btn">Mark CMON follow-up complete</button>`) : ''}</div>
     <div class="panel" id="decision-history"><h3>Decision history</h3>
       <p class="muted">Append-only: every recommendation, override reason, return comment and approval is kept. Times in UTC.</p>
       <ol class="hist">${i.events.map(e => `<li>#${esc(e.seq)} ${esc(histTime(e.at))} · <span class="muted">${esc(e.actor_role)}</span> <b>${ub(e.actor)}</b> ${esc(e.action)}${e.detail ? ': ' + ub(e.detail) : ''}</li>`).join('')}</ol>
@@ -733,6 +944,12 @@ document.addEventListener('click', async e => {
     const p = {approver: $('approver-name').value, approve: t.id === 'approve-btn', comment: $('decision-comment').value};
     const r = await act(() => api.decide(id, p), 'decide-err', r => `${r.incident_id} ${r.status === 'approved' ? 'approved' : 'returned to the analyst'}`);
     if (r) { delete drafts[id]; saveDrafts(); }
+  } else if (t.dataset.groupReview) {
+    await act(() => api.reviewGroup(id, t.dataset.groupReview, t.dataset.shown ? t.dataset.shown.split(',') : [], prefs.analyst), 'review-err', () => 'Group marked reviewed');
+  } else if (t.id === 'call-btn') {
+    await act(() => api.recordCall(id, prefs.analyst, null, ''), 'call-err', () => 'Call recorded');
+  } else if (t.id === 'follow-btn') {
+    await act(() => api.followUp(id, prefs.analyst, $('follow-ref').value), 'follow-err', () => 'Follow-up marked complete');
   } else if (t.id === 'copy-btn') {
     try { await navigator.clipboard.writeText($('briefing-text').textContent); toast('Briefing copied'); }
     catch { toast('Copy is blocked here; select the text instead'); }
