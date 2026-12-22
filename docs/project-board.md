@@ -8,8 +8,8 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Emi decides
 | | Person | Role | Character | Personality | Agent | Working on now |
 |---|---|---|---|---|---|---|
 | 👑 | **Emi** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
-| 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | **W6**: final requirements wording |
-| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | W5 done; on call for design questions |
+| 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | W6 done; on call for requirement questions |
+| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | **W5b**: answering 4 design questions from Abd |
 | 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7** phase 2: recovery, lifecycle, tiers, metrics |
 | 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8** phase 2: catalogue, correlation, explanations, scenario |
 | 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | W10b done; next: re-test W7a-fix2, then validate W7/W8 |
@@ -28,12 +28,12 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W3 | Mobile banking demo: operational requirements and test oracle | Abd | **Done**: 29 synthetic alerts (XA, XB), criteria MB-1 to MB-9, no-hardcoding rules H-1 to H-10, QA-only oracle | — | `docs/next-phase/reviews/mobile-banking-scenario-requirements.md` |
 | W4 | Lara's independent challenge of design v2: assumptions and failure scenarios; recompute the expected demo results | Lara | **Done** (commit 312bc41): 34 findings (2 blockers, 19 major, 13 minor). Core demo numbers reproduce; the missing-information oracle is incomplete. Proposed v2 scenarios. | W1 | `docs/next-phase/reviews/qa-design-review.md` |
 | W5 | Adam responds to the findings from Abd and Lara; records unresolved disagreements; agrees one demo scenario; splits implementation into two parallel work packages | Adam | **Done** (commit 11f5f74): 67 findings answered (55 accepted, 9 accepted with changes, 0 rejected, 3 for Emi); 6 disagreements recorded; one XA/XB scenario; a QA-only oracle (hand-computed, not yet run) | W1, W2, W4 | `reviews/architect-response.md`, `demonstration-scenario.md`, `sprint-plan.md` |
-| W6 | Abd finalises requirements wording after Adam's response; answers Lara's ledger questions; states his position on the disagreements | Abd | **In progress** (parallel to W7/W8; criterion IDs stay stable) | W5 | `requirements.md`, `analyst-flow.md`, `reviews/ba-w6-notes.md` |
+| W6 | Abd finalises requirements wording after Adam's response; answers Lara's ledger questions; states his position on the disagreements | Abd | **Done**: 35 v2.1 items agreed (0 disputed), 5 new criteria, 6 withdrawn with IDs kept; concedes D-1, D-5, D-6, holds D-3, compromises on D-2 and D-4 | W5 | `requirements.md`, `analyst-flow.md`, `reviews/ba-w6-notes.md` |
 | W7a | Append-only decision ledger (B-01): ledger, history in the briefing, preview mirror | Omar (Dev-1) | **Done**, awaiting QA (commit 5458d37): 26 new tests, 161 total pass; e2e PASS on server and preview; per-country tamper-evident chain; history in the briefing | W1 |
 | W10a | Lara's independent validation of the decision ledger | Lara | **Done**: 17 PASS, 2 FAIL (look-alike names get past four-eyes; mobile overflow), 1 partial; 5 defects and 5 concerns | W7a |
 | W7a-fix | Fix ledger defects D1–D5, C1 (other websites could add log entries), C2 | Omar (Dev-1) | **Done** (commit 0ebc597): 31 new tests, 192 pass; e2e PASS on server and preview | W10a |
 | W10b | Re-test of the ledger fixes | Lara | **Done**: all 7 original findings PASS; 2 new medium defects (D6: an unreadable entry other than the first leaves the incident actionable; D3b: invisible characters that aren't format characters still get past four-eyes). The ledger is **not done yet**. | W7a-fix |
-| W7a-fix2 | Fix D6 and the invisible-character part of D3b. Cross-script look-alikes (Cyrillic or Greek letters) are recorded as a known limit of typed names until bank sign-in exists (PR-01). | Omar (Dev-1) | Queued after his current phase 2, so it isn't interrupted | W10b |
+| W7a-fix2 | Fix D6, the invisible-character part of D3b, R3.17 (a new alert must be reviewed before approval) and R2.9 (the approver must differ from every submitter). Cross-script look-alikes (Cyrillic or Greek letters) are recorded as a known limit of typed names until bank sign-in exists (PR-01). | Omar (Dev-1) | Queued after his current phase 2, so it isn't interrupted | W10b |
 | W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | Phase 1 **done** (labels, alert state and heartbeats; 0d70fb3). Phase 2 **in progress** | W5 |
 | W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | Phase 1 **done** (vocabulary; 987b772). Phase 2 **in progress** | W5 |
 | W9 | Portal update: intelligence view, risk-based review, history | Omar or Tala | Waiting | W7, W8 | `src/cmon/web/*` |
@@ -91,7 +91,7 @@ Each has a default that the team uses until Emi decides. Nothing is blocked.
 | D-5 | Rule H-10 (removing a conflicting alert) | Removes every conflict | Removes only its own conflict item |
 | D-6 | Healthy-storage alert as counter-evidence | Show it | No generic rule yet; moved to the backlog |
 
-Abd gives his position on each in W6.
+After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rule), and proposes compromises on D-2 and D-4 for the backlog. **No disagreement remains that blocks this delivery.**
 
 ## Pending decisions for Emi (raised by Abd)
 
@@ -100,6 +100,8 @@ Abd gives his position on each in W6.
 
 ## Log
 
+- 2026-12-22: W6 done (Abd). Follow-ups: design questions to Adam (W5b); two workflow rules added to Omar's queue (W7a-fix2).
+- 2026-12-22: the Emira Works virtual office page now shows Abd as Technology Business Analyst (CMON and AIOps) and names the whole team; Emi wears a hijab and a tailored suit.
 - 2026-12-22: W10b done (Lara). The ledger isn't done until D6 and D3b are fixed; queued for Omar after phase 2.
 - 2026-12-22: shared interfaces from Omar and Tala integrated (987b772). Zain's check: 266 passed, demo 3/1/1. Both started phase 2.
 - 2026-12-22: W5 done (Adam). W6 (Abd), W7 (Omar) and W8 (Tala) started in parallel. The developers deliver their shared interfaces first, then Zain integrates them. Developers are told not to read the QA-only oracle.

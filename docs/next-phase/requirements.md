@@ -1,227 +1,259 @@
 # Next-phase requirements and acceptance criteria
 
-Status: **proposed** (Business Analyst). Each criterion is numbered, testable
-with synthetic data, and traced to a sponsor section. QA scenarios that
-exercise each criterion are in
-[qa-validation-scenarios.md](qa-validation-scenarios.md).
+Status: **v2.1, final Business Analyst wording (W6, Abd)**. Not yet verified by
+QA: a criterion is done only when Lara (QA) reports it PASS from her own run.
+Each criterion is numbered, testable with synthetic data, and traced to a
+sponsor section or review finding. QA scenarios are in
+[qa-validation-scenarios.md](qa-validation-scenarios.md) and
+[reviews/qa-design-review.md](reviews/qa-design-review.md) section 4.
 
-**Package v2, after sponsor decision.** The Architect added criteria R1.11–R1.15,
-R3.9–R3.10 and R7–R10 to support the approved and brought-forward scope, and
-adjusted R1.7 and R3.2 to match sponsor decisions 2 and 5. These additions are
-marked "(v2, Architect)". **They have not yet been reviewed by the Business
-Analyst or QA**, and are not presented as such. Sprint assignment is in
-[sprint-plan.md](sprint-plan.md).
+History of this file:
+- **v1**: drafted by the main session before the roles were split.
+- **v2, after the sponsor decision**: the Architect added R1.11–R1.15,
+  R3.9–R3.10 and R7–R10, and adjusted R1.7 and R3.2.
+- **v2.1**: the BA ([reviews/ba-review.md](reviews/ba-review.md)) and QA
+  ([reviews/qa-design-review.md](reviews/qa-design-review.md)) reviewed v2
+  independently. The Architect answered in
+  [reviews/architect-response.md](reviews/architect-response.md) and added the
+  R11 rows. In W6 the BA reviewed every v2.1 row and finalised the wording of
+  the whole file. The changes and the BA's reasons are in
+  [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md).
 
-**Package v2.1.** The BA and QA have now reviewed v2 independently. The
-Architect's responses are recorded in
-[reviews/architect-response.md](reviews/architect-response.md), and the
-resulting criteria are in section R11, marked "(v2.1, Architect, pending BA)".
-The BA owns their final wording.
+How to read the markers:
+
+| Marker | Meaning |
+|---|---|
+| (v2.1, agreed by Abd) | Architect's v2.1 row, accepted by the BA, possibly with clarified wording |
+| (W6, Abd: reworded) | An earlier row reworded by the BA in W6 so that it is self-contained, agrees with v2.1, or can PASS as written. The intent is unchanged unless the notes say otherwise. |
+| (W6, Abd: new) | A criterion the BA added in W6 |
+| **Withdrawn** | Kept only so the ID stays stable. It is not tested. The reason is given. |
+| **Deferred** | Valid, but not in this delivery (sprint-plan section 1.2). It is not tested in this delivery. |
+| depends on SD-n | Written against the recommended default of sponsor decision SD-n ([open-decisions.md](open-decisions.md)). If the sponsor decides otherwise, the BA rewrites the criterion. |
+
+**Rule for conflicts.** IDs are never renumbered. Where an R11 row and an
+earlier row cover the same behaviour, the earlier row has been reworded to
+agree or withdrawn. No two active rows should conflict. If QA finds a
+conflict, it goes back to the BA (CLAUDE.md handoff table).
+
+**Synthetic data.** Examples use the codes XA and XB (ISO user-assigned, not
+real countries) and invented hosts that are **not** part of the demonstration
+scenario, so that no example here is an answer key for the demonstration.
 
 ## R1. Recovery events (sponsor section 1)
 
 | ID | Acceptance criterion |
 |---|---|
-| R1.1 | An alert whose source state field says it has cleared (for example OK or RESOLVED) is classified `RECOVERY`. |
-| R1.2 | Without a state field, a title that matches a recovery phrase in the dictionary is classified `RECOVERY`, and the briefing names the phrase that matched. |
-| R1.3 | Any other alert is `PROBLEM`. An alert matching both problem and recovery phrases is `UNCLASSIFIED`, is treated as `PROBLEM`, and is flagged. |
-| R1.4 | A `RECOVERY` alert is attached to the problem episode with the same country, resource, category and condition key. It never joins an episode in another country or on another resource. |
-| R1.5 | `RECOVERY` alerts are excluded from the duplicate count, the max severity and source corroboration. "Response time high" ×2 followed by "Response time normal" reports 2 problem alerts and 1 recovery alert, and the recommendation is unchanged by the recovery. |
-| R1.6 | Lifecycle states follow architecture section 3.2. Every transition is a ledger entry with timestamp and cause. |
-| R1.7 | `RECOVERY_VALIDATED` is reached only after the quiet period (default 15 min, configurable per application and per condition) with no recurrence, **and** the checks in R1.11. Where the policy requires it (default: CRITICAL episodes or TIER1 applications, D2), a confirming source is also required. (v2, Architect: adjusted) |
-| R1.8 | A problem recurring after recovery returns the episode to `ONGOING` and increments its flap count. Reaching the flapping threshold makes the incident tier C. |
-| R1.9 | No incident is closed automatically. Closing requires an analyst action, plus validated recovery for every episode or a closing reason. |
-| R1.10 | Every input alert ID, problem or recovery, still appears in exactly one group. |
-| R1.11 | (v2, Architect) Monitoring availability: validation requires that every source that reported a problem in the episode has a heartbeat or alert on the same country and resource in `[max(recovery_at, quiet_end − 2 × expected interval), as_of]`. Otherwise the episode stays `RECOVERY_DETECTED`, and the blocker names the source and its last report time. |
-| R1.12 | (v2, Architect) The recovery policy is resolved per field: condition, then dictionary default, then application, then global. With several applications, the strictest value wins. The briefing shows the effective policy and the provenance of each value. |
-| R1.13 | (v2, Architect) A recovery attaches to the most recent matching problem group on the same key within 24 h. With no match, it forms a recovery-only group with recommendation NO ACTION and the observation "Recovery without a matching problem in this input". |
-| R1.14 | (v2, Architect) A problem group's ID depends only on its problem alert IDs. Attaching a recovery does not change it. Without recovery alerts, group IDs equal PR #1's. |
-| R1.15 | (v2, Architect) Lifecycle evaluation uses only data at or before an explicit `as_of`. The same inputs and `as_of` give identical states. An `as_of` earlier than any alert is rejected. |
+| R1.1 | An alert whose source `state` field is OK, RESOLVED, CLEARED or RECOVERED (any letter case) is classified `RECOVERY`, labelled OBSERVED. A `state` of PROBLEM gives `PROBLEM`. Any other `state` value is rejected at load. (W6, Abd: reworded) |
+| R1.2 | Without a `state` field, a title that matches a recovery phrase in the applicable vocabulary is classified `RECOVERY`, unless R1.16 makes it `UNCLASSIFIED`. The report names the phrase that matched and the vocabulary version. (W6, Abd: reworded) |
+| R1.3 | Any other alert is `PROBLEM`. An alert matching both a token recovery phrase and a problem phrase is `UNCLASSIFIED`. Every `UNCLASSIFIED` alert is grouped and decided as `PROBLEM`, and flagged "event type unclear" in the report. (W6, Abd: reworded) |
+| R1.4 | A `RECOVERY` alert can be linked only to a problem group with the same country, resource, category and condition (R1.13). It is never linked to a problem group in another country or on another resource. (W6, Abd: reworded) |
+| R1.5 | `RECOVERY` alerts are excluded from the duplicate count, the maximum severity and source corroboration. Example: "Response time high" MAJOR ×2 from `apm-agent` on `xa-test-app01`, then "Response time back to normal" INFO: the report shows 2 problem alerts in one problem group and 1 recovery alert in one linked recovery group, and the recommendation is the same as without the recovery. A recovery never changes the recommendation. Depends on SD-3. (W6, Abd: reworded) |
+| R1.6 | Episode states are DETECTED, ONGOING, RECOVERY_DETECTED and RECOVERY_VALIDATED. There is no CLOSED state. Transitions: first problem → DETECTED; another problem → ONGOING; a linked recovery → RECOVERY_DETECTED; all checks of R1.17 pass → RECOVERY_VALIDATED; a problem after a recovery → ONGOING, with the flap count +1. For an episode whose groups belong to an open record, every transition adds one `lifecycle_changed` ledger entry with the event time, the previous and new state, the cause and the triggering alert ID (or "checks passed" for validation). A recomputation that finds no new transition adds nothing. (W6, Abd: reworded, QA-D-20) |
+| R1.7 | `RECOVERY_VALIDATED` is reached only when every check in R1.17 passes. The quiet period comes from R1.19 (default 15 min). Confirmation by a second source is required when the episode's maximum severity is CRITICAL, when the component is unmapped and the severity is MAJOR or higher, or when the resolved policy requires it (D2 default as changed in v2.1). (W6, Abd: reworded) |
+| R1.8 | A problem after a recovery returns the episode to ONGOING and adds 1 to its flap count. A flapping episode (R1.20) makes its situation review tier C, with the reason "flapping". (W6, Abd: reworded) |
+| R1.9 | No record is closed automatically, and CMON has no "close" action. The CMON record ends at "Decision approved" (R3.16). Depends on SD-4: if the sponsor keeps closure in CMON, the v1 wording returns ("closing requires an analyst action, plus validated recovery for every episode or a closing reason"). (W6, Abd: reworded) |
+| R1.10 | Every input alert ID, problem or recovery, appears in exactly one group. |
+| R1.11 | **Withdrawn** (W6, Abd): superseded by R1.17. The v2 liveness window was anchored at the end of the quiet period, so a source silent at `as_of` could still pass (QA-D-02). |
+| R1.12 | **Withdrawn** (W6, Abd): superseded by R1.19. The v2 field order (condition, dictionary default, application, global) is replaced by a per-application chain, then the strictest across applications (QA-D-09). |
+| R1.13 | A recovery R links to the problem group P with the same key and condition (R1.4) when P's first problem is at or before R and R is at most 24 h after P's last problem (inclusive). If several match: latest last problem first, then the higher match score, then the lower anchor alert ID. With no match, R is in an unlinked recovery group (R1.18). Example: problem 2026-03-10 08:00:00 and recovery 2026-03-11 08:00:00 link; a recovery at 08:00:01 does not. (W6, Abd: reworded) |
+| R1.14 | **Withdrawn wording** (W6, Abd): replaced by "R1.14 (amended)" in R11. The v2 wording was false once reference data is supplied (QA-D-34a). |
+| R1.15 | Lifecycle evaluation uses only data at or before an explicit `as_of`, given per country (R10.6). The same inputs and the same `as_of` give identical states. An `as_of` earlier than the latest alert of that country is rejected with an error naming the country and that alert's time. Heartbeats after `as_of` are ignored, and the report states how many. (W6, Abd: reworded, QA-D-26) |
 
 ## R2. Decision history (sponsor section 2)
 
 | ID | Acceptance criterion |
 |---|---|
-| R2.1 | Every action in architecture section 4 adds exactly one ledger entry with actor, role, UTC timestamp and payload. |
-| R2.2 | No ledger entry can be changed or deleted through any API. Any attempt fails and is itself logged. |
+| R2.1 | Each of these actions adds exactly one ledger entry with country, record ID, actor, role, UTC timestamp and payload: `opened`, `system_recommended` (recording rule in R2.4), `tier_assigned`, `reviewed`, `group_reviewed`, `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `submitted`, `returned`, `approved`, `administrator_called`, `follow_up_complete`, `lifecycle_changed` and `access_denied`. Refused actions follow R2.8. Feedback actions are deferred with R5. (W6, Abd: reworded, BA-03) |
+| R2.2 | No ledger entry can be changed or deleted through any API. Any attempt fails and is itself logged (R2.8). (W6, Abd: reworded) |
 | R2.3 | After submit (override with reason X) → return (comment Y) → resubmit (reason Z) → approve (comment W), the ledger and the briefing contain X, Y, Z and W, each with actor and time. |
-| R2.4 | Each time the system recommendation is computed, it is recorded with rule ID, rule-set version and evidence alert IDs. A changed recommendation adds an entry and keeps the old one. |
-| R2.5 | The hash chain verifies. Altering any stored entry makes verification fail and name the first bad sequence number. This proves tamper-**evidence** only. Protection against whole-chain rewriting is a production control (production-readiness.md section 2). (v2, Architect: wording) |
-| R2.6 | The incident state computed from the ledger equals the state shown in the user interface and in the API. |
+| R2.4 | A `system_recommended` entry, with rule ID, rule-set version, reference versions and evidence alert IDs, is added: (a) when the record is opened; (b) whenever the computed recommendation, rule or evidence set differs from the last recorded entry; (c) as a snapshot with every submit and approve. An identical recomputation adds no entry. A changed recommendation adds an entry and keeps the old one. (W6, Abd: reworded, BA-11) |
+| R2.5 | The hash chain verifies. Altering any stored entry makes verification fail and name the first bad sequence number. This proves tamper-**evidence** only. Protection against whole-chain rewriting is a production control (production-readiness.md section 2). No document or screen calls the ledger "tamper-proof". (W6, Abd: reworded; last sentence from BA-12) |
+| R2.6 | The record state computed from the ledger equals the state shown in the user interface and in the API. |
 
 ## R3. Analyst experience (sponsor section 3)
 
 | ID | Acceptance criterion |
 |---|---|
-| R3.1 | Each group and incident shows its risk tier, with every reason and the alert IDs behind it. |
-| R3.2 | Tier A allows one group acknowledgement, and the ledger lists every alert ID it covered. Tier A requires max problem severity ≤ WARNING (sponsor decision 5) and every other eligibility rule in analyst-flow section 2. (v2, Architect: adjusted) |
-| R3.3 | Tier B requires the highlighted alerts (lead, highest severity, one per source, all recoveries) to be reviewed individually before submitting. |
-| R3.4 | Tier C requires every alert to be reviewed individually. Each conflict signal in analyst-flow section 3 forces tier C, with one test per signal. |
-| R3.5 | Choosing a recommendation other than the system's makes the incident tier C and requires a reason. |
-| R3.6 | Every statement in the briefing carries one label: OBSERVED, DERIVED, INFERRED or UNKNOWN. OBSERVED statements cite alert IDs; DERIVED cite a rule; INFERRED cite a catalogue or knowledge version. |
+| R3.1 | Each situation in the report, and each record in the user interface and API, shows its review tier with the operator text ("Quick review", "Key-evidence review", "Full review"). Every tier reason is one statement that names the rule and the alert IDs or M-codes behind it. Example: "Full review: CRITICAL alert XT-9 on xa-test-db01". (W6, Abd: reworded, QA-D-20) |
+| R3.2 | Tier A allows one "Mark group reviewed" action per group. Its `group_reviewed` ledger entry lists every alert ID it covered. Eligibility is R3.14. The output labels the tier A rules "(pending D3 confirmation)" until the sponsor confirms the list. (W6, Abd: reworded) |
+| R3.3 | Tier B: the highlighted alerts must each be reviewed individually before a group review of the remaining alerts is accepted, and before submit. Highlighted = the lead alert; the highest-severity alert; for each distinct source, its highest-severity alert, then the earliest, then the lowest alert ID; and every recovery alert. (W6, Abd: reworded, BA-22) |
+| R3.4 | Tier C: "Mark group reviewed" is refused, and submit is refused until every alert in the record has been reviewed individually; the refusal names the unreviewed alert IDs. Each conflict signal below forces tier C, with at least one test per signal: (1) two sources differ by 2 or more severity levels on the same condition; (2) a recovery and a problem are interleaved on one episode, or the episode is flapping (R1.20); (3) the leading candidate's groups have a lower recommendation than another group in the situation; (4) after `recovery_at`, a source sent a `healthy=False` check on the resource, **or** a source that reported the problem has not cleared, meaning it has no linked recovery after the last problem, no `healthy=True` check on the resource after `recovery_at`, and is not registered stateless; (5) a component whose own group is MAJOR or higher maps to applications of different criticality. The v1 signal 6 (approved feedback marks a frequent false positive) is deferred with R5. Depends on SD-2 (tier C stays one by one). (W6, Abd: reworded, QA-D-20, QA-D-24) |
+| R3.5 | Choosing a recommendation other than the system's requires a reason. Only a downgrade also makes the record tier C (R3.13). (W6, Abd: reworded, BA-18) |
+| R3.6 | Every statement carries exactly one label, cited as follows. OBSERVED: values read from alert or heartbeat fields; cites alert IDs or heartbeat (source, resource, time). DERIVED: deterministic results from observed facts and lookups in approved, versioned reference data; cites the rule ID, or the reference ID and version. INFERRED: statements that go beyond the data (may be affected, class hint, ranking, role, confidence, supporting or conflicting interpretation, suggested contact); cites its basis. UNKNOWN: missing evidence; says what would resolve it. A statement is each line under the report's nine headings (R9.11) and in the record summary, and each such line starts with exactly one label. The full table is correlation-strategy section 8. (W6, Abd: reworded, BA-21, BA-22, D-3) |
 | R3.7 | The summary is generated without any network call. A test fails if the summary code opens a socket. |
-| R3.8 | A new alert that raises an incident's tier after acknowledgement returns it to "review needed", and the ledger records why. |
-| R3.9 | (v2, Architect) A group in a situation with more than one group is never tier A. |
-| R3.10 | (v2, Architect) Customer-impact evidence present, or a long-running situation, forces tier C. |
+| R3.8 | An alert that joins a group of a record after review is shown as "N not yet reviewed" and is not covered by any earlier review or group review. Submit is refused until those alerts are reviewed under the record's current tier. If the new alert raises the tier, a `tier_assigned` entry records the old tier, the new tier and the reason, and alerts covered only by a group review must be reviewed again as the new tier requires. For a record pending approval, R3.17 also applies. (W6, Abd: reworded, BA-16 REV-7) |
+| R3.9 | A situation with more than one problem episode is never tier A. (W6, Abd: reworded; v2 said "more than one group", which a linked recovery group or a chained repeat group would trigger) |
+| R3.10 | Each of these forces tier C, with its own reason: customer impact OBSERVED (R9.9); a long-running situation (span over 60 min, the DERIVED observation "long-running situation"); a shared-infrastructure link (R4.8 observation). (W6, Abd: reworded) |
 
 ## R4. Application and knowledge intelligence (sponsor section 4)
 
 | ID | Acceptance criterion |
 |---|---|
 | R4.1 | The resource-to-application lookup is keyed by country. The same resource ID in two countries resolves only within its own country. |
-| R4.2 | An unmapped resource shows application UNKNOWN and criticality UNKNOWN, and appears in the blind-spot report. |
-| R4.3 | Customer impact is UNKNOWN unless a configured impact field is present on an alert in the incident. With one present, the briefing cites that alert ID and field. |
-| R4.4 | A customer-facing dependency appears only as an INFERRED note. It never changes the customer impact field. |
-| R4.5 | Knowledge retrieval returns only APPROVED items in the incident's country scope, each with ID and version. With none, it says "No approved procedure found". |
-| R4.6 | The briefing answers the seven questions in architecture section 8. Each answer is labelled per R3.6. |
+| R4.2 | An unmapped resource shows "application UNKNOWN, criticality UNKNOWN" and raises M1s in its own situation, and M1 in other qualifying situations (R9.12). The v1 "blind-spot report" is deferred with backlog B-14; it is not part of this criterion. (W6, Abd: reworded, QA-D-20) |
+| R4.3 | **Withdrawn** (W6, Abd): superseded by R9.9. Presence of an impact field is not enough; the value must exceed its threshold (BA-30). |
+| R4.4 | A customer-facing dependency appears only as an INFERRED note. It never changes the customer impact statement. |
+| R4.5 | **Deferred** (knowledge retrieval K1 is out of this delivery, sprint-plan 1.2). Wording kept for the next delivery: knowledge retrieval returns only APPROVED items in the record's country scope, each with ID and version. With none, it says "No approved procedure found". |
+| R4.6 | Every situation report contains the nine headings of R9.11, in that order, each present even when empty, and every line under them is labelled per R3.6. Investigation steps from runbooks (K1) are deferred with R4.5. (W6, Abd: reworded, QA-D-20; the v1 "seven questions" are replaced by the nine headings) |
 | R4.7 | Probable root cause is always INFERRED, lists the evidence behind each candidate, and lists alternatives when there is more than one candidate. |
 
 ## R5. Feedback (sponsor section 5)
 
+**R5.1–R5.3 are deferred**: feedback capture is out of this delivery
+(sprint-plan 1.2). R5.4 applies now.
+
 | ID | Acceptance criterion |
 |---|---|
-| R5.1 | Feedback records capture agreement, administrator feedback, root cause, customer impact, false-positive flag and outcome, all linked to an incident. |
-| R5.2 | Submitted feedback has no effect on any recommendation until a reviewer different from the submitter approves it. |
-| R5.3 | Approved feedback takes effect only as a new version of reference data. Recommendations produced under the old version stay reproducible. |
+| R5.1 | **Deferred.** Feedback records capture agreement, administrator feedback, root cause, customer impact, false-positive flag and outcome, all linked to a record. |
+| R5.2 | **Deferred.** Submitted feedback has no effect on any recommendation until it is validated by the owner and approved by a reviewer who is neither the submitter nor the validator (R2.9 comparison). (W6, Abd: reworded to sponsor decision 7) |
+| R5.3 | **Deferred.** Approved feedback takes effect only as a new version of reference data. Recommendations produced under the old version stay reproducible. |
 | R5.4 | No code path changes model weights or retrains a model. |
 
 ## R6. Measurement (sponsor section 6)
 
 | ID | Acceptance criterion |
 |---|---|
-| R6.1 | Each metric in architecture section 10 is computed from ledger and grouping data, by the stated definition. |
+| R6.1 | `metrics.py` computes, per country, from ledger and grouping data: total alerts; problem and recovery alerts; duplicate problem alerts (problem alerts minus problem groups); CALL recommendations per group and per situation; individual review actions and group review actions; time to first look (first alert → `opened`), handling time (`opened` → first `submitted`) and decision time (`submitted` → `approved`); `administrator_called` count and calls per situation. Metrics that need approved feedback (confirmed false positives, unnecessary calls, candidate precision) are shown as "not available: needs approved feedback (deferred)". (W6, Abd: reworded, BA-03, BA-33) |
 | R6.2 | Every metric carries an environment tag. A report never combines synthetic results with pilot or production results, and synthetic figures carry the label "synthetic test result". |
-| R6.3 | "Verified hours saved" cannot be computed without a recorded baseline for the same team and environment. |
+| R6.3 | "Verified hours saved" cannot be computed without a recorded baseline for the same team, country and environment. The attempt is refused with a message. (W6, Abd: reworded) |
 
-## R7. Reference data: catalogue and dictionaries (v2, Architect)
+## R7. Reference data: catalogue and dictionaries (v2, Architect; reviewed by Abd in W6)
 
 | ID | Acceptance criterion |
 |---|---|
-| R7.1 | Catalogue and dictionary files are validated against the schemas and rules in application-dependency-model.md and application-dictionary-schema.md. An invalid file fails to load with an error naming the file and the field. |
-| R7.2 | Only `APPROVED` files load (unless `allow_draft=True`, tests only). Submitter, validator and approver must be three different people. |
+| R7.1 | Catalogue, dictionary, source-registry and policy files are validated against the schemas and rules in application-dependency-model.md, application-dictionary-schema.md and R7.8. An invalid file fails to load with an error naming the file and the field. (W6, Abd: reworded) |
+| R7.2 | Only `APPROVED` files load (unless `allow_draft=True`, tests only). Submitter, validator and approver must be three different people under the R2.9 comparison. (W6, Abd: reworded) |
 | R7.3 | Every entity's country equals the file's country. A dependency referring to a component not in the same file, which includes any other country's component, is rejected. |
-| R7.4 | Every report lists the reference versions and content hashes it used. |
-| R7.5 | Vocabulary = BASE plus application dictionaries in ascending application-ID order. Conflicting entries between dictionaries that apply to the same component fail at load time. |
-| R7.6 | Canonical condition: a source code match, then the largest matching token pattern, then the lowest condition ID. With no match, the class is `unknown` and missing-information item M7 is generated. Hint overrides are shown in the briefing. |
+| R7.4 | Every report lists the version and SHA-256 content hash of every catalogue, dictionary, source registry and policy file it used (same as R7.9). (W6, Abd: reworded) |
+| R7.5 | Vocabulary = BASE plus application dictionaries in ascending application-ID order. Conflicting entries between dictionaries that apply to the same component fail at load time, naming both dictionaries. (W6, Abd: reworded) |
+| R7.6 | Canonical condition: a source code match, then the largest matching token pattern, then the lowest condition ID. With no match, the class is `unknown`, and the report raises M7 (the application has a dictionary) or M8 (it has none). Hint overrides are shown in the report. (W6, Abd: reworded) |
 | R7.7 | Without reference data and without recovery alerts, grouping output (groups, IDs, lead alerts) is identical to PR #1. |
 
-## R8. Correlation and root-cause ranking (v2, Architect)
+## R8. Correlation and root-cause ranking (v2, Architect; reviewed by Abd in W6)
 
 | ID | Acceptance criterion |
 |---|---|
-| R8.1 | Groups link only by the rules in correlation-strategy.md section 2 (same country, mapped, ≥ min severity, path ≤ max_hops or same component, within the window). Every group is in exactly one situation, and every situation has one country. |
-| R8.2 | Situation IDs, rankings, roles, tiers and missing information are identical for any input order (V4). |
-| R8.3 | Each candidate shows each feature (F1–F6) with points and evidence. The score equals the sum. Ordering follows the documented tie-break. |
-| R8.4 | Root-cause output is always headed "Probable root cause candidates (INFERRED, not a verified cause)" and uses the confidence wording table. No output contains a forbidden phrase. |
-| R8.5 | Alternatives, probable symptoms, unexplained components and conflicting evidence C1–C8 are generated by the documented rules, with one test per rule. |
-| R8.6 | No source file under `src/` names an expected root cause, score or role for any scenario. Variants V1 and V2 change the leading candidate as documented. |
-| R8.7 | An unmapped component is never linked by topology. A concurrent same-country unmapped group appears as M1 in the situation. |
-| R8.8 | Dependency cycles are reported (M8, C8). Members of a cycle do not receive F1 from each other. Cycles made only of `hosted_on` or `uses_storage` edges are rejected at load. |
+| R8.1 | Groups link only by R4.8 (same country; both components mapped; both episodes at least WARNING, D19; activity within 10 min; same component or a catalogue path of at most 2 edges, D18). Every group is in exactly one situation, and every situation has one country. (W6, Abd: reworded) |
+| R8.2 | Situation IDs, situation keys, rankings, roles, tiers and missing information are byte-identical for any input order (V-SHUFFLE, 5 seeds, plus 20 shuffles). (W6, Abd: reworded) |
+| R8.3 | Each candidate shows each feature F1–F7 with its points and evidence. The score equals the sum. Ordering follows the tie-break `(-score, -explained count, first problem time, resource ID)`. (W6, Abd: reworded) |
+| R8.4 | Root-cause output is always headed "Probable root cause candidates (INFERRED, not a verified cause)" and uses the confidence wording table (correlation-strategy 3.5). No output contains "root cause is", "caused by", "confirmed cause", "customer impact confirmed" or "tamper-proof". (W6, Abd: reworded) |
+| R8.5 | Alternatives, probable symptoms, unexplained components and conflicting evidence C1–C12 are generated by the documented rules (R8.10, R8.11), with one test per rule. (W6, Abd: reworded) |
+| R8.6 | No file under `src/cmon/**/*.py` contains a demonstration resource ID, alert ID, team name, application ID or title, and no score or role literal next to a resource ID. Only data files under `src/cmon/scenarios/` and `src/cmon/reference_data/` may contain them. QA checks this with a text search over every literal listed in demonstration-scenario.md sections 2–3. Each of V-NET, V-DB and V-CAT gives a leading candidate different from the base scenario, as the QA oracle states. (W6, Abd: reworded, QA-D-20; the withdrawn JO variants V1 and V2 are replaced) |
+| R8.7 | An unmapped component is never linked by topology. It raises M1s in its own situation, and M1 in a same-country situation with at least 2 mapped components whose activity is within 10 min of it. (W6, Abd: reworded) |
+| R8.8 | Dependency cycles are reported (M10, C8). Members of one strongly connected component get no F1 from each other, are excluded from each other's F2, and do not trigger C6 on each other. Cycles made only of `runs_on` or `stores_in` edges are rejected at load. (W6, Abd: reworded; v2 cited M8, which now means "no dictionary") |
 
-## R9. Recommendation, explanation and missing information (v2, Architect)
+## R9. Recommendation, explanation and missing information (v2, Architect; reviewed by Abd in W6)
 
 | ID | Acceptance criterion |
 |---|---|
-| R9.1 | Rules 1–4 are unchanged, but use problem alerts only. A recovery-only group is NO ACTION (rule 4). |
+| R9.1 | Rules 1–4 are unchanged, but use problem and UNCLASSIFIED alerts only. A recovery group is NO ACTION (rule 4) and is excluded from recommendation counts. A recovery-only group of MAJOR or higher is flagged and gives tier C (R3.14). (W6, Abd: reworded) |
 | R9.2 | A situation's recommendation is the strongest among its groups. The explanation names the rule, the group and the alert IDs that drove it, and why a lower recommendation does not apply. |
-| R9.3 | For CALL, suggested contacts are the `owner_team` and `oncall_ref` of the leading candidate, then of the alternatives, labelled INFERRED with "CMON sends nothing". No code path sends a notification. |
-| R9.4 | Missing-information items M1–M8 are each generated by their rule in correlation-strategy.md section 5, with one test each. |
-| R9.5 | Customer impact is UNKNOWN unless a configured evidence field is present on a problem alert of the application's components. With one present, the statement cites the alert ID, field and value. |
-| R9.6 | The report header shows `as_of`, configuration, reference versions, environment `synthetic`, and "synthetic test result" on totals. |
-| R9.7 | The mobile banking demonstration shows all nine sponsor demonstration points, from generic logic, on the scenario in demonstration-scenario.md (v2.1: the XA/XB scenario replaces the JO scenario that sprint-plan section 6.3 used to hold). |
+| R9.3 | For CALL, suggested contacts are the component-level `owner_team` and `oncall_ref` of the leading candidate, then of each alternative in rank order. They are labelled INFERRED, "(pending D17)" and "CMON sends nothing". A component with no owner shows "contact UNKNOWN" and raises M9. No code path sends a notification. Depends on SD-5. (W6, Abd: reworded) |
+| R9.4 | Missing-information items M1, M1s and M2–M11 are each generated by their rule in correlation-strategy section 5, with at least one test each. Applicability by situation type is R9.12. (W6, Abd: reworded) |
+| R9.5 | **Withdrawn** (W6, Abd): superseded by R9.9 (thresholds, BA-30). |
+| R9.6 | The report header shows, per country: `as_of`, configuration, reference versions and hashes, environment `synthetic`, the number of ignored heartbeats, and "synthetic test result" on totals. (W6, Abd: reworded) |
+| R9.7 | The mobile banking demonstration shows all nine sponsor demonstration points, from generic logic, on the scenario in demonstration-scenario.md (the XA/XB scenario replaces the withdrawn JO scenario). |
 
-## R10. Country segregation at every layer (v2, Architect)
+## R10. Country segregation at every layer (v2, Architect; reviewed by Abd in W6)
 
 | ID | Acceptance criterion |
 |---|---|
 | R10.1 | `analyse` partitions by country before any processing. Each stage raises an error if given inputs from more than one country. |
-| R10.2 | Reference lookups use only the alert's country `ReferenceData`. An IQ alert never resolves through the JO catalogue, even with an identical resource ID. |
-| R10.3 | The API rejects an incident that mixes countries (existing). From Sprint 2, `/api/state?country=XX` returns only that country's data. |
-| R10.4 | From Sprint 2, ledger entries carry country, and each country has its own hash chain. Verifying one country's chain needs no other country's data. |
+| R10.2 | Reference lookups use only the alert's country `ReferenceData`. An XB alert never resolves through the XA catalogue, dictionaries, source registry or policies, even with an identical resource ID. (W6, Abd: reworded; synthetic codes) |
+| R10.3 | **Withdrawn wording** (W6, Abd): replaced by "R10.3 (amended)" in R11. |
+| R10.4 | Ledger entries carry country, and each country has its own hash chain. Verifying one country's chain needs no other country's data. (W6, Abd: reworded; "from Sprint 2" removed because the ledger is in this delivery) |
 | R10.5 | Production controls for the data, API, retrieval, authorization and audit layers are specified in production-readiness.md section 3. They are out of scope for the prototype and are listed so they are not mistaken for done. |
 
-## R11. Changes after the independent BA and QA reviews (v2.1, Architect, pending BA)
+## R11. Changes after the independent BA and QA reviews (v2.1)
 
-These criteria respond to [reviews/ba-review.md](reviews/ba-review.md) and
-[reviews/qa-design-review.md](reviews/qa-design-review.md). Each row gives the
-finding it comes from. The BA owns the final wording (W6) and may merge these
-rows into the R1–R10 tables. Where a row here conflicts with a row above, this
-row applies. The interfaces they test are in [sprint-plan.md](sprint-plan.md)
-section 3.
+These rows respond to [reviews/ba-review.md](reviews/ba-review.md) and
+[reviews/qa-design-review.md](reviews/qa-design-review.md). The Architect
+drafted them; the BA finalised the wording in W6. Each row gives its source
+finding. The binding interfaces are in [sprint-plan.md](sprint-plan.md)
+section 3; exact parameters are in correlation-strategy.md where cited.
 
 ### Recovery (REC)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R1.14 (amended) | With no reference data supplied, and with no recovery alerts, group IDs, members and leads equal PR #1's. With reference data, R7.7 applies. | QA-D-34a |
-| R1.16 | A phrase-derived recovery is UNCLASSIFIED (treated as PROBLEM, flagged) when (a) the title contains a negation phrase, or (b) its severity is above the recovery ceiling (default INFO). "Connection pool not back to normal" CRITICAL is a PROBLEM for Rules 1–4. A source `state` field always wins. | QA-D-01 |
-| R1.17 | RECOVERY_VALIDATED needs all of V1–V5 (sprint-plan I-7) at the country's `as_of`. Each failed check is shown as a blocker naming the source and the time. In particular: (a) a source silent at `as_of` blocks validation; (b) the recovery alert itself never counts as liveness; (c) a `healthy=False` check after the recovery blocks validation; (d) a source that reported the problem and never cleared blocks validation unless it is registered stateless; (e) silence never counts as recovery. | BA-05, QA-D-02 to QA-D-05 |
-| R1.18 | Every recovery alert is in a recovery group, never in a problem group. A linked recovery group names the problem group it recovers. A recovery with no matching problem forms an unlinked recovery group and raises M11. Recovery groups are excluded from recommendation counts. | BA-07 (REC-8), QA-D-07 |
-| R1.19 | The quiet period is resolved per application (condition policy, then application policy, then global), and the strictest value is taken across the component's applications. The report shows the policy ID, version and level used. | BA-06, QA-D-09 |
-| R1.20 | Flapping = at least 3 problem-recovery cycles (recurrences + 1) whose recoveries fall in the last 60 min before `as_of`, counted over all episodes of the same key and condition. A flapping episode is never shown as validated without the word "flapping". | QA-D-08 |
-| R1.21 | Operator text for lifecycle states: RECOVERY_DETECTED is "Recovery reported, not yet confirmed"; RECOVERY_VALIDATED is "Recovery confirmed by evidence". No state is called "closed" or "resolved". | BA-20 |
+| R1.14 (amended) | With no reference data supplied, and with no recovery alerts, group IDs, members and leads equal PR #1's. With reference data, R7.7 applies. (v2.1, agreed by Abd) | QA-D-34a |
+| R1.16 | A phrase-derived recovery (no `state` field) is `UNCLASSIFIED` (treated as PROBLEM, flagged) when (a) the title contains a negation phrase anywhere (BASE: not, no, never, unable, cannot, failed to, still not), or (b) its severity is above the recovery ceiling (default INFO). Examples on `xa-test-db01`: "Connection pool not back to normal" CRITICAL is UNCLASSIFIED, and counts as a CRITICAL problem for Rules 1–4; "Response time back to normal" WARNING is UNCLASSIFIED (severity guard); "Response time back to normal" INFO is RECOVERY. A source `state` field always wins: `state` OK at CRITICAL is RECOVERY. (v2.1, agreed by Abd) | QA-D-01 |
+| R1.17 | RECOVERY_VALIDATED requires all of these at the country's `as_of`. V1: the quiet period (R1.19) has passed since `recovery_at`. V2: every source that reported the problem has an expected interval in the source registry (else "monitoring availability UNKNOWN for <source>"), reported with no gap above 2 × interval across the quiet period, reported at least once after `recovery_at`, and reported within 2 × interval before `as_of`. V3: every such source has cleared: a linked recovery from it after the last problem, a `healthy=True` check from it on the resource after `recovery_at`, or it is registered stateless. V4: no `healthy=False` check on the resource after `recovery_at`. V5: confirmation, where required (R1.7), by a linked recovery from a second source or a `healthy=True` check from another source whose condition matches the episode (a generic check counts only if the policy allows it). Each failed check is a blocker naming the source and its last report time. In particular: silence never counts as recovery; the recovery alert itself never counts as a report for V2. (v2.1, agreed by Abd; checks stated inline) | BA-05, QA-D-02 to QA-D-05 |
+| R1.18 | Every recovery alert is in a recovery group, never in a problem group. A linked recovery group names the problem group it recovers. A recovery with no matching problem (R1.13) forms an unlinked recovery group and raises M11. Recovery groups are excluded from recommendation counts. (v2.1, agreed by Abd) | BA-07 (REC-8), QA-D-07 |
+| R1.19 | The quiet period and confirmation flag are resolved for each application of the component (condition policy, then application policy, then global), then the strictest value is taken across those applications (longest quiet period; confirmation required if any requires it). An unmapped component uses the global policy. The report shows, per field, the policy ID, version and level used. (v2.1, agreed by Abd) | BA-06, QA-D-09 |
+| R1.20 | A **cycle** is a run of problem alerts followed by a linked recovery; it is counted once, at the time of the first recovery after that run, however many sources sent a recovery. An episode is **flapping** when at least 3 cycles have their recovery time in `[as_of − 60 min, as_of]`, counted over all episodes with the same country, resource, category and condition. A run that has not yet recovered is not a cycle (it is covered by conflict signal 2). Example on `xa-test-db01`, `db-mon`: P 10:00, R 10:05, P 10:15, R 10:20, P 10:30, R 10:35. At `as_of` 10:55: 3 cycles, flapping, flap count 2. At `as_of` 11:06: 2 cycles (10:20, 10:35), not flapping. A flapping episode is never shown as validated without the word "flapping". (v2.1, agreed by Abd; cycle definition clarified) | QA-D-08 |
+| R1.21 | Operator text for lifecycle states: RECOVERY_DETECTED is "Recovery reported, not yet confirmed"; RECOVERY_VALIDATED is "Recovery confirmed by evidence", followed by the evidence alert IDs and heartbeat references. No state is called "closed" or "resolved". (v2.1, agreed by Abd) | BA-20 |
 
 ### Decision history and review (REV)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R2.7 | The ledger records `tier_assigned`, `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `group_reviewed` (with the covered alert IDs), `administrator_called`, `follow_up_complete` and `access_denied`. `submitted` records the override direction. `system_recommended` is written on open, on change, and as a snapshot at submit and approve, never for an identical recomputation. | BA-11, BA-12 |
-| R3.11 | A group review is accepted only if the alert IDs shown equal the group's current members. Otherwise it is rejected with "Group changed: N new alerts", and nothing is recorded as reviewed. | BA-16 |
-| R3.12 | Recording an administrator call is possible in every status, including DRAFT. It never waits for submission or approval. **(Default pending sponsor decision SD-1.)** | BA-13 |
-| R3.13 | Only a downgrade override (to a lower recommendation) forces tier C and a reason. An upgrade needs a reason only. | BA-18 |
-| R3.14 | Tier A is assigned only when every tier A condition in sprint-plan I-10 holds. Among them: a matched dictionary condition, a mapped component whose criticality (including transitive dependants' applications) is known and not TIER1, no M1, M2 or M3, and ≤ 20 problem alerts. Any CRITICAL alert, of any event type, gives tier C. | BA-14, BA-15, QA-D-01, QA-D-12, QA-D-17 |
-| R3.15 | The approval view shows: the recommendation and its rule; the analyst's decision and any override with its direction and reason; the tier and its reasons; the highlighted alerts; the alerts reviewed individually or by group; the leading and alternative candidates; conflicting evidence; missing information; the recovery state; customer impact. (BA owns the final list.) | BA-19 |
-| R3.16 | The CMON record ends at "Decision approved". An optional "Mark CMON follow-up complete" records an external reference. There is no closing of an incident in CMON. | BA-10 |
+| R2.7 | The ledger records `tier_assigned` (on open and whenever the tier or its reasons change), `correlation_accepted`, `correlation_rejected`, `candidates_snapshot`, `group_reviewed` (with the covered alert IDs), `administrator_called`, `follow_up_complete`, `lifecycle_changed` and `access_denied`. `submitted` records the override direction (none, up or down). `system_recommended` follows R2.4. (v2.1, agreed by Abd) | BA-11, BA-12 |
+| R2.8 | **Refused actions.** These refusals add one `access_denied` entry (attempted action, reason, actor as typed, or "unauthenticated request" when there is no actor): (a) approve or return by a person who may not approve (R2.9); (b) any action, or any API read of a record ID, outside the actor's country scope (R10.3, R10.9); (c) any attempt to change or delete a ledger entry (R2.2); (d) approval refused because evidence changed since submission (R3.17). For (b) and (c), at most one entry per record per logging interval is written, and the next entry carries the count of refusals not logged. These refusals add **no** entry and are shown to the user only: missing override reason, missing return comment, submit before the required reviews, stale group review (R3.11), group review on tier C, unknown IDs, text too long, and an action not allowed in the current status. Test: each listed refusal changes the ledger length by exactly 1 or by 0 as stated. (W6, Abd: new; answers Lara's R2.1 question) | QA ledger testing |
+| R2.9 | **Same person (four-eyes).** The approver must not be the same person as the opener, or as any analyst who submitted any version of the record. In the prototype, typed names are compared after: Unicode NFKC normalisation, removal of control and format characters (Unicode Cc and Cf, for example a zero-width space), collapsing whitespace runs to one space and trimming, and lower-casing. The same rule applies to the three roles of R7.2. Same person: "Ana Lee", "ana lee", "  ANA   LEE ", "Ana Lee" followed by a zero-width space, "Ana" + no-break space + "Lee", full-width "Ａｎａ Ｌｅｅ". Different people (known limit of typed names): "Ana Lée", "A. Lee", and a name with a Cyrillic look-alike letter. The Python service and the browser preview give the same result for every example. Typed-name comparison prevents accidental self-approval only; it is not authentication. Production compares SSO identities (production-readiness.md). (W6, Abd: new; answers QA-HIS-06) | QA-HIS-06 |
+| R3.11 | A group review is accepted only if the alert IDs shown equal the group's current members. Otherwise it is rejected with "Group changed: N new alerts", and nothing is recorded as reviewed. (v2.1, agreed by Abd) | BA-16 |
+| R3.12 | Recording an administrator call is possible in every status (DRAFT, PENDING_APPROVAL, RETURNED, APPROVED). It never waits for review, submission or approval, and never changes the status. Depends on SD-1. (v2.1, agreed by Abd) | BA-13 |
+| R3.13 | Only a downgrade override (CALL → MONITOR or NO ACTION, MONITOR → NO ACTION) forces tier C and a reason. An upgrade needs a reason only. (v2.1, agreed by Abd) | BA-18 |
+| R3.14 | Tier A is assigned only when **all** of these hold: maximum problem severity WARNING or lower (MINOR is never tier A; INFO is allowed, Q3 default); recommendation MONITOR or NO ACTION; a single problem episode; **one condition**, meaning every problem alert matched the same dictionary condition ID (an alert with no matched condition, class `unknown`, makes the situation tier B); severity spread of at most one level; a mapped component whose effective criticality, including transitive dependants' applications, is known and not TIER1; no UNCLASSIFIED alert and no unlinked recovery; no conflict signal (R3.4); no M1, M2 or M3; at most 20 problem alerts. Any CRITICAL alert, of any event type, gives tier C. Example: 3 WARNING "Filesystem usage high" alerts on a mapped TIER3 host, all matching `filesystem_usage`, with nothing else in the situation: tier A. The same alerts on a host whose application has no dictionary: tier B, reason "condition not recognised (M8)". The output labels the rule "(pending D3 confirmation)". (v2.1, agreed by Abd; "one condition" defined) | BA-14, BA-15, QA-D-01, QA-D-12, QA-D-17 |
+| R3.15 | The approval view shows, on one screen without further navigation: (1) the system recommendation, its rule ID and version, and its input alert IDs; (2) the analyst's decision, the override direction and the reason; (3) any change to the system recommendation since submission (old, new, triggering alert IDs) and any alert added since submission (R3.17); (4) the tier and its reasons; (5) the highlighted alerts; (6) which alert IDs were reviewed individually and which were covered by each group review, with reviewer and time; (7) the leading and alternative candidates under the heading "Probable root cause candidates (INFERRED, not a verified cause)"; (8) the conflicting evidence; (9) the missing information; (10) the recovery state of each episode, with the policy ID, version and level, and any blockers; (11) customer impact with its basis; (12) whether the administrator was called, when and by whom ("Call already placed at HH:MM by <name>"), depends on SD-1; (13) the correlated groups accepted and rejected when the record was opened; (14) the earlier submissions and return comments. Test: each element is present in the approval view of a record opened from the demonstration scenario. (v2.1, agreed by Abd; final list) | BA-19 |
+| R3.16 | The CMON record ends at "Decision approved". An optional "Mark CMON follow-up complete" records an external reference and is logged as `follow_up_complete`. There is no closing of a record in CMON. Depends on SD-4. (v2.1, agreed by Abd) | BA-10 |
+| R3.17 | **New evidence while pending approval.** If an alert joins a record while it is PENDING_APPROVAL, approval is refused until that alert has been reviewed. The refusal names the alert IDs, says "return the record to the analyst", and is logged (R2.8 d). Return stays possible. After the return, the analyst reviews the new alerts under the current tier (R3.8) and resubmits. Example: record with XT-1 and XT-2, both reviewed, submitted; XT-3 joins the same group; approve is refused naming XT-3; return is accepted; the analyst reviews XT-3 and resubmits; approve is accepted. Recording an administrator call is never blocked by this rule (R3.12). (W6, Abd: new; answers Lara's C3) | QA ledger testing (C3), BA-16 |
+| R3.18 | **Operator wording.** On screen: group acknowledgement is "Mark group reviewed (alerts stay visible and recorded)"; tiers are "Quick review", "Key-evidence review", "Full review"; labels are "Seen in alerts", "Calculated by rule", "Inferred, not confirmed", "Unknown: <what is missing>"; NO ACTION is "No administrator action needed now (alerts kept)"; the record is a "decision record". Test: a text search of the rendered user interface and report finds none of "acknowledge", "suppress", "validated", "closed" or "root cause confirmed" without its qualifier. (W6, Abd: new; BA-20 was accepted, and this makes it testable) | BA-20 |
 
 ### Catalogue, dictionaries and policies (CAT, DIC)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R7.8 | Loading rejects, naming the file and the field: an edge to an unknown component; a component in two countries' files used across countries; a duplicate component ID; an application without criticality; a dictionary that changes a BASE synonym; an empty match pattern; a policy that refers to an unknown application or condition; a source without a valid interval. A single-token match pattern loads with a lint warning. | BA-24, BA-25, QA-D-28 |
-| R7.9 | Every report lists the catalogue, dictionary and policy versions and hashes it used. | BA-24 |
-| R7.10 | Removing a component's dictionary changes only that application's conditions (to "not matched"; M8), and never changes grouping in any other application. | BA-25 |
-| R7.11 | An unmapped resource gets "application UNKNOWN, criticality UNKNOWN", takes part in no link, and raises M1 or M1s. | BA-24 |
+| R7.8 | Loading rejects, naming the file and the field: an edge to an unknown component; an edge or entry that refers to a component defined in another country's file; a duplicate component ID; an application without criticality; a dictionary that changes a BASE synonym; an empty match pattern; a policy that refers to an unknown application or condition; a source without a valid interval. A single-token match pattern loads with a lint warning. (v2.1, agreed by Abd; the cross-country item reworded for clarity) | BA-24, BA-25, QA-D-28 |
+| R7.9 | Every report lists the catalogue, dictionary, source registry and policy versions and hashes it used. (v2.1, agreed by Abd) | BA-24 |
+| R7.10 | Removing a component's dictionary changes only that application's conditions (to "not matched"; M8), and never changes grouping in any other application or country. (v2.1, agreed by Abd) | BA-25 |
+| R7.11 | An unmapped resource gets "application UNKNOWN, criticality UNKNOWN", takes part in no link, and raises M1 or M1s (R8.7). (v2.1, agreed by Abd) | BA-24 |
 
 ### Correlation and root cause (COR, RCA)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R4.8 | Two episodes are linked only by rules L1–L3 (correlation-strategy section 2.2). Every link shown cites its path and the catalogue version. | BA-26 |
-| R4.9 | The analyst can accept or reject each correlated group when opening a record from a situation. Both lists are recorded. | BA-26 (COR-5) |
-| R4.10 | Renaming every resource consistently (V-RENAME) gives the same situations, links, roles and recommendations, apart from the order of fully tied candidates. | BA-26 (COR-6), BA H-4 |
-| R8.9 | Ranking applies F1–F7 and the tie-break in correlation-strategy section 3. A provider whose problem starts more than 60 s after a dependant's problem gets F7 (−2). The report prints the sensitivity line whenever removing F3 and F7 changes the leading candidate. "Strong rule support" appears only under the section 3.5 conditions. | BA-27, QA-D-13, QA-D-15 |
-| R8.10 | Every component in a situation has exactly one role: leading, alternative, probable symptom or unexplained. A probable symptom is shown with the earlier provider problem it depends on. | BA-27 |
-| R8.11 | Conflicting evidence C1–C12 is generated by the stated rules alone. The heading is "Probable root cause candidates (INFERRED, not a verified cause)". | BA-27, QA-D-30 |
+| R4.8 | Two episodes are linked only when L1 same country; L2 their activity intervals are within 10 min of each other (inclusive); L3 same component, or a directed catalogue path of at most 2 edges in either direction, where the intermediate component need not be alerting. Both components must be mapped and both episodes at least WARNING. Every link shown cites its path and the catalogue version. Parameters: correlation-strategy section 7 (D18, D19). (v2.1, agreed by Abd; rule stated inline; hop limit per D-1) | BA-26 |
+| R4.9 | The analyst can accept or reject each correlated group when opening a record from a situation. Both lists are recorded. A rejected group stays in its situation, keeps all its alerts, and can be opened as a separate record. (v2.1, agreed by Abd) | BA-26 (COR-5) |
+| R4.10 | Renaming every resource consistently (V-RENAME) gives the same situations, links, roles and recommendations, apart from the order of fully tied candidates. (v2.1, agreed by Abd) | BA-26 (COR-6), BA H-4 |
+| R8.9 | Ranking applies F1–F7 and the tie-break in correlation-strategy section 3. A provider whose problem starts more than 60 s after a dependant's problem gets F7 (−2). The report prints the sensitivity line whenever removing F3 and F7 changes the leading candidate. "Strong rule support" appears only when the margin is at least 3, there is no conflicting evidence against the leading candidate, and its F2 is at least 2. (v2.1, agreed by Abd) | BA-27, QA-D-13, QA-D-15 |
+| R8.10 | Every component in a situation has exactly one role: leading, alternative, probable symptom or unexplained. A probable symptom is shown with the earlier provider problem it depends on. (v2.1, agreed by Abd) | BA-27 |
+| R8.11 | Conflicting evidence C1–C12 is generated by the stated rules alone. The heading is "Probable root cause candidates (INFERRED, not a verified cause)". An empty conflicting-evidence list reads "none found". (v2.1, agreed by Abd) | BA-27, QA-D-30 |
 
 ### Explanation and missing information (EXP, MIS)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R9.8 | The explanation of each situation recommendation states: the rule and its input alerts; a counterfactual ("Without a CRITICAL alert this situation would be MONITOR"); for MONITOR, what would make it CALL; the suggested first contacts (pending D17, "CMON sends nothing"). | BA-28 |
-| R9.9 | Customer impact is OBSERVED only when a configured impact field on a problem alert of an affected application exceeds its threshold. The report then cites the alert, field, value and threshold. A value at or below the threshold gives "No impact observed in <field>; overall customer impact UNKNOWN". | BA-30 |
-| R9.10 | Missing information M1–M11 (correlation-strategy section 5) appears in every situation report, or the line "No gaps detected against the configured checks". | BA-29, QA-D-11 |
-| R9.11 | The report answers the nine sponsor demonstration points under nine fixed headings (architect-response.md, BA-31 row). | BA-31 |
+| R9.8 | The explanation of each situation recommendation states: the rule and its input alert IDs; a counterfactual naming the nearest unmet or decisive threshold ("Without a CRITICAL alert this situation would be MONITOR"); for MONITOR and NO ACTION, what is being watched and which evidence would make it CALL; for CALL, the suggested first contacts (R9.3, pending D17, "CMON sends nothing"; depends on SD-5); and when the recommendation is CALL and an episode that drove it is RECOVERY_DETECTED or RECOVERY_VALIDATED, the recovery state, time and evidence IDs next to the recommendation, which stays CALL (depends on SD-3). (v2.1, agreed by Abd; MONITOR/NO ACTION and recovery display added from BA-28 EXP-4 and BA-08 EXP-6) | BA-28, BA-08 |
+| R9.9 | Customer impact is OBSERVED only when a configured impact field on a problem alert of an affected application's component exceeds its threshold. The report then cites the alert, field, value and threshold. A value at or below the threshold gives "No impact observed in <field> (value, threshold); overall customer impact UNKNOWN". No configured field gives "UNKNOWN: no customer-impact field configured for <application>". Recovery alerts and unmapped components never set customer impact. (v2.1, agreed by Abd) | BA-30 |
+| R9.10 | Every situation report has a "Missing information" section listing each applicable item of M1, M1s and M2–M11, or the line "No gaps detected against the configured checks". It is never blank. Each item names what would resolve it. (v2.1, agreed by Abd) | BA-29, QA-D-11 |
+| R9.11 | The report answers the nine sponsor demonstration points under these fixed headings, in order: What happened; Related events; Affected applications; Probable root cause candidates (INFERRED, not a verified cause); Supporting and conflicting evidence; Recommendation; Why this recommendation; Missing information; Recovery. (v2.1, agreed by Abd; headings stated inline) | BA-31 |
+| R9.12 | **Missing information by situation type.** Every generator is evaluated for every situation, and the generator's own condition decides. As a result: (a) an **unmapped** single-group situation can raise M1s, M3, M5, M6 and M11, and never M1, M2, M4, M7, M8, M9 or M10; (b) a mapped situation whose only problems are **INFO** (below the correlation minimum, so it is a single-episode situation) can raise M2, M3, M4, M6, M7, M8 and M9, and never M1, M1s, M5, M10 or M11 (an unlinked recovery joins only a situation with an eligible episode); (c) a mapped **single-group** situation of WARNING or higher can raise every item except M1 (needs at least 2 mapped components), M1s (mapped) and M10 (needs at least 2 affected components); (d) a situation holding **only an unlinked recovery group** raises M11, plus M1s if unmapped, and nothing else. (W6, Abd: new; answers Lara's question 5) | QA-D-11 |
 
 ### Segregation (SEG)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R10.3 (amended) | `/api/state` without `?country=` returns 400. An ID from another country returns the same 404 as an unknown ID, and the attempt is logged as `access_denied`. A preview export requires `--country` and contains only that country. | BA-32, QA-D-19 |
-| R10.6 | `as_of` is per country. Adding an alert in XB never changes any XA output (QA-AOF-02). `analyse` rejects an `as_of` earlier than the latest alert of that country, and ignores later heartbeats with a count in the report. | QA-D-10, QA-D-26 |
-| R10.7 | Report totals are per country. There is no cross-country sum in any report, API response or preview. | QA-D-19 |
-| R10.8 | Reference caches are keyed by `(country, resource_id)`. V-SWAP gives the same conclusions with the countries exchanged. | QA-D-19 |
-| R10.9 | Every workflow action checks that the actor's synthetic country scope includes the record's country. | BA-32 |
+| R10.3 (amended) | `/api/state` without `?country=` returns 400. An ID from another country returns the same 404 as an unknown ID, and the attempt is logged as `access_denied` (R2.8 b). A preview export requires `--country` and contains only that country. (v2.1, agreed by Abd) | BA-32, QA-D-19 |
+| R10.6 | `as_of` is per country. Adding an alert in XB never changes any XA output (QA-AOF-02). `analyse` rejects an `as_of` earlier than the latest alert of that country, and ignores later heartbeats with a count in the report. (v2.1, agreed by Abd) | QA-D-10, QA-D-26 |
+| R10.7 | Report totals are per country. There is no cross-country sum in any report, API response or preview. (v2.1, agreed by Abd) | QA-D-19 |
+| R10.8 | Reference caches are keyed by `(country, resource_id)`. V-SWAP gives the same conclusions with the countries exchanged. (v2.1, agreed by Abd) | QA-D-19 |
+| R10.9 | Every workflow action, including recording a call and follow-up complete, checks that the actor's synthetic country scope includes the record's country. A refused action is logged (R2.8 b). (v2.1, agreed by Abd) | BA-32 |
 
 ### Measurement (MEA)
 
 | ID | Acceptance criterion | From |
 |---|---|---|
-| R6.4 | `metrics.py` computes BA MEA-1 to MEA-6. Every figure is tagged with its environment ("synthetic test result"). No figure is called a saving without a baseline captured under D10. | BA-23, BA-33 |
+| R6.4 | `metrics.py` computes BA MEA-1 to MEA-6. Every figure is tagged with its environment ("synthetic test result"). No figure is called a saving without a baseline captured under D10. (v2.1, agreed by Abd) | BA-23, BA-33 |
 
-## Out of scope for the next phase
+## Out of scope for this delivery
 
 - Production integration, SSO, a database, notifications and deployment. These
   follow the separate track in production-readiness.md.
 - Any external AI API.
 - Any model use on real data. Local models only in synthetic evaluation (sponsor decision 6).
-- Automatic suppression, remediation or closure (sponsor decision 10).
+- Automatic suppression, remediation, downgrade or closure (sponsor decision 10).
+- Knowledge retrieval (R4.5), feedback (R5.1–R5.3), the blind-spot report
+  (B-14) and the v1 conflict signal 6 (sprint-plan 1.2).
+- Incident-management features: assignment, prioritisation, SLA timers,
+  escalation chains and ticket closure (depends on SD-4).

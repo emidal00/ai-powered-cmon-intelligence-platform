@@ -1,148 +1,180 @@
 # Updated analyst flow: risk-based review (sponsor section 3)
 
-Status: **proposed**. This replaces "tick every alert before submitting" (gap
-G3) with review effort scaled to risk. The risk tier is computed
-deterministically, shown with its reason, and recorded in the ledger.
+Status: **v2.1, final Business Analyst wording (W6, Abd)**. Not yet verified
+by QA. This replaces "tick every alert before submitting" (gap G3) with review
+effort scaled to risk. The tier is computed deterministically, shown with its
+reasons, and recorded in the ledger.
 
-**Package v2 note (Architect, pending BA review).** Sponsor decision 5
-approved risk-based review and allows WARNING-level groups to use group
-acknowledgement only when the eligibility rules hold. The v1 table said
-"MINOR or lower (WARNING allowed)". That is inconsistent, because MINOR ranks
-above WARNING in `Severity`. The tier A rule below is corrected to ≤ WARNING,
-and situation-based rules (R3.9, R3.10) are added. The Business Analyst
-should confirm or challenge these corrections independently.
+**(v2.1, agreed by Abd)** The Architect's v2.1 note (after BA-10, 13, 14–20,
+22 and QA-D-01, 12, 16, 17) is accepted and has been merged into the sections
+below, so the body no longer differs from the binding rules. The binding
+interfaces are sprint-plan I-10 and I-13; the binding criteria are
+requirements R3.1–R3.18 and R2.7–R2.9. If this page and the requirements ever
+disagree, the requirements apply and the BA corrects this page. Changes from
+v2 are listed in [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md).
 
-**(v2.1, Architect, pending BA)** After the BA's review (BA-10, 13, 14–20, 22)
-and the QA review (QA-D-01, 12, 16, 17), the binding tier and workflow rules
-are sprint-plan I-10 and I-13, and requirements R3.11–R3.16. Where they differ
-from the text below, they apply. The differences:
-- Tier A also needs a matched condition, a single episode, known non-TIER1
-  criticality including transitive dependants, no M1, M2 or M3, and ≤ 20
-  alerts.
-- Any CRITICAL alert (of any type) gives tier C.
-- Only downgrade overrides force tier C.
-- A group review carries the alert IDs shown, and is rejected if the group
-  changed.
-- An administrator call can be recorded at any status. CMON never gates a
-  call (pending sponsor decision SD-1).
-- There is no CLOSED status. The operator text is "decision record", "Mark
-  group reviewed", and "Quick / Key-evidence / Full review".
-
-The JO action counts in section 6 are withdrawn. The XA/XB scenario count is
-in the QA oracle. It shows no saving on that scenario, which is why
-distinct-evidence review for tier C is a sponsor decision (SD-2). Abd owns
-the final wording in W6.
+Items that depend on a sponsor decision use its recommended default and are
+marked: SD-1 (CMON never gates a call), SD-2 (tier C stays one by one), SD-3
+(a recovered CRITICAL keeps CALL), SD-4 (decision record, no closure in
+CMON), SD-5 (suggested first contact). See
+[open-decisions.md](open-decisions.md).
 
 ## 1. Why change
 
-Today an analyst ticks each original alert. On the synthetic shift that is 16
-ticks for 16 alerts. Most of the workload reduction should come from grouping
-and explanation. Per-alert ticking adds manual work on exactly the low-risk,
-highly repetitive groups that CMON exists to absorb.
+Today an analyst ticks each original alert. Most of the workload reduction
+should come from grouping, correlation and explanation. Per-alert ticking adds
+manual work on exactly the low-risk, repetitive groups that CMON exists to
+absorb. It must never hide critical or conflicting evidence.
+
+What the analyst needs at 3 a.m.:
+1. Is there a CALL, and on what evidence? This is visible before any review
+   action.
+2. Can I call now? Yes. CMON never delays a call (SD-1).
+3. How much must I read before my decision is recorded? That is the tier.
+4. What is uncertain or missing? Conflicting evidence and missing information
+   are always on the same screen.
 
 ## 2. Review tiers
 
-| Tier | Review required | Eligible when **all** of these hold |
-|---|---|---|
-| **A: group acknowledgement** | One action acknowledges the whole group. The ledger records every alert ID it covered. | Max problem severity ≤ WARNING (sponsor decision 5) · system recommendation MONITOR or NO ACTION · the group is alone in its situation (v2) · one canonical condition · severity spread ≤ 1 level · no conflict signal (section 3) · component mapped, criticality known and not TIER1 · no UNCLASSIFIED events · not a recovery-only group |
-| **B: highlighted review** | The analyst reviews only the **highlighted evidence**: the lead alert, the highest-severity alert, one alert per distinct source, and every recovery alert. A group acknowledgement covers the rest. | Not tier A and not tier C |
-| **C: mandatory individual review** | Every alert is reviewed individually, as today. | Any CRITICAL alert · system recommendation CALL ADMINISTRATOR · any conflict signal · application TIER1 or criticality UNKNOWN for a MAJOR-or-higher group · the analyst intends to override the system recommendation · flapping · customer-impact evidence present (v2) · long-running situation (v2) |
+Operator text: tier A "Quick review", tier B "Key-evidence review", tier C
+"Full review". The tier is computed per situation and applies to every group
+of a record opened from it.
 
-The incident's tier is the highest tier among its groups. The tier and the
-reasons that put the incident there are shown at the top of the incident page,
-for example: "Tier C because jo-amm-db01 has a CRITICAL alert (JO-1002)".
+| Tier | Review required | When |
+|---|---|---|
+| **A: Quick review** | One "Mark group reviewed" action covers the group. The ledger lists every alert ID it covered. | **All** of: max problem severity WARNING or lower (INFO allowed; MINOR never) · recommendation MONITOR or NO ACTION · a single problem episode · one condition: every problem alert matched the same dictionary condition (an unrecognised condition gives tier B) · severity spread ≤ 1 level · component mapped, effective criticality (including transitive dependants' applications) known and not TIER1 · no UNCLASSIFIED alert, no unlinked recovery · no conflict signal · no M1, M2 or M3 · at most 20 problem alerts. Labelled "(pending D3 confirmation)". |
+| **B: Key-evidence review** | The analyst reviews the **highlighted** alerts individually: the lead alert, the highest-severity alert, for each source its highest-severity (then earliest, then lowest-ID) alert, and every recovery alert. One "Mark group reviewed" then covers the rest. | Not tier A and not tier C. |
+| **C: Full review** | Every alert is reviewed individually. "Mark group reviewed" is not offered. (SD-2: distinct-evidence review is a sponsor decision; until then, one by one.) | **Any** of: any CRITICAL alert, of any event type · recommendation CALL · a conflict signal (section 3) · criticality TIER1 or UNKNOWN at MAJOR or higher · customer impact observed above threshold · long-running situation (span over 60 min) · shared-infrastructure link · a recovery-only group of MAJOR or higher · flapping · the analyst's **downgrade** override. |
+
+An **upgrade** override (for example MONITOR → CALL) needs a reason but adds
+no review steps (BA-18). The tier and its reasons are shown at the top of the
+record, each reason naming its alert IDs, for example "Full review: CRITICAL
+alert XT-9 on xa-test-db01".
 
 ## 3. Conflict signals (always tier C)
 
-1. Sources disagree by 2 or more severity levels on the same condition.
-2. A recovery and a problem alert are interleaved on one episode, or the
-   episode is flapping.
-3. Related groups in one incident have different system recommendations.
-4. A recovery is reported by one source while another source still reports
-   the problem.
-5. A component maps to more than one application with different criticality.
-6. Approved feedback marks the condition as a frequent false positive, while
-   the current rule says CALL ADMINISTRATOR.
+1. Two sources differ by 2 or more severity levels on the same condition.
+2. A recovery and a problem are interleaved on one episode, or the episode is
+   flapping (3 or more problem-then-recovery cycles with recoveries in the last
+   60 min before `as_of`; requirements R1.20).
+3. The leading candidate's groups have a lower recommendation than another
+   group in the situation.
+4. After a recovery: a source sent a `healthy=False` check on the resource, or
+   a source that reported the problem **has not cleared** (no recovery from it
+   after its last problem, no `healthy=True` check from it, and it is not
+   registered stateless). A source that sends a new problem after the recovery
+   is a recurrence, covered by signal 2.
+5. A component whose own group is MAJOR or higher maps to applications of
+   different criticality.
+
+The v1 signal 6 (approved feedback marks a frequent false positive) is
+deferred, because feedback is out of this delivery.
 
 ## 4. The flow
 
 ```mermaid
 flowchart TD
-  G[Alert groups, with tier and recommendation] --> O[Open an incident<br/>same country only; related groups suggested]
-  O --> S[Incident summary<br/>labelled OBSERVED / DERIVED / INFERRED / UNKNOWN]
-  S --> T{Risk tier}
-  T -->|A| A1[Acknowledge group: one tap]
-  T -->|B| B1[Review highlighted evidence<br/>then acknowledge the rest]
+  G[Situations with tier, recommendation,<br/>evidence and missing information] --> CALLQ{Recommendation CALL?}
+  CALLQ -->|yes| CALLNOW[Analyst may call the administrator now<br/>and record it at any status - SD-1]
+  CALLQ --> O
+  CALLNOW -.-> O
+  G --> O[Open a decision record from a situation<br/>same country only; accept or reject each correlated group]
+  O --> T{Review tier}
+  T -->|A| A1[Mark group reviewed: one action]
+  T -->|B| B1[Review highlighted alerts<br/>then mark the rest reviewed]
   T -->|C| C1[Review every alert]
   A1 --> R[Recommendation<br/>system choice pre-selected, with explanation]
   B1 --> R
   C1 --> R
-  R -->|override| J[Reason required<br/>incident becomes tier C]
+  R -->|downgrade override| J[Reason required<br/>record becomes tier C]
+  R -->|upgrade override| J2[Reason required]
   R --> SUB[Submit: ledger entry]
   J --> SUB
-  SUB --> AP{Approver ≠ opener / submitter}
+  J2 --> SUB
+  SUB --> NEW{New alerts since submission?}
+  NEW -->|yes| BLOCK[Approval refused and logged<br/>approver returns the record]
+  BLOCK --> O2
+  NEW -->|no| AP{Approver differs from opener<br/>and every submitter}
   AP -->|return with comment| O2[Analyst revises: earlier entries kept] --> SUB
-  AP -->|approve| MON[MONITORING: lifecycle tracked]
-  MON -->|recovery validated| CL[Analyst closes: ledger entry]
-  MON -->|problem recurs| AP2[System recommendation re-evaluated<br/>analyst alerted]
+  AP -->|approve| DONE[Decision approved<br/>recovery evidence keeps being linked]
+  DONE -.->|optional| FU[Mark CMON follow-up complete<br/>external reference - SD-4]
 ```
 
-## 5. What the analyst sees (synthetic shift example)
+Notes:
+- A call can be recorded at any status, including before review and after
+  approval. Recording it never changes the status (R3.12, SD-1). The approver
+  sees "Call already placed at HH:MM by <name>".
+- There is no CLOSED status. The CMON record ends at "Decision approved"
+  (R3.16, SD-4). Recovery never closes or downgrades anything. A CALL whose
+  episode recovered stays CALL, with the recovery state shown next to it
+  (SD-3).
+- An alert that joins a record after review is "not yet reviewed" and blocks
+  submit until reviewed (R3.8). While the record is pending approval, it blocks
+  approval (R3.17).
+- A group review carries the alert IDs shown to the analyst. It is rejected
+  with "Group changed: N new alerts" if the group changed meanwhile (R3.11).
 
-The JO incident (jo-amm-db01 + jo-amm-db02), with the proposed labels:
+## 5. What the analyst sees (illustrative layout)
+
+This is a layout illustration only. The hosts are invented and are **not**
+part of the demonstration scenario, and the values are not computed. It is not
+a test oracle. The expected demonstration output is only in the QA oracle.
 
 ```
-INC-BC886EEC   JO   Tier C: CRITICAL alert JO-1002 on jo-amm-db01
+Decision record   XA   Full review: CRITICAL alert XT-9 on xa-test-db01; recommendation CALL
+Recommendation    CALL ADMINISTRATOR  (Rule 1, rules v1)      Call already placed at 03:12 by analyst-1 (synthetic)
 What happened
-  OBSERVED  4 problem alerts, 0 recovery alerts, 08:00:00-08:03:00 UTC
-  OBSERVED  "connection pool exhausted" on jo-amm-db01 (3 sources) and jo-amm-db02 (1 source)
-  DERIVED   Same condition on 2 database components within 1 minute
-Which application may be affected
-  INFERRED  jo-amm-db01, db02 -> "Retail payments (synthetic)" TIER1  [catalogue v12]
-Customer impact
-  UNKNOWN   No business-transaction or customer-journey evidence in these alerts
-Why call the administrator
-  DERIVED   Rule 1: max severity CRITICAL (JO-1002, apm-agent) >= CRITICAL threshold
-Investigation steps
-  INFERRED  Approved runbook RB-JO-DB-004 v3, steps 1-4  [knowledge base]
-Evidence to review (tier C: all 4)
-  [ ] JO-1001 ... [ ] JO-1004 ... [ ] JO-1002 ... [ ] JO-1003
+  Seen in alerts        3 problem alerts, 1 recovery alert, 03:01-03:09 UTC
+  Calculated by rule    1 situation, 2 groups: xa-test-db01 (database), xa-test-app01 (application)
+Affected applications
+  Calculated by rule    xa-test-db01 -> Test Payments (synthetic), TIER1  [XA-TEST-CAT v1]
+  Inferred, not confirmed  customer-facing application may be affected
+Probable root cause candidates (INFERRED, not a verified cause)
+  Inferred, not confirmed  leading: xa-test-db01 (score shown per feature); alternative: ...
+Supporting and conflicting evidence
+  ...                   conflicting: "only one source reported a problem on xa-test-db01" (C2)
+Why this recommendation
+  Calculated by rule    Rule 1: CRITICAL XT-9 (db-mon). Without a CRITICAL alert this would be MONITOR.
+  Inferred, not confirmed  suggested first contact: test DB on-call (pending D17). CMON sends nothing.
+Missing information
+  Unknown: no report from apm-agent on xa-test-app01 since 03:05 (expected every 5 min)  (M3)
+Recovery
+  Calculated by rule    xa-test-db01: Recovery reported, not yet confirmed. Blocker: confirmation needed (CRITICAL).
+Evidence to review (Full review: all 3)
+  [ ] XT-7   [ ] XT-8   [ ] XT-9
 ```
 
-Catalogue and runbook names are placeholders for synthetic fixtures that do
-not exist yet.
+## 6. Effect on review effort
 
-## 6. Effect on the synthetic shift (synthetic test result)
+**Withdrawn** (v2.1). The v1/v2 table counted review clicks on the old JO
+shift. Clicks are not value (BA-23), the table was not recomputed after the
+tier rules changed, and it used real-looking country codes (BA-04).
 
-| Group | Alerts | Proposed tier | Actions today | Actions proposed |
-|---|---|---|---|---|
-| JO jo-amm-db01 | 3 | C (CRITICAL) | 3 | 3 |
-| JO jo-amm-app01 | 2 | C (call) | 2 | 2 |
-| AE ae-dxb-sw01 | 1 | C (CRITICAL) | 1 | 1 |
-| AE ae-dxb-app03 | 2 | C (call) | 2 | 2 |
-| IQ (demo resource) | 1 | B | 1 | 1 |
-| JO jo-amm-db02 | 1 | B | 1 | 1 |
-| SA sa-ruh-srv02 | 4 | A (WARNING, if D3 allows) | 4 | 1 |
-| SA sa-ruh-stor01 | 1 | B (MINOR is above WARNING; v2 correction) | 1 | 1 |
-| IQ iq-bgw-mq01 | 1 | B (no catalogue in the shift data, so criticality UNKNOWN; v2) | 1 | 1 |
-| **Total** | **16** | | **16** | **13** |
-
-v2 note: under the v2 rule, tier A needs a mapped component. The shift data
-has no catalogue yet, so the sa-ruh-srv02 row is tier A only once a non-TIER1
-catalogue entry exists for it. Until then it is tier B. The action counts in
-this table were not recomputed. The BA should recompute them once the shift
-has catalogue data.
-
-This curated shift is deliberately rich in serious incidents, so the saving is
-small: 3 of 16 actions. The saving grows with the share of repetitive low-risk
-alerts, which is typical of real monitoring noise. The real figure must come
-from the pilot baseline (architecture section 10), not from this table.
+What replaces it:
+- The review-action count on the XA/XB demonstration is computed by QA from
+  its own run and is published in the QA report, labelled "synthetic test
+  result; review clicks, not time, not value".
+- The Architect's and QA's design-time recount shows **no saving** on the
+  demonstration, because nearly every situation there is tier C. That is why
+  distinct-evidence review for tier C is a sponsor decision (SD-2).
+- Value is measured only by MEA-1 to MEA-6 (requirements R6.1, R6.4), and
+  claimed only against a baseline (D10).
 
 ## 7. Safeguards
 
-- Group acknowledgement is never offered for tier C. An override moves the
-  incident to tier C before submission.
-- If new alerts arrive after acknowledgement and raise the tier, the incident
-  returns to "review needed" and the ledger records why.
-- The approver sees which alerts were reviewed individually and which were
-  covered by group acknowledgement.
+- "Mark group reviewed" is never offered for tier C. A downgrade override
+  moves the record to tier C before submission.
+- An alert that arrives after a review is never covered by that review. If it
+  raises the tier, alerts covered only by a group review must be reviewed
+  again as the new tier requires, and the ledger records why
+  (`tier_assigned`).
+- New alerts while pending approval block approval until reviewed (R3.17).
+- The approver sees, on one screen, the 14 elements of requirements R3.15,
+  including which alerts were reviewed individually and which were covered by
+  each group review.
+- The approver must differ from the opener and from every analyst who
+  submitted any version of the record (R2.9). In the prototype this compares
+  typed names, which prevents accidental self-approval only. Production
+  compares SSO identities.
+- Governance-relevant refusals are logged as `access_denied`; input mistakes
+  are shown to the user and not logged (R2.8).
