@@ -333,10 +333,18 @@ SVG `viewBox 0 0 800 (34 + 28 × lanes)`, `min-width 620` inside `.scroll-x`.
 
 ### 3.18 Source × component matrix
 - Table: component column left-aligned (mono, bold), one column per source (10 px headers).
-- Cell: a button at least 34×26, radius 6, 1.5 px border in the severity colour, 22 % tint fill.
-  Text: the problem count, plus "n✓" in `--ok` for recoveries.
+- Counts **per alert** from `groups[].alerts[]`, split into problems and recoveries by the
+  engine's classification (never by state or title in the browser).
+- Cell: a button at least 34×26, radius 6, 1.5 px border in the worst problem severity's colour,
+  22 % tint fill (`--ok` border when recoveries only). Text: the problem count, plus "n✓" in
+  `--ok`. `title` and `aria-label` list each alert ID, time and event type, plus
+  `cmon_observed_resource_id` for aliased alerts.
 - An empty cell is a muted "·".
-- Fields: `groups[]` (resource, sources, alerts).
+- Beneath: a muted line explaining the counts, then the engine's F5, C2 and C10 statements as
+  statement rows, verbatim (the leading component open, the others in a `details` section). The
+  browser composes no sentence here.
+- Fields: `groups[].alerts[{alert_id, source, severity, state}]`, the classification, and
+  `candidates[].features[F5].statement`, `candidates[].conflicting[C2, C10]`.
 
 ### 3.19 Candidate card and feature rows
 - Box: a flat card, with an accent border for the leading candidate.
@@ -381,6 +389,10 @@ SVG `viewBox 0 0 800 (34 + 28 × lanes)`, `min-width 620` inside `.scroll-x`.
 - Fields: T8 counter and profile (R12.28).
 
 ### 3.22 Snapshot switch and "What changed" card
+- **Product:** "What changed" appears only on decision records, built from
+  `follow_up_review.triggers[]` (Adam, Q-U1). The snapshot switch and the T1→T2 card are
+  **demonstration only**, titled "Demonstration: two snapshots compared", with a Demonstration
+  tag.
 - Segmented control: radius 9, padding 2; buttons 5×10, 12.5/600; pressed = `--surface` plus
   shadow. Labels "T1 · HH:MM:SS".
 - The "What changed since <earlier>" card has an accent border and holds statement rows only.

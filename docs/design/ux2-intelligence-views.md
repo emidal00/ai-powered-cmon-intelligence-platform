@@ -104,8 +104,11 @@ for `direct`, INFERRED for `dependant`); its member components; the impact path 
 | mb-net-sw01 (alternative, 4) | WARNING open | ongoing, repeated at 09:23 (MB-026) |
 | Recommendation | CALL (Rule 1) | **CALL retained**: K0, K1, K2, K5 FAIL; K3, K4, K6 UNKNOWN |
 
-The "What changed since T1" card lists these as labelled statements. In the product this card
-compares the record's baseline with the current report (Adam Q-U1).
+In the prototype this comparison is a card titled **"Demonstration: two snapshots compared"**,
+with a Demonstration tag. It exists only to show the scenario. In the product, "What changed"
+appears **only on decision records**, built from `follow_up_review.triggers[]` (code, reason,
+`direction`) with "Follow-up review required: <codes>". CMON keeps no earlier reports for an open
+situation without a record, and the browser diffs nothing (Adam, Q-U1).
 
 ## 3. Cross-source correlation
 
@@ -118,14 +121,21 @@ when M3 fires. A DERIVED propagation sentence follows the catalogue path, and at
 the recoveries follow the same order.
 
 **Source × component matrix ("Which source saw what").** Rows are the situation's components,
-columns the sources. Each cell shows the problem count, tinted by severity, plus "n✓" for
-recoveries. An empty cell is a dot. Selecting a cell opens its alerts. A DERIVED line under it
-states what the matrix proves for this scenario: every component was seen by **one source only**
-(C2), and array-health's OK on mb-stor-01 conflicts with stor-mon (C10), so corroboration (F5)
-would raise confidence. This makes the "moderate rule support" understandable at a glance.
-
-Source fields: `groups[].resource_id, sources, alert_ids, kind`; `alerts[]` (`src`, state);
-heartbeat liveness from M3 statements (Adam Q-U3 for structured gaps).
+columns the sources.
+- **Counting is per alert**, from `/api/state` `groups[].alerts[]` (`source`, `severity`,
+  `state`), split into problems and recoveries by the engine's classification (in the fixture,
+  `snapshot.alert_index[].event_type`; MB-025 is a recovery with no `OK` state, so the browser
+  must not guess from state or title). `groups[].sources` alone is not enough, because one group
+  can hold alerts from several sources (Adam, Q-U4).
+- Each cell shows the problem count tinted by the worst severity, plus "n✓" for recoveries. An
+  empty cell is a dot. Hover or focus lists the alert IDs; an aliased alert also shows
+  `cmon_observed_resource_id`, the name the tool used (C2 aliases).
+- **Beneath it, the engine's own statements verbatim**, never a sentence composed by the
+  browser: for the leading component, F5 ("Reported by one source only (stor-mon)", OBSERVED),
+  C2 ("Only one source reported a problem on mb-stor-01 (stor-mon)", INFERRED) and C10
+  ("array-health reported a recovery ('Array health') at 09:03:00 while the problem on mb-stor-01
+  was open", INFERRED); F5 and C2 for the other components in a collapsed section.
+- If R16 is used without `/api/state`, Omar adds `alerts[]` to its groups (additive).
 
 ## 4. Probable root cause view (Recommendation screen)
 
@@ -170,35 +180,31 @@ None of these panels changes a recommendation, tier, trigger, graph colour or cu
 | A-4 | The browser computes layout by dependency depth | The engine sets `layer` (SCC-condensed); the browser only spaces nodes within a layer, in payload order | **Corrected.** No depth computation in the browser. My UX-2 graph had placed nodes by hand |
 | A-5 | `explained` and `affected_providers` stay on each candidate | Present | **Confirmed.** The explains overlay is unchanged |
 | A-6 | Structured silence `{source, resource_id, last_report, expected_interval}` | No raw heartbeats. `heard` per node, plus the M3 lines; `source_activity[…]` only if N2 is picked (Adam, answer 7) | **Open, design adjusted.** At T2 `heard` is still `true` for mb-svc-accounts and mb-svc-payments (they alerted inside the window), so `heard` cannot drive the M3 badge. The badge and the silence band keep using the M3 lines. If N2 is picked, `source_activity` replaces this |
-| A-7 | "What changed since T1" from the comparator, or two reports | Not answered | **Open** (Q-U1) |
+| A-7 | "What changed since T1" from the comparator, or two reports | No stored baseline without a record (Adam, Q-U1) | **Corrected.** "What changed" appears only on records, from `follow_up_review.triggers[]`. The T1→T2 card is labelled "Demonstration: two snapshots compared" |
 | A-8 | F8 "lag consistent with profile" if C3 lands | C3 and F8 deferred; instead `candidates[].why_not` (RCWHY), C13 and `features[].name` | **Corrected.** No F8 row. Each alternative card has a "Why not leading" section with the engine's `why_not` lines verbatim. C13 appears with the conflicts when it fires (not in the base demonstration). Feature names match `features[].name` exactly |
 
-**Finding UX3-1 (for Adam and Tala; minor; no engine edit by me).** For RECOVERY_VALIDATED,
-`status_reason` gives "Recovery confirmed by evidence" with the **policy** refs
-(`POL-XA-MB v1`, `POL-GLOBAL v1`). R1.21 asks for the text to be followed by the evidence alert
-IDs and heartbeat references. Either `status_reason.refs` also lists the recovery alert (for
-example MB-020 for mb-stor-01) or the panel takes the evidence from `episodes[]`. Until decided,
-the prototype shows the policy refs only, as built.
+**Finding UX3-1 (resolved by Adam, Q-U5; Tala is building it).** For RECOVERY_VALIDATED,
+`status_reason.text` becomes "Recovery confirmed by evidence: <ids>", where `<ids>` is the
+episode's `recovery_alert_ids` followed by its `evidence_refs`, deduplicated. `refs` holds the
+same IDs, then the policy refs. The panel reads `status_reason` only and never fetches evidence
+from `episodes[]`. The prototype still shows the merged text until Tala's change lands.
 
 **Finding UX3-2 (presentation note).** The only built impact path in the base demonstration is
 `mb-stor-01 → APP-XA-MB → BS-XA-MOBILE`, because mb-stor-01 is itself a member of the
 application. It is correct, but short; longer paths appear when the leader sits outside the
 application (G9).
 
-## 7. Questions for Adam
+## 7. Questions for Adam (all answered)
 
-- **Q-U1** (open) Snapshot comparison: for an open situation with no record yet, can the backend
-  return the previous report's key outputs (states, ranking, recommendation) so "What changed"
-  needs no client-side diffing?
-- **Q-U2** (answered: 60 nodes, `omitted`) The graph is capped at `graph_max_nodes = 60`.
-- **Q-U3** (answered: M3 lines; `source_activity` only with N2) See A-6.
-- **Q-U4** (open) Is a source × component matrix computable from `groups[]` alone (sources per
-  group), or does it need a dedicated field?
-- **Q-U5** (new) UX3-1: evidence alert IDs and heartbeat references on RECOVERY_VALIDATED
-  `status_reason`, or from `episodes[]`?
-- **Q-U6** (new) Does T6 (leading candidate changed) carry a `direction`? The design keys the
-  follow-up banner on `direction`: `decrease` gives "Lower than at approval"; `increase` or no
-  direction gives "Changed since approval" (Abd answer 2). Either way the colour and text never
-  depend on the code prefix.
+- **Q-U1** No snapshot comparison without a record. "What changed" is record-only, from
+  `follow_up_review.triggers[]` (see A-7).
+- **Q-U2** The graph is capped at `graph_max_nodes = 60`, with `omitted`.
+- **Q-U3** M3 lines; `source_activity` only with N2 (see A-6).
+- **Q-U4** The matrix counts per alert from `groups[].alerts[]`, with the engine's F5, C2 and
+  C10 statements verbatim (see §3).
+- **Q-U5** The engine adds the evidence IDs to `status_reason` (see UX3-1).
+- **Q-U6** Every trigger has a `direction`; T6 is `increase`, meaning "a change that needs
+  review". Banner: `decrease` gives "Lower than at approval"; anything else, including a missing
+  `direction` until Omar's field lands, gives "Changed since approval". It never says "higher".
 
 — Nour (Design)
