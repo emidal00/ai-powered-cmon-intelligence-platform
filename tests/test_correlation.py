@@ -307,7 +307,9 @@ def test_r8_9_strong_needs_no_conflict_against_the_leader():
     variant = base + [A("ok", 1, "c-host", "Health check", Severity.INFO, "mon-c", SourceState.OK)]  # C10
     sit = run(variant, ref)[2][0]
     assert "C10" in codes(sit.candidates[0].conflicting)
-    assert sit.confidence.text.startswith(MODERATE)
+    # Moderate, not strong; with no alternative candidate the wording does not point to one (W10-08).
+    from cmon.correlation import MODERATE_NO_ALTERNATIVE
+    assert sit.confidence.text.startswith(MODERATE_NO_ALTERNATIVE)
 
 
 def test_qa_d_15_sensitivity_line_when_timing_decides():
@@ -490,3 +492,29 @@ def test_r4_10_consistent_renaming_gives_the_same_ranking_with_names_replaced():
     got = run(renamed, ref)[2][0]
     assert [(names[c.resource_id], c.score, c.role) for c in base.candidates] == \
            [(c.resource_id, c.score, c.role) for c in got.candidates]
+
+
+# --- W10-08 (R8.4): no "check the alternatives" when there is none ---------------------------
+
+
+def test_w10_08_moderate_without_alternative_does_not_point_to_alternatives():
+    from cmon.correlation import MODERATE_NO_ALTERNATIVE
+    alerts = [a for a in cascade() if a.resource_id != "c-net"]
+    alerts = [a if a.resource_id != "c-stor" else A("a1", 0, "c-stor", "disk") for a in alerts]
+    sit = run(alerts, _ref())[2][0]
+    assert not any(c.role == "alternative" for c in sit.candidates) and len(sit.candidates) > 1
+    assert "alternatives" not in sit.confidence.text.lower()
+    assert sit.confidence.text.startswith(MODERATE_NO_ALTERNATIVE) or sit.confidence.text.startswith(STRONG)
+    # Variant with an alternative keeps the original wording.
+    with_alt = run(cascade(), _ref())[2][0]
+    assert any(c.role == "alternative" for c in with_alt.candidates)
+    assert with_alt.confidence.text.startswith(MODERATE)
+
+
+def test_w10_08_moderate_no_alternative_case_is_reachable():
+    from cmon.correlation import MODERATE_NO_ALTERNATIVE
+    # Leader with a conflict (C2: single source) and a symptom dependant only: moderate, no alternative.
+    sit = run([A("x1", 0, "c-db", "pool"), A("x2", 1, "c-svc", "err")], _ref())[2][0]
+    assert [c.role for c in sit.candidates] == ["leading", "probable_symptom"]
+    assert sit.confidence.text.startswith(MODERATE_NO_ALTERNATIVE)
+    assert "alternatives" not in sit.confidence.text.lower()

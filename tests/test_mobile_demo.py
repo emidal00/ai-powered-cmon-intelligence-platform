@@ -492,3 +492,14 @@ def test_w8_fix3_snapshots_carry_the_new_keys_and_reports_stay_valid(variant):
                 assert snap["alert_ids"] == sorted(x.alert_id for g in a.tier_input.groups for x in g.alerts)
                 assert snap["conflict_signals"] == sorted({s.code for s in a.tier_reasons
                                                            if s.code.startswith("SIG")})
+
+
+def test_w10_04_05_situations_block_shows_operator_text_not_internal_names():
+    block = _page().split("<!-- SITUATIONS:BEGIN -->")[1].split("<!-- SITUATIONS:END -->")[0]
+    assert "s.review_tier_text" in block and "Tier ${" not in block
+    assert "s.operator_label" in block
+
+
+def test_w10_04_cli_report_says_full_review():
+    out = _cli("--snapshot", "T1", "--country", "XA")
+    assert out.count("Full review") >= 1 and "review tier C" not in out

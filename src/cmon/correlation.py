@@ -30,6 +30,8 @@ FORBIDDEN_PHRASES = ("root cause is", "caused by", "confirmed cause", "customer 
 SINGLE = "Single affected component; ranking not informative."
 STRONG = "Leading candidate with strong rule support."
 MODERATE = "Leading candidate with moderate rule support; check the alternatives."
+# R8.4 / W10-08: used when no candidate has the alternative role (correlation-strategy 3.5 sentence pending).
+MODERATE_NO_ALTERNATIVE = "Leading candidate with moderate rule support."  # the NOALT line follows in the report
 NO_ALTERNATIVE = "No alternative candidate under the configured rules"
 
 ROLE_LEADING = "leading"
@@ -457,8 +459,10 @@ def _rank(country: str, eps: list[Any], sit_groups: list[Any], all_groups: list[
             text = f"No single leading candidate: tie between {' and '.join(tied)}."
         elif margin >= cfg.strong_margin and not lead_cand.conflicting and lead_f2 >= 2:
             text = STRONG
-        else:
+        elif any(c.role == ROLE_ALTERNATIVE for c in candidates):
             text = MODERATE
+        else:
+            text = MODERATE_NO_ALTERNATIVE
         confidence = Statement(Label.INFERRED, f"{text} Margin {margin} point(s) over {second.rid}.", basis, "CONF")
 
     sensitivity = None

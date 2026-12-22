@@ -154,6 +154,20 @@ def _tier_value(tier: Any) -> str:
     return str(getattr(tier, "value", tier))
 
 
+TIER_OPERATOR_TEXT = {"A": "Quick review", "B": "Key-evidence review", "C": "Full review"}  # R3.1, R3.18
+
+
+def _tier_text(tier: Any) -> str:
+    """Operator text for a review tier, e.g. "Full review (tier C)" (R3.1)."""
+    v = _tier_value(tier)
+    return f"{TIER_OPERATOR_TEXT.get(v, 'Review')} (tier {v})"
+
+
+def _operator_label(label: Label) -> str:
+    """R3.18 on-screen label; UNKNOWN reads "Unknown: <what is missing>"."""
+    return "Unknown:" if label is Label.UNKNOWN else label.operator_text
+
+
 def parse_impact_value(text: str | None) -> Decimal | None:
     """Decimal value of an impact attribute, or ``None`` if absent or not a finite number (W5b, 9.2)."""
     if text is None:
@@ -933,7 +947,7 @@ def headed_statements(a: SituationAssessment) -> list[tuple[str, list[Statement]
     if not sit.candidates:
         evidence.append(Statement(Label.UNKNOWN, "No candidate to weigh: no catalogued component with a problem "
                                                  "episode in this situation", (), "EVID"))
-    rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; review tier {_tier_value(a.review_tier)}",
+    rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; {_tier_text(a.review_tier)}",
                          ("situation rule: strongest group",), "REC")
     return [
         (HEADINGS[0], list(a.what_happened)),
@@ -965,7 +979,7 @@ def render_report_text(report: CountryReport) -> str:
         sit = a.situation
         lines += ["", "=" * 78,
                   f"Situation {n}: {sit.situation_key} ({sit.situation_id}) | {_rec_label(a.recommendation)} | "
-                  f"tier {_tier_value(a.review_tier)} | {len(sit.group_ids)} group(s)",
+                  f"{_tier_text(a.review_tier)} | {len(sit.group_ids)} group(s)",
                   f"Highlighted alerts: {', '.join(a.highlighted_alert_ids) or 'none'}"]
         for title, stmts in headed_statements(a):
             lines.append(f"-- {title}")
@@ -1090,11 +1104,14 @@ def situations_view(report: CountryReport) -> dict:
         "reference_versions": d["reference_versions"], "totals": d["totals"],
         "situations": [{
             "situation_key": s["situation_key"], "situation_id": s["situation_id"],
-            "recommendation": s["recommendation"], "review_tier": s["review_tier"], "groups": len(s["group_ids"]),
+            "recommendation": s["recommendation"], "review_tier": s["review_tier"],
+            "review_tier_text": TIER_OPERATOR_TEXT.get(s["review_tier"], "Review"), "groups": len(s["group_ids"]),
             "group_ids": s["group_ids"],
             "leading": next((c["resource_id"] for c in s["candidates"] if c["role"] == ROLE_LEADING), None)
             if len(s["candidates"]) > 1 else None,
-            "headings": s["headings"],
+            "headings": [{"title": h["title"],
+                          "statements": [dict(st, operator_label=_operator_label(Label(st["label"])))
+                                         for st in h["statements"]]} for h in s["headings"]],
         } for s in d["situations"]],
     }
 

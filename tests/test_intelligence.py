@@ -700,3 +700,26 @@ def test_w8_fix4_alert_ids_identical_under_shuffles():
         a2 = alerts[:]
         random.Random(seed).shuffle(a2)
         assert json.dumps(_snap(report(a2))["alert_ids"]) == want
+
+
+# --- W10-04 (R3.1) and W10-05 (R3.18): operator wording ---------------------------------------
+
+
+def test_w10_04_report_uses_tier_operator_text():
+    rep = report(cascade(crit=True) + [A("w1", 50, "c-rpt", "Filesystem usage 85%", Severity.WARNING)],
+                 as_of={"ZZ": T0 + timedelta(minutes=50)})
+    text = render_report_text(rep)
+    assert "Full review (tier C)" in text
+    assert "review tier C" not in text and "| tier C |" not in text
+    assert "Quick review (tier A)" in text or "Key-evidence review (tier B)" in text
+
+
+def test_w10_05_situations_view_carries_operator_labels_and_tier_text():
+    rep = report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")])
+    v = situations_view(rep)
+    labels = {st["label"]: st["operator_label"] for s in v["situations"] for h in s["headings"]
+              for st in h["statements"]}
+    assert labels["OBSERVED"] == "Seen in alerts" and labels["DERIVED"] == "Calculated by rule"
+    assert labels["INFERRED"] == "Inferred, not confirmed" and labels["UNKNOWN"] == "Unknown:"
+    assert {s["review_tier_text"] for s in v["situations"]} <= {"Quick review", "Key-evidence review", "Full review"}
+    assert v["situations"][0]["review_tier_text"] == "Full review"
