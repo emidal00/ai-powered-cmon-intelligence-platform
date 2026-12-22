@@ -5,15 +5,15 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Emi decides
 
 ## Virtual office
 
-| | Person | Role | Personality | Agent | Working on now |
-|---|---|---|---|---|---|
-| 👑 | **Emi** | CEO & Founder (sponsor) | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
-| 📋 | **Abd** | Business Analyst | Methodical, operator-first: "what does the analyst do at 3 a.m.?" | `requirements-analyst` | Next: W6 requirements update |
-| 🏛️ | **Adam** | Lead AI Architect | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | **W5**: response to Abd's and Lara's reviews |
-| 🔧 | **Omar** | Software Developer (Dev-1) | Pragmatic, test-first, small diffs | `cmon-builder` | **W7a-fix**: ledger defects |
-| 🧠 | **Tala** | AI Developer (Dev-2) | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | Next: W8 intelligence package, after W5 |
-| 🔍 | **Lara** | QA Engineer | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | Next: re-test the ledger fixes |
-| 🗂️ | **Zain** | Project Coordinator | Concise; keeps this board current; escalates only what needs Emi | main session | Coordination, integration, previews |
+| | Person | Role | Character | Personality | Agent | Working on now |
+|---|---|---|---|---|---|---|
+| 👑 | **Emi** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
+| 📋 | **Abd** | Business Analyst | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first: "what does the analyst do at 3 a.m.?" | `requirements-analyst` | Next: W6 requirements update |
+| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | **W5**: response to Abd's and Lara's reviews |
+| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7a-fix**: ledger defects |
+| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | Next: W8 intelligence package, after W5 |
+| 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | Next: re-test the ledger fixes |
+| 🗂️ | **Zain** | Project Coordinator | **The Air-Traffic Controller**: "Nothing lands without a clear runway." | Concise; keeps this board current; escalates only what needs Emi | main session | Coordination, integration, previews |
 
 Each person except Emi and Zain is a separate Claude Code project agent with its own context. They work through files in the repository and Zain's hand-offs. The names are display names for those agents.
 
