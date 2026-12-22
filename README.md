@@ -278,7 +278,9 @@ makes no requests unless you add `--web-fonts`, which loads the typeface from
 Google Fonts. Incidents are kept in memory until the server stops.
 
 **There is no login.** Names are typed in, and the four-eyes rule compares
-names only, ignoring case and extra spaces. The approver must differ from both
+names only, ignoring case, extra spaces, invisible characters (such as a
+zero-width space) and compatibility look-alikes (full-width "Ａｎａ" is "Ana",
+by NFKC normalisation). The approver must differ from both
 the analyst who opened the incident and the one who submitted it. That makes it
 a workflow aid, not an access control. Real use needs sign-in, for example
 through the bank's single sign-on. Only use `--host 0.0.0.0` on a trusted
@@ -316,7 +318,17 @@ the app and the API is computed from these entries. Each country has its own
 SHA-256 hash chain, and the incident page and briefing show "Chain verified
 (tamper-evident)". `GET /api/incidents/<id>/ledger` returns the entries and the
 verification result; `PUT`, `PATCH` and `DELETE` on incident routes, and `POST`
-to a ledger route, get 405 and are logged.
+to a ledger route, get 405 and are logged as `access_denied` by
+"unauthenticated request" (at most one per incident per minute; repeats are
+counted into the next logged entry). Every write route requires
+`Content-Type: application/json`; anything else gets 415 and is not logged.
+Justifications, notes and comments are limited to 4000 characters and names to
+100. In the plain-text briefing every free-text field stays on one line: line
+breaks show as "⏎" and control or bidirectional-override characters as
+`\uXXXX`, so a note cannot add lines that look like history entries. The
+ledger keeps the original text. If a stored entry cannot be read, the app keeps
+working: it shows the last readable state, reports the chain verification
+failure, and blocks further actions on that incident.
 
 The chain is **tamper-evident, not tamper-proof**: it shows that a stored entry
 was changed and names the first bad sequence number, but anyone who can rewrite
@@ -342,7 +354,7 @@ node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node +
 pytest -v
 ```
 
-The 161 tests cover:
+The 192 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
@@ -365,6 +377,10 @@ The 161 tests cover:
   tamper detection at the first bad sequence number, state rebuilt from the
   ledger equal to the API, per-country chains, and identical hashes in the
   browser preview (needs Node)
+- fixes for the QA findings on the ledger (`tests/test_ledger_qa_fixes.py`):
+  forged briefing lines, long text, look-alike approver names, unreadable
+  entries, refused-attempt targets, cross-site and repeated refusals, and bidi
+  controls
 - generator realism (shared severities, overlapping sibling incidents)
 - the briefing's decision rules, thresholds, customer impact, observations,
   country separation, deterministic output, and the absence of

@@ -19,8 +19,10 @@ is a workflow aid for this prototype, not an access control.
 entries and the verification result of its country's hash chain
 (tamper-evident, not tamper-proof). No route changes or deletes ledger
 entries: ``PUT``, ``PATCH`` and ``DELETE`` on any incident route, and ``POST``
-to a ledger route, get 405 and are recorded in the ledger as
-``access_denied``.
+to a ledger route, get 405 and are recorded in the ledger as ``access_denied``
+by "unauthenticated request" (at most one logged per incident per minute; the
+rest are counted into the next logged entry). Every write route requires
+``Content-Type: application/json``; other requests get 415 and are not logged.
 """
 
 from __future__ import annotations
@@ -93,12 +95,12 @@ class App:
                 return 200, {**st.to_state(), "dataset": self.dataset}
             ledger = _LEDGER_PATH.match(path)
             if method == "GET" and ledger and ledger.group(2) is None:
-                if ledger.group(1) not in st.incidents:
+                if not st.has_incident(ledger.group(1)):
                     return 404, {"error": f"unknown incident: {ledger.group(1)}"}
                 return 200, st.incident_ledger(ledger.group(1))
             target = _ANY_INCIDENT_PATH.match(path)
             if (method in MUTATING or (method == "POST" and ledger)) and target:
-                return self._refuse(method, path, target.group(1), ledger, body or {})
+                return self._refuse(method, path, target.group(1), ledger)
             if method in MUTATING:
                 return 405, {"error": "method not allowed"}
             if method != "POST":
@@ -122,14 +124,13 @@ class App:
                                 body.get("comment", ""))
             return 200, st.incident_to_dict(inc)
 
-    def _refuse(self, method: str, path: str, incident_id: str, ledger: re.Match[str] | None,
-                body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        if incident_id not in self.store.incidents:
+    def _refuse(self, method: str, path: str, incident_id: str,
+                ledger: re.Match[str] | None) -> tuple[int, dict[str, Any]]:
+        if not self.store.has_incident(incident_id):
             return 404, {"error": f"unknown incident: {incident_id}"}
-        actor = next((body[k] for k in ("actor", "analyst", "approver") if isinstance(body.get(k), str)), "")
         seq = int(ledger.group(2)) if ledger and ledger.group(2) else None
         try:
-            self.store.refuse_ledger_change(incident_id, f"{method} {path}", actor, seq)
+            self.store.refuse_ledger_change(incident_id, f"{method} {path}", seq)
         except LedgerImmutableError as exc:
             return 405, {"error": str(exc)}
         return 405, {"error": "method not allowed"}  # not reached: refuse_ledger_change always raises
@@ -166,32 +167,23 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             else:
                 self._json(*app.handle("GET", path, None))
 
-        def _mutating(self, method: str) -> None:
-            # Always refused. A JSON body, if any, is read only to name the actor in the log.
-            body: dict[str, Any] = {}
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                if 0 < length <= MAX_BODY:
-                    parsed = json.loads(self.rfile.read(length))
-                    body = parsed if isinstance(parsed, dict) else {}
-            except ValueError:
-                pass
-            self._json(*app.handle(method, self.path.split("?", 1)[0], body))
-
         def do_PUT(self) -> None:
-            self._mutating("PUT")
+            self._write("PUT")
 
         def do_PATCH(self) -> None:
-            self._mutating("PATCH")
+            self._write("PATCH")
 
         def do_DELETE(self) -> None:
-            self._mutating("DELETE")
+            self._write("DELETE")
 
         def do_POST(self) -> None:
+            self._write("POST")
+
+        def _write(self, method: str) -> None:
             path = self.path.split("?", 1)[0]
-            if _LEDGER_PATH.match(path):  # refused and recorded whatever the content type
-                return self._mutating("POST")
-            # JSON only: a cross-site form post cannot set this without a CORS preflight.
+            # JSON only, on every write route including the always-refused ones: a
+            # cross-site form post cannot set this without a CORS preflight. Requests
+            # rejected here are not logged, so other sites cannot fill the ledger.
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "send application/json"})
             try:
@@ -209,7 +201,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 return self._json(400, {"error": f"invalid JSON: {exc}"})
             try:
-                self._json(*app.handle("POST", path, body))
+                self._json(*app.handle(method, path, body))
             except WorkflowError as exc:
                 self._json(400, {"error": str(exc)})
 

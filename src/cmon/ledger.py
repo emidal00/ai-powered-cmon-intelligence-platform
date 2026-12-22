@@ -49,6 +49,10 @@ ACTIONS = frozenset({
 TAMPER_NOTE = "tamper-evident, not tamper-proof"
 
 
+_FIELDS = {"seq": int, "at": str, "country": str, "incident_id": str, "actor": str, "actor_role": str,
+           "action": str, "payload": dict, "prev_hash": str}
+
+
 class LedgerError(ValueError):
     """An entry that the ledger will not accept."""
 
@@ -168,22 +172,27 @@ class Ledger:
             self.record_denied(country=country, incident_id=target.incident_id, actor=actor or "unknown",
                                actor_role=actor_role if actor_role in ACTOR_ROLES else "unknown",
                                attempted=f"{what} ledger entry", reason="ledger entries cannot be changed or deleted",
-                               at=at, target_seq=seq)
+                               at=at, extra={"target_seq": seq, "target_incident_id": target.incident_id})
         raise LedgerImmutableError(f"ledger entries cannot be changed or deleted ({what} {country} seq {seq} refused)")
 
     def record_denied(self, *, country: str, incident_id: str, actor: str, actor_role: str, attempted: str,
-                      reason: str, at: datetime, target_seq: int | None = None) -> LedgerEntry:
-        payload: dict[str, Any] = {"attempted": attempted, "reason": reason}
-        if target_seq is not None:
-            payload["target_seq"] = target_seq
+                      reason: str, at: datetime, extra: Mapping[str, Any] | None = None) -> LedgerEntry:
+        payload: dict[str, Any] = {**(extra or {}), "attempted": attempted, "reason": reason}
         return self.append(country=country, incident_id=incident_id, actor=actor, actor_role=actor_role,
                            action="access_denied", payload=payload, at=at)
 
     # -- reading ---------------------------------------------------------------
 
     @staticmethod
-    def _view(body: str, digest: str) -> LedgerEntry:
-        d = json.loads(body)
+    def _view(body: str, digest: str) -> LedgerEntry | None:
+        """A read-only view, or None if the stored text is not a readable entry (verify() says where)."""
+        try:
+            d = json.loads(body)
+        except ValueError:
+            return None
+        if not isinstance(d, dict) or any(not isinstance(d.get(k), t) or isinstance(d.get(k), bool) and t is int
+                                          for k, t in _FIELDS.items()):
+            return None
         return LedgerEntry(seq=d["seq"], at=d["at"], country=d["country"], incident_id=d["incident_id"],
                            actor=d["actor"], actor_role=d["actor_role"], action=d["action"],
                            payload=_freeze(d["payload"]), prev_hash=d["prev_hash"], hash=digest)
@@ -192,12 +201,16 @@ class Ledger:
         return sorted(self._chains)
 
     def entries(self, country: str | None = None, incident_id: str | None = None) -> tuple[LedgerEntry, ...]:
-        """Entries in chain order. ``incident_id`` filters within the country chain(s)."""
+        """Readable entries in chain order. ``incident_id`` filters within the country chain(s).
+
+        A stored entry that cannot be read (for example, altered into invalid
+        JSON) is skipped here rather than raising; ``verify`` reports it.
+        """
         out = []
         for c in ([country] if country else self.countries()):
             for body, digest in self._chains.get(c, []):
                 e = self._view(body, digest)
-                if incident_id is None or e.incident_id == incident_id:
+                if e is not None and (incident_id is None or e.incident_id == incident_id):
                     out.append(e)
         return tuple(out)
 

@@ -96,7 +96,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;background:var(-
 .pick:first-of-type{border-top:0}
 .pick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--brick)}
 ol.hist{margin:0;padding-left:20px;font-size:14px}
-ol.hist li{margin:4px 0}
+ol.hist li{margin:4px 0;overflow-wrap:anywhere}
+.grid2>div,.panel,.panel li,.panel b{min-width:0;overflow-wrap:anywhere}
+bdi{unicode-bidi:isolate}
 .empty{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--muted)}
 footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
 #toast{position:fixed;z-index:10;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:999px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);text-align:center}
@@ -135,6 +137,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 {
 const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{"mode":"server"}');
 const $ = id => document.getElementById(id);
+const ub = v => `<bdi>${esc(v)}</bdi>`;  // user-supplied text, isolated so bidi controls cannot reorder what follows
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const REC = {call_administrator:'CALL ADMINISTRATOR', monitor:'MONITOR', no_action:'NO ACTION'};
 const PRIO = {call_administrator:0, monitor:1, no_action:2};
@@ -144,13 +147,33 @@ const pad2 = n => String(n).padStart(2,'0');
 const hms = iso => { const d = new Date(iso); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`; };
 const hm = iso => hms(iso).slice(0,5);
 const ymdhms = iso => { const d = new Date(iso); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())} ${hms(iso)}`; };
+const histTime = at => isNaN(new Date(at)) ? oneLine(at) : ymdhms(at);
 const ymdhm = iso => { const d = new Date(iso); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
                 set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 // ---- Browser engine for the preview: the same rules as cmon/workflow.py ----
 class WorkflowError extends Error {}
-const samePerson = (a, b) => { const n = x => (x || '').trim().split(/\s+/).join(' ').toLowerCase(); return !!n(a) && n(a) === n(b); };
+// Same text rules as cmon/workflow.py: an explicit whitespace class equal to Python's str.isspace(),
+// names cleaned of control/format characters (Cc, Cf), four-eyes compared after NFKC + lower().
+const MAX_TEXT = 4000, MAX_NAME = 100;
+const WS = '\t\n\u000b\u000c\r\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
+const WS_RUN = new RegExp(`[${WS}]+`, 'g'), WS_EDGE = new RegExp(`^[${WS}]+|[${WS}]+$`, 'g');
+const pyStrip = s => s.replace(WS_EDGE, '');
+const cpLen = s => [...s].length;  // code points, as Python's len()
+const cleanName = n => n.replace(WS_RUN, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(WS_RUN, ' ').replace(/^ +| +$/g, '');
+const personKey = n => cleanName((n || '').normalize('NFKC')).toLowerCase();
+const samePerson = (a, b) => !!personKey(a) && personKey(a) === personKey(b);
+const cleanText = (t, what) => {
+  if (t == null) return '';
+  if (typeof t !== 'string') throw new WorkflowError('text fields must be strings');
+  t = pyStrip(t);
+  if (cpLen(t) > MAX_TEXT) throw new WorkflowError(`${what} is too long (${cpLen(t)} characters; the limit is ${MAX_TEXT})`);
+  return t;
+};
+// Display only: line breaks become "⏎"; other control and bidi-override characters show as \uXXXX.
+const oneLine = t => String(t ?? '').replace(/\r\n/g, '\n').replace(/[\n\r\u000b\u000c\u001c-\u001e\u0085\u2028\u2029]/g, '⏎')
+  .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;  // code-point order, as in Python
 function incidentId(groupIds){
   let h = 0x811c9dc5;
@@ -209,7 +232,12 @@ class LocalLedger {
     chain.push([body, sha256hex(body)]);
   }
   entries(country, incidentId){  // fresh copies: changing them cannot change the ledger
-    return (this.chains[country] || []).map(([b, h]) => ({...JSON.parse(b), hash: h})).filter(e => !incidentId || e.incident_id === incidentId);
+    // An entry that cannot be read is skipped here (verify() reports where), never thrown.
+    const types = {seq: 'number', at: 'string', country: 'string', incident_id: 'string', actor: 'string', actor_role: 'string', action: 'string', payload: 'object', prev_hash: 'string'};
+    const view = ([b, h]) => { try { const d = JSON.parse(b);
+      if (!d || typeof d !== 'object' || Array.isArray(d) || Object.entries(types).some(([k, t]) => typeof d[k] !== t || d[k] === null || Array.isArray(d[k]) || (t === 'number' && !Number.isInteger(d[k])))) return null;
+      return {...d, hash: h}; } catch { return null; } };
+    return (Array.isArray(this.chains[country]) ? this.chains[country] : []).map(view).filter(e => e && (!incidentId || e.incident_id === incidentId));
   }
   verify(country){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
     const chain = this.chains[country] || [];
@@ -237,9 +265,11 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'system_recommended') return `${REC[p.recommendation]} (rule ${p.rule_id}, ${p.rule_set_version}); evidence ${p.evidence_alert_ids.join(', ')}`;
   if (action === 'reviewed') return p.reviewed ? p.alert_ids.join(', ') : `unmarked ${p.alert_ids.join(', ')}`;
   if (action === 'submitted') return REC[p.recommendation] + (p.overrides_system ? ` (overrides system) instead of ${REC[p.system_recommendation]}` : '')
-    + (p.justification ? `; justification: ${p.justification}` : '') + (p.note ? `; note: ${p.note}` : '');
-  if (action === 'returned' || action === 'approved') return p.comment;
-  if (action === 'access_denied') return `${p.attempted} refused: ${p.reason}` + ('target_seq' in p ? ` (seq ${p.target_seq})` : '');
+    + (p.justification ? `; justification: ${oneLine(p.justification)}` : '') + (p.note ? `; note: ${oneLine(p.note)}` : '');
+  if (action === 'returned' || action === 'approved') return oneLine(p.comment);
+  if (action === 'access_denied') return `${oneLine(p.attempted)} refused: ${oneLine(p.reason)}`
+    + ('target_seq' in p ? ` (target: ${p.target_incident_id} seq ${p.target_seq})` : 'requested_seq' in p ? ` (seq ${p.requested_seq} is not an entry of this incident)` : '')
+    + (p.repeats_not_logged ? `; ${p.repeats_not_logged} more refused attempt(s) since the last logged one` : '');
   return '';
 }
 function projectIncident(entries){  // same rules as cmon.workflow.project_incident
@@ -269,14 +299,26 @@ class LocalEngine {
     this.key = 'cmon-preview-ledger-' + incidentId(state.groups.map(g => g.group_id)).slice(4);  // one ledger per exported briefing
     this.ledger = new LocalLedger(store.get(this.key));
     this.index = new Map();  // incident_id -> country, from the 'opened' entries
+    this.cache = new Map();  // incident_id -> last good projection
     for (const c of Object.keys(this.ledger.chains).sort()) for (const e of this.ledger.entries(c))
       if (e.action === 'opened' && e.payload.group_ids.every(g => this.groups.has(g))) this.index.set(e.incident_id, c);
   }
   save(){ store.set(this.key, this.ledger.chains); }
-  reset(){ this.ledger = new LocalLedger({}); this.index.clear(); this.save(); }
+  reset(){ this.ledger = new LocalLedger({}); this.index.clear(); this.cache.clear(); this.save(); }
   now(){ return new Date(Math.floor(Date.now()/1000)*1000).toISOString().replace('.000Z', '+00:00'); }
   append(id, country, actor, role, action, payload){ this.ledger.append({country, incident_id: id, actor, actor_role: role, action, payload, at: this.now()}); }
-  get(id){ const c = this.index.get(id); if (!c) throw new WorkflowError(`unknown incident: ${id}`); return projectIncident(this.ledger.entries(c, id)); }
+  get(id){
+    const c = this.index.get(id); if (!c) throw new WorkflowError(`unknown incident: ${id}`);
+    try { const inc = {...projectIncident(this.ledger.entries(c, id)), integrity_error: ''}; this.cache.set(id, inc); return inc; }
+    catch {  // damaged ledger: keep the last good state, flag it, never throw on read
+      const v = this.ledger.verify(c);
+      const prev = this.cache.get(id) || {incident_id: id, country: c, group_ids: [], created_by: '', created_at: '1970-01-01T00:00:00+00:00', status: 'draft',
+        reviewed_alert_ids: [], recommendation: null, justification: '', analyst_note: '', submitted_by: null, decided_by: null, decision_comment: '',
+        system_recommendation: null, system_at_submission: null, events: []};
+      return {...prev, integrity_error: `the ledger entries of this incident cannot be read; the ${c} chain ` + (v.ok ? 'verifies' : `failed verification at seq ${v.first_bad_seq}`)};
+    }
+  }
+  getForAction(id){ const inc = this.get(id); if (inc.integrity_error) throw new WorkflowError(`incident ${id} cannot be changed: ${inc.integrity_error}`); return inc; }
   all(){ return [...this.index.keys()].map(id => this.get(id)); }
   forGroup(gid){ return this.all().find(i => i.group_ids.includes(gid)) || null; }
   itemsFor(ids){ return [...ids].sort((a,b) => this.order.get(a) - this.order.get(b)).map(g => this.groups.get(g)); }
@@ -289,7 +331,13 @@ class LocalEngine {
             group_ids: items.map(g => g.group_id).sort(cmp), alert_ids: items.flatMap(g => g.alert_ids),
             evidence_alert_ids: items.filter(g => g.recommendation === rec).flatMap(g => g.alert_ids)};
   }
-  actor(name, role){ const n = (name||'').trim().split(/\s+/).join(' '); if (!n) throw new WorkflowError(`${role} name is required`); return n; }
+  actor(name, role){
+    if (name != null && typeof name !== 'string') throw new WorkflowError('text fields must be strings');
+    const n = cleanName(name || '');
+    if (!n) throw new WorkflowError(`${role} name is required`);
+    if (cpLen(n) > MAX_NAME) throw new WorkflowError(`${role} name is too long (${cpLen(n)} characters; the limit is ${MAX_NAME})`);
+    return n;
+  }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
   open(groupIds, analyst){
     analyst = this.actor(analyst, 'analyst');
@@ -309,7 +357,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   review(id, alertIds, analyst, reviewed=true){
-    const inc = this.get(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
     const allowed = new Set(this.alertIds(inc));
     const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
     if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
@@ -319,17 +367,17 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   submit(id, {analyst, recommendation, justification='', note=''}){
-    const inc = this.get(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
     if (missing.length) throw new WorkflowError(`review every alert before submitting; not reviewed: ${missing.join(', ')}`);
-    const sys = this.system(inc); justification = justification.trim();
+    const sys = this.system(inc); justification = cleanText(justification, 'justification'); note = cleanText(note, 'note');
     if (recommendation !== sys && !justification) throw new WorkflowError(`a justification is required to recommend ${REC[recommendation]} instead of the system's ${REC[sys]}`);
-    this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys, justification, note: note.trim()});
+    this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys, justification, note});
     this.save(); return this.toDict(this.get(id));
   }
   decide(id, {approver, approve, comment=''}){
-    const inc = this.get(id); approver = this.actor(approver, 'approver');
+    const inc = this.getForAction(id); approver = this.actor(approver, 'approver');
     if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
     if (samePerson(approver, inc.submitted_by) || samePerson(approver, inc.created_by)) {
@@ -337,7 +385,7 @@ class LocalEngine {
       this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: approve ? 'approve' : 'return', reason});
       this.save(); throw new WorkflowError(reason);
     }
-    comment = comment.trim();
+    comment = cleanText(comment, 'comment');
     if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
     this.append(id, inc.country, approver, 'approver', approve ? 'approved' : 'returned', {comment});
     this.save(); return this.toDict(this.get(id));
@@ -349,21 +397,22 @@ class LocalEngine {
     const sys = this.system(inc);
     const L = [
       `CMON INCIDENT BRIEFING ${inc.incident_id}  [${statusLabel(inc.status)}]`,
-      `Country: ${inc.country}   Opened by ${inc.created_by} at ${ymdhm(inc.created_at)} UTC`,
-      `Scope: ${items.length} alert group(s), ${alerts.length} original alert(s), ${hms(alerts[0].timestamp)}-${hms(alerts[alerts.length-1].timestamp)} UTC`,
-      '', `System recommendation: ${REC[sys]}`];
+      `Country: ${inc.country}   Opened by ${oneLine(inc.created_by)} at ${ymdhm(inc.created_at)} UTC`];
+    if (inc.integrity_error) L.push(`WARNING: ${inc.integrity_error}. The state below is the last one that could be read.`);
+    if (alerts.length) L.push(`Scope: ${items.length} alert group(s), ${alerts.length} original alert(s), ${hms(alerts[0].timestamp)}-${hms(alerts[alerts.length-1].timestamp)} UTC`);
+    L.push('', `System recommendation: ${sys ? REC[sys] : 'UNKNOWN'}`);
     for (const g of items) L.push(`  - ${g.resource_id} (${g.category}): ${g.lead_title}; ${g.count} alert(s), max ${g.max_severity.toUpperCase()}; ${REC[g.recommendation]}. ${g.reason}`);
     if (inc.recommendation) {
-      L.push('', `Analyst recommendation: ${REC[inc.recommendation]}` + (inc.recommendation !== sys ? ' (differs from system)' : '') + ` - by ${inc.submitted_by}`);
-      if (inc.justification) L.push(`Justification: ${inc.justification}`);
-      if (inc.analyst_note) L.push(`Analyst note: ${inc.analyst_note}`);
-      if (inc.system_at_submission && inc.system_at_submission !== sys) L.push(`Note: the system recommendation changed from ${REC[inc.system_at_submission]} to ${REC[sys]} after this was submitted.`);
+      L.push('', `Analyst recommendation: ${REC[inc.recommendation]}` + (inc.recommendation !== sys ? ' (differs from system)' : '') + ` - by ${oneLine(inc.submitted_by)}`);
+      if (inc.justification) L.push(`Justification: ${oneLine(inc.justification)}`);
+      if (inc.analyst_note) L.push(`Analyst note: ${oneLine(inc.analyst_note)}`);
+      if (sys && inc.system_at_submission && inc.system_at_submission !== sys) L.push(`Note: the system recommendation changed from ${REC[inc.system_at_submission]} to ${REC[sys]} after this was submitted.`);
     }
     L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed):`);
     for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
-    if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${inc.decided_by}` + (inc.decision_comment ? `: ${inc.decision_comment}` : ''));
+    if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${oneLine(inc.decided_by)}` + (inc.decision_comment ? `: ${oneLine(inc.decision_comment)}` : ''));
     L.push('', 'Decision history (UTC, append-only ledger):');
-    for (const e of inc.events) L.push(`  ${('#' + e.seq).padEnd(4)} ${ymdhms(e.at)}  [${e.actor_role}] ${e.actor} ${e.action}` + (e.detail ? `: ${e.detail}` : ''));
+    for (const e of inc.events) L.push(`  ${('#' + e.seq).padEnd(4)} ${histTime(e.at)}  [${oneLine(e.actor_role)}] ${oneLine(e.actor)} ${oneLine(e.action)}` + (e.detail ? `: ${e.detail}` : ''));
     const v = this.ledger.verify(inc.country);
     L.push(v.ok ? `Chain verified (tamper-evident, not tamper-proof): ${inc.country} chain, ${v.entries} entries.`
                 : `CHAIN VERIFICATION FAILED at seq ${v.first_bad_seq} (${inc.country} chain, tamper-evident check): ${v.reason}.`);
@@ -539,8 +588,8 @@ function viewIncident(i){
       <p class="err" id="submit-err" role="alert"></p>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="submit-btn" ${all ? '' : 'disabled'}>Submit for approval</button>
       ${all ? '' : `<span class="muted">Review all ${i.alert_ids.length} alerts first.</span>`}</div>`
-    : `<p><b>${REC[i.recommendation]}</b>${i.recommendation !== i.system_recommendation ? ' <span class="sys">differs from system</span>' : ''} – submitted by ${esc(i.submitted_by)}</p>
-       ${i.justification ? `<p><span class="muted">Justification:</span> ${esc(i.justification)}</p>` : ''}${i.analyst_note ? `<p><span class="muted">Note:</span> ${esc(i.analyst_note)}</p>` : ''}`;
+    : `<p><b>${REC[i.recommendation]}</b>${i.recommendation !== i.system_recommendation ? ' <span class="sys">differs from system</span>' : ''} – submitted by ${ub(i.submitted_by)}</p>
+       ${i.justification ? `<p><span class="muted">Justification:</span> ${ub(i.justification)}</p>` : ''}${i.analyst_note ? `<p><span class="muted">Note:</span> ${ub(i.analyst_note)}</p>` : ''}`;
   const sysChanged = i.system_at_submission && i.system_at_submission !== i.system_recommendation
     ? `<p class="err" id="sys-changed">The system recommendation changed from ${REC[i.system_at_submission]} to ${REC[i.system_recommendation]} after submission. See the decision history.</p>` : '';
   const approval = i.status === 'pending_approval' ? `${sysChanged}
@@ -548,11 +597,11 @@ function viewIncident(i){
       <label class="f" for="decision-comment">Comment</label><textarea id="decision-comment" placeholder="Required when returning to the analyst">${esc(d.comment || '')}</textarea>
       <p class="err" id="decide-err" role="alert"></p>
       <div class="row" style="margin-top:12px"><button class="btn dark" id="approve-btn">Approve</button><button class="btn" id="return-btn">Return to analyst</button></div>`
-    : i.decided_by ? `<p>${i.status === 'approved' ? 'Approved' : 'Returned'} by <b>${esc(i.decided_by)}</b>${i.decision_comment ? ': ' + esc(i.decision_comment) : ''}</p>${i.status === 'returned' ? '<p class="muted">The analyst can change the recommendation and submit again.</p>' : ''}`
+    : i.decided_by ? `<p>${i.status === 'approved' ? 'Approved' : 'Returned'} by <b>${ub(i.decided_by)}</b>${i.decision_comment ? ': ' + ub(i.decision_comment) : ''}</p>${i.status === 'returned' ? '<p class="muted">The analyst can change the recommendation and submit again.</p>' : ''}`
     : '<p class="muted">Submit a recommendation to send it to the approval queue.</p>';
   return `<a class="back" href="#incidents">← Incidents</a>
-  <div class="panel"><div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)} · opened by ${esc(i.created_by)}</span></div>
-    <h2>${esc(i.incident_id)}</h2>
+  <div class="panel"><div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)} · opened by ${ub(i.created_by)}</span></div>
+    <h2>${esc(i.incident_id)}</h2>${i.integrity_error ? `<p class="err" id="integrity-error">${esc(i.integrity_error)}. Actions are blocked; the state shown is the last one that could be read.</p>` : ''}
     <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
     <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
     <div class="impact">Customer impact: <b>UNKNOWN</b> – ${IMPACT}.</div></div>
@@ -568,7 +617,7 @@ function viewIncident(i){
     <div class="panel" id="approval"><h3>3 Approval</h3>${approval}</div>
     <div class="panel" id="decision-history"><h3>Decision history</h3>
       <p class="muted">Append-only: every recommendation, override reason, return comment and approval is kept. Times in UTC.</p>
-      <ol class="hist">${i.events.map(e => `<li>#${esc(e.seq)} ${esc(ymdhms(e.at))} · <span class="muted">${esc(e.actor_role)}</span> <b>${esc(e.actor)}</b> ${esc(e.action)}${e.detail ? ': ' + esc(e.detail) : ''}</li>`).join('')}</ol>
+      <ol class="hist">${i.events.map(e => `<li>#${esc(e.seq)} ${esc(histTime(e.at))} · <span class="muted">${esc(e.actor_role)}</span> <b>${ub(e.actor)}</b> ${esc(e.action)}${e.detail ? ': ' + ub(e.detail) : ''}</li>`).join('')}</ol>
       <p id="chain-status" class="${i.chain.ok ? '' : 'err'}">${i.chain.ok ? `Chain verified (tamper-evident): ${esc(i.country)} chain, ${i.chain.entries} entries.` : `Chain verification FAILED at seq ${esc(i.chain.first_bad_seq)} (${esc(i.country)} chain).`}</p>
       <p class="hint">Tamper-evident, not tamper-proof: the hash chain shows that a stored entry was changed, but cannot stop someone who rewrites the whole record. Production adds restricted write access, independent copies and external anchoring.</p></div>
   </div></div>`;

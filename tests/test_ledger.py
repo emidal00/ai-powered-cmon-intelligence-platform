@@ -199,14 +199,15 @@ def test_r2_2_qa_his_02_every_api_route_refuses_to_change_entry_3_and_logs_it(ht
         status, body = call(url, method, {"actor": "Mallory", "payload": {"justification": "edited"}})
         assert status == 405, (method, url)
         assert "cannot be changed or deleted" in body["error"]
-    # also with a non-JSON content type
-    assert call(path + "/ledger/3", "POST", {"x": 1}, content_type="text/plain")[0] == 405
+    # QA fix C1: a non-JSON request is rejected with 415 before routing and is not logged
+    assert call(path + "/ledger/3", "POST", {"x": 1}, content_type="text/plain")[0] == 415
     after = [e.to_dict() for e in st.ledger.entries("JO")]
     assert after[:len(before)] == before
     denied = after[len(before):]
-    assert len(denied) == len(attempts) + 1
-    assert all(d["action"] == "access_denied" and d["actor"] == "Mallory" for d in denied[:-1])
-    assert denied[0]["payload"]["target_seq"] == 3
+    assert len(denied) == len(attempts)  # the test clock moves 1 minute per reading, so none is collapsed
+    # QA fix C1: the actor is never a name claimed in the request body
+    assert all(d["action"] == "access_denied" and d["actor"] == "unauthenticated request" for d in denied)
+    assert denied[0]["payload"]["target_seq"] == 3 and denied[0]["payload"]["target_incident_id"] == inc.incident_id
     status, led = call(path + "/ledger")
     assert status == 200 and led["verify"]["ok"] and led["entries"][2] == {**before[2], "detail": led["entries"][2]["detail"]}
 

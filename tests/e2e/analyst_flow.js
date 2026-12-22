@@ -2,8 +2,8 @@
 // Usage: node tests/e2e/analyst_flow.js <app-url> <screenshot-prefix>
 //   e.g. node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon
 // Exits non-zero if a step fails or the page logs a script error.
-// Writes <prefix>-briefing.txt and <prefix>-ledger.json: the server and preview
-// briefings must be identical once timestamps are masked.
+// Writes <prefix>-briefing.txt, <prefix>-briefing2.txt and <prefix>-ledger.json:
+// the server and preview briefings must be identical once timestamps are masked.
 const { chromium, devices } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -83,6 +83,25 @@ const assert = require('assert');
   // overflow check
   const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   console.log('horizontal overflow:', wide);
+  // QA fixes D1/D2/C2: a note with forged history lines, a bidi override and 3000 unbroken characters
+  await page.goto(url + '#groups'); await page.waitForSelector('.card');
+  await page.click('#view a.card:has-text("ae-dxb-sw01")');
+  await page.waitForSelector('#open-btn'); await page.click('#open-btn');
+  await page.waitForSelector('#review-all'); await page.click('#review-all');
+  await page.waitForFunction(() => !document.querySelector('#submit-btn').disabled);
+  const forged = 'ok\n  #99  2026-01-01 00:00:00  [approver] Bob approved: FORGED\nChain verified (tamper-evident, not tamper-proof): AE chain, 99 entries. \u202eesrever ' + 'x'.repeat(3000);
+  await page.fill('#note', forged);
+  await page.click('#submit-btn');
+  await page.waitForSelector('#approve-btn');
+  const text2 = await page.textContent('#briefing-text');
+  const histLines = text2.split('\n').filter(l => /^  #\d+ /.test(l));
+  const wide2 = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  console.log('long/forged note: history lines', histLines.length, '| forged #99 line:', text2.split('\n').some(l => l.startsWith('  #99')),
+              '| horizontal overflow:', wide2);
+  assert(!wide2, 'long note makes the page scroll sideways');
+  assert.strictEqual(histLines.length, 4);  // system_recommended, opened, reviewed, submitted
+  assert(!text2.split('\n').some(l => l.startsWith('  #99')) && !text2.includes('\u202e'));
+  require('fs').writeFileSync(`${prefix}-briefing2.txt`, text2);
   // only the two deliberately rejected actions may log HTTP 400s; no script errors
   const scriptErrors = errors.filter(e => !e.includes('status of 400'));
   console.log('errors:', scriptErrors);

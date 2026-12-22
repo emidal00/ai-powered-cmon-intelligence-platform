@@ -29,8 +29,10 @@ Customer impact stays UNKNOWN because the alerts carry no impact data.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Callable, Iterable
 
@@ -79,6 +81,8 @@ class Incident:
     # Ledger entries as plain dicts (with a readable "detail"), oldest first.
     events: list[dict[str, Any]] = field(default_factory=list)
     history: tuple[LedgerEntry, ...] = ()
+    # Set when the incident's ledger entries cannot be read; actions are then refused.
+    integrity_error: str = ""
 
 
 def incident_id_for(group_ids: tuple[str, ...]) -> str:
@@ -92,22 +96,61 @@ def incident_id_for(group_ids: tuple[str, ...]) -> str:
     return f"INC-{h:08X}"
 
 
-def _clean(text: object) -> str:
+MAX_TEXT = 4000  # characters (code points) in a justification, note or comment
+MAX_NAME = 100
+UNAUTHENTICATED = "unauthenticated request"
+REFUSAL_LOG_INTERVAL = timedelta(minutes=1)
+
+# Exactly the characters for which Python's str.isspace() is true. The browser
+# preview uses the same explicit class (JavaScript's \s differs slightly).
+_WS = "\t\n\x0b\x0c\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+_WS_RUN = re.compile(f"[{_WS}]+")
+# Line breaks (as str.splitlines() sees them) and other characters that could
+# forge or disguise lines in the plain-text briefing.
+_LINE_BREAK = re.compile("[\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+_HIDDEN = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def _clean(text: object, what: str = "text") -> str:
     if text is None:
         return ""
     if not isinstance(text, str):
         raise WorkflowError("text fields must be strings")
-    return text.strip()
+    text = text.strip()
+    if len(text) > MAX_TEXT:
+        raise WorkflowError(f"{what} is too long ({len(text)} characters; the limit is {MAX_TEXT})")
+    return text
+
+
+def one_line(text: object) -> str:
+    """Render free text on one line: line breaks become "⏎", and other control
+    and bidirectional-override characters are shown as \\uXXXX. Used only for
+    display; the ledger keeps the original text."""
+    text = _LINE_BREAK.sub("⏎", str(text).replace("\r\n", "\n"))
+    return _HIDDEN.sub(lambda m: f"\\u{ord(m.group()):04x}", text)
+
+
+def clean_name(name: str) -> str:
+    """Display form of a typed name: whitespace runs become one space, and
+    control and format characters (Unicode Cc, Cf, e.g. zero-width space) are removed."""
+    name = _WS_RUN.sub(" ", name)
+    name = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf"))
+    return _WS_RUN.sub(" ", name).strip(" ")
+
+
+def person_key(name: str | None) -> str:
+    """Comparison form for the four-eyes rule: NFKC, then clean_name, then lower().
+
+    NFKC folds look-alikes such as full-width "Ａｎａ" to "Ana". lower() rather
+    than casefold() so the browser preview applies exactly the same rule.
+    """
+    return clean_name(unicodedata.normalize("NFKC", name or "")).lower()
 
 
 def same_person(a: str | None, b: str | None) -> bool:
-    """Names match ignoring case and runs of spaces ("Ann  Lee" == "ann lee").
-
-    Uses lower() rather than casefold() so the browser preview, which has no
-    casefold, applies exactly the same rule.
-    """
-    norm = lambda n: " ".join((n or "").split()).lower()
-    return bool(norm(a)) and norm(a) == norm(b)
+    """Names match ignoring case, runs of spaces, invisible characters and
+    compatibility look-alikes ("Ann  Lee" == "ann lee" == "Ａｎｎ Lee")."""
+    return bool(person_key(a)) and person_key(a) == person_key(b)
 
 
 def _id_list(values: object, what: str) -> list[str]:
@@ -132,15 +175,21 @@ def entry_detail(action: str, payload: Any) -> str:
         if payload["overrides_system"]:
             text += f" (overrides system) instead of {rec(payload['system_recommendation'])}"
         if payload["justification"]:
-            text += f"; justification: {payload['justification']}"
+            text += f"; justification: {one_line(payload['justification'])}"
         if payload["note"]:
-            text += f"; note: {payload['note']}"
+            text += f"; note: {one_line(payload['note'])}"
         return text
     if action in ("returned", "approved"):
-        return payload["comment"]
+        return one_line(payload["comment"])
     if action == "access_denied":
-        text = f"{payload['attempted']} refused: {payload['reason']}"
-        return text + (f" (seq {payload['target_seq']})" if "target_seq" in payload else "")
+        text = f"{one_line(payload['attempted'])} refused: {one_line(payload['reason'])}"
+        if "target_seq" in payload:
+            text += f" (target: {payload['target_incident_id']} seq {payload['target_seq']})"
+        elif "requested_seq" in payload:
+            text += f" (seq {payload['requested_seq']} is not an entry of this incident)"
+        if payload.get("repeats_not_logged"):
+            text += f"; {payload['repeats_not_logged']} more refused attempt(s) since the last logged one"
+        return text
     return ""
 
 
@@ -195,9 +244,12 @@ class IncidentStore:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         # incident_id -> projection object (kept so callers holding it see updates).
         self._incidents: dict[str, Incident] = {}
+        # Refused HTTP change attempts: incident_id -> (time of last logged one, attempts not logged since).
+        self._refusals: dict[str, tuple[datetime, int]] = {}
         for e in self.ledger.entries():
-            if e.action == "opened":
-                self._incidents[e.incident_id] = self._project(e.incident_id, e.country)
+            if e.action == "opened" and e.incident_id not in self._incidents:
+                self._incidents[e.incident_id] = self._placeholder(e)
+                self._refresh(e.incident_id)
 
     def _set_briefing(self, briefing: Briefing) -> None:
         self.briefing = briefing
@@ -212,10 +264,37 @@ class IncidentStore:
     def _project(self, incident_id: str, country: str) -> Incident:
         return project_incident(self.ledger.entries(country=country, incident_id=incident_id))
 
+    def _placeholder(self, opened: LedgerEntry) -> Incident:
+        gids = opened.payload.get("group_ids")
+        gids = tuple(g for g in gids if isinstance(g, str)) if isinstance(gids, tuple) else ()
+        try:
+            created = datetime.fromisoformat(opened.at)
+        except ValueError:
+            created = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return Incident(incident_id=opened.incident_id, country=opened.country, group_ids=gids,
+                        created_by=opened.actor, created_at=created)
+
     def _refresh(self, incident_id: str) -> Incident:
-        """Recompute the incident from the ledger, updating the object callers hold."""
+        """Recompute the incident from the ledger, updating the object callers hold.
+
+        If its entries cannot be read (a damaged ledger), the last good state is
+        kept and ``integrity_error`` is set; reads still work, actions are refused.
+        """
         inc = self._incidents[incident_id]
-        inc.__dict__.update(self._project(incident_id, inc.country).__dict__)
+        try:
+            proj = self._project(incident_id, inc.country)
+        except (WorkflowError, KeyError, TypeError, ValueError, AttributeError):
+            v = self.ledger.verify(inc.country)
+            inc.integrity_error = (f"the ledger entries of this incident cannot be read; the {inc.country} chain "
+                                   + (f"failed verification at seq {v.first_bad_seq}" if not v.ok else "verifies"))
+            return inc
+        inc.__dict__.update(proj.__dict__)
+        return inc
+
+    def _get_for_action(self, incident_id: str) -> Incident:
+        inc = self.get(incident_id)
+        if inc.integrity_error:
+            raise WorkflowError(f"incident {incident_id} cannot be changed: {inc.integrity_error}")
         return inc
 
     def _append(self, incident_id: str, country: str, actor: str, role: str, action: str,
@@ -227,6 +306,9 @@ class IncidentStore:
     def incidents(self) -> dict[str, Incident]:
         return {iid: self._refresh(iid) for iid in self._incidents}
 
+    def has_incident(self, incident_id: str) -> bool:
+        return incident_id in self._incidents
+
     def get(self, incident_id: str) -> Incident:
         if incident_id not in self._incidents:
             raise WorkflowError(f"unknown incident: {incident_id}")
@@ -237,7 +319,8 @@ class IncidentStore:
 
     def _items_for(self, group_ids: Iterable[str]) -> list[GroupBriefing]:
         # Same order as the briefing: strongest recommendation first.
-        return [self.items[g] for g in sorted(group_ids, key=self._order.__getitem__)]
+        known = [g for g in group_ids if g in self.items]
+        return [self.items[g] for g in sorted(known, key=self._order.__getitem__)]
 
     def group_items(self, inc: Incident) -> list[GroupBriefing]:
         return self._items_for(inc.group_ids)
@@ -247,7 +330,7 @@ class IncidentStore:
 
     def system_recommendation(self, inc: Incident) -> Recommendation:
         """The system recommendation recorded in the ledger (current for the briefing)."""
-        return inc.system_recommendation or self._system_payload(inc.group_ids)["recommendation"]
+        return inc.system_recommendation or Recommendation(self._system_payload(inc.group_ids)["recommendation"])
 
     def _system_payload(self, group_ids: Iterable[str]) -> dict[str, Any]:
         items = self._items_for(group_ids)
@@ -274,9 +357,13 @@ class IncidentStore:
 
     @staticmethod
     def _require_actor(actor: str, role: str) -> str:
-        actor = " ".join(_clean(actor).split())
+        if actor is not None and not isinstance(actor, str):
+            raise WorkflowError("text fields must be strings")
+        actor = clean_name(actor or "")
         if not actor:
             raise WorkflowError(f"{role} name is required")
+        if len(actor) > MAX_NAME:
+            raise WorkflowError(f"{role} name is too long ({len(actor)} characters; the limit is {MAX_NAME})")
         return actor
 
     def _require_editable(self, inc: Incident) -> None:
@@ -312,7 +399,7 @@ class IncidentStore:
         return self._incidents[incident_id]
 
     def review(self, incident_id: str, alert_ids: list[str], analyst: str, reviewed: bool = True) -> Incident:
-        inc = self.get(incident_id)
+        inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
         alert_ids = _id_list(alert_ids, "alert_ids")
         if not isinstance(reviewed, bool):
@@ -330,7 +417,7 @@ class IncidentStore:
 
     def submit(self, incident_id: str, analyst: str, recommendation: Recommendation | str,
                justification: str = "", note: str = "") -> Incident:
-        inc = self.get(incident_id)
+        inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
         self._require_editable(inc)
         try:
@@ -343,17 +430,18 @@ class IncidentStore:
         if missing:
             raise WorkflowError(f"review every alert before submitting; not reviewed: {', '.join(missing)}")
         system = self.system_recommendation(inc)
-        justification = _clean(justification)
+        justification = _clean(justification, "justification")
+        note = _clean(note, "note")
         if rec is not system and not justification:
             raise WorkflowError(
                 f"a justification is required to recommend {rec.label} instead of the system's {system.label}")
         self._append(inc.incident_id, inc.country, analyst, "analyst", "submitted", {
             "recommendation": rec.value, "system_recommendation": system.value,
-            "overrides_system": rec is not system, "justification": justification, "note": _clean(note)})
+            "overrides_system": rec is not system, "justification": justification, "note": note})
         return self._refresh(incident_id)
 
     def decide(self, incident_id: str, approver: str, approve: bool, comment: str = "") -> Incident:
-        inc = self.get(incident_id)
+        inc = self._get_for_action(incident_id)
         approver = self._require_actor(approver, "approver")
         if not isinstance(approve, bool):
             raise WorkflowError("approve must be true or false")
@@ -366,7 +454,7 @@ class IncidentStore:
                                       reason=reason, at=self._now())
             self._refresh(incident_id)
             raise WorkflowError(reason)
-        comment = _clean(comment)
+        comment = _clean(comment, "comment")
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
         self._append(inc.incident_id, inc.country, approver, "approver",
@@ -406,20 +494,35 @@ class IncidentStore:
             self._refresh(iid)
         return changed
 
-    def refuse_ledger_change(self, incident_id: str, attempted: str, actor: str = "",
-                             target_seq: int | None = None) -> None:
-        """Record a refused attempt to change or delete ledger entries, then raise.
+    def refuse_ledger_change(self, incident_id: str, attempted: str, target_seq: int | None = None) -> None:
+        """Record a refused HTTP attempt to change or delete ledger entries, then raise.
 
-        Used by the API for any route that tries to change the ledger. There
-        is no way to change or delete an entry.
+        There is no way to change or delete an entry. The caller is not
+        authenticated, so the actor is recorded as "unauthenticated request",
+        never a name taken from the request. ``target_seq`` is a seq in the
+        incident's country chain (as the ledger API shows it); it is recorded
+        as the target only if that entry belongs to this incident. At most one
+        refusal per incident is logged per REFUSAL_LOG_INTERVAL; later ones in
+        that interval are counted and the count goes into the next logged entry.
         """
         inc = self.get(incident_id)
-        name = " ".join(actor.split()) if isinstance(actor, str) else ""
-        self.ledger.record_denied(country=inc.country, incident_id=incident_id, actor=name or "unknown",
-                                  actor_role="unknown", attempted=attempted,
-                                  reason="ledger entries cannot be changed or deleted", at=self._now(),
-                                  target_seq=target_seq if isinstance(target_seq, int) else None)
-        self._refresh(incident_id)
+        now = self._now()
+        last = self._refusals.get(incident_id)
+        if last is not None and now - last[0] < REFUSAL_LOG_INTERVAL:
+            self._refusals[incident_id] = (last[0], last[1] + 1)
+        else:
+            extra: dict[str, Any] = {"repeats_not_logged": last[1] if last else 0}
+            if isinstance(target_seq, int) and not isinstance(target_seq, bool):
+                target = self.ledger.entry(inc.country, target_seq)
+                if target is not None and target.incident_id == incident_id:
+                    extra.update(target_seq=target_seq, target_incident_id=incident_id)
+                else:
+                    extra["requested_seq"] = target_seq
+            self.ledger.record_denied(country=inc.country, incident_id=incident_id, actor=UNAUTHENTICATED,
+                                      actor_role="unknown", attempted=attempted,
+                                      reason="ledger entries cannot be changed or deleted", at=now, extra=extra)
+            self._refusals[incident_id] = (now, 0)
+            self._refresh(incident_id)
         raise LedgerImmutableError(f"ledger entries cannot be changed or deleted ({attempted} refused)")
 
     # -- output ----------------------------------------------------------------
@@ -433,6 +536,7 @@ class IncidentStore:
             "assurance": TAMPER_NOTE,
             "entries": [_event(e) for e in inc.history],
             "verify": self.ledger.verify(inc.country).to_dict(),
+            "refusals_not_yet_logged": self._refusals.get(incident_id, (None, 0))[1],
         }
 
     def incident_to_dict(self, inc: Incident) -> dict[str, Any]:
@@ -448,7 +552,8 @@ class IncidentStore:
             "created_by": inc.created_by,
             "created_at": inc.created_at.isoformat(),
             "reviewed_alert_ids": sorted(inc.reviewed_alert_ids),
-            "system_recommendation": self.system_recommendation(inc).value,
+            "system_recommendation": (self.system_recommendation(inc).value if self.group_items(inc)
+                                      else inc.system_recommendation.value if inc.system_recommendation else None),
             "system_at_submission": inc.system_at_submission.value if inc.system_at_submission else None,
             "recommendation": inc.recommendation.value if inc.recommendation else None,
             "justification": inc.justification,
@@ -459,6 +564,7 @@ class IncidentStore:
             "customer_impact": CUSTOMER_IMPACT_UNKNOWN,
             "events": list(inc.events),
             "chain": {"ok": v.ok, "entries": v.entries, "first_bad_seq": v.first_bad_seq},
+            "integrity_error": inc.integrity_error,
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -489,20 +595,32 @@ class IncidentStore:
         }
 
 
+def _history_time(at: str) -> str:
+    try:
+        return f"{datetime.fromisoformat(at).astimezone(timezone.utc):%Y-%m-%d %H:%M:%S}"
+    except ValueError:
+        return one_line(at)
+
+
 def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
-    """Plain-text incident briefing, as an approver would read it. Times are UTC."""
+    """Plain-text incident briefing, as an approver would read it. Times are UTC.
+
+    Every free-text field is rendered on one line (``one_line``), so a note or
+    comment cannot add lines that look like decision-history entries.
+    """
     items = store.group_items(inc)
     alerts = sorted((a for i in items for a in i.group.alerts), key=lambda a: (a.timestamp, a.alert_id))
-    system = store.system_recommendation(inc)
-    first, last = alerts[0].timestamp, alerts[-1].timestamp
+    system = store.system_recommendation(inc) if items else inc.system_recommendation
     lines = [
         f"CMON INCIDENT BRIEFING {inc.incident_id}  [{inc.status.label}]",
-        f"Country: {inc.country}   Opened by {inc.created_by} at {inc.created_at:%Y-%m-%d %H:%M} UTC",
-        f"Scope: {len(items)} alert group(s), {len(alerts)} original alert(s), "
-        f"{first:%H:%M:%S}-{last:%H:%M:%S} UTC",
-        "",
-        f"System recommendation: {system.label}",
+        f"Country: {inc.country}   Opened by {one_line(inc.created_by)} at {inc.created_at:%Y-%m-%d %H:%M} UTC",
     ]
+    if inc.integrity_error:
+        lines.append(f"WARNING: {inc.integrity_error}. The state below is the last one that could be read.")
+    if alerts:
+        lines.append(f"Scope: {len(items)} alert group(s), {len(alerts)} original alert(s), "
+                     f"{alerts[0].timestamp:%H:%M:%S}-{alerts[-1].timestamp:%H:%M:%S} UTC")
+    lines += ["", f"System recommendation: {system.label if system else 'UNKNOWN'}"]
     for i in items:
         g = i.group
         lines.append(f"  - {g.resource_id} ({g.category.value}): {g.lead_alert.title}; "
@@ -510,12 +628,12 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     if inc.recommendation:
         override = inc.recommendation is not system
         lines += ["", f"Analyst recommendation: {inc.recommendation.label}"
-                      + (" (differs from system)" if override else "") + f" - by {inc.submitted_by}"]
+                      + (" (differs from system)" if override else "") + f" - by {one_line(inc.submitted_by)}"]
         if inc.justification:
-            lines.append(f"Justification: {inc.justification}")
+            lines.append(f"Justification: {one_line(inc.justification)}")
         if inc.analyst_note:
-            lines.append(f"Analyst note: {inc.analyst_note}")
-        if inc.system_at_submission and inc.system_at_submission is not system:
+            lines.append(f"Analyst note: {one_line(inc.analyst_note)}")
+        if system and inc.system_at_submission and inc.system_at_submission is not system:
             lines.append(f"Note: the system recommendation changed from {inc.system_at_submission.label} "
                          f"to {system.label} after this was submitted.")
     lines += ["", f"Customer impact: {CUSTOMER_IMPACT_UNKNOWN} - {IMPACT_BASIS}.", "",
@@ -526,12 +644,12 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
                      f"{a.source:<15} {a.resource_id}  {a.title}")
     if inc.decided_by:
         verb = "Approved" if inc.status is Status.APPROVED else "Returned"
-        lines += ["", f"{verb} by {inc.decided_by}" + (f": {inc.decision_comment}" if inc.decision_comment else "")]
+        lines += ["", f"{verb} by {one_line(inc.decided_by)}"
+                  + (f": {one_line(inc.decision_comment)}" if inc.decision_comment else "")]
     lines += ["", "Decision history (UTC, append-only ledger):"]
     for e in inc.events:
-        at = datetime.fromisoformat(e["at"]).astimezone(timezone.utc)
-        lines.append(f"  {'#' + str(e['seq']):<4} {at:%Y-%m-%d %H:%M:%S}  [{e['actor_role']}] {e['actor']} {e['action']}"
-                     + (f": {e['detail']}" if e["detail"] else ""))
+        lines.append(f"  {'#' + str(e['seq']):<4} {_history_time(e['at'])}  [{one_line(e['actor_role'])}] "
+                     f"{one_line(e['actor'])} {one_line(e['action'])}" + (f": {e['detail']}" if e["detail"] else ""))
     v = store.ledger.verify(inc.country)
     if v.ok:
         lines.append(f"Chain verified (tamper-evident, not tamper-proof): {inc.country} chain, {v.entries} entries.")

@@ -1,0 +1,277 @@
+"""Fixes for the independent QA findings on the decision ledger (D1-D5, C1, C2).
+
+Each test name starts with the finding ID. All data is synthetic.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from cmon.briefing import build_briefing
+from cmon.grouping import group_alerts
+from cmon.scenario import shift_alerts
+from cmon.web.server import serve
+from cmon.workflow import (MAX_NAME, MAX_TEXT, IncidentStore, Status, WorkflowError, clean_name, one_line,
+                           person_key)
+
+T0 = datetime(2026, 1, 15, 8, 15, tzinfo=timezone.utc)
+INDEX_HTML = Path(__file__).resolve().parents[1] / "src" / "cmon" / "web" / "index.html"
+FORGED = ("ok\n  #99  2026-01-01 00:00:00  [approver] Bob approved: FORGED\n"
+          "Chain verified (tamper-evident, not tamper-proof): AE chain, 99 entries.")
+
+
+class ManualClock:
+    def __init__(self):
+        self.t = T0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def clock():
+    return ManualClock()
+
+
+@pytest.fixture
+def store(clock):
+    return IncidentStore(build_briefing(group_alerts(shift_alerts())), clock=clock)
+
+
+@pytest.fixture
+def http(store):
+    httpd = serve(store, "shift", port=0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def call(url, method="GET", body=None, content_type="application/json"):
+    data = None if body is None else json.dumps(body).encode()
+    r = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": content_type})
+    try:
+        with urllib.request.urlopen(r) as resp:
+            return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def gid(store, country, resource):
+    return next(i.group.group_id for i in store.briefing.items
+                if i.group.country == country and i.group.resource_id == resource)
+
+
+def ready(store, country, resource, analyst="Ana"):
+    inc = store.open_incident([gid(store, country, resource)], analyst)
+    store.review(inc.incident_id, store.alert_ids(inc), analyst)
+    return inc
+
+
+# --- D1: free text cannot forge briefing lines --------------------------------
+
+def test_d1_newlines_in_note_justification_and_comment_cannot_forge_history_lines(store):
+    inc = ready(store, "AE", "ae-dxb-sw01")
+    store.submit(inc.incident_id, "Ana", "monitor", justification="line1\r\nline2\u2028line3", note=FORGED)
+    store.decide(inc.incident_id, "Bob", approve=False, comment="ret\n  #98  fake\x0bline\x85end")
+    text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
+    entries = store.ledger.entries("AE", inc.incident_id)
+    history = [ln for ln in text.splitlines() if re.match(r"^  #\d+ ", ln)]
+    assert [int(ln.split()[0][1:]) for ln in history] == [e.seq for e in entries]  # one line per real entry
+    assert not any(ln.startswith("  #99") or ln.startswith("  #98") for ln in text.splitlines())
+    assert sum(ln.startswith("Chain verified") for ln in text.splitlines()) == 1
+    assert text.splitlines()[-1] == f"Chain verified (tamper-evident, not tamper-proof): AE chain, {len(entries)} entries."
+    assert "Analyst note: ok⏎  #99  2026-01-01 00:00:00  [approver] Bob approved: FORGED⏎Chain verified" in text
+    assert "Justification: line1⏎line2⏎line3" in text
+    # the ledger keeps the original text unchanged
+    submitted = next(e for e in entries if e.action == "submitted")
+    assert submitted.payload["note"] == FORGED and submitted.payload["justification"] == "line1\r\nline2\u2028line3"
+
+
+def test_d1_one_line_escapes_control_and_bidi_characters_visibly():
+    assert one_line("a\nb\rc\r\nd") == "a⏎b⏎c⏎d"
+    assert one_line("x\x00y\x1bz\x7f") == "x\\u0000y\\u001bz\\u007f"
+    assert one_line("abc\u202edef\u2066") == "abc\\u202edef\\u2066"
+    assert one_line("tab\tkept, café, مرحبا") == "tab\tkept, café, مرحبا"
+    assert len(one_line(FORGED).splitlines()) == 1
+
+
+# --- D2: long text ------------------------------------------------------------
+
+def test_d2_text_longer_than_the_limit_is_refused_with_a_clear_error(store):
+    inc = ready(store, "AE", "ae-dxb-sw01")
+    n = len(store.ledger)
+    with pytest.raises(WorkflowError, match=f"note is too long \\(4001 characters; the limit is {MAX_TEXT}\\)"):
+        store.submit(inc.incident_id, "Ana", "call_administrator", note="x" * 4001)
+    with pytest.raises(WorkflowError, match="justification is too long"):
+        store.submit(inc.incident_id, "Ana", "monitor", justification="y" * 4001)
+    assert len(store.ledger) == n
+    store.submit(inc.incident_id, "Ana", "call_administrator", note="x" * MAX_TEXT)  # exactly the limit is fine
+    with pytest.raises(WorkflowError, match="comment is too long"):
+        store.decide(inc.incident_id, "Bob", approve=False, comment="z" * 4001)
+    with pytest.raises(WorkflowError, match="approver name is too long"):
+        store.decide(inc.incident_id, "B" * (MAX_NAME + 1), approve=True)
+
+
+def test_d2_page_wraps_long_unbroken_text_in_history_and_panels():
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "ol.hist li{margin:4px 0;overflow-wrap:anywhere}" in html
+    assert ".grid2>div,.panel,.panel li,.panel b{min-width:0;overflow-wrap:anywhere}" in html
+
+
+# --- D3: look-alike names -----------------------------------------------------
+
+@pytest.mark.parametrize("name", ["A\u200bna", "\uff21\uff4e\uff41", "A\u00adna", "Ana\u202e", "\ufeffANA\u3000",
+                                  "a\u2060n\u200da", "Ana\x00"])
+def test_d3_lookalike_and_invisible_variants_of_the_analyst_cannot_approve(store, name):
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    store.submit(inc.incident_id, "Ana", "monitor")
+    with pytest.raises(WorkflowError, match="different person"):
+        store.decide(inc.incident_id, name, approve=True)
+    last = store.ledger.entries("SA")[-1]
+    assert last.action == "access_denied" and last.payload["attempted"] == "approve"
+    assert store.get(inc.incident_id).status is Status.PENDING_APPROVAL
+    store.decide(inc.incident_id, "Anna", approve=True)  # a genuinely different name is accepted
+
+
+def test_d3_names_are_stored_without_invisible_characters_and_compared_after_nfkc(store):
+    assert clean_name(" A\u200b  n\ta\u202e ") == "A n a"
+    assert person_key("\uff21\uff4e\uff41") == person_key("ana") == "ana"
+    inc = store.open_incident([gid(store, "SA", "sa-ruh-stor01")], "A\u200bna\u202e")
+    assert store.get(inc.incident_id).created_by == "Ana"
+    with pytest.raises(WorkflowError, match="analyst name is required"):
+        store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "\u200b\u200d")
+
+
+# --- D4: unreadable entries never crash reads ---------------------------------
+
+def test_d4_an_entry_that_is_not_json_degrades_reads_instead_of_crashing(store, http):
+    inc = ready(store, "JO", "jo-amm-db01")
+    chain = store.ledger._chains["JO"]
+    chain[2] = ("not json {", chain[2][1])  # seq 3: the review entry
+    current = store.get(inc.incident_id)
+    d = store.incident_to_dict(current)
+    assert "CHAIN VERIFICATION FAILED at seq 3 (JO chain, tamper-evident check): entry is not valid JSON." in d["briefing_text"]
+    assert d["chain"] == {"ok": False, "entries": 3, "first_bad_seq": 3}
+    status, state = call(http + "/api/state")
+    assert status == 200 and state["incidents"][0]["chain"]["first_bad_seq"] == 3
+    assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["verify"]["first_bad_seq"] == 3
+    # a store rebuilt from the damaged ledger also loads
+    rebuilt = IncidentStore(store.briefing, ledger=store.ledger)
+    assert rebuilt.to_state()["incidents"][0]["incident_id"] == inc.incident_id
+
+
+def test_d4_unreadable_opening_entry_keeps_last_state_and_blocks_actions(store, http):
+    inc = ready(store, "JO", "jo-amm-db01")
+    chain = store.ledger._chains["JO"]
+    chain[1] = (chain[1][0][:-5], chain[1][1])  # seq 2: the 'opened' entry, truncated
+    current = store.get(inc.incident_id)
+    assert "cannot be read; the JO chain failed verification at seq 2" in current.integrity_error
+    assert current.status is Status.DRAFT and len(current.reviewed_alert_ids) == 3  # last good state
+    with pytest.raises(WorkflowError, match="cannot be changed"):
+        store.submit(inc.incident_id, "Ana", "call_administrator")
+    status, state = call(http + "/api/state")
+    assert status == 200 and "cannot be read" in state["incidents"][0]["integrity_error"]
+    assert state["incidents"][0]["briefing_text"].splitlines()[2].startswith("WARNING: the ledger entries")
+    rebuilt = IncidentStore(store.briefing, ledger=store.ledger)  # opening entry unreadable: not listed, no crash
+    assert rebuilt.to_state()["incidents"] == []
+
+
+# --- D5: refused targets are resolved within the incident ---------------------
+
+def test_d5_refused_seq_is_recorded_only_if_it_belongs_to_that_incident(store, http, clock):
+    a = ready(store, "JO", "jo-amm-db01")
+    b = ready(store, "JO", "jo-amm-app01")
+    b_seq = store.ledger.entries("JO", b.incident_id)[0].seq
+    a_seq = store.ledger.entries("JO", a.incident_id)[1].seq
+    assert call(f"{http}/api/incidents/{a.incident_id}/ledger/{b_seq}", "PUT", {})[0] == 405
+    logged = store.ledger.entries("JO")[-1]
+    assert logged.incident_id == a.incident_id
+    assert logged.payload["requested_seq"] == b_seq and "target_seq" not in logged.payload
+    clock.t += timedelta(minutes=2)
+    assert call(f"{http}/api/incidents/{a.incident_id}/ledger/{a_seq}", "DELETE", {})[0] == 405
+    logged = store.ledger.entries("JO")[-1]
+    assert (logged.payload["target_seq"], logged.payload["target_incident_id"]) == (a_seq, a.incident_id)
+    assert f"(target: {a.incident_id} seq {a_seq})" in store.incident_to_dict(store.get(a.incident_id))["briefing_text"]
+
+
+# --- C1: refused attempts cannot be forged cross-site or flood the history ----
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", ""])
+def test_c1_write_routes_require_json_and_non_json_attempts_are_not_logged(store, http, method, content_type):
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    n = len(store.ledger)
+    status, body = call(f"{http}/api/incidents/{inc.incident_id}/ledger/1", method, {"x": 1}, content_type=content_type)
+    assert status == 415 and body["error"] == "send application/json"
+    assert len(store.ledger) == n
+
+
+def test_c1_refused_attempt_records_unauthenticated_actor_not_a_claimed_name(store, http):
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    call(f"{http}/api/incidents/{inc.incident_id}/ledger/1", "PUT", {"actor": "Shift lead B", "analyst": "Bob"})
+    e = store.ledger.entries("SA")[-1]
+    assert (e.action, e.actor, e.actor_role) == ("access_denied", "unauthenticated request", "unknown")
+
+
+def test_c1_repeated_refusals_are_collapsed_to_one_per_minute_and_counted(store, http, clock):
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    n = len(store.ledger)
+    url = f"{http}/api/incidents/{inc.incident_id}/ledger/1"
+    for _ in range(25):
+        assert call(url, "PUT", {})[0] == 405
+    assert len(store.ledger) == n + 1  # the first is logged, 24 counted
+    assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["refusals_not_yet_logged"] == 24
+    clock.t += timedelta(seconds=59)
+    call(url, "PATCH", {})
+    assert len(store.ledger) == n + 1
+    clock.t += timedelta(seconds=2)  # more than a minute after the logged one
+    call(url, "DELETE", {})
+    assert len(store.ledger) == n + 2
+    last = store.ledger.entries("SA")[-1]
+    assert last.payload["repeats_not_logged"] == 25
+    assert "25 more refused attempt(s) since the last logged one" in \
+        store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
+    assert store.ledger.verify("SA").ok
+
+
+# --- C2: bidi controls ----------------------------------------------------------
+
+def test_c2_bidi_controls_are_isolated_in_the_ui_and_escaped_in_the_briefing(store):
+    inc = ready(store, "AE", "ae-dxb-sw01")
+    store.submit(inc.incident_id, "Ana", "call_administrator", note="check \u202eredro\u202c now")
+    text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
+    assert "\u202e" not in text and "check \\u202eredro\\u202c now" in text
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert "const ub = v => `<bdi>${esc(v)}</bdi>`" in html and "bdi{unicode-bidi:isolate}" in html
+    for field in ("ub(e.actor)", "ub(e.detail)", "ub(i.justification)", "ub(i.analyst_note)",
+                  "ub(i.decision_comment)", "ub(i.decided_by)", "ub(i.submitted_by)", "ub(i.created_by)"):
+        assert field in html, field
+
+
+# --- browser parity for the new text rules -----------------------------------
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_browser_text_rules_match_python(tmp_path):
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    js = html[html.index("// Same text rules as cmon/workflow.py"):html.index("const cmp = ")]
+    samples = [FORGED, "A\u200bna", "\uff21\uff4e\uff41", " A\u200b  n\ta\u202e ", "x\x00y\x1b\x7f\x85z",
+               "\u2028\u2029\x0b\x0c\x1c\x1d\x1e\x1f", "Ana\u3000\u00a0Lee", "\ufeffBob\u2060", "caf\u00e9 \U0001F600",
+               "\u2163 \ufb01", "  padded\x1c "]
+    script = tmp_path / "text.js"
+    script.write_text("class WorkflowError extends Error {}\n" + js
+                      + "\nconst xs = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
+                      + "process.stdout.write(JSON.stringify(xs.map(x => [oneLine(x), cleanName(x), personKey(x), pyStrip(x)])));\n",
+                      encoding="utf-8")
+    out = subprocess.run(["node", str(script)], input=json.dumps(samples), capture_output=True, text=True,
+                         check=True, timeout=30).stdout
+    for sample, got in zip(samples, json.loads(out)):
+        assert got == [one_line(sample), clean_name(sample), person_key(sample), sample.strip()], repr(sample)
