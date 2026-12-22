@@ -1,0 +1,36 @@
+{
+  "schema": "cmon.policies/1",
+  "scope": "XA",
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Variant V-SD3: loyalty policy states mandatory_call false"
+  },
+  "policies": [
+    {
+      "policy_id": "POL-XA-MB",
+      "version": 1,
+      "level": "application",
+      "application_id": "APP-XA-MB",
+      "quiet_period_minutes": 15
+    },
+    {
+      "policy_id": "POL-XA-MB-5XX",
+      "version": 1,
+      "level": "condition",
+      "application_id": "APP-XA-MB",
+      "condition_id": "http_5xx",
+      "quiet_period_minutes": 10
+    },
+    {
+      "policy_id": "POL-XA-LOY",
+      "version": 1,
+      "level": "application",
+      "application_id": "APP-XA-LOY",
+      "mandatory_call": false
+    }
+  ]
+}

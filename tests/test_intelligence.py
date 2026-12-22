@@ -603,7 +603,8 @@ def _snap(rep, a=None):
 def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     snap = _snap(report(cascade(crit=True)))
     assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
-                                                  "alert_index", "follow_up_thresholds"}
+                                                  "alert_index", "follow_up_thresholds", "recovery_checks",
+                                                  "situation_rule"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)

@@ -19,7 +19,8 @@ from cmon.mobile_scenario import BASE, load_bundle, snapshots, variants
 
 def run(snapshot: str, country: str, variant: str = BASE, as_json: bool = False) -> str:
     bundle = load_bundle(snapshot, variant)
-    reports = analyse(bundle.alerts, bundle.heartbeats, bundle.reference, bundle.as_of)
+    reports = analyse(bundle.alerts, bundle.heartbeats, bundle.reference, bundle.as_of,
+                      coverage_start=bundle.coverage_start)
     if country not in reports:
         raise SystemExit(f"no alerts for country {country} in snapshot {snapshot} ({variant})")
     report = reports[country]

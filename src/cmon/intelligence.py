@@ -19,7 +19,7 @@ CMON sends nothing. No network, no model, no clock: the same inputs and
 from __future__ import annotations
 
 import importlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
@@ -30,6 +30,7 @@ from cmon.correlation import (
     FORBIDDEN_PHRASES, NO_ALTERNATIVE, ROLE_ALTERNATIVE, ROLE_LEADING, ROLE_TEXT, ROOT_CAUSE_HEADING,
     CorrelationConfig, Situation, activity, build_situations, concurrent_unmapped_groups, render_link,
 )
+from cmon import recovery_checks as rchecks
 from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
 from cmon.reference import (
@@ -113,6 +114,9 @@ class SituationAssessment:
     customer_impact_detail: Mapping[str, Any] | None = None
     # Additive (sprint-plan 9.7.2): SD-8 thresholds resolved over the situation's applications.
     follow_up_thresholds: Any = None
+    # Additive (SD-3, 9.6.2): the K0-K6 checklist when R14.1 applies, and the situation rule ID.
+    recovery_checklist: Any = None  # cmon.recovery_checks.Checklist
+    situation_rule: str = ""  # "Rule 1R" when the recovery checks turned CALL into MONITOR
 
 
 @dataclass(frozen=True)
@@ -213,12 +217,14 @@ def _exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
 
 def analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
             reference: Mapping[str, ReferenceData] | None = None, as_of: Mapping[str, datetime] | None = None,
-            **configs: Any) -> dict[str, CountryReport]:
+            *, coverage_start: Mapping[str, datetime] | None = None, **configs: Any) -> dict[str, CountryReport]:
     """One :class:`CountryReport` per country with alerts, in sorted country order.
 
     ``configs`` may name ``grouping``, ``briefing``, ``lifecycle``, ``correlation``
     and ``review`` configuration objects. ``as_of`` is per country; when absent,
     the country's latest alert time is used. The clock is never read.
+    ``coverage_start`` is the optional per-country start of the supplied data (SD-3 K3,
+    W6d-Q7); when absent, the country's earliest alert or heartbeat is used.
     """
     unknown = set(configs) - set(_CONFIG_NAMES)
     if unknown:
@@ -240,14 +246,18 @@ def analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
     for country in as_of:
         if country not in by_country:
             raise ValueError(f"as_of given for {country}, which has no alerts")
+    coverage = dict(coverage_start or {})
+    for country in coverage:
+        if country not in by_country:
+            raise ValueError(f"coverage_start given for {country}, which has no alerts")
     return {country: _analyse_country(country, by_country[country], hb_by_country.get(country, []), reference,
-                                      as_of.get(country), configs)
+                                      as_of.get(country), configs, coverage.get(country))
             for country in sorted(by_country)}
 
 
 def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbeat],
                      reference: Mapping[str, ReferenceData] | None, as_of: datetime | None,
-                     configs: Mapping[str, Any]) -> CountryReport:
+                     configs: Mapping[str, Any], coverage_start: datetime | None = None) -> CountryReport:
     grouping = importlib.import_module("cmon.grouping")
     briefing_mod = importlib.import_module("cmon.briefing")
     lifecycle = importlib.import_module("cmon.lifecycle")
@@ -287,8 +297,10 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     items = {i.group.group_id: i for i in brief.items}
     gmap = {g.group_id: g for g in groups}
     emap = {e.episode_id: e for e in episodes}
+    data_start = coverage_start if coverage_start is not None else \
+        min([alerts[0].timestamp] + [h.timestamp for h in used_hb])
     ctx = _Ctx(country, ref, as_of, groups, gmap, episodes, used_hb, items, bcfg, ccfg, briefing_mod, review, rcfg,
-               icfg)
+               icfg, data_start)
     assessments = tuple(_assess(ctx, s, [gmap[g] for g in s.group_ids], [emap[e] for e in s.episode_ids])
                         for s in situations)
 
@@ -353,6 +365,7 @@ class _Ctx:
     review: Any
     rcfg: Any
     icfg: IntelligenceConfig
+    data_start: datetime | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -366,22 +379,67 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
     episodes = sorted(episodes, key=lambda e: (e.first_problem_at, e.episode_id))
     rec, driver = _situation_recommendation(ctx, problem)
     impact, impact_observed, impact_gaps, impact_detail = _customer_impact(ctx, problem)
-    missing = _missing_information(ctx, groups, problem, episodes, impact_gaps)
+    subjects: dict[Statement, set[str]] = {}
+    missing = _missing_information(ctx, groups, problem, episodes, impact_gaps, subjects)
     supporting, conflicting = _evidence(sit)
     tier_input = _tier_input(ctx, sit, groups, episodes, rec, missing, impact_observed)
+    checklist, rule2 = None, None
+    if rchecks.applies(episodes):  # SD-3 (R14.1)
+        checklist = _recovery_checklist(ctx, episodes, impact, impact_detail, tier_input, missing, subjects)
+        rule2 = _rule2_group(ctx, problem)
+    situation_rule = ""
+    Rec = ctx.briefing_mod.Recommendation
+    if checklist is not None and checklist.all_pass and rule2 is None and rec is Rec.CALL_ADMINISTRATOR \
+            and ctx.items[driver.group_id].rule == 1:  # R14.2, R14.11: Rule 1 alone, all PASS -> MONITOR
+        rec, situation_rule = Rec.MONITOR, rchecks.RULE_1R
+        tier_input = replace(tier_input, recommendation=rec)
     tier, reasons = ctx.review.compute_tier(tier_input, ctx.rcfg)
     return SituationAssessment(
         situation=sit, recommendation=rec, what_happened=_what_happened(groups),
         affected_applications=_affected_applications(ctx, groups), root_cause=_root_cause(sit),
         supporting=supporting, conflicting=conflicting, recovery=_recovery(ctx, groups, episodes),
-        customer_impact=impact, recommendation_explanation=_explanation(ctx, sit, problem, episodes, rec, driver),
+        customer_impact=impact,
+        recommendation_explanation=_explanation(ctx, sit, problem, episodes, rec, driver, checklist, rule2,
+                                                situation_rule),
         missing_information=missing, review_tier=tier, tier_reasons=tuple(reasons),
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
         related_events=_related_events(sit, episodes), tier_input=tier_input,
         customer_impact_detail=impact_detail,
         follow_up_thresholds=resolve_profile(
             ctx.ref.review_profiles,
-            sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up)
+            sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
+        recovery_checklist=checklist, situation_rule=situation_rule)
+
+
+def _recovery_checklist(ctx: _Ctx, episodes: list[Any], impact: Statement, impact_detail: Mapping[str, Any],
+                        tier_input: Any, missing: tuple[Statement, ...],
+                        subjects: Mapping[Statement, set[str]]) -> Any:
+    """SD-3 K0-K6 over the values this assessment already holds (sprint plan 9.6.2, 9.7.5)."""
+    crit = rchecks.critical_episodes(episodes)
+    crit_res = sorted({e.resource_id for e in crit})
+    mandatory: dict[str, tuple[Any, ...]] = {}
+    for e in crit:
+        mandatory[e.resource_id] = tuple(dict.fromkeys(mandatory.get(e.resource_id, ())
+                                                       + ctx.ref.mandatory_call(e.resource_id, e.condition_id)))
+    return rchecks.evaluate(
+        as_of=ctx.as_of, situation_episodes=episodes, country_episodes=ctx.episodes,
+        criticality={r: ctx.ref.effective_criticality(r) for r in crit_res},
+        impact_status=str(impact_detail.get("status", "")), impact_text=impact.text, impact_refs=tuple(impact.refs),
+        signals=ctx.review.conflict_signals(tier_input),
+        missing=[(s, frozenset(subjects.get(s, ()))) for s in missing], mandatory=mandatory,
+        data_start=ctx.data_start, transient_max=ctx.icfg.transient_max,
+        recurrence_window=ctx.icfg.recurrence_window)
+
+
+def _rule2_group(ctx: _Ctx, problem: list[Any]) -> tuple[Any, str] | None:
+    """R14.2: the first problem group that meets Rule 2 on its own (severities capped below the CALL threshold)."""
+    cfg = ctx.bcfg
+    cap = Severity(int(cfg.call_min_severity) - 1)
+    for g in problem:
+        r, rule, reason = ctx.briefing_mod.decide_alerts(tuple(g.alerts), cfg, cap)
+        if r is ctx.briefing_mod.Recommendation.CALL_ADMINISTRATOR and rule == 2:
+            return g, reason
+    return None
 
 
 def _situation_recommendation(ctx: _Ctx, problem: list[Any]):
@@ -668,7 +726,8 @@ def _evidence(sit: Situation) -> tuple[tuple[Statement, ...], tuple[Statement, .
 
 
 def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[Any], rec: Any,
-                 driver: Any) -> tuple[Statement, ...]:
+                 driver: Any, checklist: Any = None, rule2: tuple[Any, str] | None = None,
+                 situation_rule: str = "") -> tuple[Statement, ...]:
     Rec = ctx.briefing_mod.Recommendation
     cfg = ctx.bcfg
     rule_set = ctx.briefing_mod.rule_set_version(cfg)
@@ -677,9 +736,18 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
                           ("Rule 4", rule_set), "RULE"),)
     out: list[Statement] = []
     item = ctx.items[driver.group_id]
-    out.append(Statement(Label.DERIVED, f"{_rec_label(rec)} from group {driver.group_id} on {driver.resource_id}: "
-                                        f"{item.reason}", (f"Rule {item.rule}", rule_set) + _evidence_ids(driver),
-                         "RULE"))
+    if situation_rule == rchecks.RULE_1R:  # SD-3 (R14.11, W6d-Q15)
+        ids = tuple(sorted({a for g in problem if ctx.items[g.group_id].rule == 1 for a in _evidence_ids(g)}))
+        out.append(Statement(Label.DERIVED, "MONITOR: recovered CRITICAL, all recovery checks passed (K0–K6). Without "
+                                            "these checks this would be CALL ADMINISTRATOR under Rule 1 "
+                                            f"({', '.join(ids)}).", (rchecks.RULE_1R, rule_set) + ids, "RULE"))
+        out.append(Statement(Label.DERIVED, f"Group: {_rec_label(item.recommendation)} (Rule {item.rule}). Situation: "
+                                            f"MONITOR under Rule 1R (all recovery checks passed; see checklist).",
+                             (driver.group_id, f"Rule {item.rule}", rchecks.RULE_1R), "GROUPRULE"))
+    else:
+        out.append(Statement(Label.DERIVED, f"{_rec_label(rec)} from group {driver.group_id} on {driver.resource_id}: "
+                                            f"{item.reason}", (f"Rule {item.rule}", rule_set) + _evidence_ids(driver),
+                             "RULE"))
     counts: dict[str, int] = {}
     for g in problem:
         if g.group_id != driver.group_id:
@@ -691,7 +759,11 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
                                             f"strongest group recommendation", ("situation rule: strongest group",),
                              "OTHERS"))
     decide = ctx.briefing_mod.decide_alerts
-    if rec is Rec.CALL_ADMINISTRATOR:
+    if situation_rule == rchecks.RULE_1R:
+        out.extend(checklist.statements())
+        out.append(Statement(Label.DERIVED, "Any recovery check that stops passing makes this CALL ADMINISTRATOR "
+                                            "again under Rule 1", (rchecks.RULE_1R, "Rule 1", rule_set), "ESC"))
+    elif rec is Rec.CALL_ADMINISTRATOR:
         if item.rule == 1:
             cap = Severity(int(cfg.call_min_severity) - 1)
             alt = min((decide(tuple(g.alerts), cfg, cap) for g in problem), key=lambda t: (t[0].priority, t[1]))
@@ -713,6 +785,9 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
                 out.append(Statement(Label.DERIVED, f"The episode that drove this CALL is {STATE_TEXT[state]} (recovery "
                                                     f"at {_when(e.recovery_at, ctx.as_of)}); the recommendation stays "
                                                     f"{_rec_label(rec)}", ids, "RECSTATE"))
+        if checklist is not None:  # SD-3: the checklist is always shown (R14.13), then why CALL is kept (R14.12)
+            out.extend(checklist.statements())
+            out.extend(_retained(ctx, checklist, rule2, item, rule_set))
     elif rec is Rec.MONITOR:
         watched = ", ".join(sorted({g.resource_id for g in problem
                                     if ctx.items[g.group_id].recommendation is Rec.MONITOR}))
@@ -741,6 +816,22 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
     if rec is Rec.CALL_ADMINISTRATOR:
         out.extend(_contacts(ctx, sit, driver))
     return tuple(out)
+
+
+def _retained(ctx: _Ctx, checklist: Any, rule2: tuple[Any, str] | None, item: Any,
+              rule_set: str) -> list[Statement]:
+    """R14.12 and W6d-Q3: one "CALL retained" line per check that did not pass, or the Rule 2 line."""
+    if rule2 is not None:
+        g, reason = rule2
+        cfg = ctx.bcfg
+        ids = [a.alert_id for a in _sorted_alerts(g) if a.severity >= cfg.corroborated_min_severity]
+        return [Statement(Label.DERIVED, f"CALL retained: Rule 2 also applies ({reason.rstrip('.')}, {', '.join(ids)}); "
+                                         f"recovery checks cannot change this recommendation.",
+                          ("Rule 2", rule_set, *ids), "RETAIN")]
+    if item.rule != 1:
+        return []
+    return [Statement(Label.DERIVED, f"CALL retained: {c.code} {c.outcome}: {c.reason}",
+                      ("Rule 1", rule_set, *c.refs), "RETAIN") for c in checklist.not_passed]
 
 
 def _contacts(ctx: _Ctx, sit: Situation, driver: Any) -> list[Statement]:
@@ -780,20 +871,28 @@ def _reports(ctx: _Ctx, source: str, resource: str) -> list[datetime]:
 
 
 def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episodes: list[Any],
-                         impact_gaps: Mapping[str, str]) -> tuple[Statement, ...]:
+                         impact_gaps: Mapping[str, str],
+                         subjects: dict[Statement, set[str]] | None = None) -> tuple[Statement, ...]:
+    """Points 8 (M1-M11). ``subjects``, when given, receives the components each item concerns (SD-3 K5)."""
     ref, cat, cfg = ctx.ref, ctx.ref.catalogue, ctx.ccfg
     out: list[Statement] = []
+    about = subjects if subjects is not None else {}
+
+    def add(st: Statement, *rids: str) -> None:
+        out.append(st)
+        about.setdefault(st, set()).update(rids)
+
     mapped_res = sorted({e.resource_id for e in episodes if ref.is_mapped(e.resource_id)})
     if len(mapped_res) >= 2:  # M1
         for g in concurrent_unmapped_groups(activity(episodes), ctx.groups, ref, cfg):
             aid = _sorted_alerts(g)[0].alert_id
-            out.append(Statement(Label.UNKNOWN, f"{aid} on {g.resource_id} (not in the catalogue) could be relevant; it "
-                                                f"can be neither linked nor ruled out; a catalogue entry would resolve "
-                                                f"this", (aid,), "M1"))
+            add(Statement(Label.UNKNOWN, f"{aid} on {g.resource_id} (not in the catalogue) could be relevant; it "
+                                         f"can be neither linked nor ruled out; a catalogue entry would resolve "
+                                         f"this", (aid,), "M1"), g.resource_id, *mapped_res)
     for rid in sorted({g.resource_id for g in groups if not ref.is_mapped(g.resource_id)}):  # M1s
         version = cat.version_line if cat else f"none for {ctx.country}"
-        out.append(Statement(Label.UNKNOWN, f"{rid} is not in catalogue {version}; application and criticality "
-                                            f"UNKNOWN; not correlated; a catalogue entry would resolve this", (), "M1s"))
+        add(Statement(Label.UNKNOWN, f"{rid} is not in catalogue {version}; application and criticality "
+                                     f"UNKNOWN; not correlated; a catalogue entry would resolve this", (), "M1s"), rid)
     if cat is not None and mapped_res:  # M2
         start = min(e.first_problem_at for e in episodes) - cfg.correlation_window
         affected = set(mapped_res)
@@ -805,27 +904,28 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
                     continue
                 seen_p.add(p)
                 if not cat.component(p).monitored_by:
-                    out.append(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, is not monitored "
-                                                        f"(monitored_by is empty in {cat.ref}); its state is UNKNOWN",
-                                         (), "M2"))
+                    add(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, is not monitored "
+                                                 f"(monitored_by is empty in {cat.ref}); its state is UNKNOWN",
+                                  (), "M2"), p, *[r for r in mapped_res if any(d.to_id == p for d in cat.providers(r))])
                     continue
                 heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == p) or \
                     any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == p)
                 if not heard:
-                    out.append(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, has no alert or heartbeat "
-                                                        f"since {_when(start, ctx.as_of)}; its state is UNKNOWN", (), "M2"))
+                    add(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, has no alert or heartbeat "
+                                                 f"since {_when(start, ctx.as_of)}; its state is UNKNOWN", (), "M2"),
+                        p, *[r for r in mapped_res if any(d.to_id == p for d in cat.providers(r))])
     for src, rid in sorted({(a.source, a.resource_id) for g in problem for a in g.alerts}):  # M3
         info = ref.source(src)
         if info is None or info.expected_reporting_interval is None:
-            out.append(Statement(Label.UNKNOWN, f"Monitoring availability UNKNOWN for {src} (no expected reporting "
-                                                f"interval in the source registry)", (), "M3"))
+            add(Statement(Label.UNKNOWN, f"Monitoring availability UNKNOWN for {src} (no expected reporting "
+                                         f"interval in the source registry)", (), "M3"), rid)
             continue
         iv = info.expected_reporting_interval
         pts = _reports(ctx, src, rid)
         if not any(ctx.as_of - M3_FACTOR * iv <= t <= ctx.as_of for t in pts):
             last = _when(pts[-1], ctx.as_of) if pts else "never"
-            out.append(Statement(Label.UNKNOWN, f"{src} not reporting on {rid} since {last} (expected every {_dur(iv)})",
-                                 (), "M3"))
+            add(Statement(Label.UNKNOWN, f"{src} not reporting on {rid} since {last} (expected every {_dur(iv)})",
+                          (), "M3"), rid)
     for aid in sorted(impact_gaps):  # M4
         app = cat.application(aid)
         if impact_gaps[aid] == "none":
@@ -839,9 +939,9 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
         cond = f" {e.condition_id}" if e.condition_id else ""
         if e.recovery_at is None and e.max_severity >= Severity.WARNING \
                 and ctx.as_of - e.last_problem_at >= e.policy.quiet_period:  # M5
-            out.append(Statement(Label.UNKNOWN, f"No recovery reported for {e.resource_id}{cond} since its last problem "
-                                                f"at {_when(e.last_problem_at, ctx.as_of)} (quiet period "
-                                                f"{_dur(e.policy.quiet_period)})", (), "M5"))
+            add(Statement(Label.UNKNOWN, f"No recovery reported for {e.resource_id}{cond} since its last problem "
+                                         f"at {_when(e.last_problem_at, ctx.as_of)} (quiet period "
+                                         f"{_dur(e.policy.quiet_period)})", (), "M5"), e.resource_id)
         if _state_name(e.state) == "RECOVERY_DETECTED":  # M6
             for b in e.blockers:
                 out.append(Statement(Label.UNKNOWN, f"{e.resource_id}{cond}: {b.text}", b.refs, "M6"))
@@ -879,7 +979,7 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
                    and timedelta(0) < e.first_problem_at - a.timestamp <= cfg.lead_tolerance]
             if nxt:
                 text += f"; it precedes a problem by {_dur(min(nxt) - a.timestamp)} (possible clock skew)"
-            out.append(Statement(Label.UNKNOWN, text, (a.alert_id,), "M11"))
+            add(Statement(Label.UNKNOWN, text, (a.alert_id,), "M11"), g.resource_id)
     out = list(dict.fromkeys(out))
     out.sort(key=lambda s: (M_ORDER.index(s.code), s.text))
     return tuple(out)
@@ -984,7 +1084,7 @@ def headed_statements(a: SituationAssessment) -> list[tuple[str, list[Statement]
         evidence.append(Statement(Label.UNKNOWN, "No candidate to weigh: no catalogued component with a problem "
                                                  "episode in this situation", (), "EVID"))
     rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; {_tier_text(a.review_tier)}",
-                         ("situation rule: strongest group",), "REC")
+                         (a.situation_rule or "situation rule: strongest group",), "REC")
     return [
         (HEADINGS[0], list(a.what_happened)),
         (HEADINGS[1], list(a.related_events)),
@@ -1092,6 +1192,10 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         "alert_index": _alert_index(groups),
         "follow_up_thresholds": (a.follow_up_thresholds.to_dict() if a.follow_up_thresholds is not None
                                  else None),
+        # Additive (SD-3, 9.6.2): the K0-K6 outcomes when R14.1 applies, and "Rule 1R" when it changed the
+        # situation recommendation (override direction is measured against this, R14.14).
+        "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
+        "situation_rule": a.situation_rule or None,
     }
 
 

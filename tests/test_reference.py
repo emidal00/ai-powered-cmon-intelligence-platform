@@ -530,3 +530,41 @@ def test_r15_2_max_age_is_configurable_and_future_date_is_not_verified():
     assert ownership_status(noby.catalogue, "zz-n", AS_OF_E).basis == "source S, verified 2026-03-10, 0 days before as_of; ZZ-CAT-5"
     unmapped = ownership_status(ref.catalogue, "not-there", AS_OF_E)
     assert unmapped.status == "UNKNOWN" and unmapped.reason == "not in catalogue"
+
+
+# --- SD-3 (R14.10): optional mandatory_call policy field --------------------------------------
+
+
+def test_r14_10_mandatory_call_resolved_per_application_condition_then_application_then_global():
+    ref = _policy_ref([
+        {"policy_id": "POL-ZZ-A", "version": 2, "level": "application", "application_id": "APP-ZZ-A",
+         "mandatory_call": False},
+        {"policy_id": "POL-ZZ-A-ERRS", "version": 1, "level": "condition", "application_id": "APP-ZZ-A",
+         "condition_id": "errs", "mandatory_call": True}])
+    [m] = ref.mandatory_call("c-a", None)
+    assert (m.application_id, m.value, m.source) == ("APP-ZZ-A", False, "POL-ZZ-A v2 (application)")
+    [m] = ref.mandatory_call("c-a", "errs")
+    assert (m.value, m.source) == (True, "POL-ZZ-A-ERRS v1 (condition)")
+    both = ref.mandatory_call("c-ab", None)
+    assert [(m.application_id, m.value) for m in both] == [("APP-ZZ-A", False), ("APP-ZZ-B", None)]
+    assert both[1].source == ""
+    [m] = ref.mandatory_call("unmapped", None)
+    assert (m.application_id, m.value) == (None, None)
+
+
+def test_r14_10_mandatory_call_optional_in_global_and_absent_by_default():
+    ref = _policy_ref([])
+    assert all(m.value is None for m in ref.mandatory_call("c-ab", None))
+    g = K.global_policies()
+    g["policies"][0]["mandatory_call"] = False
+    ref = _ref(catalogue=_small_catalogue(), global_policies=g)
+    rid = _small_catalogue()["components"][0]["resource_id"]
+    assert [(m.value, m.source) for m in ref.mandatory_call(rid, None)] == [(False, "POL-GLOBAL v1 (global)")]
+
+
+@pytest.mark.parametrize("bad", ["no", 0, 1, "false", [False]])
+def test_r14_10_non_boolean_mandatory_call_fails_to_load_naming_file_and_field(bad):
+    with pytest.raises(ReferenceDataError) as e:
+        _policy_ref([{"policy_id": "POL-ZZ-A", "version": 1, "level": "application", "application_id": "APP-ZZ-A",
+                      "mandatory_call": bad}])
+    assert "ZZ/policies.json" in str(e.value) and "policies[0].mandatory_call" in str(e.value)
