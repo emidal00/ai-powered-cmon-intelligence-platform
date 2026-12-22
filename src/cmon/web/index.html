@@ -671,6 +671,8 @@ class LocalEngine {
       `CMON INCIDENT BRIEFING ${inc.incident_id}  [${statusLabel(inc.status)}]`,
       `Country: ${inc.country}   Opened by ${oneLine(inc.created_by)} at ${ymdhm(inc.created_at)} UTC`];
     if (inc.integrity_error) L.push(`WARNING: ${inc.integrity_error}. The state below is the last one that could be read.`);
+    const v0 = this.ledger.verify(inc.country);
+    if (!v0.ok) L.push(`READ-ONLY: the ${inc.country} chain failed verification at seq ${v0.first_bad_seq}; review, submit, approve and return are refused. A call can still be recorded.`);
     if (alerts.length) L.push(`Scope: ${items.length} alert group(s), ${alerts.length} original alert(s), ${hms(alerts[0].timestamp)}-${hms(alerts[alerts.length-1].timestamp)} UTC`);
     L.push('', `System recommendation: ${sys ? REC[sys] : 'UNKNOWN'}`);
     for (const g of items) L.push(`  - ${g.resource_id} (${g.category}): ${g.lead_title}; ${g.count} alert(s), max ${g.max_severity.toUpperCase()}; ${REC[g.recommendation]}. ${g.reason}`);
@@ -712,6 +714,7 @@ class LocalEngine {
     const v = this.ledger.verify(inc.country);
     return {...inc, status_label: statusLabel(inc.status), alert_ids: this.alertIds(inc), system_recommendation: this.system(inc),
             customer_impact: 'UNKNOWN', events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq},
+            read_only_reason: v.ok ? '' : `the ${inc.country} chain failed verification at seq ${v.first_bad_seq}`,
             not_yet_reviewed: this.reviewGaps(inc)[1], new_since_submission: this.newSinceSubmission(inc),
             after_approval_alert_ids: inc.status === 'approved' ? this.newSinceSubmission(inc) : [], new_related_groups: this.newRelatedGroups(inc),
             briefing_text: this.briefing(inc)};
@@ -912,7 +915,7 @@ function viewIncident(i){
     : '<p class="muted">Submit a recommendation to send it to the approval queue.</p>';
   return `<a class="back" href="#incidents">← Incidents</a>
   <div class="panel"><div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)} · opened by ${ub(i.created_by)}</span></div>
-    <h2>${esc(i.incident_id)}</h2>${i.integrity_error ? `<p class="err" id="integrity-error">${esc(i.integrity_error)}. Actions are blocked; the state shown is the last one that could be read.</p>` : ''}
+    <h2>${esc(i.incident_id)}</h2>${i.read_only_reason ? `<p class="err" id="read-only">Read-only: ${esc(i.read_only_reason)}. Review, submit, approve and return are refused; a call can still be recorded.</p>` : ''}${i.integrity_error ? `<p class="err" id="integrity-error">${esc(i.integrity_error)}. Actions are blocked; the state shown is the last one that could be read.</p>` : ''}
     <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
     <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
     <div class="impact">Customer impact: <b>UNKNOWN</b> – ${IMPACT}.</div></div>

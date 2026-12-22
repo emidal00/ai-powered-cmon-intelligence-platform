@@ -1046,6 +1046,7 @@ class IncidentStore:
             "events": list(inc.events),
             "chain": {"ok": v.ok, "entries": v.entries, "first_bad_seq": v.first_bad_seq},
             "integrity_error": inc.integrity_error,
+            "read_only_reason": "" if v.ok else f"the {inc.country} chain failed verification at seq {v.first_bad_seq}",
             "tier": inc.tier.value if inc.tier else None,
             "tier_reasons": [dict(r) for r in inc.tier_reasons],
             "highlighted_alert_ids": list(inc.highlighted_alert_ids),
@@ -1131,6 +1132,10 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     ]
     if inc.integrity_error:
         lines.append(f"WARNING: {inc.integrity_error}. The state below is the last one that could be read.")
+    v0 = store.ledger.verify(inc.country)
+    if not v0.ok:
+        lines.append(f"READ-ONLY: the {inc.country} chain failed verification at seq {v0.first_bad_seq}; "
+                     "review, submit, approve and return are refused. A call can still be recorded.")
     if alerts:
         lines.append(f"Scope: {len(items)} alert group(s), {len(alerts)} original alert(s), "
                      f"{alerts[0].timestamp:%H:%M:%S}-{alerts[-1].timestamp:%H:%M:%S} UTC")

@@ -359,6 +359,8 @@ def test_d6_reads_keep_working_and_a_call_is_recorded_marked_broken(store):
     inc = _broken(store)
     d = store.incident_to_dict(store.get(inc.incident_id))
     assert "CHAIN VERIFICATION FAILED at seq 4" in d["briefing_text"]
+    assert d["read_only_reason"] == "the JO chain failed verification at seq 4"
+    assert "READ-ONLY: the JO chain failed verification at seq 4" in d["briefing_text"]
     store.record_call(inc.incident_id, "Ana", note="paged DBA")
     call = store.ledger.entries("JO")[-1]
     assert call.action == "administrator_called" and call.payload["chain_broken_at"] == 4
