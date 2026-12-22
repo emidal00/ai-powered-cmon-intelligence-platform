@@ -32,10 +32,10 @@ import textwrap
 from dataclasses import dataclass, fields
 from datetime import timedelta
 from enum import Enum
-from typing import Iterable
+from typing import Iterable, Sequence
 
 from cmon.grouping import AlertGroup
-from cmon.models import Severity
+from cmon.models import Alert, Severity
 from cmon.similarity import condition_tokens, jaccard
 
 CUSTOMER_IMPACT_UNKNOWN = "UNKNOWN"
@@ -123,7 +123,12 @@ class Briefing:
     config: BriefingConfig
 
     def count(self, recommendation: Recommendation) -> int:
-        return sum(1 for item in self.items if item.recommendation is recommendation)
+        """Groups with this recommendation. Recovery-only groups are not counted (R1.18)."""
+        return sum(1 for item in self.items if item.recommendation is recommendation and not item.group.is_recovery)
+
+    @property
+    def recovery_group_count(self) -> int:
+        return sum(1 for item in self.items if item.group.is_recovery)
 
     @property
     def rule_set_version(self) -> str:
@@ -138,11 +143,25 @@ def rule_set_version(cfg: BriefingConfig) -> str:
     return f"{RULE_SET}+{digest}"
 
 
-def _decide(group: AlertGroup, cfg: BriefingConfig) -> tuple[Recommendation, int, str]:
-    sev = group.max_severity
+RECOVERY_ONLY_REASON = "no problem alerts in this group (recovery only)"
+
+
+def decide_alerts(alerts: Sequence[Alert], cfg: BriefingConfig,
+                  severity_cap: Severity | None = None) -> tuple[Recommendation, int, str]:
+    """Rules 1-4 on the given alerts, which should be problem alerts only (R9.1).
+
+    ``severity_cap`` treats every severity above it as the cap, for
+    counterfactuals such as "without a CRITICAL alert". No alerts gives
+    NO ACTION by rule 4.
+    """
+    if not alerts:
+        return Recommendation.NO_ACTION, 4, f"Rule 4 - {RECOVERY_ONLY_REASON}."
+    cap = Severity.parse(severity_cap) if severity_cap is not None else None
+    sevs = [(a, min(a.severity, cap) if cap is not None else a.severity) for a in alerts]
+    sev = max(s for _, s in sevs)
     # Only sources that themselves reported at or above the corroboration
     # threshold count as independent confirmation.
-    n_sources = len({a.source for a in group.alerts if a.severity >= cfg.corroborated_min_severity})
+    n_sources = len({a.source for a, s in sevs if s >= cfg.corroborated_min_severity})
     if sev >= cfg.call_min_severity:
         return (Recommendation.CALL_ADMINISTRATOR, 1,
                 f"Rule 1 - max severity {sev.name} >= {cfg.call_min_severity.name} threshold.")
@@ -179,7 +198,9 @@ def _concurrent(a: AlertGroup, b: AlertGroup, gap: timedelta) -> bool:
 
 
 def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    notes: dict[str, list[tuple[str, str]]] = {g.group_id: [] for g in groups}
+    all_groups = groups
+    notes: dict[str, list[tuple[str, str]]] = {g.group_id: [] for g in all_groups}
+    groups = [g for g in all_groups if not g.is_recovery]
     tokens = {g.group_id: condition_tokens(g.lead_alert.title, g.resource_id) for g in groups}
 
     for a in groups:
@@ -202,6 +223,16 @@ def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> tuple[dict[s
                     f"although the alerts are tagged {g.country}. Kept separate by the country rule; "
                     f"verify the resource and country tagging with the {g.country} team.")))
 
+    for g in all_groups:
+        if g.is_recovery:
+            notes[g.group_id].append(("", f"Recovery of problem group {g.linked_group_id} (matched by {g.link_basis})."
+                                      if g.linked_group_id else "Recovery without a matching problem in this input."))
+            notes[g.group_id].append(("", "Classified as recovery: " + "; ".join(
+                f"{c.alert_id} {c.describe()}" for c in g.classifications) + "."))
+        elif g.has_unclassified:
+            notes[g.group_id].append(("", "Flagged: " + ", ".join(g.unclassified_alert_ids)
+                                      + " has recovery wording that was not accepted as a recovery; treated as a problem."))
+
     texts = {gid: [text for _, text in sorted(items)] for gid, items in notes.items()}
     related = {gid: sorted({other for other, _ in items if other}) for gid, items in notes.items()}
     return texts, related
@@ -214,7 +245,7 @@ def build_briefing(groups: Iterable[AlertGroup], config: BriefingConfig | None =
     observations, related = _observations(groups, cfg)
     items = []
     for g in groups:
-        rec, rule, reason = _decide(g, cfg)
+        rec, rule, reason = decide_alerts(g.problem_alerts, cfg)
         items.append(GroupBriefing(group=g, recommendation=rec, rule=rule, reason=reason,
                                    observations=tuple(observations[g.group_id]),
                                    related_group_ids=tuple(related[g.group_id])))
@@ -253,7 +284,7 @@ def render_text(briefing: Briefing) -> str:
             f"    Condition:  {g.lead_alert.title}  (lead {g.lead_alert.alert_id})",
             f"    Severity:   {g.max_severity.name}" + (f"  (members: {members})" if g.count > 1 else ""),
             f"    Window:     {_window(g)}",
-            f"    Count:      {g.count}",
+            f"    Count:      {g.count}" + (" recovery alert(s), no problem alerts" if g.is_recovery else ""),
             f"    Sources:    {', '.join(g.sources)}  ({n_src} {'independent' if n_src > 1 else 'source'})",
             f"    Alert IDs:  {', '.join(g.alert_ids)}",
             f"    Reason:     {item.reason}",
@@ -267,6 +298,7 @@ def render_text(briefing: Briefing) -> str:
         f"Summary: {briefing.count(Recommendation.CALL_ADMINISTRATOR)} call administrator, "
         f"{briefing.count(Recommendation.MONITOR)} monitor, "
         f"{briefing.count(Recommendation.NO_ACTION)} no action. "
-        f"Customer impact {CUSTOMER_IMPACT_UNKNOWN} for all groups."
+        + (f"{briefing.recovery_group_count} recovery-only group(s), not counted. " if briefing.recovery_group_count else "")
+        + f"Customer impact {CUSTOMER_IMPACT_UNKNOWN} for all groups."
     )
     return "\n".join(lines)
