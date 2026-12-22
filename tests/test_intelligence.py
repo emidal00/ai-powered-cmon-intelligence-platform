@@ -782,3 +782,17 @@ def test_w8d_report_carries_review_classes_and_action_totals():
 def test_w8d_pending_d3_wording_is_gone():
     text = render_report_text(report(cascade()))
     assert "pending D3" not in text and "Config review: defaults" in text
+
+
+# --- W10b2-06: a time on another date than as_of carries the date and UTC ---------------------
+
+
+def test_w10b2_06_missing_information_time_on_another_date_has_date_and_utc():
+    hb = [h for h in beats() if not (h.resource_id == "c-stor" and h.timestamp > T0 + timedelta(minutes=1))]
+    same = main(report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(minutes=10)}))
+    assert any(s.code == "M3" and "since 10:01:00 (expected" in s.text for s in same.missing_information)
+    late = main(report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(hours=14, minutes=10)}))
+    m3 = [s.text for s in late.missing_information if s.code == "M3" and s.text.startswith("mon-a not reporting on c-stor")]
+    assert m3 and "since 2026-05-04T10:01:00Z" in m3[0]
+    m5 = [s.text for s in late.missing_information if s.code == "M5"]
+    assert m5 and all("2026-05-04T" in t and t.count("Z") >= 1 for t in m5)

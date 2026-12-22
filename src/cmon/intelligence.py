@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import importlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
@@ -127,6 +127,14 @@ class CountryReport:
 
 def _hms(dt: datetime) -> str:
     return dt.strftime("%H:%M:%S")
+
+
+def _when(dt: datetime, as_of: datetime) -> str:
+    """Time only on the as_of date (UTC); full ISO with Z on another date (O-10, W10b2-06)."""
+    t = dt.astimezone(timezone.utc)
+    if t.date() == as_of.astimezone(timezone.utc).date():
+        return f"{t:%H:%M:%S}"
+    return f"{t:%Y-%m-%dT%H:%M:%S}Z"
 
 
 def _dur(td: timedelta) -> str:
@@ -680,7 +688,7 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
             if state in ("RECOVERY_DETECTED", "RECOVERY_VALIDATED") and e.recovery_at is not None:
                 ids = tuple(e.recovery_alert_ids) or ("lifecycle rules",)
                 out.append(Statement(Label.DERIVED, f"The episode that drove this CALL is {STATE_TEXT[state]} (recovery "
-                                                    f"at {_hms(e.recovery_at)}); the recommendation stays "
+                                                    f"at {_when(e.recovery_at, ctx.as_of)}); the recommendation stays "
                                                     f"{_rec_label(rec)}", ids, "RECSTATE"))
     elif rec is Rec.MONITOR:
         watched = ", ".join(sorted({g.resource_id for g in problem
@@ -778,7 +786,7 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
                     any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == p)
                 if not heard:
                     out.append(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, has no alert or heartbeat "
-                                                        f"since {_hms(start)}; its state is UNKNOWN", (), "M2"))
+                                                        f"since {_when(start, ctx.as_of)}; its state is UNKNOWN", (), "M2"))
     for src, rid in sorted({(a.source, a.resource_id) for g in problem for a in g.alerts}):  # M3
         info = ref.source(src)
         if info is None or info.expected_reporting_interval is None:
@@ -788,7 +796,7 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
         iv = info.expected_reporting_interval
         pts = _reports(ctx, src, rid)
         if not any(ctx.as_of - M3_FACTOR * iv <= t <= ctx.as_of for t in pts):
-            last = _hms(pts[-1]) if pts else "never"
+            last = _when(pts[-1], ctx.as_of) if pts else "never"
             out.append(Statement(Label.UNKNOWN, f"{src} not reporting on {rid} since {last} (expected every {_dur(iv)})",
                                  (), "M3"))
     for aid in sorted(impact_gaps):  # M4
@@ -805,7 +813,7 @@ def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episo
         if e.recovery_at is None and e.max_severity >= Severity.WARNING \
                 and ctx.as_of - e.last_problem_at >= e.policy.quiet_period:  # M5
             out.append(Statement(Label.UNKNOWN, f"No recovery reported for {e.resource_id}{cond} since its last problem "
-                                                f"at {_hms(e.last_problem_at)} (quiet period "
+                                                f"at {_when(e.last_problem_at, ctx.as_of)} (quiet period "
                                                 f"{_dur(e.policy.quiet_period)})", (), "M5"))
         if _state_name(e.state) == "RECOVERY_DETECTED":  # M6
             for b in e.blockers:
