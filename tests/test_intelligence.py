@@ -1392,3 +1392,14 @@ def test_w5g_pi2_config_parameters_validate():
                  intelligence=IntelligenceConfig(forecast_horizon=timedelta(hours=48), forecast_min_events=5))
     o = _outlook(rep)[-1]
     assert o["status"] == "insufficient_history" and o["horizon_hours"] == 48.0
+
+
+def test_w5g_pi2_describe_appends_forecast_parameters_only_when_not_default():
+    default = IntelligenceConfig().describe()
+    assert default == "ownership max age 180 days, transient_max 10 min, recurrence_window 1440 min"
+    assert "forecast" not in default
+    changed = IntelligenceConfig(forecast_horizon=timedelta(hours=36)).describe()
+    assert changed == default + ", forecast_min_history 7 days, forecast_min_events 3, forecast_horizon 36 h"
+    assert IntelligenceConfig(forecast_min_events=5).describe().endswith(
+        ", forecast_min_history 7 days, forecast_min_events 5, forecast_horizon 24 h")
+    assert "forecast_min_history 10 days" in IntelligenceConfig(forecast_min_history=timedelta(days=10)).describe()
