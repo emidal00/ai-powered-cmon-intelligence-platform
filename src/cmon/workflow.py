@@ -1039,9 +1039,17 @@ class IncidentStore:
         }
         if self.report is not None:
             state["country"] = self.report.country
-            state["situations"] = [{"situation_key": k, "group_ids": list(a.situation.group_ids),
-                                    "tier": ReviewTier(a.review_tier).value}
+            state["situations"] = [{"situation_key": k, "situation_id": a.situation.situation_id,
+                                    "group_ids": list(a.situation.group_ids),
+                                    "tier": ReviewTier(a.review_tier).value,
+                                    "tier_reasons": [st.to_dict() for st in a.tier_reasons],
+                                    "snapshot": _snapshot(a)}
                                    for k, a in sorted(self._assessments.items())]
+            state["episodes"] = [{"episode_id": ep.episode_id, "problem_group_ids": list(ep.problem_group_ids),
+                                  "transitions": [{"at": t.at.isoformat(), "to_state": t.to_state.value,
+                                                   "cause": t.cause, "alert_id": t.alert_id}
+                                                  for t in ep.transitions]}
+                                 for ep in sorted(self.report.episodes, key=lambda e: e.episode_id)]
         return state
 
 
@@ -1095,10 +1103,37 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     elif new and inc.status is Status.PENDING_APPROVAL:
         lines.append(f"{len(new)} new alert(s) since submission, not yet reviewed: {', '.join(new)} "
                      "(approval is refused; return the record to the analyst)")
+    tier = inc.tier or ReviewTier.C
+    lines += ["", f"Review: {TIER_TEXT[tier]} (tier {tier.value})"]
+    reasons = [r["text"] for r in inc.tier_reasons] or [BRIEFING_ONLY_REASON.text]
+    lines += [f"  - {one_line(r)}" for r in reasons]
+    if inc.review_needed:
+        lines.append(f"Review needed: {one_line(inc.review_needed)}")
+    if inc.highlighted_alert_ids and tier is not ReviewTier.C:
+        lines.append(f"Highlighted alerts: {', '.join(inc.highlighted_alert_ids)}")
+    for e in inc.events:
+        if e["action"] == "group_reviewed":
+            covered = ", ".join(e["payload"]["covered_alert_ids"]) or "no further alerts"
+            lines.append(f"Group review by {one_line(e['actor'])} at {_history_time(e['at'])} UTC: "
+                         f"{e['payload']['group_id']} covers {covered}")
+    if inc.situation_key:
+        lines.append(f"Situation {inc.situation_key}: accepted {', '.join(inc.group_ids)}; "
+                     f"rejected {', '.join(inc.rejected_group_ids) or 'none'}")
+    for c in inc.calls:
+        lines.append(f"Call already placed at {_history_time(c['at'])[11:16]} by {one_line(c['actor'])}"
+                     + (f" ({one_line(c['note'])})" if c["note"] else ""))
+    if inc.follow_up:
+        lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
+                     f"by {one_line(inc.follow_up['actor'])}")
+    pending = store.not_yet_reviewed(inc)
+    by_group = [a.alert_id for a in alerts
+                if a.alert_id in inc.group_covered_alert_ids and a.alert_id not in inc.reviewed_alert_ids]
     lines += ["", f"Customer impact: {CUSTOMER_IMPACT_UNKNOWN} - {IMPACT_BASIS}.", "",
-              f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed):"]
+              f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed"
+              + (f" individually, {len(by_group)} by group review" if by_group else "")
+              + (f", {len(pending)} not yet reviewed" if pending and by_group else "") + "):"]
     for a in alerts:
-        mark = "x" if a.alert_id in inc.reviewed_alert_ids else " "
+        mark = "x" if a.alert_id in inc.reviewed_alert_ids else ("g" if a.alert_id in inc.group_covered_alert_ids else " ")
         lines.append(f"  [{mark}] {a.alert_id}  {a.timestamp:%H:%M:%S}  {a.severity.name:<8} "
                      f"{a.source:<15} {a.resource_id}  {a.title}")
     if inc.decided_by:

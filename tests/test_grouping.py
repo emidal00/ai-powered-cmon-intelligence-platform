@@ -337,3 +337,29 @@ def test_r1_14_amended_no_reference_no_recovery_matches_pr1():
     groups = group_alerts(shift_alerts())
     assert all(g.kind == "problem" and g.linked_group_id is None for g in groups)
     assert sorted((g.group_id, g.lead_alert.alert_id, g.alert_ids) for g in groups) == pr1
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3, 5, 8, 13])
+def test_invariants_hold_with_recoveries_on_synthetic_seeds(seed):
+    # Hard rules: every ID once, one country per group, order-independent IDs and leads,
+    # with a recovery alert added after each synthetic incident's last alert.
+    from dataclasses import replace as _replace
+    from cmon.synthetic import generate_dataset
+    alerts = list(generate_dataset(30, seed=seed, related_ratio=0.3).alerts)
+    last = {}
+    for a in alerts:
+        k = (a.country, a.resource_id, a.category)
+        if k not in last or a.timestamp > last[k].timestamp:
+            last[k] = a
+    recs = [_replace(a, alert_id=a.alert_id + "-R", timestamp=a.timestamp + timedelta(minutes=3),
+                     severity=Severity.INFO, title="Recovered: " + a.title, state=None) for a in last.values()]
+    data = alerts + recs
+    groups = group_alerts(data)
+    assert_every_id_once(groups, data)
+    assert all(len({a.country for a in g.alerts}) == 1 for g in groups)
+    assert all(g.linked_group_id for g in groups if g.is_recovery)
+    want = [(g.group_id, g.lead_alert.alert_id, g.alert_ids) for g in groups]
+    rng = random.Random(seed)
+    shuffled = data[:]
+    rng.shuffle(shuffled)
+    assert [(g.group_id, g.lead_alert.alert_id, g.alert_ids) for g in group_alerts(shuffled)] == want

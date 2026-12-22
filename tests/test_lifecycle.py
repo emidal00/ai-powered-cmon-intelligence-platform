@@ -209,3 +209,39 @@ def test_lifecycle_statements_follow_the_label_rule():
     eps = episodes(base_alerts()[:3], [Heartbeat("XA", "xa-app01", "x", at(7), healthy=False)], 9)
     stmts = [s for e in eps for s in e.blockers + e.unhealthy_checks]
     assert stmts and label_rule_problems(stmts) == []
+
+
+# R3.7 and the hard rule "no LLM or network calls in the core"
+@pytest.mark.parametrize("module", ["classify", "grouping", "lifecycle", "briefing", "review", "workflow",
+                                    "ledger", "metrics", "labels", "models"])
+def test_r3_7_core_modules_import_only_stdlib_and_cmon_without_network(module):
+    import ast
+    import importlib
+    import sys
+    from pathlib import Path
+    mod = importlib.import_module(f"cmon.{module}")
+    tree = ast.parse(Path(mod.__file__).read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module.split(".")[0])
+    assert names <= set(sys.stdlib_module_names) | {"cmon"}, names
+    assert not names & {"socket", "urllib", "http", "ssl", "asyncio"}
+
+
+def test_r3_7_full_path_opens_no_socket(monkeypatch):
+    import socket
+    from cmon.briefing import build_briefing, render_text
+    from cmon.review import compute_tier, briefing_tier_input
+
+    def boom(*a, **k):
+        raise AssertionError("network access attempted")
+    monkeypatch.setattr(socket, "socket", boom)
+    monkeypatch.setattr(socket, "create_connection", boom)
+    groups = group_alerts(base_alerts())
+    render_text(build_briefing(groups))
+    build_episodes(groups, ALIVE, Reference(), at(30))
+    for i in build_briefing(groups).items:
+        compute_tier(briefing_tier_input(i.group, i.recommendation))

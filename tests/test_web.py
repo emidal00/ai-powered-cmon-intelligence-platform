@@ -235,3 +235,80 @@ def test_new_workflow_routes_over_app(monkeypatch):
     with pytest.raises(srv.WorkflowError, match="unknown situation"):
         app.handle("POST", "/api/situations/XB-S1/open", {"accepted_group_ids": [], "analyst": "Ana"})
     assert [e.action for e in app.store.ledger.entries("XB")] == ["access_denied"]
+
+
+# --- the browser workflow mirror gives the same ledger entries and hashes (report store) ---
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+NODE = shutil.which("node") or ("/opt/node22/bin/node" if os.path.exists("/opt/node22/bin/node") else None)
+
+
+def _parity_case(monkeypatch, tier):
+    import cmon.workflow as wf
+    from cmon.labels import Label, Statement
+    from dev1_stubs import alert, at, beats, report_from
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"situation_key": a.situation.situation_key,
+                                                    "candidates": [{"resource_id": "xa-app01", "rank": 1}]})
+    r = Statement(Label.DERIVED, f"stub reason {tier}", ("Review tier rules v2.1",), "TIER")
+    alerts = [alert("A1", 0, "Response time high", "WARNING", source="apm"),
+              alert("A2", 1, "Response time high", "WARNING", source="probe"),
+              alert("A3", 2, "Response time high", "WARNING", source="apm"),
+              alert("R1", 6, "Response time normal", "INFO", source="apm"),
+              alert("D1", 0, "Disk usage high", "WARNING", resource="xa-db01")]
+    rep = report_from(alerts, {"XA-S1": ["xa-app01", "xa-db01"]}, {"XA-S1": (tier, (r,))},
+                      heartbeats=beats(("apm", "probe"), 0, 40), as_of=at(30))
+    now = datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)
+    store = wf.IncidentStore.from_report(rep, clock=lambda: now)
+    state = store.to_state()
+    app = next(g.group_id for g in rep.groups if g.resource_id == "xa-app01" and not g.is_recovery)
+    members = list(store.items[app].group.alert_ids)
+    iid = wf.incident_id_for((app,))
+    py_ops = [
+        ("open_from_situation", ("XA-S1", [app], "Ana"), ("openSituation", "XA-S1", [app], "Ana")),
+        ("review_group", (iid, app, members[:2], "Ana"), ("reviewGroup", iid, app, members[:2], "Ana")),
+        ("review", (iid, ["A1", "A2"], "Ana"), ("review", iid, ["A1", "A2"], "Ana", True)),
+        ("review_group", (iid, app, members, "Ana"), ("reviewGroup", iid, app, members, "Ana")),
+        ("record_call", (iid, "Ana", datetime(2026, 1, 15, 9, 55, tzinfo=timezone.utc), "DBA paged"),
+         ("recordCall", iid, "Ana", "2026-01-15T09:55:00+00:00", "DBA paged")),
+        ("submit", (iid, "Ana", "no_action", "batch job", ""),
+         ("submit", iid, {"analyst": "Ana", "recommendation": "no_action", "justification": "batch job", "note": ""})),
+        ("review", (iid, ["A3"], "Ana"), ("review", iid, ["A3"], "Ana", True)),
+        ("submit", (iid, "Ana", "no_action", "batch job", ""),
+         ("submit", iid, {"analyst": "Ana", "recommendation": "no_action", "justification": "batch job", "note": ""})),
+        ("decide", (iid, " ana ", True, ""), ("decide", iid, {"approver": " ana ", "approve": True, "comment": ""})),
+        ("decide", (iid, "Bo", True, "ok"), ("decide", iid, {"approver": "Bo", "approve": True, "comment": "ok"})),
+        ("follow_up_complete", (iid, "Ana", "SYN-42"), ("followUp", iid, "Ana", "SYN-42")),
+    ]
+    results = []
+    for name, args, _ in py_ops:
+        try:
+            getattr(store, name)(*args)
+            results.append("ok")
+        except wf.WorkflowError as e:
+            results.append(f"error: {e}")
+    return store, state, now, [js for _, _, js in py_ops], results, iid
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize("tier", ["A", "B", "C"])
+def test_js_mirror_matches_python_ledger_and_briefing(monkeypatch, tmp_path, tier):
+    store, state, now, js_ops, py_results, iid = _parity_case(monkeypatch, tier)
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": now.isoformat(), "ops": js_ops}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == py_results
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["briefings"][iid] == wf_render(store, iid)
+
+
+def wf_render(store, iid):
+    import cmon.workflow as wf
+    return wf.render_incident_briefing(store, store.get(iid))
