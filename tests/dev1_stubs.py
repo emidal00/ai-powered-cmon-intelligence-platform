@@ -74,6 +74,7 @@ class Assessment:
     review_tier: str
     tier_reasons: tuple
     highlighted_alert_ids: tuple[str, ...] = ()
+    recommendation: str = "monitor"
 
 
 @dataclass(frozen=True)
