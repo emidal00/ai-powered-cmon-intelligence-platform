@@ -147,7 +147,7 @@ class ConditionDef:
     codes: tuple[str, ...]
     categories: tuple[Category, ...]
     hint_overridden: bool
-    source_ref: str  # e.g. "DICT-XA-MB v1"
+    source_ref: str  # e.g. "DICT-ZZ-APP v1"
 
     def allows_category(self, category: Category) -> bool:
         return not self.categories or category in self.categories
