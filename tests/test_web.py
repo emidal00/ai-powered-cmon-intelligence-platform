@@ -522,3 +522,118 @@ def test_w10_02_js_mirror_shows_the_same_customer_impact(tmp_path, variant):
     assert js["results"] == ["ok"]
     assert js["briefings"][iid] == wf_render(store, iid)
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+
+
+# --- W10b2-01 (High): a name whose comparison key is empty is refused and logged ----------
+
+BLANK_NAMES = ["\u3164", "\u2800\u2800", "\u115f", "\U000e0100"]
+
+
+@pytest.mark.parametrize("blank", BLANK_NAMES)
+def test_w10b2_01_lara_repro_on_mobile_xa_blank_name_cannot_open_or_self_approve(blank):
+    """Lara's repro (qa-w10b-retest.md): T1, --country XA, open XA:MB-017 as U+3164,
+    group review, submit, approve as the same name. Each step by the blank name is refused
+    and logged; a real analyst's record cannot be approved by a blank name either."""
+    import cmon.workflow as wf
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T1", variant="base")
+    store, others = srv.build(args)
+    app = srv.App(store, "mobile", "XA", others)
+    sit = next(s for s in store.to_state()["situations"] if s["situation_key"] == "XA:MB-017")
+    gid = sit["group_ids"][0]
+    before = len(store.ledger.entries("XA"))
+    with pytest.raises(wf.WorkflowError, match="analyst name is required"):
+        app.handle("POST", "/api/situations/XA%3AMB-017/open", {"accepted_group_ids": [gid], "analyst": blank})
+    xa = store.ledger.entries("XA")
+    assert len(xa) == before + 1 and xa[-1].action == "access_denied" and xa[-1].incident_id == "open-attempt"
+    assert not store.incidents
+    # A real analyst opens and submits; the blank name cannot review, submit, approve or call.
+    code, inc = app.handle("POST", "/api/situations/XA%3AMB-017/open", {"accepted_group_ids": [gid], "analyst": "Ana"})
+    iid = inc["incident_id"]
+    base = f"/api/incidents/{iid}"
+    members = inc["alert_ids"]
+    for path, body in [("/review-group", {"group_id": gid, "shown_alert_ids": members, "analyst": blank}),
+                       ("/review", {"alert_ids": members, "analyst": blank}),
+                       ("/submit", {"analyst": blank, "recommendation": "monitor"}),
+                       ("/call", {"analyst": blank})]:
+        with pytest.raises(wf.WorkflowError, match="name is required"):
+            app.handle("POST", base + path, body)
+    assert app.handle("POST", base + "/review", {"alert_ids": members, "analyst": "Ana"})[0] == 200
+    assert app.handle("POST", base + "/submit", {"analyst": "Ana", "recommendation": "monitor"})[0] == 200
+    with pytest.raises(wf.WorkflowError, match="approver name is required"):
+        app.handle("POST", base + "/decision", {"approver": blank, "approve": True, "comment": "ok"})
+    d = store.incident_to_dict(store.get(iid))
+    assert d["status"] == "pending_approval" and "Approved by" not in d["briefing_text"]
+    denied = [e for e in store.ledger.entries("XA", iid) if e.action == "access_denied"]
+    assert denied and all("no visible characters" in e.payload["reason"] for e in denied)
+    assert app.handle("POST", base + "/decision", {"approver": "Bo", "approve": True, "comment": "ok"})[0] == 200
+
+
+@pytest.mark.parametrize("blank", BLANK_NAMES)
+def test_w10b2_01_store_level_blank_names_never_pass_four_eyes(blank):
+    import cmon.workflow as wf
+    assert wf.person_key(blank) == "" and not wf.same_person(blank, blank)
+    store = make_store(load_alerts("shift"))
+    g = store.briefing.items[0].group.group_id
+    with pytest.raises(wf.WorkflowError, match="name is required"):
+        store.open_incident([g], blank)
+    inc = store.open_incident([g], "Ana")
+    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    store.submit(inc.incident_id, "Ana", store.system_recommendation(inc).value)
+    for act in (lambda: store.decide(inc.incident_id, blank, True, "ok"),
+                lambda: store.decide(inc.incident_id, blank, False, "no"),
+                lambda: store.follow_up_complete(inc.incident_id, blank, "SYN-1")):
+        with pytest.raises(wf.WorkflowError, match="name is required"):
+            act()
+    assert store.get(inc.incident_id).status is wf.Status.PENDING_APPROVAL
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_w10b2_01_js_mirror_refuses_blank_names_like_python(tmp_path):
+    from datetime import timedelta
+    import cmon.workflow as wf
+    now = [datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)]
+    store = make_store(load_alerts("shift"), clock=lambda: now[0])
+    state = store.to_state()
+    g = next(i.group.group_id for i in store.briefing.items if i.group.country == "JO")
+    iid = wf.incident_id_for((g,))
+    alerts = list(store.items[g].group.alert_ids)
+    rec = store.items[g].recommendation.value
+    sub = {"analyst": "Ana", "recommendation": rec, "justification": "", "note": ""}
+    ops = [
+        (lambda: store.open_incident([g], "\u3164"), ["open", [g], "\u3164"]),
+        (lambda: store.open_incident([g], "Ana"), ["open", [g], "Ana"]),
+        (lambda: store.review(iid, alerts, "\u2800\u2800"), ["review", iid, alerts, "\u2800\u2800", True]),
+        (lambda: store.review(iid, alerts, "Ana"), ["review", iid, alerts, "Ana", True]),
+        (lambda: store.submit(iid, "\u115f", rec), ["submit", iid, {**sub, "analyst": "\u115f"}]),
+        (lambda: store.submit(iid, "Ana", rec), ["submit", iid, sub]),
+        (lambda: store.record_call(iid, "\U000e0100", None, ""), ["recordCall", iid, "\U000e0100", None, ""]),
+        (lambda: store.decide(iid, "\u3164", True, "ok"), ["decide", iid, {"approver": "\u3164", "approve": True, "comment": "ok"}]),
+        (lambda: store.decide(iid, "\u3164", True, "ok"), ["decide", iid, {"approver": "\u3164", "approve": True, "comment": "ok"}]),
+        ("advance", ["__advance", 120]),
+        (lambda: store.decide(iid, "\u3164", True, "ok"), ["decide", iid, {"approver": "\u3164", "approve": True, "comment": "ok"}]),
+        (lambda: store.decide(iid, "Bob", True, "ok"), ["decide", iid, {"approver": "Bob", "approve": True, "comment": "ok"}]),
+    ]
+    results = []
+    for py, _ in ops:
+        if py == "advance":
+            now[0] += timedelta(seconds=120)
+            results.append("ok")
+            continue
+        try:
+            py()
+            results.append("ok")
+        except wf.WorkflowError as e:
+            results.append(f"error: {e}")
+    assert [r.startswith("error") for r in results] == [True, False, True, False, True, False, True, True, True,
+                                                        False, True, False]
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc).isoformat(),
+                               "ops": [js for _, js in ops]}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == results
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["briefings"][iid] == wf_render(store, iid)

@@ -704,6 +704,18 @@ class IncidentStore:
             raise WorkflowError(f"{role} name is too long ({len(actor)} characters; the limit is {MAX_NAME})")
         return actor
 
+    def _require_comparable_name(self, actor: str, role: str, country: str, record_id: str,
+                                 attempted: str) -> None:
+        """W10b2-01: a name whose comparison key is empty (only U+3164, U+2800, U+115F,
+        variation selectors, tags...) would never match itself, so it could pass four-eyes.
+        It is refused and logged like the other governance refusals (R2.8, R2.9)."""
+        if person_key(actor):
+            return
+        reason = (f"{role} name is required: the name typed has no visible characters, so it cannot be "
+                  "compared (R2.9)")
+        self._governance_refusal(country, record_id, "blank_name", actor, role, attempted, reason)
+        raise WorkflowError(reason)
+
     def _require_editable(self, inc: Incident) -> None:
         if inc.status not in EDITABLE:
             raise WorkflowError(f"incident {inc.incident_id} is {inc.status.label.lower()} and cannot be edited")
@@ -750,6 +762,7 @@ class IncidentStore:
         if incident_id in self._incidents:
             raise WorkflowError(f"incident {incident_id} already exists")
         country = countries[0]
+        self._require_comparable_name(analyst, "analyst", country, OPEN_ATTEMPT, "open")
         if self.roles is not None:
             allowed = self.roles.get(person_key(analyst), self.roles.get("*", frozenset()))
             if country not in allowed:
@@ -789,6 +802,7 @@ class IncidentStore:
         alert_ids = _id_list(alert_ids, "alert_ids")
         if not isinstance(reviewed, bool):
             raise WorkflowError("reviewed must be true or false")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "review")
         self._check_scope(analyst, inc.country, incident_id, "review", "analyst")
         self._require_intact_chain(inc, analyst, "analyst", "review")
         self._require_editable(inc)
@@ -806,6 +820,7 @@ class IncidentStore:
                justification: str = "", note: str = "") -> Incident:
         inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "submit")
         self._check_scope(analyst, inc.country, incident_id, "submit", "analyst")
         self._require_intact_chain(inc, analyst, "analyst", "submit")
         self._require_editable(inc)
@@ -873,6 +888,7 @@ class IncidentStore:
         inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
         shown = _id_list(shown_alert_ids, "shown_alert_ids")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "review group")
         self._check_scope(analyst, inc.country, incident_id, "review group", "analyst")
         self._require_intact_chain(inc, analyst, "analyst", "review group")
         self._require_editable(inc)
@@ -904,6 +920,7 @@ class IncidentStore:
         or makes the call (R3.12; default pending sponsor decision SD-1)."""
         inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "record call")
         self._check_scope(analyst, inc.country, incident_id, "record call", "analyst")
         now = self._now()
         at = now if at is None else at
@@ -924,6 +941,7 @@ class IncidentStore:
         reference. The CMON record ends at "Decision approved" (R3.16)."""
         inc = self._get_for_action(incident_id)
         actor = self._require_actor(actor, "analyst")
+        self._require_comparable_name(actor, "analyst", inc.country, incident_id, "follow-up complete")
         self._check_scope(actor, inc.country, incident_id, "follow-up complete", "analyst")
         self._require_intact_chain(inc, actor, "analyst", "follow-up complete")
         if inc.status is not Status.APPROVED:
@@ -940,6 +958,7 @@ class IncidentStore:
         if not isinstance(approve, bool):
             raise WorkflowError("approve must be true or false")
         attempted = "approve" if approve else "return"
+        self._require_comparable_name(approver, "approver", inc.country, incident_id, attempted)
         self._check_scope(approver, inc.country, incident_id, attempted, "approver")
         self._require_intact_chain(inc, approver, "approver", attempted)
         if inc.status is not Status.PENDING_APPROVAL:
