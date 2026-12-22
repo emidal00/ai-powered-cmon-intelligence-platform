@@ -37,7 +37,7 @@ IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent"
 
 
 def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=(),
-             review_profiles=None, global_review_profiles=None, ownership=None):
+             review_profiles=None, global_review_profiles=None, ownership=None, policies=None):
     apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
                   fields=[IMPACT] if impact else []),
             K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
@@ -65,7 +65,7 @@ def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_
     return reference_from_documents(
         country, catalogue=K.catalogue(country, apps, comps, edges), dictionaries=dicts,
         sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies(),
-        review_profiles=review_profiles, global_review_profiles=global_review_profiles)
+        policies=K.policies(country, policies) if policies else None, review_profiles=review_profiles, global_review_profiles=global_review_profiles)
 
 
 def A(aid, minute, rid, kind, sev=Severity.MAJOR, source="mon-a", state=None, country="ZZ", attrs=()):
@@ -605,7 +605,8 @@ def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
                                                   "alert_index", "follow_up_thresholds", "recovery_checks",
                                                   "situation_rule", "max_severity", "effective_criticality",
-                                                  "affected_applications", "affected_application_details"}
+                                                  "affected_applications", "affected_application_details",
+                                                  "mandatory_call"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)
@@ -935,3 +936,54 @@ def test_w8e_2_text_report_shows_the_block_and_output_is_deterministic():
     assert "\n  > What would change it:\n" in t1
     assert "     [DERIVED] Not NO ACTION" in t1
     assert not forbidden_phrases_in(t1)
+
+
+# --- W8e-3: contract keys from api-contracts 2.3 and 2.6 (contacts, mandatory_call) -------------
+
+
+def test_contract_2_6_structured_contacts_follow_the_contact_lines():
+    ref = make_ref(ownership={"c-stor": {"source": "ZZ-OWN-REG-1", "verified_on": "2026-04-01",
+                                         "verified_by_role": "service owner"},
+                              "c-host": {"source": "ZZ-OWN-REG-1", "verified_on": "2025-01-01"}})
+    rep = report(cascade(crit=True), ref=ref)
+    sit = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))
+    c = sit["contacts"]
+    assert [x["resource_id"] for x in c] == ["c-stor", "c-host"] and [x["order"] for x in c] == [0, 1]
+    assert c[0] == {"resource_id": "c-stor", "role": "leading candidate", "order": 0, "label": "INFERRED",
+                    "owner_team": "Team owner", "oncall_ref": "oncall-team",
+                    "ownership": {"status": "VERIFIED", "reason": None, "source": "ZZ-OWN-REG-1",
+                                  "verified_on": "2026-04-01", "verified_by_role": "service owner", "age_days": 33,
+                                  "max_age_days": 180, "catalogue_ref": "ZZ-CAT-1"}}
+    assert c[1]["ownership"]["status"] == "NOT_VERIFIED" and c[1]["ownership"]["reason"] == "too_old"
+    assert c[1]["ownership"]["age_days"] == 488
+    view = situations_view(rep)
+    assert max(view["situations"], key=lambda s: len(s["group_ids"]))["contacts"] == c
+
+
+def test_contract_2_6_contact_reasons_use_the_contract_enum():
+    from cmon.intelligence import _ownership_dict
+    from cmon.reference import OwnershipStatus
+    assert _ownership_dict(OwnershipStatus("NOT VERIFIED", "date after as_of", "b"), None, None, 180, "C")["reason"] \
+        == "future"
+    assert _ownership_dict(OwnershipStatus("UNKNOWN", "no owner", "b"), None, None, 180, "C") == {
+        "status": "UNKNOWN", "reason": None, "source": None, "verified_on": None, "verified_by_role": None,
+        "age_days": None, "max_age_days": 180, "catalogue_ref": "C"}
+
+
+def test_contract_2_6_no_contacts_unless_call_and_unknown_owner_entry():
+    assert max(report_to_dict(report(cascade()))["situations"], key=lambda s: len(s["episode_ids"]))["contacts"] == []
+    rep = report(cascade(crit=True), ref=make_ref(owners=False))
+    c = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["contacts"]
+    if any(x["resource_id"] == "c-db" for x in c):
+        x = next(x for x in c if x["resource_id"] == "c-db")
+        assert x["label"] == "UNKNOWN" and x["owner_team"] is None and x["ownership"]["status"] == "UNKNOWN"
+
+
+def test_contract_2_3_snapshot_mandatory_call_strictest_over_problem_components():
+    assert assessment_snapshot(main(report(cascade(crit=True))))["mandatory_call"] is None
+    rows = [{"policy_id": "POL-ZZ-MB", "version": 1, "level": "application", "application_id": "APP-ZZ-MB",
+             "mandatory_call": False}]
+    ref = make_ref(policies=rows)
+    assert assessment_snapshot(main(report(cascade(crit=True), ref=ref)))["mandatory_call"] is False
+    rows[0]["mandatory_call"] = True
+    assert assessment_snapshot(main(report(cascade(crit=True), ref=make_ref(policies=rows))))["mandatory_call"] is True

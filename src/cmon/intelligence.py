@@ -120,6 +120,10 @@ class SituationAssessment:
     # Additive (W8e): structured affected applications, and the why / why not / what would change block.
     affected_application_details: tuple[Mapping[str, Any], ...] = ()
     explainability: Any = None  # Explainability
+    # Additive (api-contracts 2.6, SD-5): structured form of the CONTACT lines; empty unless CALL.
+    contacts: tuple[Mapping[str, Any], ...] = ()
+    # Additive (api-contracts 2.3): mandatory_call resolved over the problem components, strictest wins.
+    mandatory_call: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -433,7 +437,63 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
             sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
         recovery_checklist=checklist, situation_rule=situation_rule,
         affected_application_details=_application_details(ctx, groups),
-        explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule))
+        explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule),
+        contacts=_contact_records(ctx, sit, driver) if rec is Rec.CALL_ADMINISTRATOR else (),
+        mandatory_call=_mandatory_call(ctx, episodes, problem))
+
+
+def _mandatory_call(ctx: _Ctx, episodes: list[Any], problem: list[Any]) -> bool | None:
+    """api-contracts 2.3: true if any application of a problem component states true, false only if every
+    one states false, otherwise null (absent means UNKNOWN). Same per-application chain as K6."""
+    pids = {g.group_id for g in problem}
+    keys = {(e.resource_id, e.condition_id) for e in episodes if pids & set(e.problem_group_ids)}
+    covered = {r for r, _ in keys}
+    keys |= {(g.resource_id, None) for g in problem if g.resource_id not in covered}
+    values = [m.value for r, c in sorted(keys, key=lambda k: (k[0], k[1] or "")) for m in ctx.ref.mandatory_call(r, c)]
+    if not values:
+        return None
+    if any(v is True for v in values):
+        return True
+    return False if all(v is False for v in values) else None
+
+
+_REASON_ENUM = {"missing": "missing", "incomplete": "incomplete", "too old": "too_old", "date after as_of": "future"}
+
+
+def _ownership_dict(own: Any, comp: Any, as_of: datetime | None, max_age_days: int, cref: str) -> dict:
+    """api-contracts 2.6 ``ownership``; status and reason use the contract enums (G-9: four reasons)."""
+    v = comp.ownership_verification if comp is not None else None
+    age = None
+    if v is not None and v.verified_on is not None and as_of is not None:
+        age = (as_of.astimezone(timezone.utc).date() - v.verified_on).days
+    return {"status": own.status.replace(" ", "_"),
+            "reason": _REASON_ENUM.get(own.reason) if own.status == "NOT VERIFIED" else None,
+            "source": v.source if v else None,
+            "verified_on": v.verified_on.isoformat() if v and v.verified_on else None,
+            "verified_by_role": v.verified_by_role if v else None,
+            "age_days": age, "max_age_days": max_age_days, "catalogue_ref": cref}
+
+
+def _contact_targets(sit: Situation, driver: Any) -> list[tuple[str, str]]:
+    ranked = [c for c in sit.candidates if c.role == ROLE_LEADING] + \
+             [c for c in sit.candidates if c.role == ROLE_ALTERNATIVE]
+    return [(c.resource_id, ROLE_TEXT[c.role]) for c in ranked] or [(driver.resource_id, "the CALL group")]
+
+
+def _contact_records(ctx: _Ctx, sit: Situation, driver: Any) -> tuple[Mapping[str, Any], ...]:
+    """Same targets and order as the CONTACT lines."""
+    cat = ctx.ref.catalogue
+    out = []
+    for n, (rid, role) in enumerate(_contact_targets(sit, driver)):
+        comp = cat.component(rid) if cat else None
+        own = ownership_status(cat, rid, ctx.as_of, ctx.icfg.ownership_max_age)
+        known = comp is not None and bool(comp.owner_team) and bool(comp.oncall_ref)
+        out.append(MappingProxyType({
+            "resource_id": rid, "role": role, "order": n, "label": "INFERRED" if known else "UNKNOWN",
+            "owner_team": comp.owner_team if known else None, "oncall_ref": comp.oncall_ref if known else None,
+            "ownership": MappingProxyType(_ownership_dict(own, comp, ctx.as_of, ctx.icfg.ownership_max_age.days,
+                                                          cat.ref if cat else ""))}))
+    return tuple(out)
 
 
 def _application_details(ctx: _Ctx, groups: list[Any]) -> tuple[Mapping[str, Any], ...]:
@@ -1314,6 +1374,7 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         "effective_criticality": ti.effective_criticality if ti is not None else None,
         # Application IDs (direct and dependant), the form followup._t6 compares; details alongside.
         "affected_applications": [r["application_id"] for r in a.affected_application_details],
+        "mandatory_call": a.mandatory_call,
         "affected_application_details": [{**dict(r), "resource_ids": list(r["resource_ids"])}
                                          for r in a.affected_application_details],
     }
@@ -1344,6 +1405,10 @@ def _impact_snapshot(a: SituationAssessment) -> dict:
                 "status": "observed" if a.customer_impact.label is Label.OBSERVED else "unknown", "observed": []}
     return {"label": d["label"], "field": d["field"], "alert_id": d["alert_id"], "status": d["status"],
             "observed": [dict(o) for o in d["observed"]]}
+
+
+def _contacts_list(a: SituationAssessment) -> list[dict]:
+    return [{**dict(c), "ownership": dict(c["ownership"])} for c in a.contacts]
 
 
 def report_to_dict(report: CountryReport) -> dict:
@@ -1377,6 +1442,8 @@ def report_to_dict(report: CountryReport) -> dict:
             "customer_impact": a.customer_impact.to_dict(),
             "headings": [{"title": t, "statements": _stmts(s)} for t, s in headed_statements(a)],
             "explainability": a.explainability.to_dict() if a.explainability is not None else None,
+            "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
+            "contacts": _contacts_list(a),
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
@@ -1398,6 +1465,8 @@ def situations_view(report: CountryReport) -> dict:
             "headings": [{"title": h["title"],
                           "statements": [dict(st, operator_label=_operator_label(Label(st["label"])))
                                          for st in h["statements"]]} for h in s["headings"]],
+            # Additive (api-contracts 2.7, W8c): structured checklist and contacts.
+            "recovery_checks": s["recovery_checks"], "contacts": s["contacts"],
         } for s in d["situations"]],
     }
 
