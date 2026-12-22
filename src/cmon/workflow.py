@@ -43,6 +43,8 @@ from cmon.labels import Label, Statement
 from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError, canonical_json, sha256_hex
 from cmon.lifecycle import STATE_TEXT, EpisodeState
 from cmon.review import TIER_RULES_REF, TIER_TEXT, ReviewTier, highest_tier, highlighted_alert_ids, override_direction
+from cmon.review import classes_to_dict
+from cmon.models import Severity
 
 if TYPE_CHECKING:  # interface I-11, provided by cmon.intelligence
     from cmon.intelligence import CountryReport, SituationAssessment
@@ -111,6 +113,11 @@ class Incident:
     tier_reasons: tuple[dict[str, Any], ...] = ()
     highlighted_alert_ids: tuple[str, ...] = ()
     group_covered_alert_ids: set[str] = field(default_factory=set)
+    # Equivalence-class reviews (SD-2/SD-7, W7c): members covered, representatives shown in full,
+    # and one dict per class action {group_id, class_key, chunk_index, by, at, covered}.
+    class_covered_alert_ids: set[str] = field(default_factory=set)
+    class_representatives: set[str] = field(default_factory=set)
+    class_reviews: tuple[dict[str, Any], ...] = ()
     review_needed: str = ""            # why the incident went back to review (R3.8)
     override_direction: str = "none"   # of the latest submission: none | up | down
     calls: tuple[dict[str, Any], ...] = ()      # administrator_called entries
@@ -299,7 +306,9 @@ def entry_detail(action: str, payload: Any) -> str:
     if action == "review_needed":
         return one_line(payload["reason"])
     if action == "group_reviewed":
-        return f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
+        return (f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
+                + (f" (equivalent evidence, class {payload['chunk_index'] + 1} of its signature, representative "
+                   f"{payload['representative_alert_id']})" if payload.get("basis") == "equivalent_evidence" else ""))
     if action == "administrator_called":
         return (f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
                 + (f"; recorded on a broken chain (first bad seq {payload['chain_broken_at']})"
@@ -363,6 +372,12 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
                 inc.reviewed_alert_ids -= set(p["alert_ids"])
         elif e.action == "group_reviewed":
             inc.group_covered_alert_ids |= set(p["covered_alert_ids"])
+            if p.get("basis") == "equivalent_evidence":  # absent basis reads as "whole_group" (legacy)
+                inc.class_covered_alert_ids |= set(p["covered_alert_ids"])
+                inc.class_representatives.add(p["representative_alert_id"])
+                inc.class_reviews += ({"group_id": p["group_id"], "class_key": p["class_key"],
+                                       "chunk_index": p["chunk_index"], "by": e.actor, "at": e.at,
+                                       "covered": tuple(p["covered_alert_ids"])},)
         elif e.action == "tier_assigned":
             inc.tier = ReviewTier(p["tier"])
             inc.tier_reasons = tuple(dict(r) for r in p["reasons"])
@@ -532,11 +547,85 @@ class IncidentStore:
         covered = indiv | inc.group_covered_alert_ids
         if tier is ReviewTier.C:
             must = alerts
+            indiv = indiv | inc.class_covered_alert_ids  # SD-7: one action per eligible class covers its members
         elif tier is ReviewTier.B:
             must = [a for a in alerts if a in inc.highlighted_alert_ids]
+            indiv = indiv | inc.class_representatives  # a class representative is shown in full
         else:
             must = []
         return [a for a in must if a not in indiv], [a for a in alerts if a not in covered]
+
+    # -- equivalence classes (SD-2/SD-7, W7c) --------------------------------------
+
+    def group_classes(self, group_id: str) -> tuple[Any, ...] | None:
+        """The current evidence classes of a group (Tala's ``classes_for_group`` via the report), or None
+        when there is no report or the report's classes no longer match the group's members."""
+        if self.report is None or group_id not in self.items:
+            return None
+        classes = tuple(getattr(self.report, "classes", {}).get(group_id, ()))
+        members = {a for c in classes for a in c.member_alert_ids}
+        if not classes or members != set(self.items[group_id].group.alert_ids):
+            return None
+        return classes
+
+    def classes_reviewed(self, inc: Incident) -> list[dict[str, Any]]:
+        """``classes_reviewed`` (api-contracts 3.4): one entry per class action, stale when the class now
+        has members the action did not cover, or no longer exists (R3.11 per class)."""
+        out = []
+        for r in inc.class_reviews:
+            cur = self.group_classes(r["group_id"])
+            stale = False
+            if cur is not None:
+                now = next((c for c in cur if c.class_key == r["class_key"] and c.chunk_index == r["chunk_index"]),
+                           None)
+                stale = now is None or bool(set(now.member_alert_ids) - set(r["covered"]))
+            out.append({"group_id": r["group_id"], "class_key": r["class_key"], "chunk_index": r["chunk_index"],
+                        "by": r["by"], "at": r["at"], "stale": stale})
+        return out
+
+    def review_class(self, incident_id: str, group_id: str, class_key: str, chunk_index: int,
+                     shown_alert_ids: list[str], analyst: str) -> Incident:
+        """One review action for one eligible equivalence class, in every tier (SD-7, 9.7.1, R13).
+        It covers every member and shows the representative in full. Refusals are shown and not
+        logged (9.7.5 Q2): unknown group, no classes, stale or unknown class key, ineligible class,
+        CRITICAL member, or shown alerts that differ from the class (R3.11)."""
+        inc = self._get_for_action(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
+        shown = _id_list(shown_alert_ids, "shown_alert_ids")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "review class")
+        self._check_scope(analyst, inc.country, incident_id, "review class", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "review class")
+        self._require_intact_chain(inc, analyst, "analyst", "review class")
+        self._require_editable(inc)
+        if group_id not in inc.group_ids or group_id not in self.items:
+            raise WorkflowError(f"group {group_id} is not in incident {incident_id}")
+        if not isinstance(class_key, str) or isinstance(chunk_index, bool) or not isinstance(chunk_index, int):
+            raise WorkflowError("class_key must be text and chunk_index a whole number")
+        classes = self.group_classes(group_id)
+        if classes is None:
+            raise WorkflowError(f"group {group_id} has no current evidence classes; review its alerts individually")
+        cls = next((c for c in classes if c.class_key == class_key and c.chunk_index == chunk_index), None)
+        if cls is None:
+            raise WorkflowError(f"Class changed: this class of group {group_id} no longer exists; reload the group")
+        if not cls.eligible:
+            raise WorkflowError(f"{cls.representative_alert_id} must be reviewed individually: "
+                                + "; ".join(cls.ineligible_reasons))
+        sev = {a.alert_id: a.severity for a in self.items[group_id].group.alerts}
+        critical = [a for a in cls.member_alert_ids if sev[a] is Severity.CRITICAL]
+        if critical:  # SD-10: CRITICAL is always reviewed individually, whatever a profile says
+            raise WorkflowError(f"CRITICAL alerts are always reviewed individually: {', '.join(critical)}")
+        new = [a for a in cls.member_alert_ids if a not in shown]
+        gone = [a for a in shown if a not in cls.member_alert_ids]
+        if new:
+            raise WorkflowError(f"Class changed: {len(new)} new alerts")
+        if gone:
+            raise WorkflowError(f"Class changed: {len(gone)} alerts no longer in the class")
+        tier = inc.tier or ReviewTier.C
+        self._append(inc.incident_id, inc.country, analyst, "analyst", "group_reviewed", {
+            "group_id": group_id, "basis": "equivalent_evidence", "class_key": class_key,
+            "chunk_index": chunk_index, "representative_alert_id": cls.representative_alert_id,
+            "covered_alert_ids": list(cls.member_alert_ids), "tier": tier.value, "shown_alert_ids": shown})
+        return self._refresh(incident_id)
 
     # -- lifecycle (R1.6) -------------------------------------------------------
 
@@ -1094,6 +1183,13 @@ class IncidentStore:
             raise WorkflowError(f"Group changed: {len(new)} new alerts")
         if gone:
             raise WorkflowError(f"Group changed: {len(gone)} alerts no longer in the group")
+        classes = self.group_classes(group_id)
+        if classes is not None:  # SD-7 (W7c): "Mark group reviewed" is the action for a one-class group
+            if len(classes) > 1:
+                raise WorkflowError(f"group {group_id} has {len(classes)} evidence classes; review each class "
+                                    "(or alert) separately")
+            return self.review_class(incident_id, group_id, classes[0].class_key, classes[0].chunk_index,
+                                     shown, analyst)
         tier = inc.tier or ReviewTier.C
         if tier is ReviewTier.C:
             raise WorkflowError("Full review (tier C): every alert must be reviewed individually")
@@ -1755,6 +1851,7 @@ class IncidentStore:
             "tier_reasons": [dict(r) for r in inc.tier_reasons],
             "highlighted_alert_ids": list(inc.highlighted_alert_ids),
             "group_covered_alert_ids": sorted(inc.group_covered_alert_ids),
+            "classes_reviewed": self.classes_reviewed(inc),
             "review_needed": inc.review_needed,
             "override_direction": inc.override_direction,
             "calls": [dict(c) for c in inc.calls],
@@ -1801,6 +1898,8 @@ class IncidentStore:
                 "tier_reasons": [st.to_dict() for st in self._group_tier[g.group_id][1]],
                 "highlighted_alert_ids": list(highlighted_alert_ids([g])),
                 "situation_key": self._situation_of.get(g.group_id),
+                **({"classes": classes_to_dict(cs)} if (cs := self.group_classes(g.group_id)) is not None
+                   else {"classes": []} if self.report is not None else {}),  # G-5 (W7c)
             })
         incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
         state = {
@@ -1951,7 +2050,8 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
         if e["action"] == "group_reviewed":
             covered = ", ".join(e["payload"]["covered_alert_ids"]) or "no further alerts"
             lines.append(f"Group review by {one_line(e['actor'])} at {_history_time(e['at'])} UTC: "
-                         f"{e['payload']['group_id']} covers {covered}")
+                         f"{e['payload']['group_id']} covers {covered}"
+                         + (" (equivalent evidence)" if e["payload"].get("basis") == "equivalent_evidence" else ""))
     if inc.situation_key:
         lines.append(f"Situation {inc.situation_key}: accepted {', '.join(inc.group_ids)}; "
                      f"rejected {', '.join(inc.rejected_group_ids) or 'none'}")

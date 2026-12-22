@@ -481,6 +481,15 @@ network, and only with synthetic data.
    review (tier C) there is no "Mark all reviewed": the service refuses one
    action that marks several alerts (R3.4, R16.7). Tiers A and B offer "Mark
    group reviewed". Submitting is blocked until every alert is covered.
+   On a report-backed server (`--dataset mobile`), alerts with equivalent
+   evidence form classes (SD-2/SD-7). In every tier, one action covers one
+   eligible class: "Mark group reviewed" for a group with one class, or "Mark
+   these n alerts reviewed (same evidence)" for each class of a group with
+   several (`POST /api/incidents/{id}/review-class`). The ledger entry lists
+   every covered alert. CRITICAL alerts, excluded conditions and disabled
+   applications are never reviewed as a class; their reasons are shown. These
+   refusals, a changed class and "Mark group reviewed" on a group with several
+   classes are shown to the user and not logged.
 4. **Recommend.** The system recommendation is pre-selected. It is the
    strongest one among the incident's groups. Choosing anything else needs a
    justification. A note for the approver is optional.

@@ -405,7 +405,8 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + (p.reasons.length ? p.reasons.map(r => oneLine(r.text)) : [oneLine(p.reason ?? '')]).join('; ')
     + (p.review_needed ? `; review needed: ${oneLine(p.review_needed)}` : '');
   if (action === 'review_needed') return oneLine(p.reason);
-  if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
+  if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`
+    + (p.basis === 'equivalent_evidence' ? ` (equivalent evidence, class ${p.chunk_index + 1} of its signature, representative ${p.representative_alert_id})` : '');
   if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '')
     + ('chain_broken_at' in p ? `; recorded on a broken chain (first bad seq ${p.chain_broken_at})` : '')
     + ('side_log' in p ? ` in side log ${p.side_log}` : '');
@@ -421,7 +422,8 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
 }
 const EMPTY_REVIEW = () => ({tier: null, tier_reasons: [], highlighted_alert_ids: [], group_covered_alert_ids: [], review_needed: '', override_direction: 'none',
   calls: [], follow_up: null, situation_key: null, rejected_group_ids: [], submitters: [], submitted_alert_ids: [],
-  initiator: null, preparers: [], follow_up_of: null, carried_reviewed_ids: [], related_not_included: [], follow_ups_required: [], follow_up_triggers: [], last_submitted_seq: 0});
+  initiator: null, preparers: [], follow_up_of: null, carried_reviewed_ids: [], related_not_included: [], follow_ups_required: [], follow_up_triggers: [], last_submitted_seq: 0,
+  class_covered_alert_ids: [], class_representatives: [], class_reviews: []});
 // Human entries that do not "prepare" a record (R2.9 as decided in SD-9, 9.7.3); same as cmon.workflow.NOT_PREPARING.
 const NOT_PREPARING = new Set(['opened', 'submitted', 'returned', 'approved', 'administrator_called', 'follow_up_complete', 'access_denied']);
 const SYSTEM_ACTOR = 'cmon-system';
@@ -448,7 +450,12 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
     if (e.actor_role !== 'system' && !NOT_PREPARING.has(e.action) && !inc.preparers.some(([a, x]) => a === e.actor && x === e.action)) inc.preparers.push([e.actor, e.action]);
     if (e.action === 'system_recommended') { inc.system_recommendation = p.recommendation; inc.group_ids = [...p.group_ids]; }
     else if (e.action === 'reviewed') p.alert_ids.forEach(a => p.reviewed ? rev.add(a) : rev.delete(a));
-    else if (e.action === 'group_reviewed') p.covered_alert_ids.forEach(a => cov.add(a));
+    else if (e.action === 'group_reviewed') { p.covered_alert_ids.forEach(a => cov.add(a));
+      if (p.basis === 'equivalent_evidence') {  // SD-7 class review (W7c); no basis reads as whole_group (legacy)
+        inc.class_covered_alert_ids = [...new Set([...inc.class_covered_alert_ids, ...p.covered_alert_ids])];
+        if (!inc.class_representatives.includes(p.representative_alert_id)) inc.class_representatives.push(p.representative_alert_id);
+        inc.class_reviews.push({group_id: p.group_id, class_key: p.class_key, chunk_index: p.chunk_index, by: e.actor, at: e.at, covered: [...p.covered_alert_ids]});
+      } }
     else if (e.action === 'tier_assigned') { Object.assign(inc, {tier: p.tier, tier_reasons: p.reasons.map(r => ({...r})), highlighted_alert_ids: [...p.highlighted_alert_ids]});
       if (p.review_needed) inc.review_needed = p.review_needed; }
     else if (e.action === 'review_needed') inc.review_needed = p.reason;
@@ -542,8 +549,42 @@ class LocalEngine {
   reviewGaps(inc){
     const alerts = this.alertIds(inc), indiv = new Set(inc.reviewed_alert_ids), covered = new Set([...inc.reviewed_alert_ids, ...inc.group_covered_alert_ids]);
     const tier = inc.tier || 'C';
+    for (const a of tier === 'C' ? inc.class_covered_alert_ids : tier === 'B' ? inc.class_representatives : []) indiv.add(a);  // SD-7, as review_gaps
     const must = tier === 'C' ? alerts : tier === 'B' ? alerts.filter(a => inc.highlighted_alert_ids.includes(a)) : [];
     return [must.filter(a => !indiv.has(a)), alerts.filter(a => !covered.has(a))];
+  }
+  groupClasses(gid){  // same rule as IncidentStore.group_classes: the exported classes, only while they match the group
+    const g = this.groups.get(gid); if (!g || !Array.isArray(g.classes) || !g.classes.length) return null;
+    const m = new Set(g.classes.flatMap(c => c.member_alert_ids));
+    return m.size === g.alert_ids.length && g.alert_ids.every(a => m.has(a)) ? g.classes : null;
+  }
+  classesReviewed(inc){
+    return inc.class_reviews.map(r => { const cur = this.groupClasses(r.group_id); let stale = false;
+      if (cur) { const now = cur.find(c => c.class_key === r.class_key && c.chunk_index === r.chunk_index);
+        stale = !now || now.member_alert_ids.some(a => !r.covered.includes(a)); }
+      return {group_id: r.group_id, class_key: r.class_key, chunk_index: r.chunk_index, by: r.by, at: r.at, stale}; });
+  }
+  reviewClass(id, groupId, classKey, chunkIndex, shown, analyst){  // R13; the mirror enforces coverage only, never recomputes classes
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    if (!Array.isArray(shown) || shown.some(a => typeof a !== 'string')) throw new WorkflowError('shown_alert_ids must be a list of IDs');
+    this.requireComparable(analyst, 'analyst', inc.country, id, 'review class'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'review class');
+    this.requireIntact(inc, analyst, 'analyst', 'review class'); this.editable(inc);
+    if (!inc.group_ids.includes(groupId) || !this.groups.has(groupId)) throw new WorkflowError(`group ${groupId} is not in incident ${id}`);
+    if (typeof classKey !== 'string' || !Number.isInteger(chunkIndex)) throw new WorkflowError('class_key must be text and chunk_index a whole number');
+    const classes = this.groupClasses(groupId);
+    if (!classes) throw new WorkflowError(`group ${groupId} has no current evidence classes; review its alerts individually`);
+    const c = classes.find(x => x.class_key === classKey && x.chunk_index === chunkIndex);
+    if (!c) throw new WorkflowError(`Class changed: this class of group ${groupId} no longer exists; reload the group`);
+    if (!c.eligible) throw new WorkflowError(`${c.representative_alert_id} must be reviewed individually: ${c.ineligible_reasons.join('; ')}`);
+    const sev = new Map(this.groups.get(groupId).alerts.map(a => [a.alert_id, a.severity]));
+    const critical = c.member_alert_ids.filter(a => sev.get(a) === 'critical');
+    if (critical.length) throw new WorkflowError(`CRITICAL alerts are always reviewed individually: ${critical.join(', ')}`);
+    const fresh = c.member_alert_ids.filter(a => !shown.includes(a)), gone = shown.filter(a => !c.member_alert_ids.includes(a));
+    if (fresh.length) throw new WorkflowError(`Class changed: ${fresh.length} new alerts`);
+    if (gone.length) throw new WorkflowError(`Class changed: ${gone.length} alerts no longer in the class`);
+    this.append(id, inc.country, analyst, 'analyst', 'group_reviewed', {group_id: groupId, basis: 'equivalent_evidence', class_key: classKey, chunk_index: chunkIndex,
+      representative_alert_id: c.representative_alert_id, covered_alert_ids: [...c.member_alert_ids], tier: inc.tier || 'C', shown_alert_ids: [...shown]});
+    this.save(); return this.toDict(this.get(id));
   }
   alertsNotLoaded(inc){ const loaded = new Set([...this.groups.values()].flatMap(g => g.alert_ids)); return inc.submitted_alert_ids.filter(a => !loaded.has(a)); }
   newSinceSubmission(inc){ if (!inc.recommendation) return []; const c = new Set(inc.submitted_alert_ids); return this.alertIds(inc).filter(a => !c.has(a)); }
@@ -709,6 +750,11 @@ class LocalEngine {
     const members = this.groups.get(groupId).alert_ids, fresh = members.filter(a => !shown.includes(a)), gone = shown.filter(a => !members.includes(a));
     if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);
     if (gone.length) throw new WorkflowError(`Group changed: ${gone.length} alerts no longer in the group`);
+    const classes = this.groupClasses(groupId);
+    if (classes) {  // SD-7 (W7c), as review_group
+      if (classes.length > 1) throw new WorkflowError(`group ${groupId} has ${classes.length} evidence classes; review each class (or alert) separately`);
+      return this.reviewClass(id, groupId, classes[0].class_key, classes[0].chunk_index, shown, analyst);
+    }
     const tier = inc.tier || 'C';
     if (tier === 'C') throw new WorkflowError('Full review (tier C): every alert must be reviewed individually');
     let covered = [...members];
@@ -833,7 +879,8 @@ class LocalEngine {
     if (inc.review_needed) L.push(`Review needed: ${oneLine(inc.review_needed)}`);
     if (inc.highlighted_alert_ids.length && tier !== 'C') L.push(`Highlighted alerts: ${inc.highlighted_alert_ids.join(', ')}`);
     for (const e of inc.events) if (e.action === 'group_reviewed')
-      L.push(`Group review by ${oneLine(e.actor)} at ${histTime(e.at)} UTC: ${e.payload.group_id} covers ${e.payload.covered_alert_ids.join(', ') || 'no further alerts'}`);
+      L.push(`Group review by ${oneLine(e.actor)} at ${histTime(e.at)} UTC: ${e.payload.group_id} covers ${e.payload.covered_alert_ids.join(', ') || 'no further alerts'}`
+        + (e.payload.basis === 'equivalent_evidence' ? ' (equivalent evidence)' : ''));
     if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`,
       `${inc.group_ids.length} of ${inc.group_ids.length + inc.rejected_group_ids.length} groups of this situation are in this record`);  // O-3
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
@@ -861,7 +908,7 @@ class LocalEngine {
     return {...inc, status_label: statusLabel(inc.status), alert_ids: this.alertIds(inc), system_recommendation: this.system(inc),
             customer_impact: this.customerImpact(inc)[0], customer_impact_basis: this.customerImpact(inc)[1], events: [...inc.events], chain: {ok: v.ok, entries: v.entries, first_bad_seq: v.first_bad_seq},
             read_only_reason: v.ok ? '' : `the ${inc.country} chain failed verification at seq ${v.first_bad_seq}`,
-            not_yet_reviewed: this.reviewGaps(inc)[1], new_since_submission: this.newSinceSubmission(inc),
+            not_yet_reviewed: this.reviewGaps(inc)[1], classes_reviewed: this.classesReviewed(inc), new_since_submission: this.newSinceSubmission(inc),
             after_approval_alert_ids: inc.status === 'approved' ? this.newSinceSubmission(inc) : [], new_related_groups: this.newRelatedGroups(inc),
             briefing_text: this.briefing(inc)};
   }
@@ -892,6 +939,7 @@ const api = preview ? {
   submit: async (id, p) => engine.submit(id, p),
   decide: async (id, p) => engine.decide(id, p),
   reviewGroup: async (id, g, shown, analyst) => engine.reviewGroup(id, g, shown, analyst),
+  reviewClass: async (id, g, key, chunk, shown, analyst) => engine.reviewClass(id, g, key, chunk, shown, analyst),
   recordCall: async (id, analyst, at, note) => engine.recordCall(id, analyst, at, note),
   followUp: async (id, analyst, ref) => engine.followUp(id, analyst, ref),
   removeGroups: async (id, groupIds, analyst, reason) => engine.removeGroups(id, groupIds, analyst, reason),
@@ -900,6 +948,7 @@ const api = preview ? {
 } : {
   state: () => call('GET', '/api/state' + (boot.country ? `?country=${encodeURIComponent(boot.country)}` : '')),
   reviewGroup: (id, group_id, shown_alert_ids, analyst) => call('POST', `/api/incidents/${id}/review-group`, {group_id, shown_alert_ids, analyst}),
+  reviewClass: (id, group_id, class_key, chunk_index, shown_alert_ids, analyst) => call('POST', `/api/incidents/${id}/review-class`, {analyst, group_id, class_key, chunk_index, shown_alert_ids}),
   recordCall: (id, analyst, at, note) => call('POST', `/api/incidents/${id}/call`, {analyst, at: at || undefined, note: note || ''}),
   followUp: (id, analyst, external_ref) => call('POST', `/api/incidents/${id}/follow-up`, {analyst, external_ref}),
   removeGroups: (id, group_ids, analyst, reason) => call('POST', `/api/incidents/${id}/remove-groups`, {group_ids, analyst, reason}),
@@ -1046,6 +1095,17 @@ function followUpPanel(i){  // R12.12-R12.17, 9.7.3 element 15: shown from the r
     + (r.entries.map(e => `${esc(e.action)} by ${ub(e.actor)} at ${esc(histTime(e.at))}${e.action === 'returned' && e.comment ? ' (' + ub(e.comment) + ')' : ''}`).join('; ') || 'no submission yet') + '</li>').join('')}</ol>`);
   return L.length ? `<div class="panel" id="follow-up-panel"><h3>Follow-up review</h3>${L.join('')}</div>` : '';
 }
+function classActions(g, i, editable, tier){  // SD-7 UI wording (R3.18); classes come from the state (G-5), never recomputed here
+  const btn = `<button class="btn" data-group-review="${esc(g.group_id)}" data-shown="${esc(g.alert_ids.join(','))}">Mark group reviewed (alerts stay visible and recorded)</button>`;
+  const cs = Array.isArray(g.classes) && g.classes.length ? g.classes : null;
+  if (!cs) return editable && tier !== 'C' ? btn : '';
+  const done = new Set(i.class_covered_alert_ids || []);
+  const lines = cs.filter(c => !c.eligible).map(c => `<p class="rel cls-ineligible">${esc(c.representative_alert_id)}: ${esc(c.ineligible_reasons.join('; '))}</p>`).join('');
+  if (!editable) return lines;
+  if (cs.length === 1) return lines + (cs[0].eligible ? btn : '');
+  return lines + cs.filter(c => c.eligible && c.member_alert_ids.length > 1 && c.member_alert_ids.some(a => !done.has(a))).map(c =>
+    `<button class="btn" data-class-review="${esc(g.group_id)}" data-class-key="${esc(c.class_key)}" data-chunk="${c.chunk_index}" data-shown="${esc(c.member_alert_ids.join(','))}">Mark these ${c.member_alert_ids.length} alerts reviewed (same evidence; alerts stay visible and recorded): ${esc(c.member_alert_ids.join(', '))}</button>`).join('');
+}
 function viewIncident(i){
   if (!i) return `<a class="back" href="#incidents">← Incidents</a><div class="empty">That incident does not exist${preview ? ' in this browser' : ''}.</div>`;
   const editable = i.status === 'draft' || i.status === 'returned';
@@ -1089,12 +1149,12 @@ function viewIncident(i){
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       </div>
-      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? ': review every alert individually.' : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
+      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? (gs.some(g => Array.isArray(g.classes) && g.classes.length) ? ': review every alert individually, or mark one class of equivalent evidence reviewed in one action.' : ': review every alert individually.') : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
       ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
       ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
       ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}
         ${editable && gs.length > 1 ? `<button class="btn" data-remove-group="${esc(g.group_id)}">Remove this group from the record…</button>` : ''}
-        ${editable && tier !== 'C' ? `<button class="btn" data-group-review="${esc(g.group_id)}" data-shown="${esc(g.alert_ids.join(','))}">Mark group reviewed (alerts stay visible and recorded)</button>` : ''}`).join('')}
+        ${classActions(g, i, editable, tier)}`).join('')}
       <p class="err" id="review-err" role="alert"></p>
     </div>
     <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Incident briefing</h3><button class="btn" id="copy-btn">Copy</button></div>
@@ -1156,6 +1216,8 @@ document.addEventListener('click', async e => {
     const p = {approver: $('approver-name').value, approve: t.id === 'approve-btn', comment: $('decision-comment').value};
     const r = await act(() => api.decide(id, p), 'decide-err', r => `${r.incident_id} ${r.status === 'approved' ? 'approved' : 'returned to the analyst'}`);
     if (r) { delete drafts[id]; saveDrafts(); }
+  } else if (t.dataset.classReview) {  // R13 (W7c)
+    await act(() => api.reviewClass(id, t.dataset.classReview, t.dataset.classKey, Number(t.dataset.chunk), t.dataset.shown ? t.dataset.shown.split(',') : [], prefs.analyst), 'review-err', () => 'Alerts marked reviewed');
   } else if (t.dataset.groupReview) {
     await act(() => api.reviewGroup(id, t.dataset.groupReview, t.dataset.shown ? t.dataset.shown.split(',') : [], prefs.analyst), 'review-err', () => 'Group marked reviewed');
   } else if (t.id === 'call-btn') {

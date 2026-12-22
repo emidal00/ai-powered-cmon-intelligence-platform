@@ -55,7 +55,7 @@ from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
 _INCIDENT_PATH = re.compile(
-    r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|submit|decision|call|follow-up|remove-groups)$")
+    r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|review-class|submit|decision|call|follow-up|remove-groups)$")
 # The key may arrive percent-encoded (the browser encodes ":" as %3A, W10-01); it is
 # decoded once and must then be a plain situation key.
 _SITUATION_PATH = re.compile(r"^/api/situations/([A-Za-z0-9_.:%-]{1,240})/open$")
@@ -284,6 +284,10 @@ class App:
                                 reviewed=body.get("reviewed", True))
             elif action == "review-group":
                 inc = st.review_group(incident_id, body.get("group_id", ""), body.get("shown_alert_ids", []),
+                                      body.get("analyst", ""))
+            elif action == "review-class":  # R13 (W7c): refusals are 400 and not logged (9.7.5 Q2)
+                inc = st.review_class(incident_id, body.get("group_id", ""), body.get("class_key", ""),
+                                      body.get("chunk_index", -1), body.get("shown_alert_ids", []),
                                       body.get("analyst", ""))
             elif action == "submit":
                 inc = st.submit(incident_id, body.get("analyst", ""), body.get("recommendation", ""),
