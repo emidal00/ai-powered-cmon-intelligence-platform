@@ -34,10 +34,15 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 
 from cmon.briefing import Briefing, CUSTOMER_IMPACT_UNKNOWN, GroupBriefing, IMPACT_BASIS, Recommendation
+from cmon.labels import Label, Statement
 from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError
+from cmon.review import TIER_RULES_REF, TIER_TEXT, ReviewTier, highest_tier, highlighted_alert_ids, override_direction
+
+if TYPE_CHECKING:  # interface I-11, provided by cmon.intelligence
+    from cmon.intelligence import CountryReport, SituationAssessment
 
 
 class Status(str, Enum):
@@ -52,6 +57,11 @@ class Status(str, Enum):
 
 
 EDITABLE = (Status.DRAFT, Status.RETURNED)
+
+
+BRIEFING_ONLY_REASON = Statement(
+    Label.DERIVED, "No situation assessment for this dataset (briefing only): every alert is reviewed individually",
+    (TIER_RULES_REF,), "TIER")
 
 
 class WorkflowError(ValueError):
@@ -83,6 +93,17 @@ class Incident:
     history: tuple[LedgerEntry, ...] = ()
     # Set when the incident's ledger entries cannot be read; actions are then refused.
     integrity_error: str = ""
+    # Risk-based review (I-10, I-13).
+    tier: ReviewTier | None = None
+    tier_reasons: tuple[dict[str, Any], ...] = ()
+    highlighted_alert_ids: tuple[str, ...] = ()
+    group_covered_alert_ids: set[str] = field(default_factory=set)
+    review_needed: str = ""            # why the incident went back to review (R3.8)
+    override_direction: str = "none"   # of the latest submission: none | up | down
+    calls: tuple[dict[str, Any], ...] = ()      # administrator_called entries
+    follow_up: dict[str, Any] | None = None     # follow_up_complete entry
+    situation_key: str | None = None
+    rejected_group_ids: tuple[str, ...] = ()
 
 
 def incident_id_for(group_ids: tuple[str, ...]) -> str:
@@ -178,9 +199,25 @@ def entry_detail(action: str, payload: Any) -> str:
             text += f"; justification: {one_line(payload['justification'])}"
         if payload["note"]:
             text += f"; note: {one_line(payload['note'])}"
+        if payload.get("override_direction", "none") != "none":
+            text += f"; override: {payload['override_direction']}grade"
         return text
     if action in ("returned", "approved"):
         return one_line(payload["comment"])
+    if action == "tier_assigned":
+        text = f"tier {payload['tier']} ({TIER_TEXT[ReviewTier(payload['tier'])]}): " + "; ".join(
+            one_line(r["text"]) for r in payload["reasons"])
+        return text + (f"; review needed: {one_line(payload['review_needed'])}" if payload.get("review_needed") else "")
+    if action == "group_reviewed":
+        return f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
+    if action == "administrator_called":
+        return f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
+    if action == "follow_up_complete":
+        return f"external reference {one_line(payload['external_ref'])}"
+    if action in ("correlation_accepted", "correlation_rejected"):
+        return f"{payload['situation_key']}: {', '.join(payload['group_ids']) or 'none'}"
+    if action == "candidates_snapshot":
+        return f"{payload['situation_key']}: {len(payload['candidates'])} candidate(s)"
     if action == "access_denied":
         text = f"{one_line(payload['attempted'])} refused: {one_line(payload['reason'])}"
         if "target_seq" in payload:
@@ -216,15 +253,34 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
                 inc.reviewed_alert_ids |= set(p["alert_ids"])
             else:
                 inc.reviewed_alert_ids -= set(p["alert_ids"])
+        elif e.action == "group_reviewed":
+            inc.group_covered_alert_ids |= set(p["covered_alert_ids"])
+        elif e.action == "tier_assigned":
+            inc.tier = ReviewTier(p["tier"])
+            inc.tier_reasons = tuple(dict(r) for r in p["reasons"])
+            inc.highlighted_alert_ids = tuple(p["highlighted_alert_ids"])
+            if p.get("review_needed"):
+                inc.review_needed = p["review_needed"]
+                if inc.status is Status.PENDING_APPROVAL:
+                    inc.status = Status.DRAFT
         elif e.action == "submitted":
             inc.recommendation = Recommendation(p["recommendation"])
             inc.justification, inc.analyst_note = p["justification"], p["note"]
             inc.system_at_submission = Recommendation(p["system_recommendation"])
+            inc.override_direction = p.get("override_direction", "none")
             inc.status, inc.submitted_by = Status.PENDING_APPROVAL, e.actor
-            inc.decided_by, inc.decision_comment = None, ""
+            inc.decided_by, inc.decision_comment, inc.review_needed = None, "", ""
         elif e.action in ("returned", "approved"):
             inc.status = Status.APPROVED if e.action == "approved" else Status.RETURNED
             inc.decided_by, inc.decision_comment = e.actor, p["comment"]
+        elif e.action == "administrator_called":
+            inc.calls += ({"actor": e.actor, "at": p["at"], "note": p["note"], "recorded_at": e.at},)
+        elif e.action == "follow_up_complete":
+            inc.follow_up = {"actor": e.actor, "external_ref": p["external_ref"], "at": e.at}
+        elif e.action == "correlation_accepted":
+            inc.situation_key = p["situation_key"]
+        elif e.action == "correlation_rejected":
+            inc.rejected_group_ids = tuple(p["group_ids"])
     inc.events = [_event(e) for e in entries]
     inc.history = entries
     return inc
@@ -238,7 +294,12 @@ class IncidentStore:
     """
 
     def __init__(self, briefing: Briefing, clock: Callable[[], datetime] | None = None,
-                 ledger: Ledger | None = None) -> None:
+                 ledger: Ledger | None = None, roles: Mapping[str, frozenset[str]] | None = None) -> None:
+        # Situation data (from_report); empty for briefing-only datasets.
+        self.report: "CountryReport | None" = None
+        self._assessments: dict[str, "SituationAssessment"] = {}
+        self._situation_of: dict[str, str] = {}
+        self.roles = _normalise_roles(roles)
         self._set_briefing(briefing)
         self.ledger = ledger if ledger is not None else Ledger()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -255,6 +316,96 @@ class IncidentStore:
         self.briefing = briefing
         self.items: dict[str, GroupBriefing] = {i.group.group_id: i for i in briefing.items}
         self._order = {gid: n for n, gid in enumerate(self.items)}
+        # Per-group tier and reasons from the situation assessment. A briefing-only
+        # dataset (no catalogue, no assessment) keeps today's rule: full review.
+        self._group_tier: dict[str, tuple[ReviewTier, tuple[Statement, ...]]] = {}
+        for gid in self.items:
+            a = self._assessments.get(self._situation_of.get(gid, ""))
+            if a is not None:
+                self._group_tier[gid] = (ReviewTier(a.review_tier), tuple(a.tier_reasons))
+            else:
+                self._group_tier[gid] = (ReviewTier.C, (BRIEFING_ONLY_REASON,))
+
+    @classmethod
+    def from_report(cls, report: "CountryReport", ledger: Ledger | None = None,
+                    roles: Mapping[str, frozenset[str]] | None = None,
+                    clock: Callable[[], datetime] | None = None) -> "IncidentStore":
+        """A store for one country's report: groups, situations and their tiers (I-13)."""
+        store = cls.__new__(cls)
+        store.report = report
+        store._assessments = {a.situation.situation_key: a for a in report.assessments}
+        store._situation_of = {g: a.situation.situation_key for a in report.assessments for g in a.situation.group_ids}
+        countries = {g.country for g in report.groups} | {report.country}
+        if len(countries) > 1:
+            raise WorkflowError(f"a report store holds one country, got {', '.join(sorted(countries))}")
+        store.roles = _normalise_roles(roles)
+        store._set_briefing(report.briefing)
+        store.ledger = ledger if ledger is not None else Ledger()
+        store._clock = clock or (lambda: datetime.now(timezone.utc))
+        store._incidents, store._refusals = {}, {}
+        for e in store.ledger.entries(country=report.country):
+            if e.action == "opened" and e.incident_id not in store._incidents:
+                store._incidents[e.incident_id] = store._placeholder(e)
+                store._refresh(e.incident_id)
+        return store
+
+    # -- review tiers ----------------------------------------------------------
+
+    def group_tier(self, group_id: str) -> tuple[ReviewTier, tuple[Statement, ...]]:
+        return self._group_tier[group_id]
+
+    def _tier_payload(self, group_ids: Iterable[str], extra_reason: Statement | None = None,
+                      force: ReviewTier | None = None) -> dict[str, Any]:
+        gids = [i.group.group_id for i in self._items_for(group_ids)]
+        tiers = [self._group_tier[g][0] for g in gids] + ([force] if force else [])
+        tier = highest_tier(tiers)
+        reasons: list[dict[str, Any]] = []
+        for g in gids:
+            for st in self._group_tier[g][1]:
+                if self._group_tier[g][0] is tier and st.to_dict() not in reasons:
+                    reasons.append(st.to_dict())
+        if extra_reason is not None:
+            reasons.append(extra_reason.to_dict())
+        return {"tier": tier.value, "reasons": reasons,
+                "highlighted_alert_ids": list(highlighted_alert_ids([self.items[g].group for g in gids]))}
+
+    def _record_tier(self, inc_id: str, country: str, payload: dict[str, Any], last: LedgerEntry | None,
+                     review_needed: str = "") -> bool:
+        if review_needed:
+            payload = {**payload, "review_needed": review_needed}
+        if last is not None and dict(last.to_dict()["payload"]) == payload:
+            return False
+        self._append(inc_id, country, "system", "system", "tier_assigned", payload)
+        return True
+
+    def review_gaps(self, inc: Incident) -> tuple[list[str], list[str]]:
+        """(alerts that must still be reviewed individually, alerts still not covered at all)."""
+        alerts = self.alert_ids(inc)
+        indiv = inc.reviewed_alert_ids
+        covered = indiv | inc.group_covered_alert_ids
+        tier = inc.tier or ReviewTier.C
+        if tier is ReviewTier.C:
+            must = alerts
+        elif tier is ReviewTier.B:
+            must = [a for a in alerts if a in inc.highlighted_alert_ids]
+        else:
+            must = []
+        return [a for a in must if a not in indiv], [a for a in alerts if a not in covered]
+
+    # -- country scope (R10.9) -------------------------------------------------
+
+    def _check_scope(self, actor: str, country: str, incident_id: str, attempted: str, role: str) -> None:
+        if self.roles is None:
+            return
+        allowed = self.roles.get(person_key(actor), self.roles.get("*", frozenset()))
+        if country in allowed:
+            return
+        reason = f"{actor} has no {country} scope"
+        if incident_id in self._incidents:
+            self.ledger.record_denied(country=country, incident_id=incident_id, actor=actor, actor_role=role,
+                                      attempted=attempted, reason=reason, at=self._now())
+            self._refresh(incident_id)
+        raise WorkflowError(reason)
 
     # -- helpers ---------------------------------------------------------------
 
@@ -344,7 +495,14 @@ class IncidentStore:
             "group_ids": sorted(i.group.group_id for i in items),
             "alert_ids": [a for i in items for a in i.group.alert_ids],
             "evidence_alert_ids": [a for i in items if i.recommendation is rec for a in i.group.alert_ids],
+            **self._situation_snapshot(group_ids),
         }
+
+    def _situation_snapshot(self, group_ids: Iterable[str]) -> dict[str, Any]:
+        keys = sorted({self._situation_of[g] for g in group_ids if g in self._situation_of})
+        if not keys:
+            return {}
+        return {"situations": [_snapshot(self._assessments[k]) for k in keys]}
 
     def _record_system(self, incident_id: str, country: str, group_ids: Iterable[str],
                        last: LedgerEntry | None) -> bool:
@@ -373,6 +531,26 @@ class IncidentStore:
     # -- actions ---------------------------------------------------------------
 
     def open_incident(self, group_ids: list[str], analyst: str) -> Incident:
+        return self._open(group_ids, analyst, None, ())
+
+    def open_from_situation(self, situation_key: str, accepted_group_ids: list[str], analyst: str) -> Incident:
+        """Open a decision record from a situation, accepting some of its groups.
+
+        The rest are rejected. Both lists are recorded (R4.9).
+        """
+        a = self._assessments.get(situation_key) if isinstance(situation_key, str) else None
+        if a is None:
+            raise WorkflowError(f"unknown situation: {situation_key}")
+        accepted = sorted(set(_id_list(accepted_group_ids, "accepted_group_ids")))
+        members = list(a.situation.group_ids)
+        outside = [g for g in accepted if g not in members]
+        if outside:
+            raise WorkflowError(f"group(s) not in situation {situation_key}: {', '.join(outside)}")
+        rejected = tuple(g for g in members if g not in accepted)
+        return self._open(accepted, analyst, a, rejected)
+
+    def _open(self, group_ids: list[str], analyst: str, situation: "SituationAssessment | None",
+              rejected: tuple[str, ...]) -> Incident:
         analyst = self._require_actor(analyst, "analyst")
         ids = tuple(sorted(set(_id_list(group_ids, "group_ids"))))
         if not ids:
@@ -392,9 +570,22 @@ class IncidentStore:
         if incident_id in self._incidents:
             raise WorkflowError(f"incident {incident_id} already exists")
         country = countries[0]
+        self._check_scope(analyst, country, incident_id, "open", "analyst")
         self._record_system(incident_id, country, ids, None)
+        if self.report is not None:
+            self._record_tier(incident_id, country, self._tier_payload(ids), None)
         self._append(incident_id, country, analyst, "analyst", "opened",
                      {"group_ids": list(ids), "alert_ids": [a for i in self._items_for(ids) for a in i.group.alert_ids]})
+        if situation is not None:
+            key = situation.situation.situation_key
+            sid = situation.situation.situation_id
+            self._append(incident_id, country, analyst, "analyst", "correlation_accepted",
+                         {"situation_key": key, "situation_id": sid, "group_ids": list(ids)})
+            self._append(incident_id, country, analyst, "analyst", "correlation_rejected",
+                         {"situation_key": key, "situation_id": sid, "group_ids": list(rejected)})
+            snap = _snapshot(situation)
+            self._append(incident_id, country, "system", "system", "candidates_snapshot",
+                         {"situation_key": key, "situation_id": sid, "candidates": snap.get("candidates", [])})
         self._incidents[incident_id] = self._project(incident_id, country)
         return self._incidents[incident_id]
 
@@ -404,6 +595,7 @@ class IncidentStore:
         alert_ids = _id_list(alert_ids, "alert_ids")
         if not isinstance(reviewed, bool):
             raise WorkflowError("reviewed must be true or false")
+        self._check_scope(analyst, inc.country, incident_id, "review", "analyst")
         self._require_editable(inc)
         allowed = set(self.alert_ids(inc))
         outside = sorted(set(alert_ids) - allowed)
@@ -426,18 +618,111 @@ class IncidentStore:
             rec = Recommendation(recommendation)
         except ValueError:
             raise WorkflowError(f"unknown recommendation: {recommendation!r}") from None
-        missing = [a for a in self.alert_ids(inc) if a not in inc.reviewed_alert_ids]
-        if missing:
-            raise WorkflowError(f"review every alert before submitting; not reviewed: {', '.join(missing)}")
+        self._check_scope(analyst, inc.country, incident_id, "submit", "analyst")
         system = self.system_recommendation(inc)
+        direction = override_direction(system, rec)
+        if direction == "down":
+            # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13).
+            missing = [a for a in self.alert_ids(inc) if a not in inc.reviewed_alert_ids]
+            if missing:
+                raise WorkflowError(f"recommending {rec.label} instead of the system's {system.label} is a "
+                                    f"downgrade and needs a full review (tier C); review every alert individually "
+                                    f"first; not reviewed: {', '.join(missing)}")
+        else:
+            must, uncovered = self.review_gaps(inc)
+            tier = inc.tier or ReviewTier.C
+            if must and tier is ReviewTier.C:
+                raise WorkflowError(f"review every alert before submitting; not reviewed: {', '.join(must)}")
+            if must:
+                raise WorkflowError(f"review the highlighted alerts individually before submitting; "
+                                    f"not reviewed: {', '.join(must)}")
+            if uncovered:
+                raise WorkflowError(f"review these alerts or mark their group reviewed before submitting; "
+                                    f"not covered: {', '.join(uncovered)}")
         justification = _clean(justification, "justification")
         note = _clean(note, "note")
         if rec is not system and not justification:
             raise WorkflowError(
                 f"a justification is required to recommend {rec.label} instead of the system's {system.label}")
+        if direction == "down" and self.report is not None and inc.tier is not ReviewTier.C:
+            last = next((e for e in reversed(inc.history) if e.action == "tier_assigned"), None)
+            reason = Statement(Label.DERIVED, f"Analyst chose {rec.label} instead of the system's {system.label} "
+                               "(downgrade override)", (TIER_RULES_REF,), "OVERRIDE")
+            self._record_tier(inc.incident_id, inc.country,
+                              self._tier_payload(inc.group_ids, reason, ReviewTier.C), last)
+        sys_entry = self._last(inc.incident_id, inc.country, "system_recommended")
         self._append(inc.incident_id, inc.country, analyst, "analyst", "submitted", {
             "recommendation": rec.value, "system_recommendation": system.value,
-            "overrides_system": rec is not system, "justification": justification, "note": note})
+            "overrides_system": rec is not system, "override_direction": direction,
+            "justification": justification, "note": note,
+            "system_recommended_seq": sys_entry.seq, "system_recommended_hash": sys_entry.hash})
+        return self._refresh(incident_id)
+
+    def _last(self, incident_id: str, country: str, action: str) -> LedgerEntry:
+        return [e for e in self.ledger.entries(country, incident_id) if e.action == action][-1]
+
+    def review_group(self, incident_id: str, group_id: str, shown_alert_ids: list[str], analyst: str) -> Incident:
+        """"Mark group reviewed": tier A covers the whole group; tier B the
+        non-highlighted alerts once the highlighted ones are reviewed; tier C
+        never. Rejected, recording nothing, if the alerts shown differ from the
+        group's current members ("Group changed: N new alerts", R3.11)."""
+        inc = self._get_for_action(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
+        shown = _id_list(shown_alert_ids, "shown_alert_ids")
+        self._check_scope(analyst, inc.country, incident_id, "review group", "analyst")
+        self._require_editable(inc)
+        if group_id not in inc.group_ids or group_id not in self.items:
+            raise WorkflowError(f"group {group_id} is not in incident {incident_id}")
+        members = list(self.items[group_id].group.alert_ids)
+        new = [a for a in members if a not in shown]
+        gone = [a for a in shown if a not in members]
+        if new:
+            raise WorkflowError(f"Group changed: {len(new)} new alerts")
+        if gone:
+            raise WorkflowError(f"Group changed: {len(gone)} alerts no longer in the group")
+        tier = inc.tier or ReviewTier.C
+        if tier is ReviewTier.C:
+            raise WorkflowError("Full review (tier C): every alert must be reviewed individually")
+        covered = members
+        if tier is ReviewTier.B:
+            highlighted = [a for a in members if a in inc.highlighted_alert_ids]
+            missing = [a for a in highlighted if a not in inc.reviewed_alert_ids]
+            if missing:
+                raise WorkflowError(f"review the highlighted alerts first; not reviewed: {', '.join(missing)}")
+            covered = [a for a in members if a not in highlighted]
+        self._append(inc.incident_id, inc.country, analyst, "analyst", "group_reviewed",
+                     {"group_id": group_id, "tier": tier.value, "covered_alert_ids": covered})
+        return self._refresh(incident_id)
+
+    def record_call(self, incident_id: str, analyst: str, at: datetime | None = None, note: str = "") -> Incident:
+        """Record that an administrator was called, in any status. CMON never gates
+        or makes the call (R3.12; default pending sponsor decision SD-1)."""
+        inc = self._get_for_action(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
+        self._check_scope(analyst, inc.country, incident_id, "record call", "analyst")
+        now = self._now()
+        at = now if at is None else at
+        if not isinstance(at, datetime) or at.tzinfo is None or at.utcoffset() is None:
+            raise WorkflowError("the call time must be a timezone-aware time")
+        at = at.astimezone(timezone.utc).replace(microsecond=0)
+        if at > now:
+            raise WorkflowError("the call time cannot be in the future")
+        self._append(inc.incident_id, inc.country, analyst, "analyst", "administrator_called",
+                     {"at": at.isoformat(), "note": _clean(note, "note")})
+        return self._refresh(incident_id)
+
+    def follow_up_complete(self, incident_id: str, actor: str, external_ref: str) -> Incident:
+        """Optional "Mark CMON follow-up complete" after approval, with an external
+        reference. The CMON record ends at "Decision approved" (R3.16)."""
+        inc = self._get_for_action(incident_id)
+        actor = self._require_actor(actor, "analyst")
+        self._check_scope(actor, inc.country, incident_id, "follow-up complete", "analyst")
+        if inc.status is not Status.APPROVED:
+            raise WorkflowError("follow-up can be marked complete only after the decision is approved")
+        ref = _clean(external_ref, "external reference")
+        if not ref:
+            raise WorkflowError("an external reference is required")
+        self._append(inc.incident_id, inc.country, actor, "analyst", "follow_up_complete", {"external_ref": ref})
         return self._refresh(incident_id)
 
     def decide(self, incident_id: str, approver: str, approve: bool, comment: str = "") -> Incident:
@@ -447,6 +732,7 @@ class IncidentStore:
             raise WorkflowError("approve must be true or false")
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
+        self._check_scope(approver, inc.country, incident_id, "approve" if approve else "return", "approver")
         if same_person(approver, inc.submitted_by) or same_person(approver, inc.created_by):
             reason = "the approver must be a different person from the analyst who opened or submitted it"
             self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
@@ -457,8 +743,12 @@ class IncidentStore:
         comment = _clean(comment, "comment")
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
+        payload: dict[str, Any] = {"comment": comment}
+        if approve:
+            sys_entry = self._last(inc.incident_id, inc.country, "system_recommended")
+            payload.update(system_recommended_seq=sys_entry.seq, system_recommended_hash=sys_entry.hash)
         self._append(inc.incident_id, inc.country, approver, "approver",
-                     "approved" if approve else "returned", {"comment": comment})
+                     "approved" if approve else "returned", payload)
         return self._refresh(incident_id)
 
     def update_briefing(self, briefing: Briefing) -> list[str]:
@@ -484,6 +774,7 @@ class IncidentStore:
                     raise WorkflowError(f"group {g} would belong to both {owner[g]} and {iid}")
                 owner[g] = iid
             plan[iid] = gids
+        old_alerts = {iid: set(self.alert_ids(self._incidents[iid])) for iid in plan}
         self._set_briefing(briefing)
         changed = []
         for iid, gids in plan.items():
@@ -491,6 +782,19 @@ class IncidentStore:
             last = next(e for e in reversed(inc.history) if e.action == "system_recommended")
             if self._record_system(iid, inc.country, gids, last):
                 changed.append(iid)
+            inc = self._refresh(iid)
+            if self.report is None:
+                continue
+            last_tier = next((e for e in reversed(inc.history) if e.action == "tier_assigned"), None)
+            payload = self._tier_payload(gids, force=inc.tier if inc.override_direction == "down" else None)
+            new_alerts = sorted(set(self.alert_ids(inc)) - old_alerts[iid])
+            raised = inc.tier is not None and ReviewTier(payload["tier"]).rank > inc.tier.rank
+            why = ""
+            if inc.status in (Status.PENDING_APPROVAL, Status.DRAFT, Status.RETURNED) and (raised or new_alerts):
+                parts = ([f"tier raised from {inc.tier.value} to {payload['tier']}"] if raised else []) + \
+                        ([f"new alert(s) {', '.join(new_alerts)}"] if new_alerts else [])
+                why = "; ".join(parts)
+            self._record_tier(iid, inc.country, payload, last_tier, review_needed=why)
             self._refresh(iid)
         return changed
 
@@ -565,6 +869,16 @@ class IncidentStore:
             "events": list(inc.events),
             "chain": {"ok": v.ok, "entries": v.entries, "first_bad_seq": v.first_bad_seq},
             "integrity_error": inc.integrity_error,
+            "tier": inc.tier.value if inc.tier else None,
+            "tier_reasons": [dict(r) for r in inc.tier_reasons],
+            "highlighted_alert_ids": list(inc.highlighted_alert_ids),
+            "group_covered_alert_ids": sorted(inc.group_covered_alert_ids),
+            "review_needed": inc.review_needed,
+            "override_direction": inc.override_direction,
+            "calls": [dict(c) for c in inc.calls],
+            "follow_up": dict(inc.follow_up) if inc.follow_up else None,
+            "situation_key": inc.situation_key,
+            "rejected_group_ids": list(inc.rejected_group_ids),
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -585,14 +899,24 @@ class IncidentStore:
                 "impact_basis": item.impact_basis,
                 "alerts": [a.to_dict() for a in g.alerts],
                 "incident_id": inc.incident_id if inc else None,
+                "tier": self._group_tier[g.group_id][0].value,
+                "tier_reasons": [st.to_dict() for st in self._group_tier[g.group_id][1]],
+                "highlighted_alert_ids": list(highlighted_alert_ids([g])),
+                "situation_key": self._situation_of.get(g.group_id),
             })
         incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
-        return {
+        state = {
             "total_alerts": self.briefing.total_alerts,
             "rule_set_version": self.briefing.rule_set_version,
             "groups": groups,
             "incidents": [self.incident_to_dict(i) for i in incidents],
         }
+        if self.report is not None:
+            state["country"] = self.report.country
+            state["situations"] = [{"situation_key": k, "group_ids": list(a.situation.group_ids),
+                                    "tier": ReviewTier(a.review_tier).value}
+                                   for k, a in sorted(self._assessments.items())]
+        return state
 
 
 def _history_time(at: str) -> str:
@@ -657,3 +981,20 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
         lines.append(f"CHAIN VERIFICATION FAILED at seq {v.first_bad_seq} ({inc.country} chain, "
                      f"tamper-evident check): {v.reason}.")
     return "\n".join(lines)
+
+
+def _normalise_roles(roles: Mapping[str, Iterable[str]] | None) -> dict[str, frozenset[str]] | None:
+    """Synthetic country scopes: name (or "*" for anyone) -> countries. None = no check."""
+    if roles is None:
+        return None
+    out = {}
+    for name, countries in roles.items():
+        key = "*" if name == "*" else person_key(name)
+        out[key] = frozenset(str(c).upper() for c in countries)
+    return out
+
+
+def _snapshot(a: "SituationAssessment") -> dict[str, Any]:
+    """The assessment snapshot for the ledger (cmon.intelligence.assessment_snapshot)."""
+    from cmon.intelligence import assessment_snapshot
+    return assessment_snapshot(a)

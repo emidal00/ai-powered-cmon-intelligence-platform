@@ -42,6 +42,9 @@ ACTOR_ROLES = ("system", "analyst", "approver", "unknown")
 ACTIONS = frozenset({
     # Used by the prototype workflow today:
     "opened", "system_recommended", "reviewed", "submitted", "returned", "approved", "access_denied",
+    # Interface I-12 (next phase): review tiers, situations, calls and follow-up.
+    "tier_assigned", "group_reviewed", "correlation_accepted", "correlation_rejected",
+    "candidates_snapshot", "administrator_called", "follow_up_complete",
     # Reserved by the architecture (section 4) for later backlog items:
     "tier_computed", "group_acknowledged", "lifecycle_changed", "closed",
     "feedback_submitted", "feedback_validated", "feedback_approved",
