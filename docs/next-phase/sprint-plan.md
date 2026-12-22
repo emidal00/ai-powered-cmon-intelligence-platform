@@ -682,3 +682,122 @@ the rest are confirmed. None affects the QA oracle.
 | O-8 | Recoveries link to the final problem groups formed from the whole input. "Recovered: response time high" is a recovery. | **Confirmed.** This is the I-6 order: problem groups first, then recovery linking, so the result is independent of input order. A problem alert after the recovery inside the same group is allowed. The prefix rule is the basis (`recovery_prefix`, not a token phrase), and the R1.16 guards still apply: with a negation, or above INFO, the alert is UNCLASSIFIED. |
 | O-9 | Tier A's one-condition rule checks every problem alert's condition, not only `all_conditions_matched` | **Confirmed.** It matches R3.14 as worded by Abd: every problem alert matches the same condition ID. |
 | O-10 | Blocker times leave out the date when it is the `as_of` date ("not reporting since 09:21:00 UTC") | **Confirmed.** On any other date, the full ISO date and time are shown. Always UTC. |
+
+### 9.5 SD-4b: material new evidence and the linked follow-up review (binding)
+
+Emi's decision (sponsor-decisions.md): "preserve the original approved
+decision and create a linked follow-up review whenever new material evidence
+changes the risk, impact or recommendation."
+
+An approved record and its ledger entries are **never** changed, reopened,
+re-approved or closed. CMON approves nothing automatically.
+
+#### 9.5.1 Material new evidence
+
+**Baseline.** The baseline is the `system_recommended` entry that the
+`approved` entry references (`system_recommended_seq` and `_hash`, O-2).
+
+**Comparison.** The comparison is computed every time the store updates. It
+compares the baseline with the current assessment of the same situations
+(matched by `situation_key`), including:
+- new alerts mapped into the record's groups;
+- groups that joined those situations after approval (W5b-2).
+
+**Precondition E (new evidence exists).** At least one of these holds:
+- at least one alert in those situations has a timestamp later than the
+  baseline's `as_of`;
+- trigger T5 below applies.
+
+A change caused only by different reference-data versions, with no new alert,
+is **not** material. It is shown as the informational line "Reference data
+changed since approval (<old> → <new>)".
+
+**Triggers.** Evidence is material when E holds and at least one trigger
+fires. Each trigger is computed from values the system already produces:
+
+| Trigger | Fires when (current compared with the baseline) | Sponsor term |
+|---|---|---|
+| T1 | The recommendation of any situation of the record is higher. The order is NO ACTION < MONITOR < CALL. | recommendation |
+| T2 | Customer impact moves from UNKNOWN, or "not observed", to OBSERVED, or OBSERVED is newly present for another field or application | impact |
+| T3 | The review tier is higher (A < B < C) | risk |
+| T4 | A conflict signal (1–5) is present that was not in the baseline | risk |
+| T5 | Lifecycle regression. An episode, matched by `(resource_id, condition_id)` because episode IDs change when groups change, that was RECOVERY_DETECTED or RECOVERY_VALIDATED in the baseline is now ONGOING or DETECTED. Or it was RECOVERY_VALIDATED and now has a blocker. | risk |
+| T6 | The leading candidate (rank 1, by `resource_id`) differs, or an affected application or a higher `effective_criticality` appears | risk |
+| T7 | The maximum severity in the record's situations is higher | risk |
+
+**Not material.** On its own, none of the following is material:
+- more repeats of an existing condition that leave T1–T7 unchanged;
+- recovery alerts, or progress from RECOVERY_DETECTED to RECOVERY_VALIDATED;
+- new heartbeats, or quiet periods ending;
+- score or wording changes that keep the same leading candidate;
+- new or removed missing-information items, other than through T5;
+- reference-data changes alone;
+- a lower recommendation, tier or severity.
+
+Such changes still show as "N alerts after approval, not covered by this
+decision" (W7).
+
+**Snapshot keys (additive; Tala).** `assessment_snapshot` gains three keys:
+`customer_impact` (label, field, alert ID), `episode_states` (a list of
+`{resource_id, condition_id, state, blockers}`) and `conflict_signals`
+(codes). Older snapshots without a key make only the triggers that need it
+"not comparable". Those triggers do not fire, and the record shows "some
+checks not comparable with this approval".
+
+#### 9.5.2 The linked follow-up review
+
+**Chosen:** the system **creates a DRAFT follow-up record automatically**.
+This is not approval, closure or suppression. It is a work item that needs a
+human analyst, a submission and a four-eyes approval like any other record.
+
+1. **The approved record stays unchanged.** In its country's chain:
+   - `follow_up_required` with payload: triggers fired (codes and one-line
+     reasons), baseline seq and hash, current snapshot reference, follow-up
+     record ID;
+   - the record view shows "Follow-up review required: <triggers>" with a
+     link.
+2. **The new record** is DRAFT, opened by the reserved actor `cmon-system`,
+   with `follow_up_of: <approved record ID>`.
+   - It contains the current groups of the record's situations that hold
+     post-approval alerts, plus the groups that joined after approval.
+   - Alerts already reviewed in the approved record are shown as "reviewed in
+     <record>". They count as reviewed and are listed in the `opened` payload
+     as `carried_reviewed_ids`. Only new alerts need review, under the
+     follow-up's own recomputed tier.
+3. **One open follow-up per approved record.**
+   - While a follow-up is not yet approved, further triggers are appended to
+     it as `follow_up_trigger` entries, and no second record is created.
+   - Once it is approved, it becomes the baseline for the next comparison,
+     which gives a chain of linked records.
+4. **Four-eyes.** `cmon-system` is not a person. The R2.9 identity rules apply
+   to the human analysts: the approver must differ from the opener and from
+   every analyst who submitted any version of the follow-up. The original
+   approver may approve the follow-up.
+5. **Country.** The follow-up is created in the same country as the approved
+   record, on country-scoped servers only (R10.11).
+6. **Export.** The exported preview shows a follow-up flag only if it was
+   present when exported. The JS mirror **does not simulate** follow-up
+   creation, because intelligence is not recomputed in the browser.
+7. **Determinism.** The same alerts and the same update sequence give the
+   same triggers and the same record IDs.
+
+#### 9.5.3 Scope and size
+- **This delivery**, as **W7b for Omar** after W7a-fix2.
+- Size **M** (about 3–4 developer days):
+  - the comparator, a pure function `material_changes(baseline_snapshot,
+    current_snapshot, new_alert_ids) -> tuple[Statement, ...]` with codes
+    T1–T7 (in `review.py` or a new `followup.py`, Omar's files);
+  - store integration and ledger entries;
+  - carried-over reviews;
+  - record-view flag;
+  - tests.
+- Tala adds the three snapshot keys, size **S**, before W7b integrates.
+- No oracle change: the demonstration has no approved records.
+
+#### 9.5.4 Status codes (Abd's questions)
+- **R10.11:** **404 is confirmed.** Without `--country`, the intelligence
+  routes do not exist on that server, and 404 discloses nothing. The body is a
+  generic "not found", and nothing is logged.
+- **R10.3(a):** a missing `?country=` gives **400 and is correctly not
+  logged.** It is a malformed request, not an attempt on another country's
+  data, and it has no target country whose chain could hold an entry.
