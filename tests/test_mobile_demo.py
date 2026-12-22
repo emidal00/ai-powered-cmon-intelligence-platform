@@ -468,3 +468,10 @@ def test_w8_fix2_leading_group_ids_are_the_leaders_groups_and_reports_stay_valid
                     assert got == set()
                 else:
                     assert got and {g.resource_id for g in a.tier_input.groups if g.group_id in got} == set(leaders)
+
+
+def test_w8_fix2_open_decision_record_button_only_passes_key_and_group_ids():
+    block = _page().split("<!-- SITUATIONS:BEGIN -->")[1].split("<!-- SITUATIONS:END -->")[0]
+    assert "Open decision record" in block
+    assert "window.cmonOpenSituation(btn.dataset.key, JSON.parse(btn.dataset.groups))" in block
+    assert block.count("cmonOpenSituation(") == 1 and "fetch(" not in block and "/api/" not in block

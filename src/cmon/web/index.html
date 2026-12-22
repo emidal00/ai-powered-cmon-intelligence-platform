@@ -155,6 +155,9 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 .sit-lbl.INFERRED{background:light-dark(#fff3dd,#3a2e17)}.sit-lbl.UNKNOWN{background:light-dark(#eee,#333)}
 .sit-refs{color:var(--muted);font-size:13px}
 .sit-note{color:var(--muted);font-size:14px;margin:0 0 10px}
+.sit-open{margin:14px 0 2px;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--brick);
+ background:var(--panel);color:inherit;font:inherit;font-weight:600;cursor:pointer;width:100%}
+@media(min-width:760px){.sit-open{width:auto}}
 @media(min-width:760px){.sit-card>summary{grid-template-columns:1fr auto;align-items:center}}
 </style>
 <section id="situations" class="band" hidden aria-labelledby="sit-h">
@@ -188,8 +191,15 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
             <span class="sit-chip">${esc(s.groups)} group(s)</span>
           </span>
         </summary>
-        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}</div>
+        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}
+          <button type="button" class="sit-open" data-key="${esc(s.situation_key)}" data-groups="${esc(JSON.stringify(s.group_ids || []))}">Open decision record</button></div>
       </details>`).join('');
+    // The button only hands the precomputed key and group IDs to Dev-1's hook; the workflow decides.
+    document.getElementById('sit-list').addEventListener('click', ev => {
+      const btn = ev.target.closest('.sit-open');
+      if (!btn || typeof window.cmonOpenSituation !== 'function') return;
+      window.cmonOpenSituation(btn.dataset.key, JSON.parse(btn.dataset.groups));
+    });
     sec.hidden = false;
   }
 }
