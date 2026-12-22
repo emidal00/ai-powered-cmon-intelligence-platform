@@ -27,13 +27,14 @@ was written by the main session, before roles were split.
 
 | # | Item | Owner | Status | Depends on | Output |
 |---|---|---|---|---|---|
-| W1 | Design v2: apply the sponsor decisions and corrections; logical architecture, data flow, dictionary schema, dependency model, correlation strategy, local model alternatives, 15 decisions, sprint plan | Architect | **In progress** | Sponsor decision | `docs/next-phase/*` |
+| W1 | Design v2: apply the sponsor decisions and corrections; logical architecture, data flow, dictionary schema, dependency model, correlation strategy, local model alternatives, 15 decisions, sprint plan | Architect | **Done** (commit 423171c): 7 new design docs, ADR-010 to ADR-013, D1–D15 plus new D16–D23, sprint plan | Sponsor decision | `docs/next-phase/*` |
 | W2 | Independent BA review of requirements, analyst flow and criteria | Abd | **Done**: 33 findings (6 blockers, 18 major, 9 minor), 9 sponsor questions | — | `docs/next-phase/reviews/ba-review.md` |
 | W3 | Mobile banking demo: operational requirements and test oracle | Abd | **Done**: 29 synthetic alerts (XA, XB), criteria MB-1 to MB-9, no-hardcoding rules H-1 to H-10, QA-only oracle | — | `docs/next-phase/reviews/mobile-banking-scenario-requirements.md` |
-| W4 | Independent QA challenge of design v2: assumptions and failure scenarios | QA | Waiting | W1 | `docs/next-phase/reviews/qa-design-review.md` |
+| W4 | Independent QA challenge of design v2: assumptions and failure scenarios; recompute the expected demo results | QA | **In progress** | W1 | `docs/next-phase/reviews/qa-design-review.md` |
 | W5 | Architect responds to BA and QA findings; records unresolved disagreements | Architect | Waiting | W1, W2, W4 | `docs/next-phase/reviews/architect-response.md` |
 | W6 | Abd updates requirements and acceptance criteria after the Architect's response | Abd | Waiting | W5 | `requirements.md` |
-| W7 | Sprint 1 implementation, part A: decision ledger, recovery classification and lifecycle, labels, review tiers, baseline metrics | Dev-1 | Waiting | W1 sprint plan, W5 | `src/cmon/*`, tests |
+| W7a | Append-only decision ledger (B-01): ledger, history in the briefing, preview mirror | Dev-1 | **In progress** (separate worktree; started early because the design is settled in ADR-002) | W1 |
+| W7 | Implementation, part A: recovery classification and lifecycle, labels, review tiers, baseline metrics | Dev-1 | Waiting | W5 | `src/cmon/*`, tests |
 | W8 | Sprint 1 implementation, part B: catalogue, dictionaries, dependency mapping, correlation, explainable recommendations, mobile banking scenario | Dev-2 | Waiting | W1 sprint plan, W3, W5 | `src/cmon/*`, tests |
 | W9 | Portal update: intelligence view, risk-based review, history | Dev-1 or Dev-2 | Waiting | W7, W8 | `src/cmon/web/*` |
 | W10 | Independent QA validation of the implementation against the acceptance criteria and demo oracle | QA | Waiting | W7–W9, W6 | QA report |
@@ -55,6 +56,12 @@ Still open: the full list with risks and dependencies is being updated in W1
 (`docs/next-phase/open-decisions.md`). PR #1 stays unmerged until your
 approval.
 
+## Coordinator review of design v2 (routine items, resolved within the team)
+
+- **Scope check:** the Architect's sprint plan moves the decision ledger to Sprint 2 and baseline measurement to Sprint 3. The sponsor approved both for this delivery. They stay in this delivery: the ledger has started (W7a), and baseline measurement is in W7. Sprints are used only to order the work.
+- **Two demo scenarios:** the Architect's JO scenario (24 alerts) and Abd's XA/XB scenario (29 alerts) differ. One scenario will be agreed in W5.
+- **Unverified numbers:** the Architect's expected demo results were worked out by hand. QA is recomputing them in W4.
+
 ## Pending decisions raised by Abd (for the sponsor)
 
 - **Q1 (from BA-13):** CMON should never hold back an administrator call. Approval would apply to the recorded decision, not to making the call. This needs your decision.
@@ -64,6 +71,7 @@ approval.
 
 - 2026-12-22: sponsor authorised the next sprint scope. W1 (Architect) and
   W2/W3 (Abd) started in parallel.
+- 2026-12-22: W1 done (Architect). W4 (QA) and W7a (Dev-1, ledger) started in parallel.
 - 2026-12-22: W2 and W3 done (Abd). Blockers: BA-05 (recovery confirmed by
   quiet period alone), BA-13 (an administrator call could wait for approval),
   BA-24/26/28 (no criteria for the new intelligence items), BA-32 (segregation
