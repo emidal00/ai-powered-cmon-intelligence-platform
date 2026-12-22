@@ -71,7 +71,7 @@ def his01(store):
 def test_r2_1_every_action_adds_exactly_one_entry_with_actor_role_time_payload(store):
     led = store.ledger
     inc = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ana")
-    assert actions(store, inc) == ["system_recommended", "opened"]  # recorded when first computed, then opened
+    assert actions(store, inc) == ["system_recommended", "tier_assigned", "opened"]  # recorded when first computed, then opened (O-4)
     steps = [
         (lambda: store.review(inc.incident_id, ["SA-4001"], "Ana"), "reviewed", "Ana", "analyst"),
         (lambda: store.review(inc.incident_id, store.alert_ids(inc), "Ana"), "reviewed", "Ana", "analyst"),
@@ -218,8 +218,8 @@ def test_r2_2_ledger_route_returns_entries_and_verification(http_store):
     status, body = call(f"{base}/api/incidents/{inc.incident_id}/ledger")
     assert status == 200
     assert body["assurance"] == "tamper-evident, not tamper-proof"
-    assert [e["seq"] for e in body["entries"]] == list(range(1, 8))
-    assert body["verify"] == {"country": "JO", "ok": True, "entries": 7, "first_bad_seq": None, "reason": "",
+    assert [e["seq"] for e in body["entries"]] == list(range(1, 9))  # 8 with the O-4 tier_assigned entry
+    assert body["verify"] == {"country": "JO", "ok": True, "entries": 8, "first_bad_seq": None, "reason": "",
                               "head_hash": st.ledger.entries("JO")[-1].hash,
                               "assurance": "tamper-evident, not tamper-proof"}
     assert call(f"{base}/api/incidents/INC-00000000/ledger")[0] == 404
@@ -231,9 +231,9 @@ def test_r2_2_ledger_route_returns_entries_and_verification(http_store):
 def test_r2_3_qa_his_01_x1_y1_z1_w1_kept_in_ledger_and_briefing_with_actor_and_time(store):
     inc = his01(store)
     entries = store.ledger.entries(country="JO", incident_id=inc.incident_id)
-    assert [e.action for e in entries] == ["system_recommended", "opened", "reviewed", "submitted",
-                                           "returned", "submitted", "approved"]
-    sysrec, opened, reviewed, sub1, ret, sub2, appr = entries
+    assert [e.action for e in entries] == ["system_recommended", "tier_assigned", "opened", "reviewed", "submitted",
+                                           "returned", "submitted", "approved"]  # tier_assigned: O-4
+    sysrec, _tier, opened, reviewed, sub1, ret, sub2, appr = entries
     assert sysrec.payload["recommendation"] == "call_administrator"
     assert (sub1.actor, sub1.payload["recommendation"], sub1.payload["justification"], sub1.payload["overrides_system"]) \
         == ("Ana", "monitor", "X1", True)
@@ -253,7 +253,7 @@ def test_r2_3_qa_his_01_x1_y1_z1_w1_kept_in_ledger_and_briefing_with_actor_and_t
     assert "[approver] Bob returned: Y1" in text
     assert "[analyst] Ana submitted: CALL ADMINISTRATOR; note: Z1" in text
     assert "[approver] Bob approved: W1" in text
-    assert history[-1] == "Chain verified (tamper-evident, not tamper-proof): JO chain, 7 entries."
+    assert history[-1] == "Chain verified (tamper-evident, not tamper-proof): JO chain, 8 entries."
     # current state shows the latest decision
     current = store.get(inc.incident_id)
     assert (current.status, current.recommendation, current.analyst_note, current.decision_comment) == \
@@ -323,7 +323,7 @@ def test_r2_4_update_that_would_lose_evidence_is_refused(store):
 def test_r2_5_chain_verifies(store):
     his01(store)
     v = store.ledger.verify("JO")
-    assert v.ok and v.entries == 7 and v.first_bad_seq is None
+    assert v.ok and v.entries == 8 and v.first_bad_seq is None  # 8 with the O-4 tier_assigned entry
     entries = store.ledger.entries("JO")
     assert entries[0].prev_hash == GENESIS_HASH
     for a, b in zip(entries, entries[1:]):
@@ -441,8 +441,8 @@ def test_r10_4_one_chain_per_country_verified_without_other_countries(store):
     sa = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ana")
     store.review(sa.incident_id, ["SA-4001"], "Ana")
     assert store.ledger.countries() == ["JO", "SA"]
-    assert [e.seq for e in store.ledger.entries("JO")] == list(range(1, 8))
-    assert [e.seq for e in store.ledger.entries("SA")] == [1, 2, 3]
+    assert [e.seq for e in store.ledger.entries("JO")] == list(range(1, 9))  # O-4 adds tier_assigned
+    assert [e.seq for e in store.ledger.entries("SA")] == [1, 2, 3, 4]
     assert all(e.country == "SA" for e in store.ledger.entries("SA"))
     # JO verifies from JO data alone
     jo_only = Ledger()

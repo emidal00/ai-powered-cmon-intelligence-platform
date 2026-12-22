@@ -43,7 +43,7 @@ def test_open_incident_from_related_groups(store):
     assert sorted(store.alert_ids(inc)) == ["JO-1001", "JO-1002", "JO-1003", "JO-1004"]
     assert store.system_recommendation(inc) is Recommendation.CALL_ADMINISTRATOR
     # B-01: the system recommendation is recorded first, then the opening (QA-HIS-01 order).
-    assert [e["action"] for e in inc.events] == ["system_recommended", "opened"]
+    assert [e["action"] for e in inc.events] == ["system_recommended", "tier_assigned", "opened"]  # O-4
 
 
 def test_incident_id_is_deterministic(store):
@@ -138,8 +138,8 @@ def test_return_requires_comment_then_resubmit(store):
     store.submit(inc.incident_id, "Analyst A", "monitor", note="CPU back to 40% at 08:20.")
     assert inc.status is Status.PENDING_APPROVAL and inc.decided_by is None
     # B-01: the ledger starts with the recorded system recommendation.
-    assert [e["action"] for e in inc.events] == ["system_recommended", "opened", "reviewed", "submitted",
-                                                 "returned", "submitted"]
+    assert [e["action"] for e in inc.events] == ["system_recommended", "tier_assigned", "opened", "reviewed",
+                                                 "submitted", "returned", "submitted"]  # O-4
 
 
 def test_unknown_incident(store):
@@ -494,7 +494,7 @@ def test_w5b_2_new_related_group_is_shown_never_added(snap):
 
 def test_briefing_only_store_keeps_existing_behaviour(store):
     inc = store.open_incident([store.briefing.items[0].group.group_id], "Ana")
-    assert [e["action"] for e in inc.events] == ["system_recommended", "opened"]
+    assert [e["action"] for e in inc.events] == ["system_recommended", "tier_assigned", "opened"]  # O-4
     g = inc.group_ids[0]
     with pytest.raises(WorkflowError, match="Full review"):
         store.review_group(inc.incident_id, g, list(store.items[g].group.alert_ids), "Ana")

@@ -60,6 +60,7 @@ class Status(str, Enum):
 EDITABLE = (Status.DRAFT, Status.RETURNED)
 
 
+BRIEFING_ONLY_TIER_REASON = "briefing-only dataset; no tier computed"  # sprint-plan 9.4 O-4, R2.7
 BRIEFING_ONLY_REASON = Statement(
     Label.DERIVED, "No situation assessment for this dataset (briefing only): every alert is reviewed individually",
     (TIER_RULES_REF,), "TIER")
@@ -232,7 +233,7 @@ def entry_detail(action: str, payload: Any) -> str:
         return one_line(payload["comment"])
     if action == "tier_assigned":
         text = f"tier {payload['tier']} ({TIER_TEXT[ReviewTier(payload['tier'])]}): " + "; ".join(
-            one_line(r["text"]) for r in payload["reasons"])
+            [one_line(r["text"]) for r in payload["reasons"]] or [one_line(payload.get("reason", ""))])
         return text + (f"; review needed: {one_line(payload['review_needed'])}" if payload.get("review_needed") else "")
     if action == "group_reviewed":
         return f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
@@ -733,6 +734,10 @@ class IncidentStore:
         self._record_system(incident_id, country, ids, None)
         if self.report is not None:
             self._record_tier(incident_id, country, self._tier_payload(ids), None)
+        else:  # the ledger always shows which tier governed the review effort (O-4)
+            self._record_tier(incident_id, country, {"tier": ReviewTier.C.value, "reasons": [],
+                                                     "reason": BRIEFING_ONLY_TIER_REASON,
+                                                     "highlighted_alert_ids": []}, None)
         self._append(incident_id, country, analyst, "analyst", "opened",
                      {"group_ids": list(ids), "alert_ids": [a for i in self._items_for(ids) for a in i.group.alert_ids]})
         if situation is not None:

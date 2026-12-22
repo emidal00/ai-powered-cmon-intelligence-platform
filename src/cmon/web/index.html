@@ -365,7 +365,7 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'submitted') return REC[p.recommendation] + (p.overrides_system ? ` (overrides system) instead of ${REC[p.system_recommendation]}` : '')
     + (p.justification ? `; justification: ${oneLine(p.justification)}` : '') + (p.note ? `; note: ${oneLine(p.note)}` : '')
     + ((p.override_direction || 'none') !== 'none' ? `; override: ${p.override_direction}grade` : '');
-  if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + p.reasons.map(r => oneLine(r.text)).join('; ')
+  if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + (p.reasons.length ? p.reasons.map(r => oneLine(r.text)) : [oneLine(p.reason ?? '')]).join('; ')
     + (p.review_needed ? `; review needed: ${oneLine(p.review_needed)}` : '');
   if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
   if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '')
@@ -550,7 +550,8 @@ class LocalEngine {
     if (this.index.has(id)) throw new WorkflowError(`incident ${id} already exists`);
     const c = countries[0];
     this.append(id, c, 'system', 'system', 'system_recommended', this.systemPayload(ids));
-    if (this.isReport) this.append(id, c, 'system', 'system', 'tier_assigned', this.tierPayload(ids));
+    this.append(id, c, 'system', 'system', 'tier_assigned', this.isReport ? this.tierPayload(ids)  // O-4: always a tier entry
+      : {tier: 'C', reasons: [], reason: 'briefing-only dataset; no tier computed', highlighted_alert_ids: []});
     this.append(id, c, analyst, 'analyst', 'opened', {group_ids: ids, alert_ids: this.itemsFor(ids).flatMap(g => g.alert_ids)});
     if (sit) {
       const k = sit.situation_key, sid = sit.situation_id;

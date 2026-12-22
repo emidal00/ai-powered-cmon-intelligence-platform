@@ -99,7 +99,7 @@ const assert = require('assert');
   console.log('long/forged note: history lines', histLines.length, '| forged #99 line:', text2.split('\n').some(l => l.startsWith('  #99')),
               '| horizontal overflow:', wide2);
   assert(!wide2, 'long note makes the page scroll sideways');
-  assert.strictEqual(histLines.length, 4);  // system_recommended, opened, reviewed, submitted
+  assert.strictEqual(histLines.length, 5);  // system_recommended, tier_assigned (O-4), opened, reviewed, submitted
   assert(!text2.split('\n').some(l => l.startsWith('  #99')) && !text2.includes('\u202e'));
   require('fs').writeFileSync(`${prefix}-briefing2.txt`, text2);
   // only the two deliberately rejected actions may log HTTP 400s; no script errors
@@ -110,10 +110,10 @@ const assert = require('assert');
   assert.strictEqual(offered, 1);
   assert(text.includes('[Approved]') && text.includes('Evidence (4 of 4 reviewed)'));
   assert(text.includes('Decision history (UTC, append-only ledger):'));
-  assert(text.includes('Chain verified (tamper-evident, not tamper-proof): JO chain, 7 entries.'));
+  assert(text.includes('Chain verified (tamper-evident, not tamper-proof): JO chain, 8 entries.'));
   assert.deepStrictEqual(ledger.entries.map(e => e.action),
-    ['system_recommended', 'opened', 'reviewed', 'reviewed', 'submitted', 'access_denied', 'approved']);
-  assert(ledger.verify.ok && histItems.length === 7 && chainLine.startsWith('Chain verified (tamper-evident)'));
+    ['system_recommended', 'tier_assigned', 'opened', 'reviewed', 'reviewed', 'submitted', 'access_denied', 'approved']);
+  assert(ledger.verify.ok && histItems.length === 8 && chainLine.startsWith('Chain verified (tamper-evident)'));
   require('fs').writeFileSync(`${prefix}-briefing.txt`, text);
   await browser.close();
   console.log('PASS');

@@ -156,14 +156,14 @@ def test_d3_names_are_stored_without_invisible_characters_and_compared_after_nfk
 def test_d4_an_entry_that_is_not_json_degrades_reads_instead_of_crashing(store, http):
     inc = ready(store, "JO", "jo-amm-db01")
     chain = store.ledger._chains["JO"]
-    chain[2] = ("not json {", chain[2][1])  # seq 3: the review entry
+    chain[3] = ("not json {", chain[3][1])  # seq 4: the review entry (seq 2 is tier_assigned, O-4)
     current = store.get(inc.incident_id)
     d = store.incident_to_dict(current)
-    assert "CHAIN VERIFICATION FAILED at seq 3 (JO chain, tamper-evident check): entry is not valid JSON." in d["briefing_text"]
-    assert d["chain"] == {"ok": False, "entries": 3, "first_bad_seq": 3}
+    assert "CHAIN VERIFICATION FAILED at seq 4 (JO chain, tamper-evident check): entry is not valid JSON." in d["briefing_text"]
+    assert d["chain"] == {"ok": False, "entries": 4, "first_bad_seq": 4}
     status, state = call(http + "/api/state")
-    assert status == 200 and state["incidents"][0]["chain"]["first_bad_seq"] == 3
-    assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["verify"]["first_bad_seq"] == 3
+    assert status == 200 and state["incidents"][0]["chain"]["first_bad_seq"] == 4
+    assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["verify"]["first_bad_seq"] == 4
     # a store rebuilt from the damaged ledger also loads
     rebuilt = IncidentStore(store.briefing, ledger=store.ledger)
     assert rebuilt.to_state()["incidents"][0]["incident_id"] == inc.incident_id
@@ -172,9 +172,9 @@ def test_d4_an_entry_that_is_not_json_degrades_reads_instead_of_crashing(store, 
 def test_d4_unreadable_opening_entry_keeps_last_state_and_blocks_actions(store, http):
     inc = ready(store, "JO", "jo-amm-db01")
     chain = store.ledger._chains["JO"]
-    chain[1] = (chain[1][0][:-5], chain[1][1])  # seq 2: the 'opened' entry, truncated
+    chain[2] = (chain[2][0][:-5], chain[2][1])  # seq 3: the 'opened' entry (after tier_assigned, O-4), truncated
     current = store.get(inc.incident_id)
-    assert "cannot be read; the JO chain failed verification at seq 2" in current.integrity_error
+    assert "cannot be read; the JO chain failed verification at seq 3" in current.integrity_error
     assert current.status is Status.DRAFT and len(current.reviewed_alert_ids) == 3  # last good state
     with pytest.raises(WorkflowError, match="cannot be changed"):
         store.submit(inc.incident_id, "Ana", "call_administrator")
@@ -388,3 +388,20 @@ def test_l2_four_eyes_refusals_are_rate_limited_per_record(store, clock):
         store.decide(inc.incident_id, "ana", True)
     last = store.ledger.entries("SA")[-1]
     assert len(store.ledger.entries("SA")) == n + 2 and last.payload["repeats_not_logged"] == 2
+
+
+# --- sprint-plan 9.4 O-4 (R2.7): every record has a tier_assigned entry at open -------------
+
+def test_o_4_briefing_only_record_writes_one_tier_c_entry_at_open(store):
+    inc = store.open_incident([gid(store, "JO", "jo-amm-db01")], "Ana")
+    entries = store.ledger.entries("JO", inc.incident_id)
+    assert [e.action for e in entries] == ["system_recommended", "tier_assigned", "opened"]
+    p = entries[1].payload
+    assert p["tier"] == "C" and p["reason"] == "briefing-only dataset; no tier computed"
+    assert list(p["highlighted_alert_ids"]) == []
+    text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
+    assert "tier_assigned: tier C (Full review): briefing-only dataset; no tier computed" in text
+    assert "No situation assessment for this dataset (briefing only)" in text   # review section unchanged
+    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    store.submit(inc.incident_id, "Ana", "call_administrator")
+    assert [e.action for e in store.ledger.entries("JO", inc.incident_id)].count("tier_assigned") == 1
