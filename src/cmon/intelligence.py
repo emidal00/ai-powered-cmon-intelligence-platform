@@ -25,13 +25,16 @@ from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
+from cmon.acknowledgement import classes_for_group, classes_to_dict, resolve_profile, review_action_count
 from cmon.correlation import (
     FORBIDDEN_PHRASES, NO_ALTERNATIVE, ROLE_ALTERNATIVE, ROLE_LEADING, ROLE_TEXT, ROOT_CAUSE_HEADING,
     CorrelationConfig, Situation, activity, build_situations, concurrent_unmapped_groups, render_link,
 )
 from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
-from cmon.reference import UNKNOWN, ReferenceData, criticality_rank, empty_reference
+from cmon.reference import (
+    UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds, parse_impact_value,
+)
 
 ENVIRONMENT = "synthetic"
 SYNTHETIC_TAG = "synthetic test result"
@@ -89,6 +92,8 @@ class SituationAssessment:
     tier_input: Any = None
     # Additive (sprint-plan 9.5.1, trigger T2): structured form of customer_impact for the snapshot.
     customer_impact_detail: Mapping[str, Any] | None = None
+    # Additive (sprint-plan 9.7.2): SD-8 thresholds resolved over the situation's applications.
+    follow_up_thresholds: Any = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,8 @@ class CountryReport:
     episodes: tuple[Any, ...]
     assessments: tuple[SituationAssessment, ...]
     totals: Mapping[str, int]
+    # Additive (SD-7, 9.7.1): equivalence classes per group ID.
+    classes: Mapping[str, tuple[Any, ...]] = MappingProxyType({})
 
     def situation(self, situation_key: str) -> SituationAssessment | None:
         """Look up a situation by its stable key (W5b-2: compare a record's groups with ``group_ids``)."""
@@ -154,20 +161,22 @@ def _tier_value(tier: Any) -> str:
     return str(getattr(tier, "value", tier))
 
 
-def parse_impact_value(text: str | None) -> Decimal | None:
-    """Decimal value of an impact attribute, or ``None`` if absent or not a finite number (W5b, 9.2)."""
-    if text is None:
-        return None
-    try:
-        v = Decimal(text.strip())
-    except (InvalidOperation, AttributeError):
-        return None
-    return v if v.is_finite() else None
+TIER_OPERATOR_TEXT = {"A": "Quick review", "B": "Key-evidence review", "C": "Full review"}  # R3.1, R3.18
+
+
+def _tier_text(tier: Any) -> str:
+    """Operator text for a review tier, e.g. "Full review (tier C)" (R3.1)."""
+    v = _tier_value(tier)
+    return f"{TIER_OPERATOR_TEXT.get(v, 'Review')} (tier {v})"
+
+
+def _operator_label(label: Label) -> str:
+    """R3.18 on-screen label; UNKNOWN reads "Unknown: <what is missing>"."""
+    return "Unknown:" if label is Label.UNKNOWN else label.operator_text
 
 
 def _exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
-    t = Decimal(str(threshold))
-    return {"gt": value > t, "ge": value >= t, "lt": value < t, "le": value <= t}[comparison]
+    return impact_value_exceeds(value, threshold, comparison)
 
 
 # --------------------------------------------------------------------------------------
@@ -254,6 +263,7 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     assessments = tuple(_assess(ctx, s, [gmap[g] for g in s.group_ids], [emap[e] for e in s.episode_ids])
                         for s in situations)
 
+    classes = {g.group_id: classes_for_group(g, ref) for g in groups}
     problem_groups = [g for g in groups if not _is_recovery(g)]
     rec_groups = [g for g in groups if _is_recovery(g)]
     n_problem_alerts = sum(len(g.alerts) for g in problem_groups)
@@ -267,6 +277,7 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
         "duplicates": n_problem_alerts - len(problem_groups),
         "situations": len(situations),
         "correlated_situations": sum(1 for s in situations if len(s.episode_ids) > 1),
+        "review_actions": sum(review_action_count(c) for c in classes.values()),
     }
     for rec in briefing_mod.Recommendation:
         totals[f"groups_{rec.value}"] = sum(1 for g in problem_groups if items[g.group_id].recommendation is rec)
@@ -278,10 +289,11 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
                     f"{bcfg.monitor_min_severity.name}",
         "lifecycle": _describe(lcfg) if lcfg is not None else "defaults",
         "correlation": ccfg.describe(),
-        "review": _describe(rcfg) if rcfg is not None else "defaults (tier A rules pending D3 confirmation)",
+        "review": _describe(rcfg) if rcfg is not None else "defaults",
     }
     return CountryReport(country, as_of, ENVIRONMENT, ref.versions(), MappingProxyType(cfgs), ignored,
-                         tuple(groups), brief, tuple(episodes), assessments, MappingProxyType(totals))
+                         tuple(groups), brief, tuple(episodes), assessments, MappingProxyType(totals),
+                         MappingProxyType(classes))
 
 
 def _describe(cfg: Any) -> str:
@@ -335,7 +347,10 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         missing_information=missing, review_tier=tier, tier_reasons=tuple(reasons),
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
         related_events=_related_events(sit, episodes), tier_input=tier_input,
-        customer_impact_detail=impact_detail)
+        customer_impact_detail=impact_detail,
+        follow_up_thresholds=resolve_profile(
+            ctx.ref.review_profiles,
+            sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up)
 
 
 def _situation_recommendation(ctx: _Ctx, problem: list[Any]):
@@ -933,7 +948,7 @@ def headed_statements(a: SituationAssessment) -> list[tuple[str, list[Statement]
     if not sit.candidates:
         evidence.append(Statement(Label.UNKNOWN, "No candidate to weigh: no catalogued component with a problem "
                                                  "episode in this situation", (), "EVID"))
-    rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; review tier {_tier_value(a.review_tier)}",
+    rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; {_tier_text(a.review_tier)}",
                          ("situation rule: strongest group",), "REC")
     return [
         (HEADINGS[0], list(a.what_happened)),
@@ -961,11 +976,14 @@ def render_report_text(report: CountryReport) -> str:
                  f"recovery groups, {t['duplicates']} duplicates; {t['situations']} situations "
                  f"({t['correlated_situations']} correlated); problem groups CALL {t['groups_call_administrator']}, "
                  f"MONITOR {t['groups_monitor']}, NO ACTION {t['groups_no_action']}")
+    if "review_actions" in t:
+        lines.append(f"Review actions ({SYNTHETIC_TAG}; review actions, not time, not value): {t['review_actions']} "
+                     f"for {t['alerts']} alerts")
     for n, a in enumerate(report.assessments, start=1):
         sit = a.situation
         lines += ["", "=" * 78,
                   f"Situation {n}: {sit.situation_key} ({sit.situation_id}) | {_rec_label(a.recommendation)} | "
-                  f"tier {_tier_value(a.review_tier)} | {len(sit.group_ids)} group(s)",
+                  f"{_tier_text(a.review_tier)} | {len(sit.group_ids)} group(s)",
                   f"Highlighted alerts: {', '.join(a.highlighted_alert_ids) or 'none'}"]
         for title, stmts in headed_statements(a):
             lines.append(f"-- {title}")
@@ -992,8 +1010,9 @@ def _episode_dict(e: Any) -> dict:
     }
 
 
-def _group_dict(g: Any, items: Mapping[str, Any]) -> dict:
+def _group_dict(g: Any, items: Mapping[str, Any], classes: Mapping[str, Any] | None = None) -> dict:
     d = g.to_dict()
+    d["classes"] = classes_to_dict((classes or {}).get(g.group_id, ()))
     d["kind"] = getattr(g, "kind", "problem")
     d["linked_group_id"] = getattr(g, "linked_group_id", None)
     it = items.get(g.group_id)
@@ -1034,7 +1053,28 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         # Additive (sprint-plan 9.6.6 Q1): every alert of the situation's groups, problem and recovery,
         # so precondition E can use new_alert_ids = current - baseline (late-delivered alerts count).
         "alert_ids": sorted({x.alert_id for g in groups for x in g.alerts}),
+        # Additive (9.7.2): per-alert index for T8 recurrence, and the SD-8 thresholds with their profiles.
+        "alert_index": _alert_index(groups),
+        "follow_up_thresholds": (a.follow_up_thresholds.to_dict() if a.follow_up_thresholds is not None
+                                 else None),
     }
+
+
+def _alert_index(groups: Iterable[Any]) -> list[dict]:
+    rows = []
+    for g in groups:
+        cls_of = {c.alert_id: c for c in getattr(g, "classifications", ()) or ()}
+        for x in g.alerts:
+            c = cls_of.get(x.alert_id)
+            if c is not None and c.condition_id:
+                key = c.condition_id
+            else:
+                key = "tokens:" + " ".join(sorted(getattr(c, "pairing_tokens", ()) or ()))
+            event = getattr(getattr(c, "event_type", None), "value", None) or "unclassified"
+            rows.append((x.timestamp, x.alert_id, {"alert_id": x.alert_id, "timestamp": x.timestamp.isoformat(),
+                                                   "resource_id": x.resource_id, "condition_key": key,
+                                                   "event_type": event}))
+    return [r for _, _, r in sorted(rows, key=lambda r: (r[0], r[1]))]
 
 
 def _impact_snapshot(a: SituationAssessment) -> dict:
@@ -1055,7 +1095,7 @@ def report_to_dict(report: CountryReport) -> dict:
         "reference_versions": list(report.reference_versions), "configs": dict(sorted(report.configs.items())),
         "ignored_heartbeats": report.ignored_heartbeats,
         "totals": {**dict(sorted(report.totals.items())), "tag": SYNTHETIC_TAG},
-        "groups": [_group_dict(g, items) for g in report.groups],
+        "groups": [_group_dict(g, items, report.classes) for g in report.groups],
         "episodes": [_episode_dict(e) for e in sorted(report.episodes, key=lambda e: e.episode_id)],
         "situations": [],
     }
@@ -1090,11 +1130,14 @@ def situations_view(report: CountryReport) -> dict:
         "reference_versions": d["reference_versions"], "totals": d["totals"],
         "situations": [{
             "situation_key": s["situation_key"], "situation_id": s["situation_id"],
-            "recommendation": s["recommendation"], "review_tier": s["review_tier"], "groups": len(s["group_ids"]),
+            "recommendation": s["recommendation"], "review_tier": s["review_tier"],
+            "review_tier_text": TIER_OPERATOR_TEXT.get(s["review_tier"], "Review"), "groups": len(s["group_ids"]),
             "group_ids": s["group_ids"],
             "leading": next((c["resource_id"] for c in s["candidates"] if c["role"] == ROLE_LEADING), None)
             if len(s["candidates"]) > 1 else None,
-            "headings": s["headings"],
+            "headings": [{"title": h["title"],
+                          "statements": [dict(st, operator_label=_operator_label(Label(st["label"])))
+                                         for st in h["statements"]]} for h in s["headings"]],
         } for s in d["situations"]],
     }
 

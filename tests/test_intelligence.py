@@ -36,7 +36,8 @@ CAT = {"c-app": "application", "c-svc": "application", "c-db": "database", "c-ho
 IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent", "threshold": 5, "comparison": "gt"}
 
 
-def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=()):
+def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=(),
+             review_profiles=None, global_review_profiles=None):
     apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
                   fields=[IMPACT] if impact else []),
             K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
@@ -60,7 +61,8 @@ def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_
                                                                          [["filesystem", "usage"]])]))
     return reference_from_documents(
         country, catalogue=K.catalogue(country, apps, comps, edges), dictionaries=dicts,
-        sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies())
+        sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies(),
+        review_profiles=review_profiles, global_review_profiles=global_review_profiles)
 
 
 def A(aid, minute, rid, kind, sev=Severity.MAJOR, source="mon-a", state=None, country="ZZ", attrs=()):
@@ -592,7 +594,8 @@ def _snap(rep, a=None):
 
 def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     snap = _snap(report(cascade(crit=True)))
-    assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids"}
+    assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
+                                                  "alert_index", "follow_up_thresholds"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)
@@ -700,3 +703,82 @@ def test_w8_fix4_alert_ids_identical_under_shuffles():
         a2 = alerts[:]
         random.Random(seed).shuffle(a2)
         assert json.dumps(_snap(report(a2))["alert_ids"]) == want
+
+
+# --- W10-04 (R3.1) and W10-05 (R3.18): operator wording ---------------------------------------
+
+
+def test_w10_04_report_uses_tier_operator_text():
+    rep = report(cascade(crit=True) + [A("w1", 50, "c-rpt", "Filesystem usage 85%", Severity.WARNING)],
+                 as_of={"ZZ": T0 + timedelta(minutes=50)})
+    text = render_report_text(rep)
+    assert "Full review (tier C)" in text
+    assert "review tier C" not in text and "| tier C |" not in text
+    assert "Quick review (tier A)" in text or "Key-evidence review (tier B)" in text
+
+
+def test_w10_05_situations_view_carries_operator_labels_and_tier_text():
+    rep = report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")])
+    v = situations_view(rep)
+    labels = {st["label"]: st["operator_label"] for s in v["situations"] for h in s["headings"]
+              for st in h["statements"]}
+    assert labels["OBSERVED"] == "Seen in alerts" and labels["DERIVED"] == "Calculated by rule"
+    assert labels["INFERRED"] == "Inferred, not confirmed" and labels["UNKNOWN"] == "Unknown:"
+    assert {s["review_tier_text"] for s in v["situations"]} <= {"Quick review", "Key-evidence review", "Full review"}
+    assert v["situations"][0]["review_tier_text"] == "Full review"
+
+
+# --- W8d (9.7.2): alert_index and follow_up_thresholds; review classes in the report --------
+
+
+def test_w8d_snapshot_alert_index_for_recurrence_trigger_t8():
+    alerts = cascade(crit=True) + [A("a1b", 0.5, "c-stor", "read"),
+                                   A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK),
+                                   A("q1", 1, "c-db", "Something odd")]
+    rep = report(alerts)
+    snap = _snap(rep)
+    idx = snap["alert_index"]
+    assert [e["alert_id"] for e in idx] == sorted(snap["alert_ids"], key=lambda i: next(
+        (e["timestamp"], i) for e in idx if e["alert_id"] == i))
+    assert sorted(e["alert_id"] for e in idx) == snap["alert_ids"]
+    assert all(set(e) == {"alert_id", "timestamp", "resource_id", "condition_key", "event_type"} for e in idx)
+    by = {e["alert_id"]: e for e in idx}
+    assert by["a3"]["condition_key"] == "pool" and by["a3"]["event_type"] == "problem"
+    assert by["r3"]["event_type"] == "recovery" and by["r3"]["condition_key"] == "pool"
+    assert by["q1"]["condition_key"].startswith("tokens:") and "odd" in by["q1"]["condition_key"]
+    assert by["a1"]["timestamp"] == "2026-05-04T10:00:00+00:00"
+
+
+def test_w8d_snapshot_follow_up_thresholds_default_and_profile():
+    snap = _snap(report(cascade()))
+    assert snap["follow_up_thresholds"] == {"severity_step": 1, "recurrence": {"count": 5, "window_minutes": 60},
+                                            "impact_step": {}, "profiles": [["RP-GLOBAL", 1]]}
+    rp = K.review_profiles("ZZ", [K.profile("RP-ZZ-MB", "APP-ZZ-MB", follow_up={
+        "severity_step": 1, "recurrence": {"count": 3, "window_minutes": 30}, "impact_step": {"txn_fail_pct": "5"}})])
+    ref2 = make_ref(review_profiles=rp, global_review_profiles=K.global_profiles())
+    fu = _snap(report(cascade(), ref=ref2))["follow_up_thresholds"]
+    assert fu == {"severity_step": 1, "recurrence": {"count": 3, "window_minutes": 30},
+                  "impact_step": {"txn_fail_pct": "5"}, "profiles": [["RP-ZZ-MB", 1]]}
+    # A situation also touching an application without a profile resolves strictest with RP-GLOBAL.
+    mixed = report(cascade() + [A("w1", 3, "c-rpt", "Filesystem usage 85%", Severity.WARNING)], ref=ref2)
+    for a in mixed.assessments:
+        fu = assessment_snapshot(a, mixed.as_of)["follow_up_thresholds"]
+        assert fu["profiles"] in ([["RP-ZZ-MB", 1]], [["RP-GLOBAL", 1]])
+
+
+def test_w8d_report_carries_review_classes_and_action_totals():
+    alerts = cascade(crit=True) + [A("a1b", 0.5, "c-stor", "read")]
+    rep = report(alerts, ref=make_ref(global_review_profiles=K.global_profiles("MAJOR")))
+    d = report_to_dict(rep)
+    classes = [c for g in d["groups"] for c in g["classes"]]
+    ids = [i for c in classes for i in c["member_alert_ids"]]
+    assert sorted(ids) == sorted(a.alert_id for a in alerts)
+    assert d["totals"]["review_actions"] == len(classes) < len(alerts)
+    text = render_report_text(rep)
+    assert (f"Review actions (synthetic test result; review actions, not time, not value): {len(classes)} for "
+            f"{len(alerts)} alerts") in text
+
+
+def test_w8d_pending_d3_wording_is_gone():
+    text = render_report_text(report(cascade()))
+    assert "pending D3" not in text and "Config review: defaults" in text
