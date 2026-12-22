@@ -275,19 +275,16 @@ first step.
 - **Statement labels** fix the model-output rule: always INFERRED, never
   deciding (ADR-001, ADR-007).
 
-| Capability | Deterministic rules (now or soon) | Would benefit from AI later | Data the AI step needs | Gate before AI |
-|---|---|---|---|---|
-| Alert meaning, causes, actions | Dictionary lookup and display | Drafting dictionary entries from alert text (A4), as offline proposals only | Alert history; owner corrections | Approval gate on every proposal |
-| Unclassified alerts | M7 shows the gap | Suggested condition (A3), "not used by rules" | Approved dictionaries plus labelled alerts | Harness, Lara's truth, Owner |
-| False positives | Pattern match; feedback-share threshold (§1) | Learned false-positive likelihood from many features | 10 or more approved false positives per class; negative controls | Harness; 0 CRITICAL marked; Owner |
-| Correlation | Topology L1–L3, aliases, edge classes | Learned weights (C4), probabilistic linking (C5) | 200 or more confirmed situations per country (§2 feedback) | Replay diff; Lara's truth; Owner (SDN-6) |
-| Probable root cause | F1–F7, why-not, C13 | Calibrated ranking next to the rules | Confirmed root causes (`root_cause` feedback) | Precision@1 not lower; Owner |
-| Redundancy and impact state | §4 rules | Impact estimation from partial telemetry | Metrics and impact outcomes (not collected) | SDN-7; Owner |
-| EOL and version risk | EOL status; offline incident share | Version-risk model | Months of feedback joined to assets | Harness; Owner |
-| Recurrence and prediction | PI-1 watch; PI-2 Poisson | Seasonal and multivariate forecasting; precursor mining (P3) | 8–12 weeks of alerts; ordered confirmed situations | Brier score below baseline (Lara); Owner |
-| Capacity (P2) | — | Trend-to-threshold forecasting | Metric series (not collected) | SDN-7 |
-| Historical incident learning | Similar cases by key and condition (K1) | Embedding retrieval (A1) | Approved decision history (pseudonymised) | A1 beats K1; SDN-4 |
-| Assistance | AS-0: selects existing statements | On-premise SLM Q&A and narratives over RAG (A2) | R-KB corpus plus report statements | D7; citation checks 100 %; Owner (SDN-3, SDN-9) |
+The full treatment, covering the deterministic-versus-AI split, the data
+each capability needs, algorithms, gates, security and phasing for SR-1 to
+SR-6, is in
+[../ai-capabilities/assessment.md](../ai-capabilities/assessment.md).
+It is not repeated here. These two rows are specific to the knowledge base:
+
+| Capability | Deterministic rules (now or soon) | Would benefit from AI later | Gate before AI |
+|---|---|---|---|
+| Redundancy and impact state | §4 rules | Impact estimation from partial telemetry (needs metrics, SDN-7) | SDN-7; Owner |
+| EOL and version risk | EOL status; offline incident share per product version | Version-risk model on feedback joined to assets | Harness; Lara's truth; Owner |
 
 **The line between the two columns.**
 - Anything that decides, or must be explainable by recomputation, stays a
