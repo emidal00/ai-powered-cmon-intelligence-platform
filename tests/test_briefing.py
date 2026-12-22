@@ -248,3 +248,13 @@ def test_ac13_building_a_briefing_does_not_change_groups():
     build_briefing(groups)
     assert [g.to_dict() for g in groups] == before
     assert sorted(g.count for g in groups) == [1, 1, 3]
+
+
+def test_reworded_same_condition_on_another_resource_is_flagged(make_alert):
+    # "Response time high" and "Slow response time" are the same condition for grouping;
+    # the briefing must link them too (previously it required identical word sets).
+    alerts = [make_alert("A1", 0, resource_id="app-a", category=Category.APPLICATION, title="Response time high"),
+              make_alert("B1", 30, resource_id="app-b", category=Category.APPLICATION, title="Slow response time")]
+    b = brief(alerts)
+    assert all(len(i.related_group_ids) == 1 for i in b.items)
+    assert all(len(i.observations) == 1 for i in b.items)

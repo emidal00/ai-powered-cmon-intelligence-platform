@@ -34,7 +34,7 @@ from typing import Iterable
 
 from cmon.grouping import AlertGroup
 from cmon.models import Severity
-from cmon.similarity import condition_tokens
+from cmon.similarity import condition_tokens, jaccard
 
 CUSTOMER_IMPACT_UNKNOWN = "UNKNOWN"
 IMPACT_BASIS = "no customer, service or business-impact data in alerts"
@@ -78,8 +78,13 @@ class BriefingConfig:
     # Groups on different resources count as concurrent when their time ranges
     # come within this gap of each other (single-alert groups are one instant).
     concurrency_window: timedelta = timedelta(minutes=5)
+    # Same rule as grouping: lead titles at or above this similarity describe
+    # the same condition (keep equal to GroupingConfig.similarity_threshold).
+    similarity_threshold: float = 0.6
 
     def __post_init__(self) -> None:
+        if not 0.0 < self.similarity_threshold <= 1.0:
+            raise ValueError("similarity_threshold must be in (0, 1]")
         if self.concurrency_window < timedelta(0):
             raise ValueError("concurrency_window must not be negative")
         for name in ("call_min_severity", "corroborated_min_severity", "monitor_min_severity"):
@@ -100,6 +105,8 @@ class GroupBriefing:
     rule: int
     reason: str
     observations: tuple[str, ...] = ()
+    # Group IDs named by the "same condition on another resource" observation.
+    related_group_ids: tuple[str, ...] = ()
     customer_impact: str = CUSTOMER_IMPACT_UNKNOWN
     impact_basis: str = IMPACT_BASIS
 
@@ -154,14 +161,15 @@ def _concurrent(a: AlertGroup, b: AlertGroup, gap: timedelta) -> bool:
     return a.first_seen <= b.last_seen + gap and b.first_seen <= a.last_seen + gap
 
 
-def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> dict[str, list[str]]:
+def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     notes: dict[str, list[tuple[str, str]]] = {g.group_id: [] for g in groups}
     tokens = {g.group_id: condition_tokens(g.lead_alert.title, g.resource_id) for g in groups}
 
     for a in groups:
         for b in groups:
             if (a.group_id != b.group_id and a.country == b.country and a.category == b.category
-                    and a.resource_id != b.resource_id and tokens[a.group_id] == tokens[b.group_id]
+                    and a.resource_id != b.resource_id
+                    and jaccard(tokens[a.group_id], tokens[b.group_id]) >= cfg.similarity_threshold
                     and _concurrent(a, b, cfg.concurrency_window)):
                 notes[a.group_id].append((b.group_id, (
                     f"Same condition on another {a.country} {a.category.value} resource, "
@@ -177,19 +185,22 @@ def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> dict[str, li
                     f"although the alerts are tagged {g.country}. Kept separate by the country rule; "
                     f"verify the resource and country tagging with the {g.country} team.")))
 
-    return {gid: [text for _, text in sorted(items)] for gid, items in notes.items()}
+    texts = {gid: [text for _, text in sorted(items)] for gid, items in notes.items()}
+    related = {gid: sorted({other for other, _ in items if other}) for gid, items in notes.items()}
+    return texts, related
 
 
 def build_briefing(groups: Iterable[AlertGroup], config: BriefingConfig | None = None) -> Briefing:
     """Build one recommendation per group. Deterministic for the same groups."""
     cfg = config or BriefingConfig()
     groups = list(groups)
-    observations = _observations(groups, cfg)
+    observations, related = _observations(groups, cfg)
     items = []
     for g in groups:
         rec, rule, reason = _decide(g, cfg)
         items.append(GroupBriefing(group=g, recommendation=rec, rule=rule, reason=reason,
-                                   observations=tuple(observations[g.group_id])))
+                                   observations=tuple(observations[g.group_id]),
+                                   related_group_ids=tuple(related[g.group_id])))
     items.sort(key=lambda i: (i.recommendation.priority, i.group.first_seen, i.group.group_id))
     return Briefing(items=tuple(items), total_alerts=sum(g.count for g in groups), config=cfg)
 

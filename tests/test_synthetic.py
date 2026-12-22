@@ -36,3 +36,34 @@ def test_generator_cli_prints_json():
                          capture_output=True, text=True, check=True).stdout
     data = json.loads(out)
     assert data and {"alert_id", "country", "resource_id", "category"} <= set(data[0])
+
+
+def test_duplicates_mostly_share_severity_and_escalation_is_a_minority():
+    from cmon.briefing import Recommendation, build_briefing
+    ds = generate_dataset(300, seed=0)
+    by_id = {a.alert_id: a for a in ds.alerts}
+    spreads = [max(by_id[i].severity for i in g) - min(by_id[i].severity for i in g) for g in ds.expected_groups]
+    assert max(spreads) <= 2 and sum(s == 0 for s in spreads) / len(spreads) > 0.6
+    b = build_briefing(group_alerts(ds.alerts))
+    share = b.count(Recommendation.CALL_ADMINISTRATOR) / len(b.items)
+    assert 0.15 < share < 0.5
+
+
+def test_related_incidents_are_separate_groups_and_flagged_to_each_other():
+    from cmon.briefing import build_briefing
+    for seed in range(5):
+        ds = generate_dataset(120, seed=seed, related_ratio=0.4)
+        groups = group_alerts(ds.alerts)
+        assert sorted(tuple(sorted(g.alert_ids)) for g in groups) == \
+            sorted(tuple(sorted(g)) for g in ds.expected_groups)
+        items = {i.group.group_id: i for i in build_briefing(groups).items}
+        linked = [i for i in items.values() if i.related_group_ids]
+        assert linked, f"seed {seed}"
+        for i in linked:
+            for other in i.related_group_ids:
+                assert items[other].group.country == i.group.country
+                assert i.group.group_id in items[other].related_group_ids
+
+
+def test_related_ratio_zero_keeps_previous_output():
+    assert generate_dataset(30, seed=7).alerts == generate_dataset(30, seed=7, related_ratio=0.0).alerts

@@ -54,6 +54,19 @@ CATALOG: dict[Category, tuple[str, dict[str, tuple[str, ...]]]] = {
 }
 
 
+# Realistic mix of incident severities: INFO, WARNING, MINOR, MAJOR, CRITICAL.
+SEVERITY_WEIGHTS: tuple[int, ...] = (15, 30, 25, 20, 10)
+
+
+def _vary(base: Severity, rng: random.Random) -> Severity:
+    """Same severity 80% of the time, otherwise one level up or down."""
+    roll = rng.random()
+    if roll < 0.8:
+        return base
+    step = 1 if roll < 0.9 else -1
+    return Severity(min(max(int(base) + step, int(Severity.INFO)), int(Severity.CRITICAL)))
+
+
 @dataclass(frozen=True)
 class SyntheticDataset:
     alerts: list[Alert]
@@ -67,10 +80,19 @@ def generate_dataset(
     max_duplicates: int = 4,
     window: timedelta = timedelta(minutes=5),
     start: datetime = datetime(2026, 1, 15, 8, 0, tzinfo=timezone.utc),
+    related_ratio: float = 0.0,
 ) -> SyntheticDataset:
-    """Generate a reproducible dataset with known duplicate groups."""
+    """Generate a reproducible dataset with known duplicate groups.
+
+    ``related_ratio`` is the share of incidents that get a *sibling*: the same
+    condition on another resource in the same country and category, starting
+    within a minute. Siblings are separate groups in the ground truth, but the
+    briefing should flag them to each other.
+    """
     if incidents < 0 or max_duplicates < 1:
         raise ValueError("incidents must be >= 0 and max_duplicates >= 1")
+    if not 0.0 <= related_ratio <= 1.0:
+        raise ValueError("related_ratio must be between 0 and 1")
     rng = random.Random(seed)
     countries = sorted(COUNTRIES)
     categories = list(CATALOG)
@@ -87,32 +109,41 @@ def generate_dataset(
         prefix, conditions = CATALOG[category]
         condition = rng.choice(sorted(conditions))
         variants = conditions[condition]
-        resource_id = f"{country.lower()}-{prefix}{rng.randint(1, 3):02d}"
+        number = rng.randint(1, 3)
         incident_start = start + spacing * i
-        count = rng.randint(1, max_duplicates)
-        sources = rng.sample(SOURCES, k=min(count, len(SOURCES)))
+        targets = [(number, incident_start)]
+        if related_ratio and rng.random() < related_ratio:
+            sibling = rng.choice([n for n in (1, 2, 3) if n != number])
+            targets.append((sibling, incident_start + timedelta(seconds=rng.randint(0, 60))))
 
-        ids: list[str] = []
-        for d in range(count):
-            serial += 1
-            alert_id = f"ALR-{serial:06d}"
-            offset = 0 if d == 0 else rng.randint(1, max_offset)
-            alerts.append(
-                Alert(
-                    alert_id=alert_id,
-                    timestamp=incident_start + timedelta(seconds=offset),
-                    country=country,
-                    resource_id=resource_id,
-                    source=sources[d % len(sources)],
-                    category=category,
-                    severity=rng.choice(list(Severity)),
-                    title=rng.choice(variants),
-                    description=f"Synthetic {condition} alert on {resource_id}",
-                    location=COUNTRIES[country],
+        for res_number, t0 in targets:
+            resource_id = f"{country.lower()}-{prefix}{res_number:02d}"
+            count = rng.randint(1, max_duplicates)
+            # Duplicates of one condition mostly share a severity; sources may differ by one level.
+            base = rng.choices(list(Severity), weights=SEVERITY_WEIGHTS)[0]
+            sources = rng.sample(SOURCES, k=min(count, len(SOURCES)))
+
+            ids: list[str] = []
+            for d in range(count):
+                serial += 1
+                alert_id = f"ALR-{serial:06d}"
+                offset = 0 if d == 0 else rng.randint(1, max_offset)
+                alerts.append(
+                    Alert(
+                        alert_id=alert_id,
+                        timestamp=t0 + timedelta(seconds=offset),
+                        country=country,
+                        resource_id=resource_id,
+                        source=sources[d % len(sources)],
+                        category=category,
+                        severity=_vary(base, rng),
+                        title=rng.choice(variants),
+                        description=f"Synthetic {condition} alert on {resource_id}",
+                        location=COUNTRIES[country],
+                    )
                 )
-            )
-            ids.append(alert_id)
-        expected.append(tuple(ids))
+                ids.append(alert_id)
+            expected.append(tuple(ids))
 
     rng.shuffle(alerts)  # arrival order is not timestamp order
     return SyntheticDataset(alerts=alerts, expected_groups=expected)
@@ -123,8 +154,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--incidents", type=int, default=20)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-duplicates", type=int, default=4)
+    parser.add_argument("--related-ratio", type=float, default=0.0,
+                        help="share of incidents that also hit a second resource at the same time")
     args = parser.parse_args(argv)
-    dataset = generate_dataset(args.incidents, args.seed, args.max_duplicates)
+    dataset = generate_dataset(args.incidents, args.seed, args.max_duplicates,
+                               related_ratio=args.related_ratio)
     print(alerts_to_json(dataset.alerts))
 
 
