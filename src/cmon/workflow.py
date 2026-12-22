@@ -63,6 +63,14 @@ EDITABLE = (Status.DRAFT, Status.RETURNED)
 
 
 OPEN_ATTEMPT = "open-attempt"  # pseudo-record for refused opens (sprint-plan 9.4 O-6)
+OUT_OF_SCOPE = "out-of-scope"  # pseudo-record in the SERVING chain for foreign requests (A-4, 9.7.5 Q17)
+SCOPE_HASH_HEX = 16  # truncated SHA-256 length of a hashed foreign ID (W6e-Q6)
+
+
+def scope_hash(country: str, any_id: str) -> str:
+    """Truncated SHA-256 of (country, ID), joined by U+001F, for a foreign ID that must not be
+    stored raw in the serving country's chain (A-4). QA recomputes it from ("XB", ID)."""
+    return sha256_hex(f"{country}\x1f{any_id}")[:SCOPE_HASH_HEX]
 BRIEFING_ONLY_TIER_REASON = "briefing-only dataset; no tier computed"  # sprint-plan 9.4 O-4, R2.7
 BRIEFING_ONLY_REASON = Statement(
     Label.DERIVED, "No situation assessment for this dataset (briefing only): every alert is reviewed individually",
@@ -640,6 +648,31 @@ class IncidentStore:
         return self._governance_refusal(country, record_id, "scope", actor, role, attempted, reason,
                                         {"actor_scope": list(actor_scope), "requested_id": record_id},
                                         always_count=True)
+
+    def record_out_of_scope(self, serving: str, target: str, actor: str, role: str, attempted: str, reason: str,
+                            actor_scope: Iterable[str], requested_ids: Iterable[str]) -> bool:
+        """A-4 (R2.8 b, W6e): a single-country server does not hold the target country's chain,
+        so the refusal goes to the SERVING chain under "out-of-scope". It names the target
+        country code; requested IDs appear only as truncated hashes, and are masked in the route."""
+        ids = [i for i in dict.fromkeys(requested_ids) if isinstance(i, str) and i]
+        def pct(text: str, safe: str) -> str:  # percent-encoding as in a request path (no urllib in the core)
+            keep = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~" + safe
+            return "".join(c if c in keep else "".join(f"%{b:02X}" for b in c.encode("utf-8")) for c in text)
+        route = attempted
+        for i in sorted(ids, key=len, reverse=True):
+            for form in dict.fromkeys((i, pct(i, ""), pct(i, "/"))):
+                route = route.replace(form, "<id>")
+        return self._governance_refusal(serving, OUT_OF_SCOPE, "scope", actor, role, route, reason,
+                                        {"actor_scope": list(actor_scope), "target_country": target,
+                                         "requested_id_hashes": [scope_hash(target, i) for i in ids]},
+                                        always_count=True)
+
+    def out_of_scope_ledger(self, country: str) -> dict[str, Any]:
+        """R17: the serving country's "out-of-scope" entries and its chain verification."""
+        return {"incident_id": OUT_OF_SCOPE, "country": country, "assurance": TAMPER_NOTE,
+                "entries": [_event(e) for e in self.ledger.entries(country, OUT_OF_SCOPE)],
+                "verify": self.ledger.verify(country).to_dict(),
+                "refusals_not_yet_logged": self._scope_refusals.get((country, OUT_OF_SCOPE, "scope"), (None, 0))[1]}
 
     def record_open_refusal(self, country: str, actor: str, role: str, attempted: str, reason: str,
                             actor_scope: Iterable[str], group_ids: Iterable[str],

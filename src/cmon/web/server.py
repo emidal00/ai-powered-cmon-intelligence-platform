@@ -167,9 +167,12 @@ class App:
             return None
         from cmon.workflow import UNAUTHENTICATED, clean_name
         who = clean_name(actor) if isinstance(actor, str) and clean_name(actor) else UNAUTHENTICATED
-        self.store.record_scope_refusal(owner, any_id, who, "unknown" if who == UNAUTHENTICATED else "analyst",
-                                        attempted, f"outside this server's country scope ({self.country})",
-                                        [self.country] if self.country else [])
+        role = "unknown" if who == UNAUTHENTICATED else "analyst"
+        reason = f"outside this server's country scope ({self.country})"
+        if self.country:  # A-4: this server does not hold the target chain
+            self.store.record_out_of_scope(self.country, owner, who, role, attempted, reason, [self.country], [any_id])
+        else:
+            self.store.record_scope_refusal(owner, any_id, who, role, attempted, reason, [])
         return 404, {"error": f"unknown incident: {any_id}" if any_id.startswith("INC-") else "not found"}
 
     def _foreign_open(self, group_ids: list[str], situation_key: str | None, attempted: str,
@@ -188,6 +191,13 @@ class App:
         who = clean_name(actor) if isinstance(actor, str) and clean_name(actor) else UNAUTHENTICATED
         role = "unknown" if who == UNAUTHENTICATED else "analyst"
         for owner in owners:
+            if self.country:  # A-4: logged in the serving chain, foreign IDs hashed
+                ids = ([situation_key] if situation_key and self.other_ids.get(situation_key) == owner else []) + \
+                    [g for g in group_ids if self.other_ids.get(g) == owner]
+                self.store.record_out_of_scope(self.country, owner, who, role, attempted,
+                                               f"outside this server's country scope ({self.country})",
+                                               [self.country], ids)
+                continue
             self.store.record_open_refusal(
                 owner, who, role, attempted, f"outside this server's country scope ({self.country})",
                 [self.country] if self.country else [],
@@ -207,13 +217,27 @@ class App:
                     if not want:
                         return 400, {"error": "add ?country=<code>; this server holds one country's data"}
                     if want != self.country:
-                        if want in self.countries:
-                            self.store.record_scope_refusal(want, "state", "unauthenticated request", "unknown",
-                                                            f"GET /api/state?country={want}",
-                                                            f"outside this server's country scope ({self.country})",
-                                                            [self.country])
+                        if want in self.countries:  # A-4: in the serving chain
+                            self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                           f"GET /api/state?country={want}",
+                                                           f"outside this server's country scope ({self.country})",
+                                                           [self.country], [])
                         return 404, {"error": "not found"}
                 return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
+            if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/ledger/out-of-scope?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                return 200, st.out_of_scope_ledger(self.country)
             ledger = _LEDGER_PATH.match(path)
             if method == "GET" and ledger and ledger.group(2) is None:
                 if not st.has_incident(ledger.group(1)):

@@ -379,8 +379,12 @@ python -m cmon.web --dataset mobile --snapshot T2 --country XA   # mobile-bankin
 **Country scope.** `--country` limits a server or an export to one country;
 `--dataset mobile` always needs it. A scoped server answers `/api/state` only
 with `?country=` (400 without). Another country's state, group, situation or
-record ID gets the same response as an unknown ID, and the attempt is logged as
-`access_denied` in that country's chain. `--roles FILE` (JSON
+record ID gets the same response as an unknown ID. A single-country server
+does not hold the other country's chain, so the attempt is logged as
+`access_denied` in its own chain under the pseudo-record `out-of-scope`, with
+the target country code and the requested ID only as a 16-hex truncated
+SHA-256 of (country, ID) (A-4). Read them with
+`GET /api/ledger/out-of-scope?country=<served country>`. `--roles FILE` (JSON
 `{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
 action checks them. Every preview export needs `--country` and contains only
 that country.

@@ -156,6 +156,7 @@ def test_preview_makes_no_external_requests_unless_asked():
 import argparse  # noqa: E402
 
 import cmon.web.server as srv  # noqa: E402
+import cmon.workflow as srv_wf  # noqa: E402
 
 
 def scoped(country="JO"):
@@ -178,9 +179,11 @@ def test_r10_3_other_country_state_is_404_and_logged_in_its_chain():
     code, body = app.handle("GET", "/api/state", None, {"country": "IQ"})
     nowhere = app.handle("GET", "/api/state", None, {"country": "ZZ"})
     assert (code, body) == nowhere == (404, {"error": "not found"})
-    iq = app.store.ledger.entries("IQ")
-    assert [e.action for e in iq] == ["access_denied"]
-    assert iq[0].payload["actor_scope"] == ("JO",) and not app.store.ledger.entries("ZZ")
+    # A-4 (R2.8 b W6e): a single-country server logs it in its OWN chain under "out-of-scope"
+    jo = app.store.ledger.entries("JO", "out-of-scope")
+    assert [e.action for e in jo] == ["access_denied"] and not app.store.ledger.entries("IQ")
+    assert jo[0].payload["actor_scope"] == ("JO",) and jo[0].payload["target_country"] == "IQ"
+    assert not app.store.ledger.entries("ZZ")
 
 
 def test_r10_3_other_country_group_gets_same_error_and_is_logged():
@@ -191,10 +194,12 @@ def test_r10_3_other_country_group_gets_same_error_and_is_logged():
     with pytest.raises(srv.WorkflowError) as e2:
         app.handle("POST", "/api/incidents", {"group_ids": ["grp-0000000000000000"], "analyst": "Ana"})
     assert str(e1.value).split(":")[0] == str(e2.value).split(":")[0] == "unknown alert group"
-    iq = app.store.ledger.entries("IQ")
-    # W10b2-03: logged under the pseudo-record "open-attempt" with the requested group IDs (R2.8 b, O-6).
-    assert len(iq) == 1 and iq[0].actor == "Ana" and iq[0].incident_id == "open-attempt"
-    assert list(iq[0].payload["group_ids"]) == [foreign] and iq[0].payload["situation_key"] is None
+    # A-4: logged in the serving (JO) chain, the foreign group ID only as a hash
+    assert not app.store.ledger.entries("IQ")
+    (e,) = app.store.ledger.entries("JO", "out-of-scope")
+    assert e.actor == "Ana" and e.payload["target_country"] == "IQ"
+    assert list(e.payload["requested_id_hashes"]) == [srv_wf.scope_hash("IQ", foreign)]
+    assert foreign not in json.dumps(e.to_dict())
 
 
 def test_r10_3_legacy_view_unchanged_without_country():
@@ -243,7 +248,9 @@ def test_new_workflow_routes_over_app(monkeypatch):
     assert code == 200 and inc["follow_up"]["external_ref"] == "SYN-1" and len(inc["calls"]) == 1
     with pytest.raises(srv.WorkflowError, match="unknown situation"):
         app.handle("POST", "/api/situations/XB-S1/open", {"accepted_group_ids": [], "analyst": "Ana"})
-    assert [e.action for e in app.store.ledger.entries("XB")] == ["access_denied"]
+    # A-4: logged in the serving XA chain under "out-of-scope"
+    assert [e.action for e in app.store.ledger.entries("XA", "out-of-scope")] == ["access_denied"]
+    assert not app.store.ledger.entries("XB")
 
 
 # --- the browser workflow mirror gives the same ledger entries and hashes (report store) ---
@@ -338,7 +345,7 @@ def test_i_15_mobile_dataset_one_country_with_real_modules():
     xb_key = next(k for k, c in others.items() if c == "XB")
     with pytest.raises(srv.WorkflowError):
         app.handle("POST", "/api/incidents", {"group_ids": [xb_key], "analyst": "Ana"})
-    assert [e.action for e in store.ledger.entries("XB")] == ["access_denied"]
+    assert [e.action for e in store.ledger.entries("XA", "out-of-scope")] == ["access_denied"]  # A-4
     html = export_preview(store, "mobile", country="XA")
     assert '"situations":{' in html and not any(k in html for k in others)
 
@@ -658,13 +665,14 @@ def test_w10b2_03_cross_country_opens_log_one_open_attempt_entry_each():
     xb_groups = sorted(k for k, c in others.items() if c == "XB" and k.startswith("grp-"))[:2]
     with pytest.raises(srv.WorkflowError):
         app.handle("POST", "/api/incidents", {"group_ids": xb_groups, "analyst": "Ana"})
-    xb = store.ledger.entries("XB")
-    assert len(xb) == 1 and xb[0].incident_id == "open-attempt"
-    assert list(xb[0].payload["group_ids"]) == xb_groups and xb[0].payload["situation_key"] is None
+    # A-4: one entry in the serving XA chain under "out-of-scope", the XB IDs hashed; nothing in XB
+    assert not store.ledger.entries("XB")
+    (e,) = store.ledger.entries("XA", "out-of-scope")
+    assert list(e.payload["requested_id_hashes"]) == [srv_wf.scope_hash("XB", g) for g in xb_groups]
     with pytest.raises(srv.WorkflowError):
         app.handle("POST", "/api/situations/XB%3AMB-101/open", {"accepted_group_ids": xb_groups[:1], "analyst": "Ana"})
-    xb = store.ledger.entries("XB")
-    assert len(xb) == 1 and store._scope_refusals[("XB", "open-attempt", "scope")][1] == 1  # rate-limited, counted
+    assert len(store.ledger.entries("XA", "out-of-scope")) == 1
+    assert store._scope_refusals[("XA", "out-of-scope", "scope")][1] == 1  # rate-limited, counted
 
 
 def test_w10b2_03_situation_open_is_logged_with_its_key():
@@ -674,8 +682,10 @@ def test_w10b2_03_situation_open_is_logged_with_its_key():
     app = srv.App(store, "mobile", "XA", others)
     with pytest.raises(srv.WorkflowError):
         app.handle("POST", "/api/situations/XB%3AMB-101/open", {"accepted_group_ids": [], "analyst": "Ana"})
-    (e,) = store.ledger.entries("XB")
-    assert e.incident_id == "open-attempt" and e.payload["situation_key"] == "XB:MB-101"
+    (e,) = store.ledger.entries("XA", "out-of-scope")  # A-4
+    assert e.payload["requested_id_hashes"] == (srv_wf.scope_hash("XB", "XB:MB-101"),)
+    assert "XB:MB-101" not in json.dumps(e.to_dict()) and "XB%3AMB-101" not in json.dumps(e.to_dict())
+    assert e.payload["attempted"] == "POST /api/situations/<id>/open" and e.payload["target_country"] == "XB"
 
 
 def test_w10b2_04_self_approval_on_a_broken_chain_is_logged_as_four_eyes():
