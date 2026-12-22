@@ -18,3 +18,4 @@ the direction. Every record is still subject to independent BA and QA review.
 | [ADR-011](ADR-011-catalogue-and-dictionaries-as-reference-data.md) | Catalogue and per-application dictionaries as approved, versioned vocabularies | proposed (v2) |
 | [ADR-012](ADR-012-recovery-validation-needs-evidence.md) | Recovery validation needs evidence, not only a quiet period | proposed (v2, correction (b)) |
 | [ADR-013](ADR-013-country-segregation-at-every-layer.md) | Country segregation enforced at every layer | proposed (v2, correction (c)); *amended v3 (W5d): SD-6 conditions, TD-1 remediation, TD-2, composed read-only management view* |
+| [ADR-014](ADR-014-versioned-additive-api-contracts.md) | Versioned, additive-only contracts between engine, backend and UI | proposed (W5f) |
