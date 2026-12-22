@@ -75,18 +75,11 @@ approval.
 
 ## Decisions for Emi
 
-- **SD-4b: decided by Emi (2026-12-22).** Keep the approved decision. A linked follow-up review is required whenever new material evidence changes the risk, impact or recommendation. See `docs/next-phase/sponsor-decisions.md`.
+**SD-1 to SD-5 and SD-4b were decided by Emi on 2026-12-22.** See `docs/next-phase/sponsor-decisions.md`. SD-1 and SD-4 match the defaults. **SD-2** changes a default: repeats with equivalent evidence may be reviewed once as a group. **SD-3** and **SD-5** refine defaults. Adam is assessing the design impact (W5c).
 
-
-Each has a default that the team uses until Emi decides. Nothing is blocked.
-
-| # | Question | Team default |
-|---|---|---|
-| SD-1 (from Abd, BA-13) | May CMON's review or approval delay an administrator call? | No. A call can be recorded at any status; approval covers the recorded decision. |
-| SD-2 (BA-17) | May repeated alerts with identical evidence in a full-review group be reviewed once? | No, until there is pilot evidence. On the demo scenario, risk-based review saves 0 of 19 actions. |
-| SD-3 (BA-08) | Should a CRITICAL alert whose recovery is confirmed still recommend a call? | Yes, with the recovery state shown |
-| SD-4 (BA-10) | Is CMON's record a decision record only, with incident closure staying in the bank's incident system? | Yes. CMON has no closure step (D5 withdrawn). |
-| SD-5 (D17) | May CMON name a suggested first contact? | Yes, labelled INFERRED, with "CMON sends nothing" |
+Pending in the CEO Decision Center:
+- **SD-6**: accept that the legacy multi-country views are not API-segregated (disclosed prototype limit)?
+- **SD-7**: confirm the tier A eligibility list (D3).
 
 ## Unresolved disagreements between Abd and Adam (for Emi to rule on if she wishes; none blocks work)
 
@@ -108,6 +101,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: **Emi decided SD-1 to SD-5 and re-confirmed SD-4b**, recorded and relayed. Adam assesses the impact of the changed defaults (W5c) without interrupting the sprint. The CEO Decision Center is being built (Zain), separate from CMON.
 - 2026-12-22: Tala's W8-fix3 integrated. Zain re-ran: 639 passed; demo 3/1/1. W7b's data dependency is ready.
 - 2026-12-22: Adam's §9.5 turns SD-4b into rules: material change means triggers T1–T7; the system opens a linked DRAFT follow-up that still needs a human analyst and four-eyes approval. In this delivery as W7b (Omar, after W7a-fix2), with W8-fix3 (Tala) and W6c (Abd).
 - 2026-12-22: **Emi decided SD-4b**, recorded in `sponsor-decisions.md` and relayed. Tala's W8-fix2 integrated (619 passed): signal 3 now fires, with no tier change. Abd's W6b done: R10.3 rescoped, new R10.10 (banner) and R10.11 (no unscoped intelligence data), and the legacy views listed as a known gap.
