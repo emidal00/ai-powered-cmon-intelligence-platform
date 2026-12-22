@@ -475,3 +475,19 @@ def test_w8_fix2_open_decision_record_button_only_passes_key_and_group_ids():
     assert "Open decision record" in block
     assert "window.cmonOpenSituation(btn.dataset.key, JSON.parse(btn.dataset.groups))" in block
     assert block.count("cmonOpenSituation(") == 1 and "fetch(" not in block and "/api/" not in block
+
+
+@pytest.mark.parametrize("variant", ["base", *variants()])
+def test_w8_fix3_snapshots_carry_the_new_keys_and_reports_stay_valid(variant):
+    from cmon.intelligence import all_statements, assessment_snapshot
+    from cmon.ledger import canonical_json
+    for snapshot in ("T1", "T2"):
+        for r in reports(snapshot, variant).values():
+            assert label_rule_problems(all_statements(r)) == []
+            for a in r.assessments:
+                snap = assessment_snapshot(a, r.as_of, "rules", r.reference_versions)
+                canonical_json(snap)
+                assert snap["customer_impact"]["label"] == a.customer_impact.label.value
+                assert len(snap["episode_states"]) == len(a.tier_input.episodes)
+                assert snap["conflict_signals"] == sorted({s.code for s in a.tier_reasons
+                                                           if s.code.startswith("SIG")})
