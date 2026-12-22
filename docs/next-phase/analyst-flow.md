@@ -12,6 +12,27 @@ above WARNING in `Severity`. The tier A rule below is corrected to ≤ WARNING,
 and situation-based rules (R3.9, R3.10) are added. The Business Analyst
 should confirm or challenge these corrections independently.
 
+**(v2.1, Architect, pending BA)** After the BA's review (BA-10, 13, 14–20, 22)
+and the QA review (QA-D-01, 12, 16, 17), the binding tier and workflow rules
+are sprint-plan I-10 and I-13, and requirements R3.11–R3.16. Where they differ
+from the text below, they apply. The differences:
+- Tier A also needs a matched condition, a single episode, known non-TIER1
+  criticality including transitive dependants, no M1, M2 or M3, and ≤ 20
+  alerts.
+- Any CRITICAL alert (of any type) gives tier C.
+- Only downgrade overrides force tier C.
+- A group review carries the alert IDs shown, and is rejected if the group
+  changed.
+- An administrator call can be recorded at any status. CMON never gates a
+  call (pending sponsor decision SD-1).
+- There is no CLOSED status. The operator text is "decision record", "Mark
+  group reviewed", and "Quick / Key-evidence / Full review".
+
+The JO action counts in section 6 are withdrawn. The XA/XB scenario count is
+in the QA oracle. It shows no saving on that scenario, which is why
+distinct-evidence review for tier C is a sponsor decision (SD-2). Abd owns
+the final wording in W6.
+
 ## 1. Why change
 
 Today an analyst ticks each original alert. On the synthetic shift that is 16

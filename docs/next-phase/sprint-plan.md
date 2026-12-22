@@ -1,500 +1,540 @@
-# Sprint plan and Sprint 1 builder handoff
+# Delivery plan and builder handoff (v2.1)
 
-Package v2, after sponsor decision. Owner: Architect. Status: **proposed
-plan**. Section 5 is the handoff to cmon-builder for this PR.
+Package v2.1, after the sponsor decision and the independent BA and QA
+reviews. Owner: Architect. This file is the **binding handoff** for Dev-1 and
+Dev-2. Where it differs from architecture.md, this file wins. Report any
+conflict to the Architect.
 
-## 1. Assumptions
+## 1. Scope of this delivery (coordinator decision, recorded on the project board)
 
-| Assumption | Value |
-|---|---|
-| Sprint length | 2 weeks |
-| Team | 2 developers, 1 business analyst, 1 QA engineer, architect part-time. In this repository the roles are the project agents. Their reviews are separate runs, and none of them is presented as a human review. |
-| Stack | Python 3.13 standard library, pytest. The existing local web app and exported preview. No database, SSO or network integration (production track only). |
-| Data | Synthetic only, in all sprints |
-| Definition of done | qa-tester reports every acceptance criterion of the item PASS from its own run. The PR #1 regression set still passes: the existing tests, the 3/1/1 demo, the iPhone walkthrough, and identical briefings from server and preview. |
-| PR #1 | Stays open and unmerged (sponsor). Work continues on the current branch. |
+Everything below is in the **current delivery**. It is split into two
+increments within it. Nothing is deferred to later sprints except the items in
+section 1.2.
 
-## 2. Dependency graph of the approved scope
+| Item | Sponsor basis | Increment | Package |
+|---|---|---|---|
+| Append-only decision history (ledger; fixes G2) | approved scope, decision 4 | 1 (in progress) | Dev-1 |
+| Recovery classification and episode lifecycle with recovery evidence (fixes G1) | decisions 1–3, correction (b) | 1 | Dev-1 |
+| Evidence labels: labels infrastructure, label rule | approved scope | 1 | Dev-1 (infrastructure), both (use) |
+| Application catalogue, dictionaries, source registry, policies: loaders and validation | brought forward | 1 | Dev-2 |
+| Dependency mapping (graph API, cycles) | brought forward | 1 | Dev-2 |
+| Cross-source correlation and root-cause ranking | brought forward | 1 | Dev-2 |
+| Risk-based review: tiers **and enforcement** (group review for eligible cases) | decision 5 | 2 | Dev-1 |
+| Explainable situation recommendation and missing information | brought forward | 2 | Dev-2 |
+| Baseline measurement (the instrument, environment-tagged) | approved scope | 2 | Dev-1 |
+| Demonstration scenario, demo CLI, read-only Situations view, updated mobile preview | required demonstration | 2 | Dev-2 |
+
+### 1.2 Out of this delivery
+Knowledge retrieval (K1), feedback capture, SLM evaluation and the production
+track. Closure as an incident-management feature is also out (BA-10): the CMON
+record ends at "Decision approved", plus an optional, logged "follow-up
+complete" with an external ticket reference.
+
+Display defaults that are pending a decision are labelled in the output:
+suggested contacts "(pending D17)", scoring weights "(pending D18)", and tier A
+rules "(pending D3 confirmation)".
+
+## 2. Team, sequencing and parallelism
 
 ```mermaid
-flowchart TD
-  M[Alert model extension<br/>state, attributes, Heartbeat] --> C[Event classification<br/>PROBLEM / RECOVERY / UNCLASSIFIED]
-  RD[Reference-data loader<br/>catalogue + dictionaries, validation] --> DIC[Application dictionaries]
-  RD --> CAT[Application catalogue]
-  CAT --> DEP[Dependency mapping]
-  DIC --> C
-  C --> G[Grouping with recovery placement<br/>fixes G1]
-  G --> LC[Episode lifecycle +<br/>recovery evidence]
-  M --> LC
-  G --> COR[Cross-source correlation<br/>situations]
-  DEP --> COR
-  COR --> RC[Root-cause ranking]
-  LC --> EX[Explainable recommendation<br/>evidence labels, missing info]
-  RC --> EX
-  EX --> RT[Risk tier computation]
-  RT --> WF[Workflow: tier enforcement,<br/>group acknowledgement]
-  LED[Append-only decision ledger<br/>fixes G2] --> WF
-  LED --> BM[Baseline measurement]
-  WF --> BM
-  LED --> FB[Feedback capture,<br/>owner validation + independent approval]
-  RD --> FB
-  EX --> DEMO[Mobile banking demonstration<br/>+ portal preview]
+flowchart LR
+  subgraph D1[Dev-1]
+    L0[Ledger B-01<br/>in progress] --> A1[I-1 labels, I-3 models]
+    A1 --> A2[classify, grouping<br/>recovery groups]
+    A2 --> A3[lifecycle + recovery evidence]
+    A3 --> A4[review tiers + enforcement<br/>workflow, JS mirror]
+    A4 --> A5[metrics / baseline]
+  end
+  subgraph D2[Dev-2]
+    B1[I-2 vocabulary + similarity] --> B2[reference loaders + data<br/>catalogue, dicts, sources, policies]
+    B2 --> B3[correlation + ranking]
+    B3 --> B4[intelligence report,<br/>explanation, missing info]
+    B4 --> B5[scenario files, demo CLI,<br/>Situations view]
+  end
+  B1 -. vocabulary interface .-> A2
+  B2 -. ReferenceData interface .-> A3
+  A3 -. Episode interface .-> B3
+  A4 -. compute_tier .-> B4
+  B4 -. CountryReport .-> A4
+  QA[QA: tests from inputs + oracle] -.-> B5
+  BA[Abd W6: final criteria wording] -.-> A4
 ```
 
-Critical path for the demonstration: M → C → G → LC/COR → RC → EX → DEMO.
-The ledger is independent of the intelligence path and can run in parallel.
+Day-1 deliverables unblock the other developer:
+- **Dev-1** delivers `labels.py`, and the `models.py` extension (`state`,
+  `attributes`, `Heartbeat`).
+- **Dev-2** delivers `vocabulary.py`, and `similarity.condition_tokens(..., vocab)`
+  with `BASE_VOCABULARY`.
 
-## 3. Sprint breakdown
+Each developer then codes against the interfaces in section 3, with stubs,
+until the real module lands. Integration is daily on the branch.
 
-| Sprint | Goal | Items | Exit evidence |
-|---|---|---|---|
-| **1 (this PR)** | Intelligence pipeline MVI and the demonstration | Model extension · reference loader · dictionaries · catalogue and dependencies · event classification and recovery placement · episode lifecycle with recovery evidence · correlation and ranking · labelled explanation, missing information · review tier **computed and displayed** (not enforced) · mobile banking scenario · `python -m cmon.mobile_demo` · read-only Situations panel in the web app and preview | Section 5 criteria PASS from QA's run. Variants V1–V5 behave as stated in [correlation-strategy.md, section 8](correlation-strategy.md#8-worked-example-the-synthetic-mobile-banking-scenario). |
-| 2 | Decision history and risk-based review in the workflow | Append-only ledger (B-01), with incident state computed from it and per-country hash chains · `system_recommended` entries · review-tier enforcement and group acknowledgement (B-05) · `MONITORING` and `CLOSED` statuses with closure rules (B-03 rest) · browser mirror of the new workflow rules in `index.html` | R2.1–R2.6, R3.1–R3.5, R3.8, R1.9 |
-| 3 | Measurement and controlled learning | Baseline metrics with environment tags (B-06) · feedback capture with owner validation and independent approval (B-11) · reference-data change workflow · K1 deterministic knowledge retrieval (B-10) | R5.1–R5.4, R6.1–R6.3, R4.5 |
-| 4 | Hardening and evaluation | Larger synthetic catalogue (3 countries, about 200 components) and generator support for situations · performance check (10,000 alerts in under 10 s on a laptop) · local SLM evaluation harness on synthetic data, outside the core ([local-slm-integration-alternatives.md](local-slm-integration-alternatives.md)) · production-readiness design reviews (no build) | QA report, evaluation report labelled "synthetic test result" |
+## 3. Interfaces between the packages (binding)
 
-Risk to the plan: Sprint 1 is the largest, because the correlation work was
-brought forward. If it slips, the web panel moves to Sprint 2 and Sprint 1
-ends with the text demonstration. The sponsor's portal preview then follows in
-Sprint 2.
+All dataclasses are `frozen=True`. All collections are tuples, sorted as
+stated. Times are UTC-aware `datetime`.
 
-## 4. What Sprint 1 deliberately does not do
-
-- It does not change the analyst workflow rules (per-alert review, four-eyes
-  by name) or the browser mirror of them. Recovery alerts in a group are
-  reviewed like any other alert until Sprint 2.
-- It does not write a ledger. Lifecycle transitions are computed and shown,
-  not persisted.
-- It does not change Rules 1–4 except for counting problem alerts only (the G1
-  fix). There is no de-escalation on recovery (D16) and no topology-based
-  escalation (D17).
-- No model of any kind, and no network calls.
-
-## 5. Sprint 1 handoff to cmon-builder
-
-### 5.1 Modules and signatures
-
-Names are binding unless the builder finds a conflict. In that case, record
-the deviation in the PR description.
-
-**`models.py` (extend)**
+**I-1 `cmon/labels.py` (Dev-1)**
 ```python
-class SourceState(str, Enum):   # parsed case-insensitively; anything else -> ValueError
-    PROBLEM = "PROBLEM"; OK = "OK"; RESOLVED = "RESOLVED"; CLEARED = "CLEARED"; RECOVERED = "RECOVERED"
-
+class Label(str, Enum): OBSERVED = "OBSERVED"; DERIVED = "DERIVED"; INFERRED = "INFERRED"; UNKNOWN = "UNKNOWN"
+OPERATOR_TEXT: Mapping[Label, str]   # "Seen in alerts", "Calculated by rule", "Inferred, not confirmed", "Unknown" (BA-20)
 @dataclass(frozen=True)
-class Alert:  # existing fields unchanged, plus:
-    state: SourceState | None = None
-    attributes: tuple[tuple[str, str], ...] = ()   # sorted by key; keys ^[a-z][a-z0-9_]{0,63}$, unique;
-                                                    # values str (numbers converted with str()); max 32 pairs
-    def attribute(self, name: str) -> str | None
-
-@dataclass(frozen=True)
-class Heartbeat:          # "the source is alive and polled this resource"; NOT an alert, never grouped
-    country: str          # same validation as Alert
-    resource_id: str
-    source: str
-    timestamp: datetime   # timezone-aware, stored UTC
-    healthy: bool | None = None   # True = an explicit healthy check result (can confirm a recovery)
-
-def heartbeat_from_dict(data: dict) -> Heartbeat
-def load_heartbeats_json(path) -> list[Heartbeat]
+class Statement:
+    label: Label
+    text: str
+    refs: tuple[str, ...] = ()       # alert IDs, "Rule 1", "XA-CAT-1", "DICT-XA-MB v1", "POL-GLOBAL v1", heartbeat refs
+    code: str = ""                    # e.g. "F1", "C4", "M3", "RULE1", "TIER", "SENS"
 ```
-- `Alert.to_dict()` and `alert_from_dict()` include `state` and `attributes`
-  (as a JSON object) **only when set**. This keeps PR #1 output identical.
-- `attributes` is a tuple so `Alert` stays hashable.
+The label rule is correlation-strategy.md section 8.
 
-**`similarity.py` (extend, backward compatible)**
+**I-2 `cmon/vocabulary.py` and `cmon/similarity.py` (Dev-2)**
 ```python
+@dataclass(frozen=True) class Phrase: text: str; match: str; sources: tuple[str, ...] = ()   # match "tokens" | "prefix"
+@dataclass(frozen=True) class ConditionDef: condition_id: str; name: str; condition_class: str; cause_hint: str
+                                            match_tokens: tuple[frozenset[str], ...]; codes: tuple[str, ...]
+                                            categories: tuple[Category, ...]; hint_overridden: bool; source_ref: str   # "DICT-XA-MB v1"
 @dataclass(frozen=True)
 class Vocabulary:
     synonyms: Mapping[str, str]; noise_words: frozenset[str]
-    recovery_phrases: tuple[Phrase, ...]; problem_phrases: tuple[Phrase, ...]
-    conditions: tuple[ConditionDef, ...]; default_recovery_policy: RecoveryPolicy | None
-    provenance: tuple[str, ...]          # e.g. ("BASE v1", "DICT-JO-MB v3 sha256:1a2b3c4d")
-BASE_VOCABULARY: Vocabulary              # today's SYNONYMS / NOISE_WORDS + base phrases, no conditions
-def condition_tokens(title, resource_id="", vocab: Vocabulary | None = None) -> frozenset[str]  # vocab None == BASE
-def state_stripped_tokens(title, resource_id, vocab) -> frozenset[str]
+    recovery_phrases: tuple[Phrase, ...]; problem_phrases: tuple[Phrase, ...]; negation_phrases: tuple[Phrase, ...]
+    conditions: tuple[ConditionDef, ...]
+    has_application_dictionary: bool
+    provenance: tuple[str, ...]                    # ("BASE v1", "DICT-XA-MB v1 sha256:…")
+    def match_condition(self, stripped: frozenset[str], category: Category, code: str | None) -> tuple[ConditionDef | None, str | None]
+        # basis "code" | "tokens" | None; code first, then largest matching pattern, then lowest condition_id
+BASE_VOCABULARY: Vocabulary   # today's SYNONYMS / NOISE_WORDS; base phrases (dictionary schema section 6); negation: not, no, never, unable, cannot, failed to, still not
+# similarity.py
+def raw_tokens(title: str, resource_id: str = "") -> tuple[str, ...]     # [a-z]+ in order, whole-word resource ID removed
+def condition_tokens(title: str, resource_id: str = "", vocab: Vocabulary | None = None) -> frozenset[str]   # None == BASE; PR #1 identical
+def state_stripped_tokens(title: str, resource_id: str, vocab: Vocabulary) -> frozenset[str]   # dictionary schema section 6 step 3
 ```
 
-**`reference.py` (new)**: the loader and validation for
-[application-dictionary-schema.md](application-dictionary-schema.md) and
-[application-dependency-model.md](application-dependency-model.md).
+**I-3 `cmon/models.py` (Dev-1)**
 ```python
-class ReferenceError(ValueError): ...
-CONDITION_CLASSES: Mapping[str, str]     # class -> default hint
-@dataclass(frozen=True) class Phrase: text: str; match: str; sources: tuple[str, ...] = ()
-@dataclass(frozen=True) class RecoveryPolicy: quiet_period: timedelta | None = None; expected_reporting_interval: timedelta | None = None
-                                              confirmation_required: bool | None = None; require_source_liveness: bool | None = None
-@dataclass(frozen=True) class ConditionDef: condition_id: str; name: str; condition_class: str; cause_hint: str
-                                            match_tokens: tuple[frozenset[str], ...]; codes: tuple[str, ...]
-                                            categories: tuple[Category, ...]; recovery_policy: RecoveryPolicy | None; hint_overridden: bool
-@dataclass(frozen=True) class Dictionary: ...      # per schema, plus version, content_hash
-@dataclass(frozen=True) class Application / BusinessService / Component / Dependency: ...
-class Catalogue: ...                                # API in application-dependency-model.md section 6
+class SourceState(str, Enum): PROBLEM; OK; RESOLVED; CLEARED; RECOVERED   # parsed case-insensitively; others -> ValueError
 @dataclass(frozen=True)
-class ReferenceData:
-    country: str
-    catalogue: Catalogue | None
-    dictionaries: Mapping[str, Dictionary]
-    def vocabulary_for(self, resource_id: str) -> Vocabulary   # BASE + app dictionaries (sorted app id); cached
-    def versions(self) -> tuple[str, ...]                      # sorted, for the report header
-def load_reference(root: Path, country: str, *, allow_draft: bool = False) -> ReferenceData
-def load_reference_dir(root: Path, *, allow_draft: bool = False) -> dict[str, ReferenceData]   # one per country directory
-EMPTY_REFERENCE(country) -> ReferenceData   # no catalogue, BASE vocabulary only
+class Alert:          # existing fields, plus
+    state: SourceState | None = None
+    attributes: tuple[tuple[str, str], ...] = ()    # sorted, unique keys ^[a-z][a-z0-9_]{0,63}$, ≤ 32 pairs
+    def attribute(self, name: str) -> str | None
+@dataclass(frozen=True)
+class Heartbeat: country: str; resource_id: str; source: str; timestamp: datetime
+                 healthy: bool | None = None; condition_id: str | None = None   # condition_id: scope of a health check (QA-D-29)
+def load_heartbeats_json(path) -> list[Heartbeat]
 ```
-Synthetic files go in `src/cmon/reference_data/JO/catalogue.json` and
-`src/cmon/reference_data/JO/dictionaries/DICT-JO-MB.json`, with the content
-in the two schema documents. Add them to `[tool.setuptools.package-data]`.
+`to_dict` emits `state` and `attributes` only when they are set, so PR #1
+output is unchanged.
 
-**`classify.py` (new)**
+**I-4 `cmon/reference.py` (Dev-2)**
+```python
+@dataclass(frozen=True) class SourceInfo: source_id: str; expected_reporting_interval: timedelta | None; stateless: bool
+@dataclass(frozen=True)
+class EffectivePolicy:
+    quiet_period: timedelta
+    confirmation_required: bool
+    generic_check_confirms: bool
+    policy_refs: tuple[str, ...]                     # ("POL-XA-MB v1", "POL-GLOBAL v1")
+    provenance: tuple[tuple[str, str], ...]         # (field, "POL-XA-MB-5XX v1 (condition)" | "... (application)" | "... (global)")
+class ReferenceData:                                 # one country, immutable; caches keyed (country, resource_id)
+    country: str
+    catalogue: Catalogue | None                      # API in application-dependency-model.md section 6
+    def vocabulary_for(self, resource_id: str) -> Vocabulary
+    def source(self, source_id: str) -> SourceInfo | None
+    def resolve_policy(self, resource_id: str, condition_id: str | None, max_severity: Severity) -> EffectivePolicy
+    def effective_criticality(self, resource_id: str) -> str   # max over own apps AND transitive dependants' apps; "UNKNOWN" if unmapped
+    def versions(self) -> tuple[str, ...]
+def load_reference_dir(root: Path, *, allow_draft: bool = False) -> dict[str, ReferenceData]
+def empty_reference(country: str) -> ReferenceData   # BASE vocabulary, global policy only
+```
+Policy resolution (QA-D-9, BA-06):
+1. For **each** application of the component, resolve field by field:
+   condition policy (application + condition), then application policy, then
+   the global policy.
+2. Take the strictest value across applications: the longest quiet period,
+   and confirmation required if any requires it.
+3. An unmapped component uses the global policy.
+
+`confirmation_required` is true when any of these holds:
+- the resolved policy's flag is set;
+- `max_severity ≥` the policy's `confirmation_min_severity` (POL-GLOBAL:
+  CRITICAL);
+- the component is unmapped (criticality UNKNOWN) and `max_severity ≥ MAJOR`.
+  This applies D4 consistently (QA-D-25).
+
+TIER1 no longer requires confirmation by default. An application policy may
+require it (open decision D2, default changed in v2.1).
+
+**I-5 `cmon/classify.py` (Dev-1)**
 ```python
 class EventType(str, Enum): PROBLEM = "problem"; RECOVERY = "recovery"; UNCLASSIFIED = "unclassified"
+@dataclass(frozen=True) class ClassifyConfig: recovery_severity_ceiling: Severity = Severity.INFO
 @dataclass(frozen=True)
 class Classification:
-    alert_id: str
-    event_type: EventType
-    basis: str                 # "source_state" | "recovery_prefix" | "recovery_phrase" | "both_phrases" | "default"
-    matched: str | None        # phrase or state value that decided it
-    label: str                 # "OBSERVED" for source_state, else "DERIVED"
-    condition_id: str | None
-    condition_class: str       # "unknown" when no condition matched
-    cause_hint: str            # "cause" | "symptom" | "neutral"
-    condition_basis: str | None    # "code" | "tokens" | None
-    pairing_tokens: frozenset[str]
-    vocabulary: tuple[str, ...]    # provenance of the vocabulary used
-def classify(alert: Alert, vocab: Vocabulary) -> Classification
-def same_condition(a: Classification, b: Classification, threshold: float) -> tuple[bool, float]
-    # condition_id equal when both set (score 1.0); else Jaccard(pairing_tokens) >= threshold
+    alert_id: str; event_type: EventType
+    basis: str          # "source_state" | "recovery_prefix" | "recovery_phrase" | "both_phrases" | "negated" | "severity_guard" | "default"
+    matched: str | None; label: Label
+    condition_id: str | None; condition_class: str; cause_hint: str; condition_basis: str | None
+    pairing_tokens: frozenset[str]; vocabulary: tuple[str, ...]
+def classify(alert: Alert, vocab: Vocabulary, config: ClassifyConfig | None = None) -> Classification
+def same_condition(a: Classification, b: Classification, threshold: float) -> tuple[bool, float, str]
+    # both condition_ids set: equal -> (True, 1.0, "condition"), else (False, 0, "condition") with no fallback
+    # otherwise Jaccard(pairing_tokens) >= threshold -> "tokens"; both token sets empty -> (True, 0.0, "key_only")
 ```
+Classification order:
+1. A source `state` field decides: OK, RESOLVED, CLEARED or RECOVERED gives
+   RECOVERY; PROBLEM gives PROBLEM. Label OBSERVED.
+2. Otherwise, if a recovery prefix or token phrase matches:
+   - with a negation phrase anywhere in the title → UNCLASSIFIED, basis
+     `negated` (QA-D-01a);
+   - with severity above `recovery_severity_ceiling` → UNCLASSIFIED, basis
+     `severity_guard` (QA-D-01b);
+   - with a token recovery phrase and a problem phrase → UNCLASSIFIED;
+   - otherwise RECOVERY (DERIVED).
+3. Otherwise PROBLEM. UNCLASSIFIED alerts are grouped and decided as PROBLEM,
+   and flagged.
 
-**`grouping.py` (extend)**
+**I-6 `cmon/grouping.py` (Dev-1)**
 ```python
 @dataclass(frozen=True)
-class GroupingConfig:
-    window: timedelta = timedelta(minutes=5)
-    similarity_threshold: float = 0.6
-    recovery_link_horizon: timedelta = timedelta(hours=24)
-
+class GroupingConfig: window: timedelta = timedelta(minutes=5); similarity_threshold: float = 0.6
+                      recovery_link_horizon: timedelta = timedelta(hours=24)       # > 0, validated
 @dataclass(frozen=True)
 class AlertGroup:  # existing fields, plus:
-    classifications: tuple[Classification, ...] = ()   # one per member, same order as `alerts`
-    # existing: alerts (ALL members, problem + recovery), alert_ids, count (= all members)
-    # new properties: problem_alerts, recovery_alerts, problem_count, recovery_count,
-    #   duplicate_count (= max(problem_count - 1, 0)), is_recovery_only, condition_id, condition_class,
-    #   problem_first_seen, problem_last_seen, has_unclassified
-    # changed: max_severity, sources and lead_alert use problem alerts (all members if recovery-only)
-
+    kind: str = "problem"                            # "problem" | "recovery"
+    classifications: tuple[Classification, ...] = () # aligned with `alerts`
+    linked_group_id: str | None = None               # recovery groups: the problem group they recover
+    link_basis: str | None = None                    # "condition" | "tokens" | "key_only" | None
+    # properties: condition_id, condition_class, has_unclassified, problem_first_seen, problem_last_seen
 def group_alerts(alerts, config=None, reference: Mapping[str, ReferenceData] | None = None) -> list[AlertGroup]
 ```
+Binding algorithm (BA-07 REC-8 adopted: recoveries **never** join problem
+groups):
+1. Sort by `(timestamp, alert_id)`. Classify with that country's vocabulary,
+   or BASE.
+2. PROBLEM and UNCLASSIFIED alerts use PR #1's algorithm unchanged, so problem
+   groups and their IDs are unchanged.
+3. A RECOVERY alert R links to the problem group P on the same key with
+   `P.problem_first_seen ≤ R.ts`, `R.ts − P.problem_last_seen ≤ horizon`
+   (inclusive) and `same_condition(R, anchor(P))`. Pick the latest
+   `problem_last_seen`, then the higher score, then the lower anchor ID.
+4. R joins an existing recovery group with the same `linked_group_id`. For
+   unlinked recoveries: the same key, the same condition, and the first
+   recovery within `window`. Otherwise R starts a recovery group.
+5. Recovery group ID = `"grp-" + sha256("recovery-group\x1f" + country + "\x1f" + resource + "\x1f" + category + "\x1f" + "\x1f".join(sorted(ids)))[:16]`.
+   It uses a distinct hash domain (QA-D-34b).
+6. Invariant: every input alert ID is in exactly one group.
 
-Recovery placement algorithm. This is the binding rule for R1.4, R1.13 and
-R1.14:
-1. Sort by `(timestamp, alert_id)`, as today. Classify each alert with
-   `reference[country].vocabulary_for(resource_id)`, or BASE if there is no
-   reference for that country.
-2. `PROBLEM` and `UNCLASSIFIED` alerts use today's algorithm unchanged, against
-   problem groups only, with tokens from the alert's vocabulary.
-3. A `RECOVERY` alert R attaches to a problem group P with the same
-   `(country, resource_id, category)` when all of these hold:
-   - `P.problem_first_seen ≤ R.timestamp`;
-   - `R.timestamp − P.problem_last_seen ≤ recovery_link_horizon`;
-   - `same_condition(R, P's anchor)` holds.
+`group.count` keeps meaning "all members". The briefing and the report show
+problem and recovery counts separately.
 
-   Among the matching groups, pick the one with the latest
-   `problem_last_seen`, then the highest score, then the lowest anchor
-   alert ID. Because processing is in time order, "latest" is the most
-   recent problem window of that condition.
-4. With no match, R goes to a **recovery-only group** for that key. It joins
-   an existing recovery-only group whose first recovery is within `window` and
-   matches the condition; otherwise it starts one. Problem alerts never join
-   recovery-only groups.
-5. `group_id`: `_group_id(key, problem alert IDs)` when the group has a problem
-   alert. This is **unchanged from PR #1** and does not move when a recovery is
-   attached. For a recovery-only group: `_group_id(key, ["recovery", *recovery IDs])`.
-6. The invariant holds: every input alert ID is in exactly one group's
-   `alert_ids`.
-
-**`briefing.py` (minimal change)**
-- `_decide` uses problem alerts only, for severity and corroborating sources.
-- A recovery-only group gives `NO_ACTION`, rule 4, with the reason "Rule 4 -
-  no problem alerts in this group (recovery only)."
-- A group with recoveries adds the observation "N problem alerts, M recovery
-  alerts; recoveries are not counted as duplicates."
-- A recovery-only group adds "Recovery without a matching problem in this input."
-- Concurrency observations use `problem_first_seen` and `problem_last_seen`.
-- `render_text` prints `Count: 3 (2 problem, 1 recovery)` when there are
-  recoveries.
-
-**`lifecycle.py` (new)**
+**I-7 `cmon/lifecycle.py` (Dev-1)**
 ```python
-class EpisodeState(str, Enum): DETECTED = "detected"; ONGOING = "ongoing"
-                               RECOVERY_DETECTED = "recovery_detected"; RECOVERY_VALIDATED = "recovery_validated"
+class EpisodeState(str, Enum): DETECTED; ONGOING; RECOVERY_DETECTED; RECOVERY_VALIDATED
 @dataclass(frozen=True)
-class LifecycleConfig:
-    quiet_period: timedelta = timedelta(minutes=15)            # sponsor decision 2
-    expected_reporting_interval: timedelta = timedelta(minutes=5)
-    silence_tolerance_factor: int = 2
-    require_source_liveness: bool = True                       # sponsor correction (b)
-    confirm_min_severity: Severity = Severity.CRITICAL         # D2 default
-    confirm_criticalities: tuple[str, ...] = ("TIER1",)        # D2 default
-    episode_gap: timedelta = timedelta(minutes=30)
-    flap_threshold: int = 3                                    # D6 default
-    flap_window: timedelta = timedelta(minutes=60)
+class LifecycleConfig: episode_gap: timedelta = timedelta(minutes=30); silence_factor: int = 2
+                       flap_threshold_cycles: int = 3; flap_window: timedelta = timedelta(minutes=60)
 @dataclass(frozen=True) class Transition: at: datetime; to_state: EpisodeState; cause: str; alert_id: str | None
 @dataclass(frozen=True)
-class EffectivePolicy: quiet_period: timedelta; expected_reporting_interval: timedelta
-                       confirmation_required: bool; require_source_liveness: bool
-                       provenance: tuple[tuple[str, str], ...]   # (field, "condition db_conn_pool_exhausted in DICT-JO-MB v3" | ... | "global")
-@dataclass(frozen=True)
 class Episode:
-    episode_id: str            # "EP-" + sha256(country, resource_id, category, sorted group_ids)[:12]
+    episode_id: str                       # "EP-" + sha256(country, resource, category, sorted problem group_ids)[:12]
     country: str; resource_id: str; category: Category; condition_id: str | None
-    group_ids: tuple[str, ...]
-    state: EpisodeState
-    transitions: tuple[Transition, ...]       # includes "severity_changed" causes; flap recurrences
+    problem_group_ids: tuple[str, ...]; recovery_group_ids: tuple[str, ...]
+    problem_sources: tuple[str, ...]; first_problem_at: datetime; last_problem_at: datetime; last_event_at: datetime
+    max_severity: Severity
+    state: EpisodeState; transitions: tuple[Transition, ...]
+    recovery_at: datetime | None; recovery_alert_ids: tuple[str, ...]
     flap_count: int; flapping: bool
-    recovery_alert_ids: tuple[str, ...]; recovery_at: datetime | None; recovery_label: str | None
     policy: EffectivePolicy
     validated_at: datetime | None
-    blockers: tuple[str, ...]                 # why not validated, plain text, each also an M5/M6/M3 item
-def build_episodes(groups, heartbeats, reference, as_of: datetime, config=None) -> list[Episode]
+    blockers: tuple[Statement, ...]       # UNKNOWN statements (become M6)
+    unhealthy_checks: tuple[Statement, ...]   # feed conflict signal 4
+    uncleared_sources: tuple[str, ...]        # feed conflict signal 4
+def build_episodes(groups, heartbeats, reference: ReferenceData, as_of: datetime, config=None) -> list[Episode]  # one country
 ```
-Rules:
-- Episodes chain the problem groups of one key with the same condition (by
-  `same_condition` on the anchors), in `(problem_first_seen, group_id)`
-  order. A group joins the latest episode of its condition if its
-  `problem_first_seen − episode.last_event_at ≤ episode_gap`. Otherwise it
-  starts a new episode. Every problem group is in exactly one episode.
-  Recovery-only groups have no episode.
-- Replay the episode's alerts in `(timestamp, alert_id)` order with the state
-  machine in [architecture.md, section 3.3](architecture.md#33-problem-episode-lifecycle).
-  `recovery_at` is the first recovery after the last problem.
-- Validation is evaluated at `as_of` only, for state `RECOVERY_DETECTED`. All
-  of these must hold, otherwise each failing one becomes a blocker:
-  1. `as_of ≥ recovery_at + quiet_period`.
-  2. Liveness, if required. For **every source that reported a problem in the
-     episode**, there is a heartbeat or alert from that source on the same
-     country and resource with timestamp in
-     `[max(recovery_at, quiet_end − factor × expected_interval), as_of]`.
-     Blocker text: "apm-agent last reported on jo-mb-pay-svc at 09:10".
-  3. Confirmation, if required (`confirmation_required` true, or null with
-     severity ≥ `confirm_min_severity`, or any application criticality in
-     `confirm_criticalities`). Either a recovery alert in the episode from a
-     source other than the first recovery's source, or a `Heartbeat(healthy=True)`
-     on the same resource from another source, in `[recovery_at, as_of]`.
+Binding rules (BA-05, QA-D-02 to QA-D-05, QA-D-08):
+- **Chaining.** Problem groups of one key with `same_condition` anchors, in
+  `(problem_first_seen, group_id)` order, chain while
+  `group.problem_first_seen − episode.last_event_at ≤ episode_gap`.
+  `last_event_at` is the latest problem or linked recovery alert.
+- **Replay.** Replay problem and linked recovery alerts in
+  `(timestamp, alert_id)` order with the architecture section 3.3 state
+  machine. `recovery_at` is the first recovery after the last problem.
+  A problem after a recovery adds 1 to `flap_count`. `flapping` is true when
+  the cycles (recurrences + 1) whose recoveries fall in
+  `[as_of − flap_window, as_of]` number at least 3, counted over all episodes
+  of the same key and condition.
+- **Reports of source s on resource r** = heartbeats `(country, r, s)` with
+  `healthy ≠ False` and `ts ≤ as_of`, plus alerts from s on r with
+  `ts ≤ as_of` that are **not members of this episode**. The recovery alert
+  itself never counts as liveness.
+- **Validation at `as_of`, for RECOVERY_DETECTED.** Each failure becomes a
+  blocker:
+  - **V1 quiet:** `as_of ≥ recovery_at + quiet_period`.
+  - **V2 monitoring availability.** For every s in `problem_sources`: s has an
+    expected interval in the registry (else "monitoring availability UNKNOWN
+    for s"); with `g = silence_factor × interval`:
+    - (a) coverage: the gaps between consecutive points of
+      `[recovery_at] + reports in (recovery_at, quiet_end] + [quiet_end]` are
+      all ≤ g;
+    - (b) at least one report in `(recovery_at, as_of]`;
+    - (c) current: the latest report ≥ `as_of − g`. This is anchored at
+      `as_of` (QA-D-02).
 
-  `validated_at` = the latest of: quiet_end; for each required source, its
-  earliest qualifying report; and the earliest confirmation time. All window
-  bounds are inclusive.
-- `as_of` defaults to the latest timestamp among alerts and heartbeats. A
-  given `as_of` earlier than any alert raises `ValueError`, so no evidence is
-  ignored. Heartbeats after `as_of` are ignored.
-- Nothing is closed. `CLOSED` does not exist in Sprint 1 (R1.9, sponsor
-  decision 3).
+    Failure text: "s not reporting since S (expected every I)".
+  - **V3 clearing.** Every s in `problem_sources` has a linked recovery alert
+    after the last problem, or a `healthy=True` heartbeat on r in
+    `(recovery_at, as_of]`, or is registered `stateless` (QA-D-05).
+  - **V4 no unhealthy check.** There is no heartbeat with `healthy=False` on r
+    from any source in `(recovery_at, as_of]`. If there is one, it is also
+    recorded in `unhealthy_checks` (QA-D-04). It does not count as a
+    recurrence.
+  - **V5 confirmation, if required.** Either a linked recovery alert from a
+    source other than the first recovery's source, at or after `recovery_at`;
+    or a `healthy=True` heartbeat on r from another source in
+    `[recovery_at, as_of]`, whose `condition_id` equals the episode's, or is
+    null when the policy has `generic_check_confirms`.
 
-**`correlation.py` (new)**: implements
-[correlation-strategy.md](correlation-strategy.md) sections 2–5 exactly.
+  `validated_at = max(quiet_end, the earliest confirmation time if required)`.
+- A **flapping** episode is never shown as validated without the word
+  "flapping" next to it.
+- `as_of` is **per country** (QA-D-10). `analyse` rejects an `as_of` earlier
+  than the latest alert of that country. Heartbeats after `as_of` are ignored,
+  and the report notes how many (QA-D-26).
+
+**I-8 `cmon/briefing.py` (Dev-1)**
 ```python
-@dataclass(frozen=True) class ScoreWeights: deepest: int = 3; earliest: int = 2; cause_hint: int = 1
-                                            symptom_hint: int = -1; corroboration: int = 1; top_severity: int = 1
-@dataclass(frozen=True)
-class CorrelationConfig: correlation_window: timedelta = timedelta(minutes=10); max_hops: int = 2
-                         min_severity: Severity = Severity.WARNING; lead_tolerance: timedelta = timedelta(seconds=60)
-                         weights: ScoreWeights = ScoreWeights(); explains_cap: int = 3
-                         alternative_margin: int = 2; strong_margin: int = 3
-                         max_situation_span: timedelta = timedelta(minutes=60)
-@dataclass(frozen=True) class Link: group_a: str; group_b: str; path: tuple[Dependency, ...]   # empty path = same component
-@dataclass(frozen=True) class Feature: code: str; points: int; text: str; label: str; refs: tuple[str, ...]
+def decide_alerts(alerts: Sequence[Alert], cfg: BriefingConfig, severity_cap: Severity | None = None) -> tuple[Recommendation, int, str]
+    # Rules 1-4 on the given (problem) alerts; severity_cap lets Dev-2 compute counterfactuals ("without a CRITICAL alert")
+def build_briefing(groups, config=None) -> Briefing   # problem groups use problem alerts; recovery groups -> NO_ACTION, rule 4,
+                                                       # reason "no problem alerts in this group (recovery only)", excluded from counts
+```
+
+**I-9 `cmon/correlation.py` (Dev-2)**
+```python
+@dataclass(frozen=True) class Link: episode_a: str; episode_b: str; path: tuple[Dependency, ...]; catalogue_ref: str
+@dataclass(frozen=True) class Feature: code: str; points: int; statement: Statement
 @dataclass(frozen=True)
 class Candidate: resource_id: str; rank: int; score: int; features: tuple[Feature, ...]
                  explained: tuple[str, ...]; affected_providers: tuple[str, ...]; role: str
                  supporting: tuple[Statement, ...]; conflicting: tuple[Statement, ...]
 @dataclass(frozen=True)
-class Situation: situation_id: str; country: str; group_ids: tuple[str, ...]; links: tuple[Link, ...]
-                 candidates: tuple[Candidate, ...]; confidence: str; mapped: bool; long_running: bool
-def build_situations(groups, episodes, reference: ReferenceData, config=None) -> list[Situation]  # one country
+class Situation: situation_id: str; situation_key: str; country: str
+                 group_ids: tuple[str, ...]; episode_ids: tuple[str, ...]; links: tuple[Link, ...]
+                 candidates: tuple[Candidate, ...]; confidence: Statement; sensitivity: Statement | None
+                 mapped: bool; long_running: bool; shared_infrastructure: Statement | None
+def build_situations(groups, episodes, reference: ReferenceData, as_of: datetime, config=None) -> list[Situation]
 ```
 
-**`intelligence.py` (new)**: assembly, explanation, missing information
-and the report.
+**I-10 `cmon/review.py` (Dev-1)**
 ```python
-class Label(str, Enum): OBSERVED = "OBSERVED"; DERIVED = "DERIVED"; INFERRED = "INFERRED"; UNKNOWN = "UNKNOWN"
-@dataclass(frozen=True) class Statement: label: Label; text: str; refs: tuple[str, ...]   # refs: alert IDs, "Rule 1", "catalogue JO v3", ...
+class ReviewTier(str, Enum): A = "A"; B = "B"; C = "C"   # operator text: "Quick review" / "Key-evidence review" / "Full review"
+@dataclass(frozen=True)
+class TierInput:                       # built by Dev-2 (intelligence.py)
+    country: str; situation_key: str
+    groups: tuple[AlertGroup, ...]; episodes: tuple[Episode, ...]
+    recommendation: Recommendation; group_recommendations: Mapping[str, Recommendation]
+    effective_criticality: str          # max over components of the situation; "UNKNOWN" if any unmapped
+    mapped: bool; single_episode: bool; all_conditions_matched: bool
+    mixed_criticality_components: tuple[str, ...]   # components whose own group >= MAJOR and apps differ (QA-D-16)
+    missing_codes: frozenset[str]       # M-codes present in the situation
+    customer_impact_observed: bool; long_running: bool; shared_infrastructure: bool
+@dataclass(frozen=True) class ReviewConfig: tier_a_max_severity: Severity = Severity.WARNING; burst_threshold: int = 20
+def conflict_signals(ti: TierInput) -> tuple[Statement, ...]
+def compute_tier(ti: TierInput, config=None) -> tuple[ReviewTier, tuple[Statement, ...]]
+def highlighted_alert_ids(groups: Sequence[AlertGroup]) -> tuple[str, ...]
+    # lead; highest severity; per source its highest-severity, then earliest, then lowest-ID alert (BA-22); all recovery alerts
+```
+Tier rules (BA-14, BA-15, QA-D-01c/d, QA-D-12, QA-D-16, QA-D-17):
+- **C** if any of:
+  - any CRITICAL alert of any event type;
+  - recommendation CALL;
+  - conflict signal 1 (≥ 2 levels on one condition), 2 (recovery and problem
+    interleaved, or flapping), 3 (the leading candidate's groups have a lower recommendation than another
+    group in the situation; QA-D-16), 4
+    (unhealthy check, or a problem source not cleared after `recovery_at`) or
+    5 (`mixed_criticality_components` non-empty);
+  - criticality TIER1 or UNKNOWN at ≥ MAJOR;
+  - customer impact observed;
+  - long-running;
+  - shared infrastructure;
+  - a recovery-only group ≥ MAJOR.
+- **A** if all of:
+  - max severity ≤ WARNING;
+  - MONITOR or NO ACTION;
+  - a single episode;
+  - all conditions matched;
+  - one condition, with a severity spread ≤ 1;
+  - mapped, with criticality known and not TIER1 (including transitive
+    dependants);
+  - no UNCLASSIFIED alert and no unlinked recovery;
+  - no conflict signal;
+  - no M1, M2 or M3;
+  - problem alerts ≤ `burst_threshold`.
+- **B** otherwise.
+- An analyst **downgrade** override (CALL → MONITOR or NO ACTION, MONITOR → NO
+  ACTION) makes the tier C and needs a reason. An **upgrade** needs a reason
+  only (BA-18).
+
+**I-11 `cmon/intelligence.py` (Dev-2)**
+```python
 @dataclass(frozen=True)
 class SituationAssessment:
-    situation: Situation
-    recommendation: Recommendation             # strongest member group recommendation (Rules 1-4)
-    what_happened: tuple[Statement, ...]
-    affected_applications: tuple[Statement, ...]
-    root_cause: tuple[Statement, ...]          # heading + confidence + one per candidate
-    supporting: tuple[Statement, ...]; conflicting: tuple[Statement, ...]
-    recovery: tuple[Statement, ...]            # one per episode: state, basis, policy, blockers
-    customer_impact: Statement                 # UNKNOWN unless evidence field present
-    recommendation_explanation: tuple[Statement, ...]   # rule(s) fired, why not lower, suggested contacts
-    missing_information: tuple[Statement, ...] # M1..M8
-    review_tier: ReviewTier; tier_reasons: tuple[Statement, ...]
+    situation: Situation; recommendation: Recommendation
+    what_happened: tuple[Statement, ...]; affected_applications: tuple[Statement, ...]
+    root_cause: tuple[Statement, ...]; supporting: tuple[Statement, ...]; conflicting: tuple[Statement, ...]
+    recovery: tuple[Statement, ...]; customer_impact: Statement
+    recommendation_explanation: tuple[Statement, ...]   # rule + inputs + counterfactual (EXP-2) + watch/escalate (EXP-4) + contacts
+    missing_information: tuple[Statement, ...]
+    review_tier: ReviewTier; tier_reasons: tuple[Statement, ...]; highlighted_alert_ids: tuple[str, ...]
 @dataclass(frozen=True)
-class IntelligenceReport:
-    as_of: datetime; environment: str          # always "synthetic" in this repository
-    reference_versions: tuple[str, ...]; configs: Mapping[str, str]
+class CountryReport:
+    country: str; as_of: datetime; environment: str      # "synthetic"
+    reference_versions: tuple[str, ...]; configs: Mapping[str, str]; ignored_heartbeats: int
     groups: tuple[AlertGroup, ...]; briefing: Briefing; episodes: tuple[Episode, ...]
-    assessments: tuple[SituationAssessment, ...]
-    totals: Mapping[str, int]  # alerts, problem_alerts, recovery_alerts, groups, duplicate_problem_alerts,
-                               # situations, call_groups, call_situations
-def analyse(alerts, heartbeats=(), reference: Mapping[str, ReferenceData] | None = None, as_of=None, *,
-            grouping=None, briefing=None, lifecycle=None, correlation=None) -> IntelligenceReport
-def render_report_text(report) -> str
-def report_to_dict(report) -> dict              # JSON-safe, used by the web app and preview
+    assessments: tuple[SituationAssessment, ...]; totals: Mapping[str, int]   # per country only
+def analyse(alerts, heartbeats=(), reference: Mapping[str, ReferenceData] | None = None,
+            as_of: Mapping[str, datetime] | None = None, **configs) -> dict[str, CountryReport]
+def render_report_text(report: CountryReport) -> str
+def report_to_dict(report: CountryReport) -> dict
+def assessment_snapshot(a: SituationAssessment) -> dict   # JSON payload for ledger system_recommended / candidates_snapshot
 ```
-- `analyse` partitions alerts and heartbeats by country first (sorted country
-  codes), runs every stage per country with that country's `ReferenceData`,
-  then concatenates the results. Every stage asserts that its inputs are in a
-  single country (R10.1).
-- Situation recommendation: the strongest member group recommendation. The
-  explanation names the rule, the group and the alert IDs that drove it.
-- Suggested contacts (INFERRED), only when the recommendation is CALL: the
-  `owner_team` and `oncall_ref` of the leading candidate, then of each
-  alternative, de-duplicated by `oncall_ref`. The text always says "suggested;
-  CMON sends nothing". For an unmapped situation: "no owner in catalogue".
-- The totals header always carries "synthetic test result".
 
-**`review.py` (new)**: tiers computed and displayed in Sprint 1, enforced in
-Sprint 2.
+**I-12 Ledger (Dev-1, already in progress; not redesigned here).** What the
+other work needs from it:
+- Per-country chains, with the entry fields as in architecture section 4.
+- Additional actions: `tier_assigned`, `correlation_accepted`,
+  `correlation_rejected`, `candidates_snapshot`, `group_reviewed`
+  (internally group acknowledgement; payload `covered_alert_ids`),
+  `administrator_called` (payload `at`, `note`), `follow_up_complete`
+  (optional external reference) and `access_denied`.
+- `submitted` carries `override_direction` ∈ {none, up, down}.
+- `system_recommended` uses `assessment_snapshot` as its payload:
+  `situation_key`, `situation_id`, `as_of`, recommendation, the per-group
+  rule ID, reason and evidence alert IDs, the rule-set version, reference
+  versions, tier and reasons, candidates (resource, rank, score, role) and
+  M-codes.
+- Recording rule (BA-11): on open; whenever the recommendation, rule or
+  evidence set differs from the last entry; and as a snapshot on every submit
+  and approve. Identical recomputations add nothing.
+- `lifecycle_changed` entries come from diffs between successive `Episode`
+  transitions.
+
+**I-13 Workflow (Dev-1)**
 ```python
-class ReviewTier(str, Enum): A = "A"; B = "B"; C = "C"
-def conflict_signals(groups, episodes, situation, reference) -> tuple[Statement, ...]   # signals 1-5; 6 needs feedback (Sprint 3)
-def group_tier(item: GroupBriefing, episode, situation, reference, lifecycle_cfg) -> tuple[ReviewTier, tuple[Statement, ...]]
-def situation_tier(...) -> tuple[ReviewTier, tuple[Statement, ...]]   # max over groups, plus situation-level reasons
+class IncidentStore:   # existing behaviour kept for briefing-only datasets
+    @classmethod
+    def from_report(cls, report: CountryReport, ledger, roles: Mapping[str, frozenset[str]], clock=None) -> "IncidentStore"
+    def open_from_situation(self, situation_key: str, accepted_group_ids: list[str], analyst: str) -> Incident   # rejected = the rest, both logged
+    def review(...)                          # per-alert, as today
+    def review_group(self, incident_id, group_id, shown_alert_ids: list[str], analyst) -> Incident
+        # tier A groups: all alerts; tier B: the non-highlighted alerts after the highlighted ones are reviewed;
+        # rejected if shown_alert_ids != current members ("Group changed: N new alerts") (BA-16)
+    def record_call(self, incident_id, analyst, at: datetime, note="") -> Incident   # any status; never blocks (BA-13 default)
+    def submit(...); def decide(...)       # four-eyes as today; downgrade override -> tier C
 ```
+Statuses: DRAFT, PENDING_APPROVAL, RETURNED and APPROVED. There is no CLOSED
+status (BA-10). Every action checks that the actor's synthetic country scope
+(`roles`) includes the incident's country (SEG-4). The browser preview
+mirrors these rules in `index.html` (the workflow section).
 
-| Tier | Rule (first match: C, then A, else B) |
-|---|---|
-| C | Any of: a CRITICAL problem alert · recommendation CALL · any conflict signal 1–5 · criticality TIER1 or UNKNOWN with max problem severity ≥ MAJOR · flapping · customer-impact evidence present · long-running situation |
-| A | All of: max problem severity ≤ WARNING (sponsor decision 5) · recommendation MONITOR or NO ACTION · single-group situation · one condition and severity spread ≤ 1 · component mapped, criticality known and not TIER1 · no UNCLASSIFIED alert · no recovery-only group · no conflict signal |
-| B | Everything else |
-
-The tier reasons list every rule that matched, with alert IDs, for example
-"Tier C: CRITICAL alert MB-005 on jo-mb-db01".
-
-**`mobile_scenario.py` (new)** and **`mobile_demo.py` (new)**
+**I-14 `cmon/metrics.py` (Dev-1)**
 ```python
-MOBILE_AS_OF: datetime                       # 2026-01-15 09:40:00 UTC
-def mobile_alerts(variant: str = "base") -> list[Alert]          # "base" | "V1" | "V2"  (section 6)
-def mobile_heartbeats() -> list[Heartbeat]
-def mobile_reference() -> dict[str, ReferenceData]               # loads package data
-# python -m cmon.mobile_demo [--variant base|V1|V2] [--json]
+def compute_metrics(report: CountryReport, ledger_entries, environment: str = "synthetic") -> MetricsReport
+def baseline_template() -> dict   # baseline-capture template for D10
 ```
-The scenario module contains inputs only. **No expected root cause, score or
-role may appear anywhere in `src/`.** QA greps for this (R8.6).
+It computes the BA-33 instrument (MEA-1 to MEA-6):
+- totals;
+- CALL per group against per situation;
+- individual and group review actions;
+- time to first look, handling time and decision time;
+- `administrator_called` count and calls per situation.
 
-**Web app (`server.py`, `index.html`)**
-- Add `--dataset mobile`. `make_store` passes the reference to `group_alerts`.
-  For `mobile`, `to_state()` gains `"intelligence": report_to_dict(report)`.
-- `index.html` adds a **read-only** "Situations" panel: recommendation, tier
-  and reasons, candidates table with feature points, supporting and conflicting
-  evidence, recovery states, missing information and customer impact. Each
-  statement has a coloured label badge. The panel only renders precomputed
-  data, so no logic is duplicated in JavaScript, and the server and preview
-  show identical content.
-- Existing datasets render exactly as before.
+Every figure is tagged "synthetic test result". It refuses to mix
+environments, and refuses "verified hours saved" without a baseline.
 
-### 5.2 Invariants the builder must keep, with tests
+**I-15 Web (shared; see section 6 for the file rules)**
+`cmon.mobile_scenario.load_bundle(snapshot: str, variant: str = "base") -> Bundle(alerts, heartbeats, reference, as_of)`
+is provided by Dev-2. `server.py` (Dev-1) passes the bundle to `analyse`, and
+builds `IncidentStore.from_report` for **one country**:
+- `--country` is mandatory for `mobile`.
+- `/api/state` requires `?country=` and returns 400 without it.
+- An ID from another country returns the same 404 as an unknown ID, and the
+  attempt is logged (SEG-2, QA-D-19).
+- `--export` requires `--country`.
 
-| Invariant | How it is preserved | Test |
+## 4. Dev-1 work package
+
+**Files Dev-1 may touch:**
+- `src/cmon/models.py`, `labels.py`, `classify.py`, `grouping.py`,
+  `lifecycle.py`, `briefing.py`, `review.py`, `workflow.py`, `ledger.py`
+  (own), `metrics.py`
+- `src/cmon/web/server.py` (routes, scope, store construction)
+- `src/cmon/web/index.html` (everything **except** the `<!-- SITUATIONS -->`
+  block and `<script id="situations-js">`)
+- tests: `test_models.py`, `test_classify.py`, `test_grouping.py`,
+  `test_lifecycle.py`, `test_briefing.py`, `test_review.py`,
+  `test_workflow.py`, `test_ledger.py`, `test_metrics.py`, `test_web.py`
+  (workflow parts), `tests/e2e/`
+
+| Step | Deliverable | Criteria (requirements.md) |
 |---|---|---|
-| Every input alert ID in exactly one group | Recovery placement step 6 | Property test over the mobile scenario, shift and 20 synthetic seeds |
-| Every group in exactly one situation; every problem group in exactly one episode | Union-find over all groups; episode chaining | Same property test |
-| No group, episode, link or situation spans two countries | Country partition first; stage assertions; catalogue per country | V5, and the existing JO/IQ demo |
-| Deterministic | Time-ordered processing; explicit `as_of`; every collection sorted before output; SHA-256 IDs; no wall-clock reads in the core | V4: 20 shuffles, byte-identical `render_report_text` and `report_to_dict` |
-| PR #1 behaviour without recoveries or reference data | BASE vocabulary equals today's constants; group IDs exclude recoveries | Existing test suite unchanged. Any test that encoded G1 (recovery counted as duplicate) is updated, and the PR description says so. |
-| No network, no LLM | Standard library only; no socket use | QA-FAC-05 extended to `analyse` and `render_report_text` |
-| Customer impact UNKNOWN unless an evidence field is present | Only `customer_impact_evidence_fields` on problem alerts of the application's components count | QA-FAC-02 and QA-FAC-03 on the mobile scenario |
+| 0 | Ledger (in progress) | R2.1–R2.7, R10.4 |
+| 1 | `labels.py`; models extension | R3.6, R1.1, R4.3 |
+| 2 | `classify.py` with negation and severity guards | R1.1–R1.3, R1.16 |
+| 3 | Grouping with recovery groups | R1.4, R1.5, R1.10, R1.13, R1.14 |
+| 4 | Lifecycle with recovery evidence | R1.6–R1.8, R1.11, R1.12, R1.15, R1.17 |
+| 5 | `briefing.decide_alerts`, problem-only rules | R9.1 |
+| 6 | `review.py` and workflow enforcement: group review, staleness, override direction, `record_call`, situation open with accept/reject, country scope; JS mirror | R3.1–R3.5, R3.8–R3.12, R10.3 |
+| 7 | `metrics.py` | R6.1–R6.4 |
 
-### 5.3 Acceptance criteria per module
+## 5. Dev-2 work package
 
-The criteria are in [requirements.md](requirements.md). R1.11 onward and R7–R10
-were added in v2 and are pending BA review.
+**Files Dev-2 may touch:**
+- `src/cmon/vocabulary.py`, `similarity.py`, `reference.py`,
+  `correlation.py`, `intelligence.py`, `mobile_scenario.py`, `mobile_demo.py`
+- `src/cmon/reference_data/**`, `src/cmon/scenarios/mobile_banking/**`
+  (alerts, heartbeats, the generator script)
+- `src/cmon/web/index.html` (**only** the Situations block and its script)
+- `pyproject.toml` (package data)
+- tests: `test_similarity.py`, `test_vocabulary.py`, `test_reference.py`,
+  `test_correlation.py`, `test_intelligence.py`, `test_mobile_demo.py`
 
-| Module | Criteria |
-|---|---|
-| models | R1.1, R4.3 (attributes), R1.11 (heartbeats) |
-| reference | R7.1–R7.5, R4.1, R4.2, R10.2 |
-| classify, similarity | R1.1–R1.3, R7.6, R7.7 |
-| grouping | R1.4, R1.5, R1.10, R1.13, R1.14 |
-| briefing | R1.5, R9.1 |
-| lifecycle | R1.6 (computed, not persisted), R1.7, R1.8, R1.11, R1.12, R1.15 |
-| correlation | R4.7, R8.1–R8.8 |
-| intelligence | R3.6, R3.7, R4.3, R4.4, R4.6, R9.2–R9.7, R10.1 |
-| review | R3.1, R3.4 (signals 1–5), R3.9, R3.10 (computed only) |
-| mobile scenario, demo, web | R9.7 (the nine demonstration points) |
-
-## 6. Demonstration scenario: synthetic mobile banking
-
-Date 2026-01-15, times UTC. All names are invented. The catalogue and
-dictionary are in the two schema documents.
-
-### 6.1 Alerts (24)
-
-| ID | Time | Country | Resource | Category | Source | Severity | Title | Extra |
-|---|---|---|---|---|---|---|---|---|
-| MB-001 | 09:00:00 | JO | jo-dc1-san02 | storage | storage-mon | MAJOR | Volume latency high | |
-| MB-021 | 09:00:30 | IQ | iq-dc1-san02 | storage | storage-mon | MAJOR | Volume latency high | |
-| MB-020 | 09:01:00 | JO | jo-mb-gw01 | middleware | gw-monitor | INFO | TLS certificate expiring | |
-| MB-002 | 09:01:30 | JO | jo-mb-dbhost01 | server | os-agent | WARNING | CPU iowait high | |
-| MB-003 | 09:02:00 | JO | jo-dc1-san02 | storage | storage-mon | MAJOR | Storage volume latency above 40 ms | |
-| MB-004 | 09:02:00 | JO | jo-batch-srv07 | server | os-agent | WARNING | High CPU usage | |
-| MB-005 | 09:03:00 | JO | jo-mb-db01 | database | db-monitor | CRITICAL | Database connection pool exhausted | |
-| MB-006 | 09:03:00 | JO | jo-dc1-sw03 | network | snmp-poller | MINOR | Packet loss high | |
-| MB-007 | 09:03:00 | JO | jo-batch-srv07 | server | os-agent | WARNING | CPU utilization above 92% | |
-| MB-008 | 09:03:30 | JO | jo-mb-db01 | database | apm-agent | MAJOR | DB connection pool exhausted | |
-| MB-009 | 09:03:30 | JO | jo-mb-dbhost01 | server | os-agent | WARNING | High CPU iowait | |
-| MB-010 | 09:04:00 | JO | jo-mb-db01 | database | db-monitor | CRITICAL | DB conn pool full | |
-| MB-011 | 09:04:00 | JO | jo-mb-pay-svc | application | service-mesh | MAJOR | HTTP 5xx error rate high | |
-| MB-012 | 09:04:00 | JO | jo-mb-lb09 | network | lb-monitor | WARNING | Pool member down | (not in catalogue) |
-| MB-013 | 09:04:30 | JO | jo-mb-pay-svc | application | apm-agent | MAJOR | High HTTP 5xx errors | |
-| MB-014 | 09:04:30 | JO | jo-mb-auth-svc | application | apm-agent | MAJOR | Login response time high | |
-| MB-015 | 09:05:00 | JO | jo-mb-pay-svc | application | service-mesh | MAJOR | HTTP 5xx error rate high | |
-| MB-016 | 09:05:00 | JO | jo-mb-gw01 | middleware | gw-monitor | MAJOR | Upstream 5xx errors high | |
-| MB-017 | 09:05:30 | JO | jo-dc1-sw03 | network | snmp-poller | MINOR | High packet loss | |
-| MB-018 | 09:06:00 | JO | jo-mb-auth-svc | application | apm-agent | MAJOR | Login response time above 3000 ms | |
-| MB-019 | 09:06:30 | JO | jo-mb-gw01 | middleware | gw-monitor | MAJOR | High upstream 5xx errors | |
-| MB-022 | 09:18:00 | JO | jo-dc1-san02 | storage | storage-mon | INFO | Volume latency back to normal | state `OK` |
-| MB-023 | 09:21:00 | JO | jo-mb-db01 | database | db-monitor | INFO | Connection pool usage normal | |
-| MB-024 | 09:22:00 | JO | jo-mb-pay-svc | application | service-mesh | INFO | HTTP 5xx error rate recovered | |
-
-Variants: V1 removes MB-001, MB-003 and MB-022. V2 moves MB-001 to 09:08:00
-and MB-003 to 09:10:00.
-
-### 6.2 Heartbeats
-
-Every 5 minutes from 09:05 to 09:40 inclusive, unless stated:
-
-| Source | Resource (JO) | Notes |
+| Step | Deliverable | Criteria |
 |---|---|---|
-| storage-mon | jo-dc1-san02 | |
-| os-agent | jo-mb-dbhost01, jo-batch-srv07 | |
-| db-monitor | jo-mb-db01 | |
-| apm-agent | jo-mb-db01 | **one** heartbeat only, 09:32, `healthy: true` |
-| service-mesh | jo-mb-pay-svc, jo-mb-auth-svc | |
-| apm-agent | jo-mb-pay-svc | 09:05 and 09:10 only (the source then goes silent) |
-| apm-agent | jo-mb-auth-svc | |
-| gw-monitor | jo-mb-gw01 | |
-| snmp-poller | jo-dc1-sw03 | |
+| 1 | `vocabulary.py`, `similarity.py` extensions (BASE identical to PR #1) | R7.7 |
+| 2 | `reference.py`: loaders and validation for the catalogue, dictionaries, `sources.json` and `policies.json`; policy resolution; `effective_criticality` | R7.1–R7.6, R7.8, R4.1, R4.2, R10.2 |
+| 3 | Frozen reference data and scenario files (demonstration-scenario.md); hashes recorded | R8.6 |
+| 4 | `correlation.py` (correlation-strategy.md sections 2–5) | R4.7, R8.1–R8.9 |
+| 5 | `intelligence.py`: assembly, labels, explanation (rule, counterfactual, watch and escalate, contacts), customer impact with thresholds, missing information, TierInput, per-country reports | R9.1–R9.8, R4.3–R4.6, R10.1 |
+| 6 | `mobile_scenario.py`, `mobile_demo.py`, the Situations view, preview export per country | R9.7, MB-1 to MB-9 |
 
-There are none for jo-mb-cache01, jo-mb-lb09 or IQ. `as_of` = 09:40:00.
+## 6. Shared-file rules
 
-### 6.3 Expected results (to be confirmed by QA from its own run)
+- `index.html`: Dev-2 edits only between `<!-- SITUATIONS:BEGIN -->` and
+  `<!-- SITUATIONS:END -->`, and in `<script id="situations-js">`, which only
+  renders precomputed data. Dev-1 owns the rest, including the workflow mirror.
+- `server.py`: Dev-1 only. Dev-2 provides `load_bundle`, and Dev-1 wires it.
+- `pyproject.toml`: Dev-2 only.
+- Merge order when both packages touch an area: interfaces first (labels,
+  models, vocabulary), then the modules, then the web.
 
-| Demonstration point | Expected |
+## 7. Invariants (both packages; tests required)
+
+| Invariant | Test |
 |---|---|
-| 1 Groups repeats | 24 alerts → 11 groups (21 problem alerts, 3 recovery). 10 duplicate problem alerts. Example: MB-005, MB-008 and MB-010 form one group from 2 sources. |
-| 2 Correlates across sources | 5 situations. S1 (JO) links 7 groups from storage, OS, database, microservices, APM, gateway and network sources. Batch CPU, the INFO certificate notice, the unmapped jo-mb-lb09 and the IQ alert are each separate situations. |
-| 3 Maps to the application | S1 → APP-JO-MB "Mobile Banking (synthetic)", TIER1, customer-facing, BS-JO-MOBILE. jo-dc1-san02 also maps to APP-JO-HR (TIER3). That is conflict signal 5. All INFERRED, citing catalogue JO v3. |
-| 4 Symptoms and probable cause | Ranking table in [correlation-strategy.md, section 8](correlation-strategy.md#8-worked-example-the-synthetic-mobile-banking-scenario): san02 leading (7), db01 and sw03 alternatives, dbhost01, pay-svc, auth-svc and gw01 probable symptoms. Wording: moderate rule support. |
-| 5 Supporting and conflicting evidence | As listed in correlation-strategy section 8 |
-| 6 Recommends | S1 CALL ADMINISTRATOR (Rule 1 on the db01 group, MB-005; Rule 2 on the pay-svc group). Batch MONITOR. Certificate NO ACTION. lb09 MONITOR. IQ MONITOR. Per-group view: 2 CALL groups. Situation view: 1 call (synthetic test result). |
-| 7 Explains | The rule and alert IDs; why not MONITOR (CRITICAL ≥ threshold); suggested first contact oncall-jo-storage (Storage Team), then oncall-jo-dba, then oncall-jo-network, all INFERRED; "CMON sends nothing" |
-| 8 Missing information | M1 jo-mb-lb09 unmapped and concurrent · M2 jo-mb-cache01 has no monitoring data · M3 apm-agent silent on jo-mb-pay-svc since 09:10 · M4 customer impact UNKNOWN (no business_txn_failure_rate or journey_probe_failed) · M5 no recovery event for dbhost01, auth-svc, gw01 and sw03 · M6 san02 and pay-svc recoveries need confirmation. Batch situation: M7 (no dictionary). |
-| 9 Links recovery to problem | MB-022 → san02 group, RECOVERY_DETECTED (OBSERVED, state OK), blocked: confirmation needed (TIER1). MB-023 → db01 group (DERIVED via condition db_conn_pool_exhausted), **RECOVERY_VALIDATED at 09:32** (10-min condition policy, quiet end 09:31; db-monitor alive from 09:25; apm-agent healthy at 09:32 gives both liveness and confirmation). MB-024 → pay-svc group, RECOVERY_DETECTED, blocked: apm-agent silent, and no confirmation. Nothing is closed. |
-| Review tiers | S1 tier C (CRITICAL MB-005; CALL; TIER1 at MAJOR+; conflict signals 3 and 5). Batch tier A. Certificate tier B (TIER1 application). lb09 tier B (criticality UNKNOWN below MAJOR). IQ tier C (criticality UNKNOWN at MAJOR, D4 default). |
+| Every alert ID in exactly one group; every group in exactly one situation; every problem group in exactly one episode | A property test over the demonstration, the shift and 20 synthetic seeds |
+| No group, episode, link, situation, report, total, ledger chain or API response spans two countries | V-SWAP; QA-CTY-07 to QA-CTY-12 |
+| Determinism | V-SHUFFLE (5 seeds) and 20 shuffles: byte-identical `render_report_text` and `report_to_dict` per country |
+| PR #1 unchanged without reference data and without recovery phrases | The existing 135 tests; QA-REF-07 |
+| No network, no model | Sockets patched to fail around `analyse`, the render and the demo |
+| Customer impact UNKNOWN unless a configured field exceeds its threshold | V-IMPACT-HI and V-IMPACT-LO |
+| No scenario literal in `src/**/*.py` | The R8.6 grep (demonstration-scenario.md section 7) |
+| No "tamper-proof" or forbidden root-cause phrases in output or docs shown to users | A text search |
+
+## 8. Demonstration
+
+The single scenario is [demonstration-scenario.md](demonstration-scenario.md).
+The expected results are only in the QA oracle
+([qa-oracle/mobile-banking-oracle.md](qa-oracle/mobile-banking-oracle.md)).
+**Developers must not read the oracle.** QA builds the expected-value tests
+from it, in its own test files.

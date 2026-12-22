@@ -4,7 +4,16 @@ Package v2, after sponsor decision. Owner: Architect. This page describes
 the processing steps from an alert to a measured decision. Steps 1–13 are
 **pure functions** of the inputs, the reference-data versions, the
 configuration and `as_of`. Steps 14–16 record human actions. Module names
-refer to [sprint-plan.md, section 5](sprint-plan.md#5-sprint-1-handoff-to-cmon-builder).
+refer to [sprint-plan.md](sprint-plan.md).
+
+> **v2.1:** the module interfaces are sprint-plan section 3 (I-1 to I-15).
+> - Partitioning by country now includes `as_of`.
+> - Classification has negation and severity guards.
+> - Recovery alerts always form recovery groups.
+> - Lifecycle validation uses checks V1–V5.
+> - Labels follow correlation-strategy section 8.
+>
+> Where a step below differs, sprint-plan applies.
 
 ```mermaid
 flowchart TD

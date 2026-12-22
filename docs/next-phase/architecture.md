@@ -8,6 +8,34 @@ decision is in [open-decisions.md](open-decisions.md).
 The strategic objective is **CMON Intelligence**: operational decision
 support. CMON is not a standalone incident-management system.
 
+> **v2.1 amendments (after the independent BA and QA reviews).**
+> [sprint-plan.md](sprint-plan.md) section 3 (interfaces I-1 to I-15) is
+> binding, and supersedes sections 3 and 5 to 8 below wherever they differ.
+> The main changes:
+> - **Classification:** negation and severity guards; source state wins.
+> - **Recovery placement:** every recovery alert is in a recovery group,
+>   linked to the problem group it recovers, never inside it (BA-07). Problem
+>   group IDs are therefore exactly PR #1's.
+> - **Recovery validation:** checks V1 (quiet period) to V5 (confirmation)
+>   evaluated at a per-country `as_of`:
+>   - monitoring is checked both across the quiet period and at `as_of`;
+>   - the recovery alert never counts as liveness;
+>   - a `healthy=False` check blocks validation;
+>   - every source that reported the problem must clear, or be registered
+>     stateless.
+>
+>   Policies are separate reference data, resolved per application and
+>   strictest across applications.
+> - **Labels:** the single table in correlation-strategy section 8. An
+>   approved reference lookup is DERIVED.
+> - **Workflow:** no CLOSED status; "decision record" in operator text;
+>   `record_call` never blocks; group review with staleness check; override
+>   direction.
+> - **Segregation:** mandatory country scope on the API and export, per-country
+>   totals, and caches keyed by `(country, resource_id)`.
+>
+> Responses to each finding are in [reviews/architect-response.md](reviews/architect-response.md).
+
 Related design documents:
 
 | Topic | Document |

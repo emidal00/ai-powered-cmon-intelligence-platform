@@ -20,9 +20,12 @@ incident-management system.
 | [intelligence-data-flow.md](intelligence-data-flow.md) | Architect | **New.** Processing steps from ingest to metrics, with inputs, outputs, labels and determinism notes |
 | [application-dictionary-schema.md](application-dictionary-schema.md) | Architect | **New.** Dictionary JSON schema, condition classes and hints, recovery policies, synthetic example |
 | [application-dependency-model.md](application-dependency-model.md) | Architect | **New.** Catalogue entities, JSON schema, validation (no cross-country edges, cycles), versioning, synthetic mobile banking example |
-| [correlation-strategy.md](correlation-strategy.md) | Architect | **New.** Situations, root-cause scoring, alternatives, conflicting evidence, missing information, worked example and variants, failure modes |
+| [correlation-strategy.md](correlation-strategy.md) | Architect | **v2.1.** Situations, root-cause scoring F1–F7, alternatives, conflicting evidence C1–C12, missing information M1–M11, label table (no expected results; see the QA oracle), failure modes |
 | [local-slm-integration-alternatives.md](local-slm-integration-alternatives.md) | Architect | **New.** Alternatives A0–A4, deployment options, synthetic evaluation plan, guardrails |
-| [sprint-plan.md](sprint-plan.md) | Architect | **New.** Dependency graph, sprint breakdown, the **Sprint 1 handoff to cmon-builder**, and the demonstration scenario with expected results |
+| [sprint-plan.md](sprint-plan.md) | Architect | **v2.1.** The current delivery (Increments 1 and 2), the binding interfaces I-1 to I-15, and the Dev-1 and Dev-2 work packages with file ownership |
+| [demonstration-scenario.md](demonstration-scenario.md) | Architect (from Abd's scenario) | **v2.1, new.** The single XA/XB mobile banking scenario: inputs and variants only |
+| [qa-oracle/mobile-banking-oracle.md](qa-oracle/mobile-banking-oracle.md) | Architect (hand-computed) | **v2.1, QA only.** Expected results. Developers must not read it. QA verifies it by running the implementation. |
+| [reviews/architect-response.md](reviews/architect-response.md) | Architect | **v2.1.** The response to all 33 BA and 34 QA findings, and the unresolved disagreements |
 | [adr/](adr/) | Architect | ADR-001 to ADR-009 updated to accepted where the sponsor approved; new ADR-010 to ADR-013 proposed |
 | [open-decisions.md](open-decisions.md) | All | All 15 decisions with status, default, risks and dependencies; new D16–D23 |
 | [production-readiness.md](production-readiness.md) | Architect | Production architecture; tamper-evident audit design; segregation per layer; production backlog |

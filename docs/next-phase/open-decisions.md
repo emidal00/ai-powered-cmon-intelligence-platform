@@ -9,6 +9,36 @@ Status values:
 The decision numbers in brackets refer to the sponsor's "Approved Decisions"
 list.
 
+## v2.1: decisions that need the sponsor now (short list)
+
+These items came out of the independent BA and QA reviews. The Architect
+cannot settle them by default because they change what operators do or what
+the sponsor will be shown as value. Every other item in this file uses its
+recommended default for synthetic work. Details and both sides of each
+disagreement are in [reviews/architect-response.md](reviews/architect-response.md).
+
+| # | Question | Recommended default (used until decided) | Why the sponsor must decide | From |
+|---|---|---|---|---|
+| SD-1 | May CMON's review or approval ever delay calling an administrator? | **No.** CMON never gates a call. An analyst can record "administrator called" at any status, before review or approval. Four-eyes approval applies to the CMON decision record, not to the call. | It defines the operating model, and could conflict with existing bank procedures | BA-13, BA Q1 |
+| SD-2 | For tier C, may repeats with identical evidence be reviewed once ("distinct-evidence review") rather than one by one? | **No** for this delivery: tier C stays one by one. The measurement shows the cost. | On the demonstration, tiers save nothing (19 of 19 actions), so the sponsor's value goal depends on this | BA-17, BA Q2, QA-D-16 |
+| SD-3 | Should a CRITICAL whose recovery is validated still recommend CALL? | **Yes, CALL stays**, with "Recovery confirmed by evidence" shown next to it. No automatic downgrade. | A downgrade reduces calls, the main value metric, but risks missing a real fault. It is close to "automatic suppression", which is not approved. | BA-08, BA Q4, D16 |
+| SD-4 | Is CMON's record a "decision record" that ends at approval, with incident closure in the bank's system of record? | **Yes.** No CLOSED status in CMON; D5 withdrawn; optional "follow-up complete" with an external reference. | It sets the product boundary that the sponsor named ("not a standalone incident management system") | BA-10, BA Q6, D5 |
+| SD-5 | May CMON name a suggested first contact team? | **Yes**, labelled INFERRED and "pending D17", with "CMON sends nothing". | It can be read as routing advice that bypasses on-call procedures | D17, BA Q5 |
+
+Changed defaults in v2.1 (no decision needed, recorded for transparency):
+- **D2:** confirmation is required for CRITICAL episodes and for unmapped
+  components at ≥ MAJOR. It is no longer required for all TIER1 episodes;
+  application policies may still require it (QA-D-25; the BA scenario's
+  expectations).
+- **D5:** withdrawn if SD-4 is accepted.
+- **D3:** the tier A list is tightened (requirements R3.14).
+- **BA Q3 (INFO in group review), Q7 (value definitions), Q8 (synthetic codes),
+  Q9 (single-source CRITICAL confirmation):** defaults are used.
+  - INFO is allowed in tier A.
+  - Q7 is covered by D9 and D10.
+  - Synthetic data uses XA and XB.
+  - Q9 is covered by the D2 default.
+
 ## D1–D15 (complete list)
 
 | ID | Decision | Status | Sponsor decision or recommended default | Risks | Dependencies |

@@ -4,6 +4,24 @@ Package v2, after sponsor decision. Owner: Architect. Status: **design for
 Sprint 1**. Decision records: [ADR-006](adr/ADR-006-versioned-country-partitioned-reference-data.md)
 and [ADR-011](adr/ADR-011-catalogue-and-dictionaries-as-reference-data.md).
 
+> **v2.1 amendments (after the BA and QA reviews).**
+> - **Components** gain `oncall_ref` (nullable) and `monitored_by` (a list of
+>   source IDs; empty = unmonitored, which raises M2). `owner_team` may be
+>   null (raises M9).
+> - **Criticality:** `effective_criticality(resource)` = the maximum over the
+>   component's own applications **and** the applications of its transitive
+>   dependants (QA-D-17). Unmapped = UNKNOWN.
+> - **Shared infrastructure:** a component with ≥ 2 applications is detected
+>   and flagged when it is the only connection between candidates
+>   (correlation-strategy section 2.3, QA-D-14).
+> - **Cycles:** members of a strongly connected component are excluded from
+>   each other's F1, F2 and C6 (QA-D-33).
+> - **Customer-impact fields** carry `threshold` and `comparison`; impact is
+>   OBSERVED only above the threshold (BA-30).
+> - **Load validation:** requirements R7.8 (BA-24).
+> - **Examples:** the JO examples below are illustrative. The demonstration
+>   uses `XA-CAT-1`, `XA-CAT-2` and `XB-CAT-1` ([demonstration-scenario.md](demonstration-scenario.md)).
+
 The catalogue answers three questions for the intelligence layer:
 1. Which application and business service does this resource belong to?
 2. What depends on what? This drives correlation and root-cause ranking.

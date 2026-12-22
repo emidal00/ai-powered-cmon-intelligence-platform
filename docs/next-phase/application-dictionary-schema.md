@@ -3,6 +3,25 @@
 Package v2, after sponsor decision. Owner: Architect. Status: **design for
 Sprint 1**. Decision record: [ADR-011](adr/ADR-011-catalogue-and-dictionaries-as-reference-data.md).
 
+> **v2.1 amendments (after the BA and QA reviews).**
+> - **Recovery policies** move out of dictionaries into separate versioned
+>   `policies.json` files (global, per application, per application and
+>   condition). Resolution is per application, and the strictest value is
+>   taken across applications (BA-06, QA-D-09; sprint-plan I-4). The
+>   `recovery_policy` block in section 7 is superseded.
+> - **New `sources.json` per country:** source registry with
+>   `expected_reporting_interval` and `stateless` (QA-D-05).
+> - **New `negation_phrases`** (BASE: not, no, never, unable, cannot,
+>   failed to, still not). A recovery phrase together with a negation gives
+>   UNCLASSIFIED (QA-D-01).
+> - **Lint warning** for single-token match patterns (QA-D-28).
+> - **`same_condition`** never falls back to tokens when both conditions are
+>   set.
+> - **Labels:** phrase classification and canonical condition are DERIVED,
+>   citing the dictionary version. `cause_hint` use (F4) is INFERRED.
+> - **Examples:** the JO examples below are illustrative. The demonstration
+>   uses `DICT-XA-MB v1` and `DICT-XA-RPT v1` ([demonstration-scenario.md](demonstration-scenario.md)).
+
 The sponsor calls these "application-specific AI dictionaries". In this
 design they are **deterministic, versioned vocabularies**: synonyms, phrases
 and condition definitions that an application owner maintains and an
