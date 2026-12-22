@@ -8,6 +8,7 @@ from cmon.briefing import Recommendation, build_briefing
 from cmon.grouping import group_alerts
 from cmon.scenario import shift_alerts
 from cmon.workflow import IncidentStore, Status, WorkflowError, incident_id_for
+from conftest import review_each  # noqa: E402
 
 NOW = datetime(2026, 1, 15, 8, 15, tzinfo=timezone.utc)
 
@@ -24,7 +25,7 @@ def gid(store, country, resource):
 
 def ready(store, groups, analyst="Analyst A"):
     inc = store.open_incident(groups, analyst)
-    store.review(inc.incident_id, store.alert_ids(inc), analyst)
+    review_each(store, inc.incident_id, store.alert_ids(inc), analyst)
     return inc
 
 
@@ -78,19 +79,19 @@ def test_open_validation(store, groups, analyst, msg):
 
 def test_submit_requires_every_alert_reviewed(store):
     inc = store.open_incident([gid(store, "JO", "jo-amm-db01")], "Analyst A")
-    store.review(inc.incident_id, ["JO-1001"], "Analyst A")
+    review_each(store, inc.incident_id, ["JO-1001"], "Analyst A")
     with pytest.raises(WorkflowError, match="not reviewed: JO-1002, JO-1003"):
         store.submit(inc.incident_id, "Analyst A", "call_administrator")
-    store.review(inc.incident_id, ["JO-1002", "JO-1003"], "Analyst A")
+    review_each(store, inc.incident_id, ["JO-1002", "JO-1003"], "Analyst A")
     assert store.submit(inc.incident_id, "Analyst A", "call_administrator").status is Status.PENDING_APPROVAL
 
 
 def test_review_can_be_undone_and_rejects_foreign_alerts(store):
     inc = ready(store, [gid(store, "JO", "jo-amm-db01")])
-    store.review(inc.incident_id, ["JO-1002"], "Analyst A", reviewed=False)
+    review_each(store, inc.incident_id, ["JO-1002"], "Analyst A", reviewed=False)
     assert "JO-1002" not in inc.reviewed_alert_ids
     with pytest.raises(WorkflowError, match="not in this incident: IQ-2001"):
-        store.review(inc.incident_id, ["IQ-2001"], "Analyst A")
+        review_each(store, inc.incident_id, ["IQ-2001"], "Analyst A")
 
 
 def test_override_needs_justification(store):
@@ -123,7 +124,7 @@ def test_cannot_edit_or_decide_out_of_order(store):
         store.decide(inc.incident_id, "Shift lead B", approve=True)
     store.submit(inc.incident_id, "Analyst A", "call_administrator")
     with pytest.raises(WorkflowError, match="cannot be edited"):
-        store.review(inc.incident_id, ["AE-3001"], "Analyst A", reviewed=False)
+        review_each(store, inc.incident_id, ["AE-3001"], "Analyst A", reviewed=False)
     with pytest.raises(WorkflowError, match="cannot be edited"):
         store.submit(inc.incident_id, "Analyst A", "monitor", justification="x")
 
@@ -138,13 +139,14 @@ def test_return_requires_comment_then_resubmit(store):
     store.submit(inc.incident_id, "Analyst A", "monitor", note="CPU back to 40% at 08:20.")
     assert inc.status is Status.PENDING_APPROVAL and inc.decided_by is None
     # B-01: the ledger starts with the recorded system recommendation.
-    assert [e["action"] for e in inc.events] == ["system_recommended", "tier_assigned", "opened", "reviewed",
+    n = len(store.alert_ids(inc))  # W10d-01: one reviewed entry per alert on tier C
+    assert [e["action"] for e in inc.events] == ["system_recommended", "tier_assigned", "opened", *["reviewed"] * n,
                                                  "submitted", "returned", "submitted"]  # O-4
 
 
 def test_unknown_incident(store):
     with pytest.raises(WorkflowError, match="unknown incident"):
-        store.review("INC-00000000", [], "Analyst A")
+        review_each(store, "INC-00000000", [], "Analyst A")
 
 
 def test_incident_briefing_text(store):
@@ -181,7 +183,7 @@ def test_state_marks_groups_with_their_incident(store):
 
 def test_four_eyes_normalises_inner_spaces_and_blocks_the_opener(store):
     inc = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ann Lee")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ann Lee")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ann Lee")
     store.submit(inc.incident_id, "Bob Ray", "monitor")
     for name in ("Ann  Lee", " ann\tlee ", "BOB   RAY"):
         with pytest.raises(WorkflowError, match="different person"):
@@ -194,7 +196,7 @@ def test_four_eyes_normalises_inner_spaces_and_blocks_the_opener(store):
 def test_approve_and_reviewed_must_be_real_booleans(store, value):
     inc = ready(store, [gid(store, "SA", "sa-ruh-stor01")])
     with pytest.raises(WorkflowError, match="reviewed must be true or false"):
-        store.review(inc.incident_id, ["SA-4005"], "Analyst A", reviewed=value)
+        review_each(store, inc.incident_id, ["SA-4005"], "Analyst A", reviewed=value)
     store.submit(inc.incident_id, "Analyst A", "monitor")
     with pytest.raises(WorkflowError, match="approve must be true or false"):
         store.decide(inc.incident_id, "Shift lead B", approve=value, comment="x")
@@ -210,7 +212,7 @@ def test_non_string_fields_are_rejected_not_crashing(store, bad):
 
 
 def test_unknown_incident_is_reported_before_missing_fields(store):
-    for call in (lambda: store.review("INC-00000000", [], ""),
+    for call in (lambda: review_each(store, "INC-00000000", [], ""),
                  lambda: store.submit("INC-00000000", "", ""),
                  lambda: store.decide("INC-00000000", "", True)):
         with pytest.raises(WorkflowError, match="unknown incident"):
@@ -316,7 +318,7 @@ def test_r3_3_tier_b_highlighted_first_then_group_review(snap):
     shown = list(s.items[g].group.alert_ids)
     with pytest.raises(WorkflowError, match="highlighted alerts first"):
         s.review_group(inc.incident_id, g, shown, "Ana")
-    s.review(inc.incident_id, hl, "Ana")
+    review_each(s, inc.incident_id, hl, "Ana")
     s.review_group(inc.incident_id, g, shown, "Ana")
     covered = next(e for e in s.get(inc.incident_id).events if e["action"] == "group_reviewed")
     assert covered["payload"]["covered_alert_ids"] == ["A3"]
@@ -352,7 +354,7 @@ def test_r3_5_r3_13_downgrade_override_forces_tier_c_upgrade_does_not(snap):
     s.review_group(inc.incident_id, g, list(s.items[g].group.alert_ids), "Ana")
     with pytest.raises(WorkflowError, match="downgrade"):
         s.submit(inc.incident_id, "Ana", "no_action", justification="looks fine")
-    s.review(inc.incident_id, ["A1", "A2", "A3"], "Ana")
+    review_each(s, inc.incident_id, ["A1", "A2", "A3"], "Ana")
     with pytest.raises(WorkflowError, match="justification is required"):
         s.submit(inc.incident_id, "Ana", "no_action")
     inc = s.submit(inc.incident_id, "Ana", "no_action", justification="known batch job")
@@ -440,7 +442,7 @@ def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit
     clock = [P2_NOW]
     s = IncidentStore(build_briefing(group_alerts(a)), clock=lambda: clock[0])
     inc = s.open_incident([s.briefing.items[0].group.group_id], "Ana")
-    s.review(inc.incident_id, ["XT-1", "XT-2"], "Ana")
+    review_each(s, inc.incident_id, ["XT-1", "XT-2"], "Ana")
     s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
     s.update_briefing(build_briefing(group_alerts(a + [p2a("XT-3", 2, "Pool exhausted", "MAJOR"),
                                                        p2a("XT-4", 3, "Pool exhausted", "MAJOR")])))
@@ -455,7 +457,7 @@ def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit
     assert "XT-3" in render_incident(s, inc)
     s.record_call(inc.incident_id, "Ana")  # never blocked
     s.decide(inc.incident_id, "Bo", False, "please review XT-3")
-    s.review(inc.incident_id, ["XT-3", "XT-4"], "Ana")
+    review_each(s, inc.incident_id, ["XT-3", "XT-4"], "Ana")
     s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
     assert s.decide(inc.incident_id, "Bo", True).status is Status.APPROVED
 
@@ -481,7 +483,7 @@ def test_r2_8_input_refusals_add_no_entry(store):
     inc = store.open_incident([store.briefing.items[0].group.group_id], "Ana")
     n = len(store.ledger.entries())
     for bad in (lambda: store.submit(inc.incident_id, "Ana", "monitor"),          # before reviews
-                lambda: store.review(inc.incident_id, ["NOPE"], "Ana"),          # unknown ID
+                lambda: review_each(store, inc.incident_id, ["NOPE"], "Ana"),          # unknown ID
                 lambda: store.decide(inc.incident_id, "Bo", True),               # wrong status
                 lambda: store.submit(inc.incident_id, "Ana", "bogus")):          # unknown value
         with pytest.raises(WorkflowError):

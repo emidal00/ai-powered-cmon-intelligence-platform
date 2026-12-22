@@ -19,6 +19,7 @@ from cmon.followup import (DEFAULT_THRESHOLDS, TRIGGER_TABLE, compare, material_
 from cmon.labels import Label
 from cmon.ledger import Ledger
 from dev1_stubs import alert, report_from
+from conftest import review_each  # noqa: E402
 
 # --------------------------------------------------------------------------------------
 # Worked example A: the comparator on snapshots
@@ -262,7 +263,7 @@ def step1(sc):
     g = st.briefing.items[0].group.group_id
     inc = st.open_from_situation("S-XA-1", [g], "analyst-x")
     iid = inc.incident_id
-    st.review(iid, ["XT-201"], "analyst-x")
+    review_each(st, iid, ["XT-201"], "analyst-x")
     st.review_group(iid, g, ["XT-201", "XT-202", "XT-203"], "analyst-x")
     st.submit(iid, "analyst-x", st.system_recommendation(st.get(iid)).value, "synthetic")
     st.decide(iid, "approver-y", True, "ok")
@@ -359,7 +360,7 @@ def test_r12_15_trigger_while_pending_blocks_approval_until_return_and_resubmit(
     st = sc.store
     (F1,) = follow_ups(st)
     fid = F1.incident_id
-    st.review(fid, st.alert_ids(F1), "analyst-x")
+    review_each(st, fid, st.alert_ids(F1), "analyst-x")
     st.submit(fid, "analyst-x", st.system_recommendation(st.get(fid)).value)
     # T5 with no new alert (the source went silent): one follow_up_trigger, approval refused and logged.
     sc.values["episode_states"] = [{**B["episode_states"][0], "state": "ONGOING"}]
@@ -384,8 +385,8 @@ def test_r12_17_sd9_step4_preparer_and_submitter_refused_original_approver_accep
     sc.add(a("XT-212", 4, "WARNING", source="probe"), tier="C", conflict_signals=["SIG1"])
     (F1,) = follow_ups(st)
     fid = F1.incident_id
-    st.review(fid, ["XT-201", "XT-202", "XT-203"], "analyst-z")  # stands in for the class review (W7c)
-    st.review(fid, ["XT-204", "XT-212"], "analyst-x")
+    review_each(st, fid, ["XT-201", "XT-202", "XT-203"], "analyst-z")  # stands in for the class review (W7c)
+    review_each(st, fid, ["XT-204", "XT-212"], "analyst-x")
     st.submit(fid, "analyst-x", st.system_recommendation(st.get(fid)).value)
     for who, ground in (("analyst-x", "prepared, submitted"), ("Analyst-Z", "prepared")):
         n = len(st.ledger.entries("XA", fid))
@@ -407,7 +408,7 @@ def test_r12_16_step5_chain_f2_follows_f1_and_a_gains_nothing(monkeypatch):
     st = sc.store
     (F1,) = follow_ups(st)
     fid = F1.incident_id
-    st.review(fid, st.alert_ids(F1), "analyst-x")
+    review_each(st, fid, st.alert_ids(F1), "analyst-x")
     st.submit(fid, "analyst-x", st.system_recommendation(st.get(fid)).value)
     st.decide(fid, "approver-y", True, "ok")
     a_count = len(st.ledger.entries("XA", aid))
@@ -439,7 +440,7 @@ def test_r12_18_nothing_automatic_and_cmon_system_name_refused_and_rate_limited(
     assert len(st.ledger.entries("XA", fid)) == n + 1
     for _ in range(5):
         with pytest.raises(wf.WorkflowError):
-            st.review(fid, ["XT-204"], "cmon\u00a0system".replace("\u00a0", "-"))
+            review_each(st, fid, ["XT-204"], "cmon\u00a0system".replace("\u00a0", "-"))
     assert len(st.ledger.entries("XA", fid)) == n + 1
     sc.now += timedelta(minutes=2)
     with pytest.raises(wf.WorkflowError):
@@ -466,7 +467,7 @@ def test_r12_13_rejected_group_is_related_not_pulled_and_remove_groups(monkeypat
     app_g = next(i.group.group_id for i in st.briefing.items if i.group.resource_id == APP)
     db_g = next(i.group.group_id for i in st.briefing.items if i.group.resource_id == DB)
     aid = st.open_from_situation("S-XA-1", [app_g], "analyst-x").incident_id  # db group rejected
-    st.review(aid, ["XT-201"], "analyst-x")
+    review_each(st, aid, ["XT-201"], "analyst-x")
     st.submit(aid, "analyst-x", st.system_recommendation(st.get(aid)).value, "x")
     st.decide(aid, "approver-y", True, "ok")
     # New alerts in the rejected db group and in a group that joins later; T1 fires.
@@ -486,7 +487,7 @@ def test_r12_13_rejected_group_is_related_not_pulled_and_remove_groups(monkeypat
     rej = [e for e in F.history if e.action == "correlation_rejected" and e.payload.get("removed")]
     assert len(rej) == 1 and rej[0].payload["reason"] == "different service" and joined not in F.group_ids
     assert joined in [g["group_id"] for g in st.new_related_groups(st.get(aid))]  # still visible on A (R12.13 e)
-    st.review(F.incident_id, st.alert_ids(F), "analyst-x")
+    review_each(st, F.incident_id, st.alert_ids(F), "analyst-x")
     st.submit(F.incident_id, "analyst-x", st.system_recommendation(F).value, "x")
     with pytest.raises(wf.WorkflowError, match="cannot be edited"):
         st.remove_groups(F.incident_id, [app_g], "analyst-x", "late")
@@ -541,7 +542,7 @@ def test_r12_23_e_record_call_is_never_blocked_by_a_follow_up(monkeypatch):
     fid = F1.incident_id
     st.record_call(fid, "analyst-x")                      # DRAFT
     st.record_call(aid, "analyst-x")                      # approved record with an open follow-up
-    st.review(fid, st.alert_ids(F1), "analyst-x")
+    review_each(st, fid, st.alert_ids(F1), "analyst-x")
     st.submit(fid, "analyst-x", st.system_recommendation(st.get(fid)).value)
     sc.values["episode_states"] = [{**B["episode_states"][0], "state": "ONGOING"}]
     st.update_report(sc.build("C"))                       # blocking trigger while pending
@@ -602,7 +603,7 @@ def test_mobile_t1_approved_then_t2_gives_no_follow_up_as_estimated():
         st = wf.IncidentStore.from_report(t1[c], clock=lambda: now)
         for s in t1[c].assessments:
             inc = st.open_from_situation(s.situation.situation_key, list(s.situation.group_ids), "Ana")
-            st.review(inc.incident_id, st.alert_ids(inc), "Ana")
+            review_each(st, inc.incident_id, st.alert_ids(inc), "Ana")
             st.submit(inc.incident_id, "Ana", st.system_recommendation(inc).value, "synthetic")
             st.decide(inc.incident_id, "Bo", True, "ok")
         st.update_report(t2[c])
@@ -631,8 +632,8 @@ def _submit(st, iid, who):
 def test_r2_9_sd9_matrix_on_ordinary_records():
     st, iid = _ordinary()
     ids = st.alert_ids(st.get(iid))
-    st.review(iid, ids[:1], "Reviewer R")
-    st.review(iid, ids[1:], "Analyst X")
+    review_each(st, iid, ids[:1], "Reviewer R")
+    review_each(st, iid, ids[1:], "Analyst X")
     _submit(st, iid, "Analyst X")
     for who, ground in (("Opener", "initiated"), ("reviewer  r", "prepared"), ("analyst x", "prepared, submitted")):
         with pytest.raises(wf.WorkflowError, match=f"this approver {ground} it"):
@@ -642,7 +643,7 @@ def test_r2_9_sd9_matrix_on_ordinary_records():
     _submit(st, iid, "Analyst X")
     assert st.decide(iid, "Returner Y", True, "ok").status is wf.Status.APPROVED
     st2, iid2 = _ordinary()
-    st2.review(iid2, st2.alert_ids(st2.get(iid2)), "Opener")
+    review_each(st2, iid2, st2.alert_ids(st2.get(iid2)), "Opener")
     st2.record_call(iid2, "Caller C")
     _submit(st2, iid2, "Opener")
     assert st2.decide(iid2, "Caller C", True, "ok").status is wf.Status.APPROVED
@@ -650,7 +651,7 @@ def test_r2_9_sd9_matrix_on_ordinary_records():
 
 def test_r2_9_sd9_x_submits_y_returns_z_resubmits_x_approves_refused():
     st, iid = _ordinary()
-    st.review(iid, st.alert_ids(st.get(iid)), "Opener")
+    review_each(st, iid, st.alert_ids(st.get(iid)), "Opener")
     _submit(st, iid, "X")
     st.decide(iid, "Y", False, "again")
     _submit(st, iid, "Z")

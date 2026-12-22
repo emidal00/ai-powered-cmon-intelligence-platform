@@ -21,6 +21,7 @@ from cmon.scenario import shift_alerts
 from cmon.web.server import serve
 from cmon.workflow import (MAX_NAME, MAX_TEXT, IncidentStore, Status, WorkflowError, clean_name, one_line,
                            person_key)
+from conftest import review_each  # noqa: E402
 
 T0 = datetime(2026, 1, 15, 8, 15, tzinfo=timezone.utc)
 INDEX_HTML = Path(__file__).resolve().parents[1] / "src" / "cmon" / "web" / "index.html"
@@ -72,7 +73,7 @@ def gid(store, country, resource):
 
 def ready(store, country, resource, analyst="Ana"):
     inc = store.open_incident([gid(store, country, resource)], analyst)
-    store.review(inc.incident_id, store.alert_ids(inc), analyst)
+    review_each(store, inc.incident_id, store.alert_ids(inc), analyst)
     return inc
 
 
@@ -160,7 +161,7 @@ def test_d4_an_entry_that_is_not_json_degrades_reads_instead_of_crashing(store, 
     current = store.get(inc.incident_id)
     d = store.incident_to_dict(current)
     assert "CHAIN VERIFICATION FAILED at seq 4 (JO chain, tamper-evident check): entry is not valid JSON." in d["briefing_text"]
-    assert d["chain"] == {"ok": False, "entries": 4, "first_bad_seq": 4}
+    assert d["chain"] == {"ok": False, "entries": 6, "first_bad_seq": 4}  # 3 single-alert reviews (W10d-01)
     status, state = call(http + "/api/state?country=JO")
     assert status == 200 and state["incidents"][0]["chain"]["first_bad_seq"] == 4
     assert call(f"{http}/api/incidents/{inc.incident_id}/ledger")[1]["verify"]["first_bad_seq"] == 4
@@ -340,7 +341,7 @@ def test_d6_state_changes_are_refused_on_a_broken_chain_and_logged(store, clock,
     do = {"submit": lambda: store.submit(iid, "Ana", "call_administrator", "second"),
           "approve": lambda: store.decide(iid, "Bob", True, "approved on a broken chain"),
           "return": lambda: store.decide(iid, "Bob", False, "back"),
-          "review": lambda: store.review(iid, store.alert_ids(store.get(iid)), "Ana", reviewed=False),
+          "review": lambda: review_each(store, iid, store.alert_ids(store.get(iid)), "Ana", reviewed=False),
           "follow_up": lambda: store.follow_up_complete(iid, "Ana", "SYN-1")}[action]
     n = len(store.ledger.entries("JO"))
     with pytest.raises(WorkflowError, match="read-only: the JO chain failed verification at seq 4"):
@@ -402,7 +403,7 @@ def test_o_4_briefing_only_record_writes_one_tier_c_entry_at_open(store):
     text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
     assert "tier_assigned: tier C (Full review): briefing-only dataset; no tier computed" in text
     assert "No situation assessment for this dataset (briefing only)" in text   # review section unchanged
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", "call_administrator")
     assert [e.action for e in store.ledger.entries("JO", inc.incident_id)].count("tier_assigned") == 1
 

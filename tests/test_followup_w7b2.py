@@ -11,6 +11,7 @@ import pytest
 import cmon.workflow as wf
 from cmon.followup import compare, material_changes, thresholds_from_snapshot
 from test_followup import APP, B, BASE_VALUES, Scenario, a, cur, follow_ups, step1
+from conftest import review_each  # noqa: E402
 
 RP_XA_TEST = thresholds_from_snapshot({"severity_step": 2, "impact_step": {"txn_failure_rate": "5"},
                                        "recurrence": {"count": 5, "window_minutes": 60},
@@ -190,7 +191,7 @@ def test_r12_30_banner_on_both_records_when_t1_reaches_call_and_calls_accepted(m
     for rid in (aid, F.incident_id):
         d = st.incident_to_dict(st.get(rid))
         assert d["escalation_banner"] == text and text in d["briefing_text"]
-    st.review(F.incident_id, st.alert_ids(F), "analyst-x")
+    review_each(st, F.incident_id, st.alert_ids(F), "analyst-x")
     st.submit(F.incident_id, "analyst-x", st.system_recommendation(st.get(F.incident_id)).value)
     sc.values["episode_states"] = [{**B["episode_states"][0], "state": "ONGOING"}]
     st.update_report(sc.build("C"))  # a blocking follow_up_trigger (T5) while pending
@@ -229,7 +230,7 @@ def test_a2_update_writes_no_entry_for_snapshot_detail_only_but_submit_records_i
     st = sc.add(a("XT-201", 0), tier="B")
     g = st.briefing.items[0].group.group_id
     iid = st.open_from_situation("S-XA-1", [g], "Ana").incident_id
-    st.review(iid, ["XT-201"], "Ana")
+    review_each(st, iid, ["XT-201"], "Ana")
     st.submit(iid, "Ana", st.system_recommendation(st.get(iid)).value, "x")
     n = len([e for e in st.get(iid).history if e.action == "system_recommended"])
     sc.values["missing_codes"] = ["M4"]  # an assessment detail only
@@ -263,7 +264,7 @@ def test_r14_14_override_direction_is_against_the_situation_recommendation_under
     sysrec = next(e for e in inc.history if e.action == "system_recommended").payload
     assert (sysrec["recommendation"], sysrec["rule_id"]) == ("monitor", "Rule 1R")
     assert st.system_recommendation(inc).value == "monitor"
-    st.review(inc.incident_id, st.alert_ids(inc), "Ana")
+    review_each(st, inc.incident_id, st.alert_ids(inc), "Ana")
     from cmon.briefing import Recommendation as R
     from cmon.review import override_direction
     for choice, direction in (("call_administrator", "up"), ("monitor", "none"), ("no_action", "down")):

@@ -8,6 +8,7 @@ import urllib.request
 import pytest
 
 from cmon.web.server import export_preview, load_alerts, make_store, serve
+from conftest import review_each  # noqa: E402
 
 
 @pytest.fixture
@@ -50,7 +51,11 @@ def test_full_flow_over_http(base_url):
     path = f"{base_url}/api/incidents/{inc['incident_id']}"
     status, body, _ = req(path + "/submit", {"analyst": "Analyst A", "recommendation": "call_administrator"})
     assert status == 400 and "review every alert" in body["error"]
-    assert req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "Analyst A"})[0] == 200
+    # W10d-01: tier C refuses one action that marks several alerts; the UI ticks one at a time
+    status, body, _ = req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "Analyst A"})
+    assert status == 400 and "reviewed individually" in body["error"]
+    for a in inc["alert_ids"]:
+        assert req(path + "/review", {"alert_ids": [a], "analyst": "Analyst A"})[0] == 200
     status, inc, _ = req(path + "/submit", {"analyst": "Analyst A", "recommendation": "call_administrator"})
     assert status == 200 and inc["status"] == "pending_approval"
     status, body, _ = req(path + "/decision", {"approver": "Analyst A", "approve": True})
@@ -133,7 +138,8 @@ def test_string_false_does_not_approve(base_url):
     inc = req(base_url + "/api/incidents", {"group_ids": [g["group_id"]], "analyst": "ana"})[1]
     path = f"{base_url}/api/incidents/{inc['incident_id']}"
     assert req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "ana", "reviewed": "false"})[0] == 400
-    req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "ana"})
+    for a in inc["alert_ids"]:
+        req(path + "/review", {"alert_ids": [a], "analyst": "ana"})
     req(path + "/submit", {"analyst": "ana", "recommendation": "monitor"})
     status, body, _ = req(path + "/decision", {"approver": "bob", "approve": "false", "comment": "meant to return"})
     assert status == 400 and "true or false" in body["error"]
@@ -353,7 +359,7 @@ def test_js_mirror_matches_python_on_broken_chain_and_name_key_rules(tmp_path):
     sub = {"analyst": "Ana", "recommendation": "call_administrator", "justification": "", "note": ""}
     ops = [
         (lambda: store.open_incident([g], "Ana"), ["open", [g], "Ana"]),
-        (lambda: store.review(iid, alerts, "Ana"), ["review", iid, alerts, "Ana", True]),
+        (lambda: review_each(store, iid, alerts, "Ana"), ["__reviewEach", iid, alerts, "Ana"]),
         (lambda: store.submit(iid, "Ana", "call_administrator"), ["submit", iid, sub]),
         (lambda: store.decide(iid, "Ana\u3164", True), ["decide", iid, {"approver": "Ana\u3164", "approve": True}]),
         (lambda: store.decide(iid, "An\u034fa", True), ["decide", iid, {"approver": "An\u034fa", "approve": True}]),
@@ -580,7 +586,7 @@ def test_w10b2_01_store_level_blank_names_never_pass_four_eyes(blank):
     with pytest.raises(wf.WorkflowError, match="name is required"):
         store.open_incident([g], blank)
     inc = store.open_incident([g], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", store.system_recommendation(inc).value)
     for act in (lambda: store.decide(inc.incident_id, blank, True, "ok"),
                 lambda: store.decide(inc.incident_id, blank, False, "no"),
@@ -605,8 +611,8 @@ def test_w10b2_01_js_mirror_refuses_blank_names_like_python(tmp_path):
     ops = [
         (lambda: store.open_incident([g], "\u3164"), ["open", [g], "\u3164"]),
         (lambda: store.open_incident([g], "Ana"), ["open", [g], "Ana"]),
-        (lambda: store.review(iid, alerts, "\u2800\u2800"), ["review", iid, alerts, "\u2800\u2800", True]),
-        (lambda: store.review(iid, alerts, "Ana"), ["review", iid, alerts, "Ana", True]),
+        (lambda: review_each(store, iid, alerts, "\u2800\u2800"), ["__reviewEach", iid, alerts, "\u2800\u2800"]),
+        (lambda: review_each(store, iid, alerts, "Ana"), ["__reviewEach", iid, alerts, "Ana"]),
         (lambda: store.submit(iid, "\u115f", rec), ["submit", iid, {**sub, "analyst": "\u115f"}]),
         (lambda: store.submit(iid, "Ana", rec), ["submit", iid, sub]),
         (lambda: store.record_call(iid, "\U000e0100", None, ""), ["recordCall", iid, "\U000e0100", None, ""]),
@@ -677,7 +683,7 @@ def test_w10b2_04_self_approval_on_a_broken_chain_is_logged_as_four_eyes():
     store = make_store(load_alerts("shift"))
     g = next(i.group.group_id for i in store.briefing.items if i.group.country == "JO")
     inc = store.open_incident([g], "Ana")
-    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    review_each(store, inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", store.system_recommendation(inc).value)
     body, h = store.ledger._chains["JO"][0]
     store.ledger._chains["JO"][0] = (body.replace('"system"', '"systen"', 1), h)
@@ -739,7 +745,8 @@ def test_w7b1_js_mirror_matches_python_on_sd9_remove_groups_and_system_actor(mon
         (("remove_groups", (iid, [db], "Rev", " ")), lambda: ("removeGroups", iid, [db], "Rev", " ")),
         (("remove_groups", (iid, [db], "Rev", "different service")),
          lambda: ("removeGroups", iid, [db], "Rev", "different service")),
-        (("review", (iid, ["A1", "A2"], "Ana")), lambda: ("review", iid, ["A1", "A2"], "Ana", True)),
+        (("review", (iid, ["A1"], "Ana")), lambda: ("review", iid, ["A1"], "Ana", True)),
+        (("review", (iid, ["A2"], "Ana")), lambda: ("review", iid, ["A2"], "Ana", True)),
         (("submit", (iid, "CMON-System", "monitor")), lambda: ("submit", iid, {**sub("CMON-System")})),
         (("submit", None), lambda: ("submit", iid, sub("Ana"))),
         (("decide", (iid, " rev ", True, "")), lambda: ("decide", iid, {"approver": " rev ", "approve": True})),
@@ -756,8 +763,8 @@ def test_w7b1_js_mirror_matches_python_on_sd9_remove_groups_and_system_actor(mon
             results.append("ok")
         except wf.WorkflowError as e:
             results.append(f"error: {e}")
-    assert results[1].startswith("error: a reason is required") and results[4].startswith("error: 'cmon-system'")
-    assert "this approver prepared it" in results[6] and results[7] == "ok"
+    assert results[1].startswith("error: a reason is required") and results[5].startswith("error: 'cmon-system'")
+    assert "this approver prepared it" in results[7] and results[8] == "ok"
     inp = tmp_path / "in.json"
     inp.write_text(json.dumps({"state": state, "now": now.isoformat(), "ops": js_ops}))
     html = Path(srv.__file__).with_name("index.html")
@@ -768,5 +775,8 @@ def test_w7b1_js_mirror_matches_python_on_sd9_remove_groups_and_system_actor(mon
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
     assert js["briefings"][iid] == wf_render(store, iid)
     entries = [json.loads(body) for chain in js["chains"].values() for body, _ in chain]
-    assert not [e for e in entries if e["actor"] == "cmon-system" or e["action"].startswith("follow_up_")]
+    # the mirror never creates a follow-up (R12.17); cmon-system now writes every system entry (W10d-02)
+    assert not [e for e in entries if (e["actor"] == "cmon-system" and e["action"] == "opened")
+                or e["action"].startswith("follow_up_")]
+    assert {e["actor"] for e in entries if e["actor_role"] == "system"} == {"cmon-system"}
     assert any("report_as_of" in e["payload"] for e in entries if e["action"] == "approved")

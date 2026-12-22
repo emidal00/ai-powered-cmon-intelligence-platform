@@ -400,6 +400,7 @@ const EMPTY_REVIEW = () => ({tier: null, tier_reasons: [], highlighted_alert_ids
 // Human entries that do not "prepare" a record (R2.9 as decided in SD-9, 9.7.3); same as cmon.workflow.NOT_PREPARING.
 const NOT_PREPARING = new Set(['opened', 'submitted', 'returned', 'approved', 'administrator_called', 'follow_up_complete', 'access_denied']);
 const SYSTEM_ACTOR = 'cmon-system';
+const isSystemName = n => ['system', 'cmonsystem'].includes(personKey(n).replace(/[\s\-_.]/gu, ''));  // W10d-03: same as is_system_name
 function independenceGrounds(inc, approver){  // same as cmon.workflow.independence_grounds
   const g = [];
   if (inc.initiator && samePerson(approver, inc.initiator)) g.push('initiated');
@@ -536,7 +537,7 @@ class LocalEngine {
       let prev = null;
       for (const t of ep.transitions) {
         const key = [ep.episode_id, t.at, t.to_state, t.alert_id || 'checks passed'];
-        if (!seen.has(canon(key))) { this.append(id, inc.country, 'system', 'system', 'lifecycle_changed',
+        if (!seen.has(canon(key))) { this.append(id, inc.country, SYSTEM_ACTOR, 'system', 'lifecycle_changed',
           {episode_id: ep.episode_id, at: t.at, from_state: prev, to_state: t.to_state, cause: t.cause, alert_id: key[3]}); seen.add(canon(key)); }
         prev = t.to_state;
       }
@@ -564,8 +565,8 @@ class LocalEngine {
     throw new WorkflowError(reason);
   }
   refuseSystemActor(country, id, actor, role, attempted){  // R12.18: same as IncidentStore._refuse_system_actor
-    if (personKey(actor) !== personKey(SYSTEM_ACTOR)) return;
-    const reason = `'${SYSTEM_ACTOR}' is the reserved system actor; a person cannot act under that name`;
+    if (!isSystemName(actor)) return;
+    const reason = `'${SYSTEM_ACTOR}' and 'system' are reserved system actor names; a person cannot act under that name`;
     this.governanceRefusal(country, id, 'system_actor', actor, role, attempted, reason);
     throw new WorkflowError(reason);
   }
@@ -578,7 +579,7 @@ class LocalEngine {
   recommendationSeen(inc){  // R2.4 c, O-2: recompute; record a changed result before submitted/approved
     const last = this.last(inc.incident_id, inc.country, 'system_recommended'), payload = this.systemPayload(inc.group_ids);
     if (canon(last.payload) === canon(payload)) return last;
-    this.append(inc.incident_id, inc.country, 'system', 'system', 'system_recommended', payload);
+    this.append(inc.incident_id, inc.country, SYSTEM_ACTOR, 'system', 'system_recommended', payload);
     return this.last(inc.incident_id, inc.country, 'system_recommended');
   }
   customerImpact(inc){  // W10-02, R9.9: same rule as IncidentStore.customer_impact
@@ -620,15 +621,15 @@ class LocalEngine {
         {first_bad_seq: vc.first_bad_seq, group_ids: ids, situation_key: sit ? sit.situation_key : null});
       throw new WorkflowError(reason);
     }
-    this.append(id, c, 'system', 'system', 'system_recommended', this.systemPayload(ids));
-    this.append(id, c, 'system', 'system', 'tier_assigned', this.isReport ? this.tierPayload(ids)  // O-4: always a tier entry
+    this.append(id, c, SYSTEM_ACTOR, 'system', 'system_recommended', this.systemPayload(ids));
+    this.append(id, c, SYSTEM_ACTOR, 'system', 'tier_assigned', this.isReport ? this.tierPayload(ids)  // O-4: always a tier entry
       : {tier: 'C', reasons: [], reason: 'briefing-only dataset; no tier computed', highlighted_alert_ids: []});
     this.append(id, c, analyst, 'analyst', 'opened', {group_ids: ids, alert_ids: this.itemsFor(ids).flatMap(g => g.alert_ids)});
     if (sit) {
       const k = sit.situation_key, sid = sit.situation_id;
       this.append(id, c, analyst, 'analyst', 'correlation_accepted', {situation_key: k, situation_id: sid, group_ids: ids});
       this.append(id, c, analyst, 'analyst', 'correlation_rejected', {situation_key: k, situation_id: sid, group_ids: rejected});
-      this.append(id, c, 'system', 'system', 'candidates_snapshot', {situation_key: k, situation_id: sid, candidates: sit.snapshot.candidates || []});
+      this.append(id, c, SYSTEM_ACTOR, 'system', 'candidates_snapshot', {situation_key: k, situation_id: sid, candidates: sit.snapshot.candidates || []});
     }
     this.index.set(id, c);
     this.recordLifecycle(id);
@@ -642,6 +643,8 @@ class LocalEngine {
     if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
     const have = new Set(inc.reviewed_alert_ids);
     const changed = [...new Set(alertIds)].filter(a => reviewed ? !have.has(a) : have.has(a)).sort();
+    if (reviewed && changed.length > 1 && (inc.tier || 'C') === 'C')  // W10d-01: same as IncidentStore.review
+      throw new WorkflowError(`Full review (tier C): every alert must be reviewed individually; mark one alert per action (${changed.length} were sent at once)`);
     if (changed.length) this.append(id, inc.country, analyst, 'analyst', 'reviewed', {alert_ids: changed, reviewed});
     this.save(); return this.toDict(this.get(id));
   }
@@ -664,7 +667,7 @@ class LocalEngine {
     if (direction === 'down' && this.isReport && inc.tier !== 'C') {
       const reason = {label: 'DERIVED', text: `Analyst chose ${REC[recommendation]} instead of the system's ${REC[sys]} (downgrade override)`, refs: [TIER_RULES_REF], code: 'OVERRIDE'};
       const payload = this.tierPayload(inc.group_ids, reason, 'C'), last = this.last(id, inc.country, 'tier_assigned');
-      if (!last || canon(last.payload) !== canon(payload)) this.append(id, inc.country, 'system', 'system', 'tier_assigned', payload);
+      if (!last || canon(last.payload) !== canon(payload)) this.append(id, inc.country, SYSTEM_ACTOR, 'system', 'tier_assigned', payload);
     }
     const s = this.recommendationSeen(inc);
     this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys,
@@ -719,9 +722,9 @@ class LocalEngine {
     if (!remaining.length) throw new WorkflowError('a record keeps at least one group');
     this.append(id, inc.country, analyst, 'analyst', 'correlation_rejected', {situation_key: inc.situation_key, group_ids: ids, reason, removed: true});
     const last = this.last(id, inc.country, 'system_recommended'), sp = this.systemPayload(remaining);
-    if (canon(last.payload) !== canon(sp)) this.append(id, inc.country, 'system', 'system', 'system_recommended', sp);
+    if (canon(last.payload) !== canon(sp)) this.append(id, inc.country, SYSTEM_ACTOR, 'system', 'system_recommended', sp);
     if (this.isReport) { const lt = this.last(id, inc.country, 'tier_assigned'), tp = this.tierPayload(remaining);
-      if (!lt || canon(lt.payload) !== canon(tp)) this.append(id, inc.country, 'system', 'system', 'tier_assigned', tp); }
+      if (!lt || canon(lt.payload) !== canon(tp)) this.append(id, inc.country, SYSTEM_ACTOR, 'system', 'tier_assigned', tp); }
     this.save(); return this.toDict(this.get(id));
   }
   followUp(id, analyst, ref){
@@ -1056,7 +1059,7 @@ function viewIncident(i){
   ${followUpPanel(i)}
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
-      ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>
+      </div>
       <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? ': review every alert individually.' : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
       ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
       ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
@@ -1115,8 +1118,6 @@ document.addEventListener('click', async e => {
     const ids = [gid, ...[...document.querySelectorAll('input[data-group]:checked')].map(x => x.dataset.group)];
     const inc = await act(() => api.open(ids, prefs.analyst), 'open-err', r => `Opened ${r.incident_id}`);
     if (inc) location.hash = `inc-${inc.incident_id}`;
-  } else if (t.id === 'review-all') {
-    const i = I(id); await act(() => api.review(id, i.alert_ids, prefs.analyst, true), null, () => 'All alerts marked reviewed');
   } else if (t.id === 'submit-btn') {
     const d = drafts[id] || {};
     const p = {analyst: prefs.analyst, recommendation: document.querySelector('input[name=rec]:checked')?.value, justification: $('justification').value, note: $('note').value};

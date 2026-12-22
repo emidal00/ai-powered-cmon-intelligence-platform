@@ -14,6 +14,16 @@ const assert = require('assert');
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  // W10d-01: Full review (tier C) has no "Mark all reviewed"; tick each alert, waiting for each save
+  const tickAll = async () => {
+    assert.strictEqual(await page.$('#review-all'), null, 'no Mark all reviewed button');
+    for (;;) {
+      const id = await page.$eval('input[data-alert]:not(:checked):not([disabled])', b => b.dataset.alert).catch(() => null);
+      if (!id) break;
+      await page.check(`input[data-alert="${id}"]`);
+      await page.waitForSelector(`input[data-alert="${id}"]:checked`);
+    }
+  };
   const shot = async name => page.screenshot({ path: `${prefix}-${name}.png`, fullPage: false });
   await page.goto(url); await page.waitForSelector('.card');
   await shot('1-groups');
@@ -37,10 +47,10 @@ const assert = require('assert');
   console.log('incident:', await page.textContent('h2'));
   // submit before review must be disabled
   console.log('submit disabled before review:', await page.isDisabled('#submit-btn'));
-  // tick one alert by hand, then mark all
+  // tick one alert by hand, then the rest one at a time
   await page.check('input[data-alert="JO-1001"]');
   await page.waitForFunction(() => document.querySelector('.steps div').textContent.includes('(1/'));
-  await page.click('#review-all');
+  await tickAll();
   await page.waitForFunction(() => !document.querySelector('#submit-btn').disabled);
   await shot('3-evidence');
   // try override without justification -> error
@@ -104,7 +114,7 @@ const assert = require('assert');
   await page.goto(url + '#groups'); await page.waitForSelector('.card');
   await page.click('#view a.card:has-text("jo-amm-app01")');
   await page.waitForSelector('#open-btn'); await page.click('#open-btn');
-  await page.waitForSelector('#review-all'); await page.click('#review-all');
+  await page.waitForSelector('#evidence'); await tickAll();
   await page.waitForFunction(() => !document.querySelector('#submit-btn').disabled);
   const forged = 'ok\n  #99  2026-01-01 00:00:00  [approver] Bob approved: FORGED\nChain verified (tamper-evident, not tamper-proof): AE chain, 99 entries. \u202eesrever ' + 'x'.repeat(3000);
   await page.fill('#note', forged);
@@ -116,7 +126,9 @@ const assert = require('assert');
   console.log('long/forged note: history lines', histLines.length, '| forged #99 line:', text2.split('\n').some(l => l.startsWith('  #99')),
               '| horizontal overflow:', wide2);
   assert(!wide2, 'long note makes the page scroll sideways');
-  assert.strictEqual(histLines.length, 5);  // system_recommended, tier_assigned (O-4), opened, reviewed, submitted
+  // system_recommended, tier_assigned (O-4), opened, one reviewed per alert (W10d-01), submitted
+  const nAlerts = await page.$$eval('input[data-alert]', xs => xs.length);
+  assert.strictEqual(histLines.length, 4 + nAlerts);
   assert(!text2.split('\n').some(l => l.startsWith('  #99')) && !text2.includes('\u202e'));
   require('fs').writeFileSync(`${prefix}-briefing2.txt`, text2);
   // only the two deliberately rejected actions may log HTTP 400s, and the R10.11 ledger probe one 404; no script errors
@@ -127,10 +139,12 @@ const assert = require('assert');
   assert.strictEqual(offered, 1);
   assert(text.includes('[Approved]') && text.includes('Evidence (4 of 4 reviewed)'));
   assert(text.includes('Decision history (UTC, append-only ledger):'));
-  assert(text.includes('Chain verified (tamper-evident, not tamper-proof): JO chain, 8 entries.'));
+  // W10d-01: one reviewed entry per alert (JO-1001 by hand, then JO-1002..1004 one at a time)
+  assert(text.includes('Chain verified (tamper-evident, not tamper-proof): JO chain, 10 entries.'));
   assert.deepStrictEqual(ledger.entries.map(e => e.action),
-    ['system_recommended', 'tier_assigned', 'opened', 'reviewed', 'reviewed', 'submitted', 'access_denied', 'approved']);
-  assert(ledger.verify.ok && histItems.length === 8 && chainLine.startsWith('Chain verified (tamper-evident)'));
+    ['system_recommended', 'tier_assigned', 'opened', 'reviewed', 'reviewed', 'reviewed', 'reviewed', 'submitted',
+     'access_denied', 'approved']);
+  assert(ledger.verify.ok && histItems.length === 10 && chainLine.startsWith('Chain verified (tamper-evident)'));
   require('fs').writeFileSync(`${prefix}-briefing.txt`, text);
   await browser.close();
   console.log('PASS');
