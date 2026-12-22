@@ -60,6 +60,7 @@ class Status(str, Enum):
 EDITABLE = (Status.DRAFT, Status.RETURNED)
 
 
+OPEN_ATTEMPT = "open-attempt"  # pseudo-record for refused opens (sprint-plan 9.4 O-6)
 BRIEFING_ONLY_TIER_REASON = "briefing-only dataset; no tier computed"  # sprint-plan 9.4 O-4, R2.7
 BRIEFING_ONLY_REASON = Statement(
     Label.DERIVED, "No situation assessment for this dataset (briefing only): every alert is reviewed individually",
@@ -730,7 +731,16 @@ class IncidentStore:
         if incident_id in self._incidents:
             raise WorkflowError(f"incident {incident_id} already exists")
         country = countries[0]
-        self._check_scope(analyst, country, incident_id, "open", "analyst")
+        if self.roles is not None:
+            allowed = self.roles.get(person_key(analyst), self.roles.get("*", frozenset()))
+            if country not in allowed:
+                # Logged under the pseudo-record "open-attempt", never the would-be record ID (O-6, R2.8 b).
+                reason = f"{analyst} has no {country} scope"
+                self._governance_refusal(country, OPEN_ATTEMPT, "scope", analyst, "analyst", "open", reason,
+                                         {"actor_scope": sorted(allowed), "group_ids": list(ids),
+                                          "situation_key": situation.situation.situation_key if situation else None},
+                                         always_count=True)
+                raise WorkflowError(reason)
         self._record_system(incident_id, country, ids, None)
         if self.report is not None:
             self._record_tier(incident_id, country, self._tier_payload(ids), None)

@@ -414,6 +414,26 @@ def test_r10_9_country_scope_refused_and_logged_in_target_chain(snap):
     assert len([e for e in s.ledger.entries("XA") if e.action == "access_denied"]) == 2
 
 
+def test_r2_8_o_6_out_of_scope_open_is_logged_under_open_attempt_not_the_record_id(snap):
+    """sprint-plan 9.4 O-6: the pseudo-record "open-attempt", with situation_key and the
+    requested group IDs, in the target chain; the real record's history starts clean."""
+    roles = {"Ana": {"XA"}, "Cy": {"XB"}}
+    s = p2_store("A", roles=roles)
+    g = g_of(s, "xa-app01")
+    with pytest.raises(WorkflowError, match="no XA scope"):
+        s.open_from_situation("S1", [g], "Cy")
+    with pytest.raises(WorkflowError, match="no XA scope"):
+        s.open_incident([g_of(s, "xa-db01")], "Cy")
+    denied = [e for e in s.ledger.entries("XA") if e.action == "access_denied"]
+    assert [e.incident_id for e in denied] == ["open-attempt"]   # second one counted (rate limit)
+    p = denied[0].payload
+    assert p["situation_key"] == "S1" and list(p["group_ids"]) == [g] and p["attempted"] == "open"
+    assert "requested_id" not in p and wf.incident_id_for((g,)) not in str(dict(p))
+    inc = s.open_from_situation("S1", [g], "Ana")
+    assert inc.history[0].action != "access_denied"
+    assert all(e.incident_id != inc.incident_id for e in denied)
+
+
 def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit():
     # Briefing-only store (tier C): XT-1, XT-2 reviewed and submitted; XT-3 joins the same group.
     a = [p2a("XT-1", 0, "Pool exhausted", "MAJOR"), p2a("XT-2", 1, "Pool exhausted", "MAJOR")]
