@@ -72,7 +72,7 @@ approval.
 
 ## Decisions for Emi
 
-- **SD-4b**: should new evidence reopen an approved record? Default in use: no. The record shows the alerts its decision doesn't cover, and the analyst can open a linked follow-up record.
+- **SD-4b: decided by Emi (2026-12-22).** Keep the approved decision. A linked follow-up review is required whenever new material evidence changes the risk, impact or recommendation. See `docs/next-phase/sponsor-decisions.md`.
 
 
 Each has a default that the team uses until Emi decides. Nothing is blocked.
@@ -105,6 +105,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: **Emi decided SD-4b**, recorded in `sponsor-decisions.md` and relayed. Tala's W8-fix2 integrated (619 passed): signal 3 now fires, with no tier change. Abd's W6b done: R10.3 rescoped, new R10.10 (banner) and R10.11 (no unscoped intelligence data), and the legacy views listed as a known gap.
 - 2026-12-22: Adam ruled on Omar's 10 choices (§9.4): 8 confirmed, 2 corrected. #4: one `tier_assigned` entry at open for briefing-only datasets. #6: an out-of-scope open goes under the pseudo-record `open-attempt`. Also added to W7a-fix2: recompute before submit and approve, and a banner on legacy views. Abd to reword R10.3. **Disclosed prototype limit:** the legacy multi-country views are not country-segregated at the API layer; country-scoped servers are.
 - 2026-12-22: Omar's W7 phase 2 merged, with Tala's W8-fix on top (head bdff733). Zain re-ran: **604 passed**; analyst-flow e2e PASS; `mobile_demo` T1 XA exit 0 with real modules; demo still 3/1/1. Lara started W10 independent validation. Omar is on W7a-fix2, Tala on W8-fix2, and Adam is confirming Omar's 10 design choices (§9.4).
 - 2026-12-22: Adam answered Tala's questions (§9.3). No interface or oracle change; three small display and lint fixes went to Tala as W8-fix.
