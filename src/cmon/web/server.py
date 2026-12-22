@@ -9,7 +9,11 @@ there is no login, so only do that on a trusted network with synthetic data.
 
 ``--export FILE`` writes a self-contained HTML preview instead of serving. The
 preview embeds the briefing and runs the same workflow rules in the browser,
-keeping its incidents in that browser only.
+keeping its incidents in that browser only. It calls nothing unless
+``--web-fonts`` is given, which loads the typeface from Google Fonts.
+
+Names are typed in, not authenticated: the four-eyes check compares names and
+is a workflow aid for this prototype, not an access control.
 """
 
 from __future__ import annotations
@@ -60,8 +64,10 @@ def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     return html
 
 
-def export_preview(store: IncidentStore, dataset: str) -> str:
-    return render_page({"mode": "preview", "dataset": dataset, "state": store.to_state()}, external_fonts=True)
+def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False) -> str:
+    """Self-contained preview. With ``web_fonts`` it loads the typeface from Google Fonts
+    (a third-party request); without it, it uses the system font and calls nothing."""
+    return render_page({"mode": "preview", "dataset": dataset, "state": store.to_state()}, external_fonts=web_fonts)
 
 
 class App:
@@ -77,20 +83,20 @@ class App:
                 return 404, {"error": "not found"}
             body = body or {}
             if path == "/api/incidents":
-                inc = st.open_incident(list(body.get("group_ids") or []), body.get("analyst", ""))
+                inc = st.open_incident(body.get("group_ids", []), body.get("analyst", ""))
                 return 201, st.incident_to_dict(inc)
             m = _INCIDENT_PATH.match(path)
             if not m:
                 return 404, {"error": "not found"}
             incident_id, action = m.groups()
             if action == "review":
-                inc = st.review(incident_id, list(body.get("alert_ids") or []), body.get("analyst", ""),
-                                reviewed=bool(body.get("reviewed", True)))
+                inc = st.review(incident_id, body.get("alert_ids", []), body.get("analyst", ""),
+                                reviewed=body.get("reviewed", True))
             elif action == "submit":
                 inc = st.submit(incident_id, body.get("analyst", ""), body.get("recommendation", ""),
                                 body.get("justification", ""), body.get("note", ""))
             else:
-                inc = st.decide(incident_id, body.get("approver", ""), bool(body.get("approve")),
+                inc = st.decide(incident_id, body.get("approver", ""), body.get("approve"),
                                 body.get("comment", ""))
             return 200, st.incident_to_dict(inc)
 
@@ -131,7 +137,12 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             # JSON only: a cross-site form post cannot set this without a CORS preflight.
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "send application/json"})
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._json(400, {"error": "invalid Content-Length"})
+            if length < 0:
+                return self._json(400, {"error": "invalid Content-Length"})
             if length > MAX_BODY:
                 return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "request too large"})
             try:
@@ -160,12 +171,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--export", metavar="FILE", help="write a self-contained HTML preview and exit")
+    p.add_argument("--web-fonts", action="store_true",
+                   help="with --export: load the typeface from Google Fonts (a third-party request)")
     args = p.parse_args(argv)
 
     store = make_store(load_alerts(args.dataset, args.seed, args.incidents))
     if args.export:
         with open(args.export, "w", encoding="utf-8") as fh:
-            fh.write(export_preview(store, args.dataset))
+            fh.write(export_preview(store, args.dataset, web_fonts=args.web_fonts))
         print(f"Wrote preview to {args.export}")
         return
     httpd = serve(store, args.dataset, args.host, args.port)

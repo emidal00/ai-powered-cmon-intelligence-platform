@@ -159,7 +159,8 @@ def test_incident_briefing_text(store):
     for a in ("JO-1001", "JO-1002", "JO-1003", "JO-1004"):
         assert f"[x] {a}" in text
     assert "IQ-2001" not in text
-    assert text.endswith("Approved by Shift lead B: Call the DB administrator.")
+    assert "\nApproved by Shift lead B: Call the DB administrator.\n" in text
+    assert text.endswith("Shift lead B approved: Call the DB administrator.")
 
 
 def test_state_marks_groups_with_their_incident(store):
@@ -170,3 +171,55 @@ def test_state_marks_groups_with_their_incident(store):
     assert by[gid(store, "JO", "jo-amm-db02")]["incident_id"] is None
     assert state["incidents"][0]["status"] == "draft"
     assert sum(len(g["alerts"]) for g in state["groups"]) == state["total_alerts"] == 16
+
+
+# --- regressions from QA of the workflow commit ------------------------------
+
+def test_four_eyes_normalises_inner_spaces_and_blocks_the_opener(store):
+    inc = store.open_incident([gid(store, "SA", "sa-ruh-srv02")], "Ann Lee")
+    store.review(inc.incident_id, store.alert_ids(inc), "Ann Lee")
+    store.submit(inc.incident_id, "Bob Ray", "monitor")
+    for name in ("Ann  Lee", " ann\tlee ", "BOB   RAY"):
+        with pytest.raises(WorkflowError, match="different person"):
+            store.decide(inc.incident_id, name, approve=True)
+    store.decide(inc.incident_id, "Cara Diaz", approve=True)
+    assert inc.status is Status.APPROVED
+
+
+@pytest.mark.parametrize("value", ["false", "true", 0, 1, None])
+def test_approve_and_reviewed_must_be_real_booleans(store, value):
+    inc = ready(store, [gid(store, "SA", "sa-ruh-stor01")])
+    with pytest.raises(WorkflowError, match="reviewed must be true or false"):
+        store.review(inc.incident_id, ["SA-4005"], "Analyst A", reviewed=value)
+    store.submit(inc.incident_id, "Analyst A", "monitor")
+    with pytest.raises(WorkflowError, match="approve must be true or false"):
+        store.decide(inc.incident_id, "Shift lead B", approve=value, comment="x")
+    assert inc.status is Status.PENDING_APPROVAL
+
+
+@pytest.mark.parametrize("bad", [123, ["x"], {"a": 1}])
+def test_non_string_fields_are_rejected_not_crashing(store, bad):
+    with pytest.raises(WorkflowError):
+        store.open_incident([gid(store, "SA", "sa-ruh-stor01")], bad)
+    with pytest.raises(WorkflowError, match="list of strings"):
+        store.open_incident([bad], "Analyst A")
+
+
+def test_unknown_incident_is_reported_before_missing_fields(store):
+    for call in (lambda: store.review("INC-00000000", [], ""),
+                 lambda: store.submit("INC-00000000", "", ""),
+                 lambda: store.decide("INC-00000000", "", True)):
+        with pytest.raises(WorkflowError, match="unknown incident"):
+            call()
+
+
+def test_briefing_keeps_return_history_after_resubmit(store):
+    inc = ready(store, [gid(store, "SA", "sa-ruh-srv02")])
+    store.submit(inc.incident_id, "Analyst A", "monitor")
+    store.decide(inc.incident_id, "Shift lead B", approve=False, comment="Check CPU again.")
+    store.submit(inc.incident_id, "Analyst A", "monitor", note="CPU 40% at 08:20.")
+    store.decide(inc.incident_id, "Shift lead B", approve=True)
+    text = store.incident_to_dict(inc)["briefing_text"]
+    assert "History (UTC):" in text
+    assert "Shift lead B returned: Check CPU again." in text
+    assert text.count("Analyst A submitted") == 2 and "Shift lead B approved" in text

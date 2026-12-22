@@ -96,3 +96,50 @@ def test_export_preview_embeds_state_safely():
 @pytest.mark.parametrize("dataset", ["shift", "demo", "synthetic"])
 def test_datasets_load(dataset):
     assert load_alerts(dataset, incidents=10)
+
+
+def raw(base_url, path, data, headers):
+    import http.client, urllib.parse
+    u = urllib.parse.urlparse(base_url)
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+    c.putrequest("POST", path)
+    for k, v in headers.items():
+        c.putheader(k, v)
+    c.endheaders()
+    if data:
+        c.send(data)
+    r = c.getresponse()
+    return r.status, json.loads(r.read() or b"{}")
+
+
+@pytest.mark.parametrize("length", ["abc", "-1"])
+def test_bad_content_length_gets_400_not_a_hang(base_url, length):
+    status, body = raw(base_url, "/api/incidents", b"{}", {"Content-Type": "application/json", "Content-Length": length})
+    assert status == 400 and "Content-Length" in body["error"]
+
+
+def test_malformed_fields_get_400_not_a_dropped_connection(base_url):
+    gid = req(base_url + "/api/state")[1]["groups"][0]["group_id"]
+    for body in ({"group_ids": [gid], "analyst": 123}, {"group_ids": [["x"]], "analyst": "a"}, {"group_ids": "abc", "analyst": "a"}):
+        status, resp, _ = req(base_url + "/api/incidents", body)
+        assert status == 400 and resp["error"]
+    # the server is still healthy afterwards
+    assert req(base_url + "/api/state")[0] == 200
+
+
+def test_string_false_does_not_approve(base_url):
+    state = req(base_url + "/api/state")[1]
+    g = next(x for x in state["groups"] if x["resource_id"] == "sa-ruh-stor01")
+    inc = req(base_url + "/api/incidents", {"group_ids": [g["group_id"]], "analyst": "ana"})[1]
+    path = f"{base_url}/api/incidents/{inc['incident_id']}"
+    assert req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "ana", "reviewed": "false"})[0] == 400
+    req(path + "/review", {"alert_ids": inc["alert_ids"], "analyst": "ana"})
+    req(path + "/submit", {"analyst": "ana", "recommendation": "monitor"})
+    status, body, _ = req(path + "/decision", {"approver": "bob", "approve": "false", "comment": "meant to return"})
+    assert status == 400 and "true or false" in body["error"]
+
+
+def test_preview_makes_no_external_requests_unless_asked():
+    store = make_store(load_alerts("shift"))
+    assert "fonts.googleapis.com" not in export_preview(store, "shift")
+    assert "fonts.googleapis.com" in export_preview(store, "shift", web_fonts=True)

@@ -75,8 +75,28 @@ def incident_id_for(group_ids: tuple[str, ...]) -> str:
     return f"INC-{h:08X}"
 
 
-def _clean(text: str | None) -> str:
-    return (text or "").strip()
+def _clean(text: object) -> str:
+    if text is None:
+        return ""
+    if not isinstance(text, str):
+        raise WorkflowError("text fields must be strings")
+    return text.strip()
+
+
+def same_person(a: str | None, b: str | None) -> bool:
+    """Names match ignoring case and runs of spaces ("Ann  Lee" == "ann lee").
+
+    Uses lower() rather than casefold() so the browser preview, which has no
+    casefold, applies exactly the same rule.
+    """
+    norm = lambda n: " ".join((n or "").split()).lower()
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def _id_list(values: object, what: str) -> list[str]:
+    if not isinstance(values, (list, tuple)) or not all(isinstance(v, str) for v in values):
+        raise WorkflowError(f"{what} must be a list of strings")
+    return list(values)
 
 
 class IncidentStore:
@@ -118,7 +138,7 @@ class IncidentStore:
 
     @staticmethod
     def _require_actor(actor: str, role: str) -> str:
-        actor = _clean(actor)
+        actor = " ".join(_clean(actor).split())
         if not actor:
             raise WorkflowError(f"{role} name is required")
         return actor
@@ -131,7 +151,7 @@ class IncidentStore:
 
     def open_incident(self, group_ids: list[str], analyst: str) -> Incident:
         analyst = self._require_actor(analyst, "analyst")
-        ids = tuple(sorted(set(group_ids)))
+        ids = tuple(sorted(set(_id_list(group_ids, "group_ids"))))
         if not ids:
             raise WorkflowError("select at least one alert group")
         unknown = [g for g in ids if g not in self.items]
@@ -155,8 +175,11 @@ class IncidentStore:
         return inc
 
     def review(self, incident_id: str, alert_ids: list[str], analyst: str, reviewed: bool = True) -> Incident:
-        analyst = self._require_actor(analyst, "analyst")
         inc = self.get(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
+        alert_ids = _id_list(alert_ids, "alert_ids")
+        if not isinstance(reviewed, bool):
+            raise WorkflowError("reviewed must be true or false")
         self._require_editable(inc)
         allowed = set(self.alert_ids(inc))
         outside = sorted(set(alert_ids) - allowed)
@@ -173,10 +196,12 @@ class IncidentStore:
 
     def submit(self, incident_id: str, analyst: str, recommendation: Recommendation | str,
                justification: str = "", note: str = "") -> Incident:
-        analyst = self._require_actor(analyst, "analyst")
         inc = self.get(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
         self._require_editable(inc)
         try:
+            if not isinstance(recommendation, (str, Recommendation)):
+                raise ValueError
             rec = Recommendation(recommendation)
         except ValueError:
             raise WorkflowError(f"unknown recommendation: {recommendation!r}") from None
@@ -195,12 +220,14 @@ class IncidentStore:
         return inc
 
     def decide(self, incident_id: str, approver: str, approve: bool, comment: str = "") -> Incident:
-        approver = self._require_actor(approver, "approver")
         inc = self.get(incident_id)
+        approver = self._require_actor(approver, "approver")
+        if not isinstance(approve, bool):
+            raise WorkflowError("approve must be true or false")
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
-        if approver.casefold() == (inc.submitted_by or "").casefold():
-            raise WorkflowError("the approver must be a different person from the submitting analyst")
+        if same_person(approver, inc.submitted_by) or same_person(approver, inc.created_by):
+            raise WorkflowError("the approver must be a different person from the analyst who opened or submitted it")
         comment = _clean(comment)
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
@@ -296,4 +323,10 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     if inc.decided_by:
         verb = "Approved" if inc.status is Status.APPROVED else "Returned"
         lines += ["", f"{verb} by {inc.decided_by}" + (f": {inc.decision_comment}" if inc.decision_comment else "")]
+    trail = [e for e in inc.events if e["action"] in ("opened", "submitted", "returned", "approved")]
+    if trail:
+        lines += ["", "History (UTC):"]
+        for e in trail:
+            at = datetime.fromisoformat(e["at"]).astimezone(timezone.utc)
+            lines.append(f"  {at:%Y-%m-%d %H:%M}  {e['actor']} {e['action']}" + (f": {e['detail']}" if e["detail"] else ""))
     return "\n".join(lines)

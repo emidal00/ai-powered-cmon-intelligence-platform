@@ -266,9 +266,16 @@ python -m cmon.web --export preview.html # self-contained preview file, no serve
 ```
 
 The app uses only the standard library. It loads no external fonts or scripts
-and calls nothing outside the machine. Incidents are kept in memory until the
-server stops. There is **no login**, so the person's name is typed in. Only use
-`--host 0.0.0.0` on a trusted network, and only with synthetic data.
+and calls nothing outside the machine. The exported preview is the same: it
+makes no requests unless you add `--web-fonts`, which loads the typeface from
+Google Fonts. Incidents are kept in memory until the server stops.
+
+**There is no login.** Names are typed in, and the four-eyes rule compares
+names only, ignoring case and extra spaces. The approver must differ from both
+the analyst who opened the incident and the one who submitted it. That makes it
+a workflow aid, not an access control. Real use needs sign-in, for example
+through the bank's single sign-on. Only use `--host 0.0.0.0` on a trusted
+network, and only with synthetic data.
 
 **The flow:**
 1. **Alert groups.** The shift's groups appear in briefing order with their
@@ -283,12 +290,12 @@ server stops. There is **no login**, so the person's name is typed in. Only use
 4. **Recommend.** The system recommendation is pre-selected. It is the
    strongest one among the incident's groups. Choosing anything else needs a
    justification. A note for the approver is optional.
-5. **Approve or return.** A different person from the submitting analyst
-   approves it, or returns it with a comment. A returned incident can be
-   edited and submitted again.
+5. **Approve or return.** A different person from the analyst who opened or
+   submitted the incident approves it, or returns it with a comment. A
+   returned incident can be edited and submitted again.
 6. **Incident briefing.** A plain-text briefing, with every alert, the
-   reviewed marks, both recommendations, customer impact UNKNOWN and the
-   decision, can be copied.
+   reviewed marks, both recommendations, customer impact UNKNOWN, the decision
+   and a history of every submission, return and approval, can be copied.
 
 The same rules are in `cmon.workflow` (Python) and, for the exported preview,
 in the page itself. `tests/e2e/analyst_flow.js` runs the whole flow at iPhone
@@ -304,7 +311,7 @@ node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node +
 pytest -v
 ```
 
-The 119 tests cover:
+The 135 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources

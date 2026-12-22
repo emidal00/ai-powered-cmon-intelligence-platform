@@ -63,6 +63,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .b-returned{border-color:var(--brick);color:var(--brick)}
 .tagline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .rel{margin-top:8px;font-size:14px;border-left:3px solid var(--brick);padding-left:8px}
+.panel p,.panel dd,.alerts .t,.card div{overflow-wrap:anywhere}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 @media(min-width:960px){.grid2{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
@@ -90,7 +91,7 @@ label.f{display:block;font-weight:500;margin:12px 0 4px}
 .hint{font-size:14px;color:var(--muted);margin:4px 0 0}
 .err{color:var(--brick);font-weight:500;margin:10px 0 0}
 .err:empty{display:none}
-pre{white-space:pre;overflow-x:auto;background:var(--soft);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;background:var(--soft);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0 0}
 .pick{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
 .pick:first-of-type{border-top:0}
 .pick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--brick)}
@@ -98,8 +99,9 @@ ol.hist{margin:0;padding-left:20px;font-size:14px}
 ol.hist li{margin:4px 0}
 .empty{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--muted)}
 footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
-#toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:999px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);text-align:center}
+#toast{position:fixed;z-index:10;left:50%;top:max(12px,env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:999px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);text-align:center}
 #toast.on{opacity:1}
+@media(min-width:760px){pre{white-space:pre;overflow-wrap:normal}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
 </head>
@@ -124,6 +126,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 </nav>
 <main class="band"><div class="wrap" id="view"></div></main>
 <footer class="band"><div class="wrap">
+  <p>Names are typed in, not signed in: the rule that a different person approves compares names only, so this prototype is not an access control.</p>
   <p>All alerts, hosts and names are synthetic. Recommendations come from transparent rules, with no AI model. Customer impact is UNKNOWN because the alerts carry no customer or service data. Nothing is sent outside this app: "submitted" means waiting in the approval queue.</p>
   <p id="reset-row" hidden><button class="btn" id="reset-btn">Reset preview</button> <span class="muted">Clears the incidents this browser has stored.</span></p>
 </div></footer>
@@ -146,7 +149,8 @@ const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catc
 
 // ---- Browser engine for the preview: the same rules as cmon/workflow.py ----
 class WorkflowError extends Error {}
-const KEY = 'cmon-preview-v1';
+const samePerson = (a, b) => { const n = x => (x || '').trim().split(/\s+/).join(' ').toLowerCase(); return !!n(a) && n(a) === n(b); };
+const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;  // code-point order, as in Python
 function incidentId(groupIds){
   let h = 0x811c9dc5;
   for (const b of new TextEncoder().encode([...groupIds].sort().join('|'))) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
@@ -157,10 +161,11 @@ class LocalEngine {
     this.base = state;
     this.groups = new Map(state.groups.map(g => [g.group_id, g]));
     this.order = new Map(state.groups.map((g,i) => [g.group_id, i]));
-    const saved = store.get(KEY) || [];
+    this.key = 'cmon-preview-' + incidentId(state.groups.map(g => g.group_id)).slice(4);  // one store per exported briefing
+    const saved = store.get(this.key) || [];
     this.incidents = new Map(saved.filter(i => i.group_ids.every(g => this.groups.has(g))).map(i => [i.incident_id, i]));
   }
-  save(){ store.set(KEY, [...this.incidents.values()]); }
+  save(){ store.set(this.key, [...this.incidents.values()]); }
   reset(){ this.incidents.clear(); this.save(); }
   now(){ return new Date(Math.floor(Date.now()/1000)*1000).toISOString(); }
   log(inc, actor, action, detail=''){ inc.events.push({at:this.now(), actor, action, detail}); }
@@ -169,7 +174,7 @@ class LocalEngine {
   items(inc){ return [...inc.group_ids].sort((a,b) => this.order.get(a) - this.order.get(b)).map(g => this.groups.get(g)); }
   alertIds(inc){ return this.items(inc).flatMap(g => g.alert_ids); }
   system(inc){ return this.items(inc).map(g => g.recommendation).sort((a,b) => PRIO[a]-PRIO[b])[0]; }
-  actor(name, role){ const n = (name||'').trim(); if (!n) throw new WorkflowError(`${role} name is required`); return n; }
+  actor(name, role){ const n = (name||'').trim().split(/\s+/).join(' '); if (!n) throw new WorkflowError(`${role} name is required`); return n; }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
   open(groupIds, analyst){
     analyst = this.actor(analyst, 'analyst');
@@ -189,8 +194,7 @@ class LocalEngine {
     this.save(); return this.toDict(inc);
   }
   review(id, alertIds, analyst, reviewed=true){
-    analyst = this.actor(analyst, 'analyst');
-    const inc = this.get(id); this.editable(inc);
+    const inc = this.get(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
     const allowed = new Set(this.alertIds(inc));
     const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
     if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
@@ -202,8 +206,7 @@ class LocalEngine {
     this.save(); return this.toDict(inc);
   }
   submit(id, {analyst, recommendation, justification='', note=''}){
-    analyst = this.actor(analyst, 'analyst');
-    const inc = this.get(id); this.editable(inc);
+    const inc = this.get(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
     if (missing.length) throw new WorkflowError(`review every alert before submitting; not reviewed: ${missing.join(', ')}`);
@@ -214,10 +217,10 @@ class LocalEngine {
     this.save(); return this.toDict(inc);
   }
   decide(id, {approver, approve, comment=''}){
-    approver = this.actor(approver, 'approver');
-    const inc = this.get(id);
+    const inc = this.get(id); approver = this.actor(approver, 'approver');
+    if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
-    if (approver.toLowerCase() === (inc.submitted_by||'').toLowerCase()) throw new WorkflowError('the approver must be a different person from the submitting analyst');
+    if (samePerson(approver, inc.submitted_by) || samePerson(approver, inc.created_by)) throw new WorkflowError('the approver must be a different person from the analyst who opened or submitted it');
     comment = comment.trim();
     if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
     Object.assign(inc, {status: approve ? 'approved' : 'returned', decided_by: approver, decision_comment: comment});
@@ -226,7 +229,7 @@ class LocalEngine {
   }
   briefing(inc){
     const items = this.items(inc);
-    const alerts = items.flatMap(g => g.alerts).sort((a,b) => a.timestamp.localeCompare(b.timestamp) || a.alert_id.localeCompare(b.alert_id));
+    const alerts = items.flatMap(g => g.alerts).sort((a,b) => cmp(Date.parse(a.timestamp), Date.parse(b.timestamp)) || cmp(a.alert_id, b.alert_id));
     const sys = this.system(inc);
     const L = [
       `CMON INCIDENT BRIEFING ${inc.incident_id}  [${statusLabel(inc.status)}]`,
@@ -242,6 +245,8 @@ class LocalEngine {
     L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed):`);
     for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
     if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${inc.decided_by}` + (inc.decision_comment ? `: ${inc.decision_comment}` : ''));
+    const trail = inc.events.filter(e => ['opened','submitted','returned','approved'].includes(e.action));
+    if (trail.length) { L.push('', 'History (UTC):'); for (const e of trail) L.push(`  ${ymdhm(e.at)}  ${e.actor} ${e.action}` + (e.detail ? `: ${e.detail}` : '')); }
     return L.join('\n');
   }
   toDict(inc){
@@ -249,7 +254,7 @@ class LocalEngine {
             customer_impact: 'UNKNOWN', events: [...inc.events], briefing_text: this.briefing(inc)};
   }
   state(){
-    const incs = [...this.incidents.values()].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.incident_id.localeCompare(b.incident_id));
+    const incs = [...this.incidents.values()].sort((a,b) => cmp(a.created_at, b.created_at) || cmp(a.incident_id, b.incident_id));
     return {total_alerts: this.base.total_alerts, groups: this.base.groups.map(g => ({...g, incident_id: this.forGroup(g.group_id)?.incident_id || null})),
             incidents: incs.map(i => this.toDict(i))};
   }
@@ -371,7 +376,7 @@ function viewGroup(g){
 }
 
 function incCard(i){
-  const gs = i.group_ids.map(G).filter(Boolean);
+  const gs = i.group_ids.map(G).filter(Boolean).sort((a, b) => S.groups.indexOf(a) - S.groups.indexOf(b));
   return `<a class="card" href="#inc-${esc(i.incident_id)}" id="card-${esc(i.incident_id)}">
     <div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)}</span></div>
     <div class="res">${esc(i.incident_id)}</div>
@@ -483,7 +488,9 @@ document.addEventListener('click', async e => {
     try { await navigator.clipboard.writeText($('briefing-text').textContent); toast('Briefing copied'); }
     catch { toast('Copy is blocked here; select the text instead'); }
   } else if (t.id === 'reset-btn') {
+    if (!t.dataset.armed) { t.dataset.armed = '1'; t.textContent = 'Tap again to delete all incidents'; setTimeout(() => { delete t.dataset.armed; t.textContent = 'Reset preview'; }, 4000); return; }
     engine.reset(); drafts = {}; saveDrafts(); location.hash = 'groups'; await refresh(); toast('Preview reset');
+    delete t.dataset.armed; t.textContent = 'Reset preview';
   }
 });
 document.addEventListener('change', async e => {

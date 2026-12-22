@@ -42,8 +42,10 @@ def test_duplicates_mostly_share_severity_and_escalation_is_a_minority():
     from cmon.briefing import Recommendation, build_briefing
     ds = generate_dataset(300, seed=0)
     by_id = {a.alert_id: a for a in ds.alerts}
-    spreads = [max(by_id[i].severity for i in g) - min(by_id[i].severity for i in g) for g in ds.expected_groups]
-    assert max(spreads) <= 2 and sum(s == 0 for s in spreads) / len(spreads) > 0.6
+    multi = [g for g in ds.expected_groups if len(g) > 1]  # single alerts always "share" a severity
+    spreads = [max(by_id[i].severity for i in g) - min(by_id[i].severity for i in g) for g in multi]
+    # each alert keeps the incident severity 80% of the time, so most multi-alert groups agree
+    assert max(spreads) <= 2 and sum(s == 0 for s in spreads) / len(spreads) > 0.5
     b = build_briefing(group_alerts(ds.alerts))
     share = b.count(Recommendation.CALL_ADMINISTRATOR) / len(b.items)
     assert 0.15 < share < 0.5
@@ -65,5 +67,8 @@ def test_related_incidents_are_separate_groups_and_flagged_to_each_other():
                 assert i.group.group_id in items[other].related_group_ids
 
 
-def test_related_ratio_zero_keeps_previous_output():
+def test_related_ratio_zero_adds_no_siblings():
+    # related_ratio=0 is the default and draws no extra random numbers, so it adds nothing.
+    # (Output for a given seed did change once, when severities became per-incident.)
     assert generate_dataset(30, seed=7).alerts == generate_dataset(30, seed=7, related_ratio=0.0).alerts
+    assert len(generate_dataset(30, seed=7).expected_groups) == 30
