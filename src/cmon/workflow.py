@@ -236,6 +236,8 @@ def entry_detail(action: str, payload: Any) -> str:
         text = f"tier {payload['tier']} ({TIER_TEXT[ReviewTier(payload['tier'])]}): " + "; ".join(
             [one_line(r["text"]) for r in payload["reasons"]] or [one_line(payload.get("reason", ""))])
         return text + (f"; review needed: {one_line(payload['review_needed'])}" if payload.get("review_needed") else "")
+    if action == "review_needed":
+        return one_line(payload["reason"])
     if action == "group_reviewed":
         return f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
     if action == "administrator_called":
@@ -293,8 +295,10 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
             inc.tier = ReviewTier(p["tier"])
             inc.tier_reasons = tuple(dict(r) for r in p["reasons"])
             inc.highlighted_alert_ids = tuple(p["highlighted_alert_ids"])
-            if p.get("review_needed"):
+            if p.get("review_needed"):  # ledgers written before O-5
                 inc.review_needed = p["review_needed"]
+        elif e.action == "review_needed":
+            inc.review_needed = p["reason"]
         elif e.action == "submitted":
             inc.recommendation = Recommendation(p["recommendation"])
             inc.justification, inc.analyst_note = p["justification"], p["note"]
@@ -983,18 +987,22 @@ class IncidentStore:
             if self._record_system(iid, inc.country, gids, last):
                 changed.append(iid)
             inc = self._refresh(iid)
-            if self.report is None:
-                continue
-            last_tier = next((e for e in reversed(inc.history) if e.action == "tier_assigned"), None)
-            payload = self._tier_payload(gids, force=inc.tier if inc.override_direction == "down" else None)
             new_alerts = sorted(set(self.alert_ids(inc)) - old_alerts[iid])
-            raised = inc.tier is not None and ReviewTier(payload["tier"]).rank > inc.tier.rank
-            why = ""
-            if inc.status in (Status.PENDING_APPROVAL, Status.DRAFT, Status.RETURNED) and (raised or new_alerts):
-                parts = ([f"tier raised from {inc.tier.value} to {payload['tier']}"] if raised else []) + \
+            raised_from = None
+            if self.report is not None:
+                last_tier = next((e for e in reversed(inc.history) if e.action == "tier_assigned"), None)
+                payload = self._tier_payload(gids, force=inc.tier if inc.override_direction == "down" else None)
+                if inc.tier is not None and ReviewTier(payload["tier"]).rank > inc.tier.rank:
+                    raised_from = inc.tier.value
+                    payload["previous_tier"] = raised_from
+                self._record_tier(iid, inc.country, payload, last_tier)
+            if inc.status in (Status.PENDING_APPROVAL, Status.DRAFT, Status.RETURNED) and (raised_from or new_alerts):
+                tier_now = self._refresh(iid).tier
+                parts = ([f"tier raised from {raised_from} to {tier_now.value}"] if raised_from else []) + \
                         ([f"new alert(s) {', '.join(new_alerts)}"] if new_alerts else [])
-                why = "; ".join(parts)
-            self._record_tier(iid, inc.country, payload, last_tier, review_needed=why)
+                # One entry per update, listing all its new alert IDs (R3.17, O-5).
+                self._append(iid, inc.country, "system", "system", "review_needed",
+                             {"alert_ids": new_alerts, "reason": "; ".join(parts)})
             self._refresh(iid)
         return changed
 

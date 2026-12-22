@@ -442,7 +442,12 @@ def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit
     inc = s.open_incident([s.briefing.items[0].group.group_id], "Ana")
     s.review(inc.incident_id, ["XT-1", "XT-2"], "Ana")
     s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
-    s.update_briefing(build_briefing(group_alerts(a + [p2a("XT-3", 2, "Pool exhausted", "MAJOR")])))
+    s.update_briefing(build_briefing(group_alerts(a + [p2a("XT-3", 2, "Pool exhausted", "MAJOR"),
+                                                       p2a("XT-4", 3, "Pool exhausted", "MAJOR")])))
+    # O-5: one review_needed entry for the update, listing all its new alert IDs; still pending
+    rn = [e for e in s.ledger.entries() if e.action == "review_needed"]
+    assert len(rn) == 1 and list(rn[0].payload["alert_ids"]) == ["XT-3", "XT-4"]
+    assert s.get(inc.incident_id).status is Status.PENDING_APPROVAL
     n = len(s.ledger.entries())
     with pytest.raises(WorkflowError, match="XT-3.*return the record to the analyst"):
         s.decide(inc.incident_id, "Bo", True)
@@ -450,7 +455,7 @@ def test_r3_17_approval_refused_on_new_unreviewed_alert_then_return_and_resubmit
     assert "XT-3" in render_incident(s, inc)
     s.record_call(inc.incident_id, "Ana")  # never blocked
     s.decide(inc.incident_id, "Bo", False, "please review XT-3")
-    s.review(inc.incident_id, ["XT-3"], "Ana")
+    s.review(inc.incident_id, ["XT-3", "XT-4"], "Ana")
     s.submit(inc.incident_id, "Ana", "monitor", justification="single source")
     assert s.decide(inc.incident_id, "Bo", True).status is Status.APPROVED
 
@@ -552,6 +557,12 @@ def test_r3_8_new_alert_raises_tier_and_is_not_yet_reviewed(snap):
                                 {"S1": ("B", (R,)), "S2": ("C", (R,))}))
     inc = s.get(inc.incident_id)
     assert inc.tier.value == "B" and "tier raised from A to B" in inc.review_needed and "A4" in inc.review_needed
+    # O-5: the raise is in tier_assigned (previous_tier), the new IDs in one review_needed entry
+    tiers = [e for e in inc.history if e.action == "tier_assigned"]
+    assert tiers[-1].payload["previous_tier"] == "A" and "review_needed" not in tiers[-1].payload
+    rn = [e for e in inc.history if e.action == "review_needed"]
+    assert len(rn) == 1 and list(rn[0].payload["alert_ids"]) == ["A4"]
+    assert "review_needed: tier raised from A to B; new alert(s) A4" in render_incident(s, inc)
     assert s.not_yet_reviewed(inc) == ["A4"]
     with pytest.raises(WorkflowError):
         s.submit(inc.incident_id, "Ana", "monitor")

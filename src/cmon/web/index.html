@@ -367,6 +367,7 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
     + ((p.override_direction || 'none') !== 'none' ? `; override: ${p.override_direction}grade` : '');
   if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + (p.reasons.length ? p.reasons.map(r => oneLine(r.text)) : [oneLine(p.reason ?? '')]).join('; ')
     + (p.review_needed ? `; review needed: ${oneLine(p.review_needed)}` : '');
+  if (action === 'review_needed') return oneLine(p.reason);
   if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
   if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '')
     + ('chain_broken_at' in p ? `; recorded on a broken chain (first bad seq ${p.chain_broken_at})` : '');
@@ -396,6 +397,7 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
     else if (e.action === 'group_reviewed') p.covered_alert_ids.forEach(a => cov.add(a));
     else if (e.action === 'tier_assigned') { Object.assign(inc, {tier: p.tier, tier_reasons: p.reasons.map(r => ({...r})), highlighted_alert_ids: [...p.highlighted_alert_ids]});
       if (p.review_needed) inc.review_needed = p.review_needed; }
+    else if (e.action === 'review_needed') inc.review_needed = p.reason;
     else if (e.action === 'submitted') { Object.assign(inc, {recommendation: p.recommendation, justification: p.justification, analyst_note: p.note,
       system_at_submission: p.system_recommendation, override_direction: p.override_direction || 'none', status: 'pending_approval', submitted_by: e.actor,
       decided_by: null, decision_comment: '', review_needed: '', submitted_alert_ids: [...(p.alert_ids || [])]});
