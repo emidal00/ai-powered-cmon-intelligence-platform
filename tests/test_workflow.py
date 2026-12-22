@@ -471,7 +471,7 @@ def test_r2_9_approver_differs_from_every_submitter():
     s.submit(inc.incident_id, "X", sysrec)
     s.decide(inc.incident_id, "Y", False, "check again")
     s.submit(inc.incident_id, "Z", sysrec)
-    with pytest.raises(WorkflowError, match="every analyst who submitted"):
+    with pytest.raises(WorkflowError, match="initiated, prepared or submitted"):
         s.decide(inc.incident_id, " x ", True)
     assert s.get(inc.incident_id).events[-1]["action"] == "access_denied"
     assert s.decide(inc.incident_id, "W", True).status is Status.APPROVED

@@ -46,6 +46,8 @@ ACTIONS = frozenset({
     "tier_assigned", "group_reviewed", "correlation_accepted", "correlation_rejected",
     "candidates_snapshot", "administrator_called", "follow_up_complete",
     "review_needed",  # one per update listing new alert IDs (R3.17, sprint-plan 9.4 O-5)
+    # Linked follow-up review after material new evidence (SD-4b, SD-8; sprint-plan 9.5.2, 9.6.6 Q7).
+    "follow_up_required", "follow_up_trigger",
     # Reserved by the architecture (section 4) for later backlog items:
     "tier_computed", "group_acknowledged", "lifecycle_changed", "closed",
     "feedback_submitted", "feedback_validated", "feedback_approved",
