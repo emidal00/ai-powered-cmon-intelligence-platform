@@ -40,7 +40,7 @@ Agents live in `.claude/agents/`. The team uses these names:
 
 | Person | Role | Agent |
 |---|---|---|
-| Emi | CEO & Founder (the sponsor, makes decisions) | — |
+| Owner | CEO & Founder (the sponsor, makes decisions) | — |
 | Abd | Technology Business Analyst (CMON and AIOps) | `requirements-analyst` |
 | Adam | Lead AI Architect | `ai-architect` |
 | Omar | Software Developer (Dev-1) | `cmon-builder` |

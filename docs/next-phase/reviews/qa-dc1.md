@@ -73,7 +73,7 @@ Expected: a fresh form. Actual: the old "Check before saving. This is exactly wh
 Cause: `confirmFor[id]`/`drafts[id]` are not cleared when a snapshot shows the item is no longer pending. Fix idea: clear them in `render()` for non-pending ids, or key them by `rev`.
 
 **DC1-03 (Low): if the write commits but the call rejects, there is no message.**
-Steps: confirm on A with a store whose `update()` applies the write and then throws `{code:'deadline_exceeded'}`. Actual: `{"err":null,"state":"submitted","cfm":false,"notice":null}`. `errs[id]` renders only inside the form, which is gone once the card moves to Submitted. Emi gets no "not verified" warning. Fix idea: also set `notices[id]`, or re-read in the catch and verify as on success.
+Steps: confirm on A with a store whose `update()` applies the write and then throws `{code:'deadline_exceeded'}`. Actual: `{"err":null,"state":"submitted","cfm":false,"notice":null}`. `errs[id]` renders only inside the form, which is gone once the card moves to Submitted. Owner gets no "not verified" warning. Fix idea: also set `notices[id]`, or re-read in the catch and verify as on success.
 
 **DC1-01 (Low): leading/trailing whitespace is trimmed** (`p[n]=raw[n].trim()`). What is stored equals what was confirmed, not what was typed. Use trim only for the empty check, or record this as accepted behaviour.
 
@@ -96,12 +96,12 @@ Both reach the confirmation panel, and only one phrase hits. The full SD-10 shap
 ## Synchronization review (DC1-08, Medium, for Zain and requirements-analyst)
 
 Document reviewed: /home/user/ai-powered-cmon-intelligence-platform/docs/next-phase/decision-center-sync.md. The page writes `state:'submitted'`, `submission{action,text,rationale,comment,at,by}`, the whole `history` array, and `rev`. Gaps:
-1. **Read-back failures are invisible to Zain.** The "bad" notices exist only in Emi's browser, so Zain sees a normal `submitted` document. That is how SD-6 and SD-10 went through. Either the page writes a flag (for example `submission.verified:false`), or the procedure requires a content check before recording.
-2. **No content sanity check.** Step 2 says "copy verbatim". Add: if any field contains interface text (labels, history lines, the "How a decision reaches the team" paragraph) or obviously split words, do not record; ask Emi to confirm.
+1. **Read-back failures are invisible to Zain.** The "bad" notices exist only in Owner's browser, so Zain sees a normal `submitted` document. That is how SD-6 and SD-10 went through. Either the page writes a flag (for example `submission.verified:false`), or the procedure requires a content check before recording.
+2. **No content sanity check.** Step 2 says "copy verbatim". Add: if any field contains interface text (labels, history lines, the "How a decision reaches the team" paragraph) or obviously split words, do not record; ask Owner to confirm.
 3. **`rev` is not mentioned.** The page bumps `rev` and does not use `ifVersion`. Zain should note `rev` and `submission.at` at step 1 and abort the Recorded write if either has changed. Whether the real store supports `ifVersion` is unverified.
 4. **History is read-modify-write.** The page writes the whole array built from its own earlier `get()`, so a history entry Zain appends in that window is lost.
 5. **The clarification cycle is unspecified at the data level.** Back to Pending, but should the old `submission` be kept, moved into history, or cleared? The page shows it above the new form, and with DC1-02 a stale panel comes back.
-6. **`submission.by` is the constant 'Emi (CEO)'.** It is not an authenticated identity; authorship rests on the owner-only write rule.
+6. **`submission.by` is the constant 'Owner (CEO)'.** It is not an authenticated identity; authorship rests on the owner-only write rule.
 7. **"Verbatim" means the trimmed value** (DC1-01).
 8. **Unknown states** (DC1-09): the exact `state == "submitted"` query misses typos.
 

@@ -5,7 +5,7 @@ criticality, the customer-impact status, conflict signals, missing-information i
 with the components they concern, and the resolved ``mandatory_call`` flags. No clock,
 no network, no scenario names. Each check gives PASS, FAIL or UNKNOWN; across several
 items FAIL beats UNKNOWN beats PASS (R14.3, W6d-Q8). Every missing input gives UNKNOWN,
-which keeps CALL (Emi, SD-3: "If evidence is insufficient, retain the
+which keeps CALL (Owner, SD-3: "If evidence is insufficient, retain the
 administrator-call recommendation").
 """
 

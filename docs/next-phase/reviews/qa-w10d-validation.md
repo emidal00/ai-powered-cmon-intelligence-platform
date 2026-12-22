@@ -70,7 +70,7 @@ The §9.9 K3 correction is confirmed. On the demonstration at T2 the line reads 
 | W8f graph | Graph per situation | Same country only, no dangling edges, `leading` = rank 1, identical under shuffle | 155 of 155 situations (base and all variants, T1/T2, XA/XB) | PASS |
 | W8f harness | Reproduce Zain's figures | 13/13, 14/14, 14/14 | "Leading candidate correct: 13 of 13 …; rank stable: 14 of 14; grouping consistent: 14 of 14" | PASS (developer ground truth, not my oracle) |
 | XSS | Hostile name and note | Shown as literal text; no script runs | `__xss` 0, no `img[src=x]` in the DOM, literal text shown, 0 external requests | PASS |
-| Mark all reviewed | No one-action review of CRITICAL on tier C (Emi's decision; design-handoff test) | No control on tier C, and a multi-alert POST covering CRITICAL is refused | Tier C view "Full review (tier C): review every alert individually." **shows the button**. One click wrote one `reviewed` entry covering **23 alerts, including CRITICAL MB-009**, and submit then returned **200 pending_approval** | **FAIL (High)**; see Q1 |
+| Mark all reviewed | No one-action review of CRITICAL on tier C (Owner's decision; design-handoff test) | No control on tier C, and a multi-alert POST covering CRITICAL is refused | Tier C view "Full review (tier C): review every alert individually." **shows the button**. One click wrote one `reviewed` entry covering **23 alerts, including CRITICAL MB-009**, and submit then returned **200 pending_approval** | **FAIL (High)**; see Q1 |
 
 ## 4. Contract alignment (`api-contracts.md`)
 
@@ -97,7 +97,7 @@ Reproduce in a venv on the branch, `cd clone`.
 
 ## 6. Questions for requirements-analyst (Abd)
 
-- **Q1 (Nour Q7):** R3.4 forbids only "Mark group reviewed" on tier C. Does one `reviewed` action that lists every alert ID count as "individual review"? Emi's decision ("CRITICAL alerts require individual review") and the design handoff (remove the control; refuse a one-action POST covering an ineligible class, R2.8, not logged) say no. The R-criteria do not say so explicitly, so please add a testable clause. Until then I score it FAIL against Emi's decision.
+- **Q1 (Nour Q7):** R3.4 forbids only "Mark group reviewed" on tier C. Does one `reviewed` action that lists every alert ID count as "individual review"? Owner's decision ("CRITICAL alerts require individual review") and the design handoff (remove the control; refuse a one-action POST covering an ineligible class, R2.8, not logged) say no. The R-criteria do not say so explicitly, so please add a testable clause. Until then I score it FAIL against Owner's decision.
 - **Q2:** Is `impact_step` (A26: a rise from 9 to 14 with step 5 should give T2) W7b-1 or W7b-2? It is not implemented. I recorded it as not in scope pending your answer.
 
 ## 7. Housekeeping note

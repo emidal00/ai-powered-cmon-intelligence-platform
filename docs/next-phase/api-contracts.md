@@ -3,7 +3,7 @@
 Owner: Adam (Lead AI Architect). Status: **binding for the current delivery
 (Increment 2)** for items marked *built*. Items marked *planned* are designed
 in the sprint plan, and this document fixes their names and shapes. Items marked
-*proposed* need Zain's agreement (process items) or Emi's approval (scope items)
+*proposed* need Zain's agreement (process items) or Owner's approval (scope items)
 before anyone builds them. Decision record: [ADR-014](adr/ADR-014-versioned-additive-api-contracts.md).
 
 Read from the checked-out branch `claude/gracious-ride-srn1fm` on 2026-12-22.
@@ -59,7 +59,7 @@ prints one `report_to_dict` payload (`src/cmon/mobile_demo.py:34-37`).
 | HTTP server | **Omar** | `web/server.py` | |
 | Page (everything except the Situations block) and the JS mirror | **Omar** | `web/index.html` | |
 | Core alert pipeline | Omar | `models.py`, `labels.py`, `classify.py`, `grouping.py`, `lifecycle.py`, `briefing.py`, `metrics.py` | Tala consumes these and asks Omar for changes |
-| UI and UX design system, prototype | **Nour** | design artefacts outside `src/` | implementation goes to Omar (workflow UI) or Tala (Situations block) after Emi approves the prototype |
+| UI and UX design system, prototype | **Nour** | design artefacts outside `src/` | implementation goes to Omar (workflow UI) or Tala (Situations block) after Owner approves the prototype |
 | Contracts (this file) | **Adam** | `docs/next-phase/api-contracts.md` | |
 
 ### 1.2 Change rule (ADR-014)
@@ -80,7 +80,7 @@ prints one `report_to_dict` payload (`src/cmon/mobile_demo.py:34-37`).
    `incident_to_dict`, and `snapshot_version` to `assessment_snapshot`.
    Start at `"1.0"`. An additive change raises MINOR, and an enum addition also
    raises MINOR but must be announced. MAJOR is never raised in this delivery:
-   a breaking change needs an ADR and Emi's approval of the plan.
+   a breaking change needs an ADR and Owner's approval of the plan.
 5. **Who must be told** (before the merge, through Zain):
 
    | Change in | Tell |
@@ -446,7 +446,7 @@ because `follow_up` already means the external reference (G-6):
    and `contacts` are present. Omar's W7b-2 D1 and escalation banner read them.
 3. **CP-3 (W7c merge):** R13 and `classes` in state. The JS mirror enforces
    coverage only.
-4. **CP-4 (after Emi approves Nour's prototype):** UI field mapping checked
+4. **CP-4 (after Owner approves Nour's prototype):** UI field mapping checked
    against section 3. Any field the prototype needs that is not in section 3
    comes back to Adam as a contract change. The UI never derives intelligence.
 

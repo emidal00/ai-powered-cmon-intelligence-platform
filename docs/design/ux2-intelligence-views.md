@@ -1,6 +1,6 @@
 # UX-2: intelligence views (correlation, dependency mapping, probable root cause, predictive)
 
-Author: Nour (Design). Date: 2026-12-22. Status: design only, for Emi's verdict. No frontend
+Author: Nour (Design). Date: 2026-12-22. Status: design only, for Owner's verdict. No frontend
 build before her approval. The approved workflow steps are unchanged: these are read-only views.
 
 Prototype: [`prototype/index.html`](prototype/index.html), screens **Situation investigation**
@@ -119,7 +119,7 @@ dotted. They follow the evidence-label shape rules, so they are never colour alo
 ## 5. Predictive and application intelligence (from Adam's roadmap)
 
 Status badges are mandatory: **Approved** (built or decided), **Proposal SDN-n** (awaiting
-Emi), **Concept**.
+Owner), **Concept**.
 
 | Panel | Design | Status |
 |---|---|---|

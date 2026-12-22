@@ -240,16 +240,16 @@ Open questions from W6b:
    refused `/api/state`" is logged as `"state"`. The current server code logs
    only a request naming another country, and R10.3 (amended) (a) says the
    missing-parameter 400 adds no ledger entry. Adam to confirm this reading.
-3. **Sponsor visibility of the known gap** (for Emi, via Zain). The legacy-view
+3. **Sponsor visibility of the known gap** (for Owner, via Zain). The legacy-view
    exception does not meet her API-layer segregation correction. Adam has
-   ruled it acceptable for the prototype; Emi should see it in the PR
+   ruled it acceptable for the prototype; Owner should see it in the PR
    description and confirm she accepts it for the demonstration.
 
 Abd (Business Analyst), W6b
 
 ## 7. W6c addendum: SD-4b follow-up review (sprint-plan 9.5)
 
-Input: Emi's SD-4b decision (sponsor-decisions.md) and Adam's binding rules in
+Input: Owner's SD-4b decision (sponsor-decisions.md) and Adam's binding rules in
 sprint-plan 9.5. This answers my open item 4.1 (new alerts after approval):
 never reopen; a linked follow-up review when the evidence is material.
 
@@ -272,13 +272,13 @@ Country: R12.19. Export: R12.20. Older snapshots: R12.21. Determinism: R12.22.
 
 | # | Between | Conflict | Effect on the rows |
 |---|---|---|---|
-| C-1 | §9.5.1 "Not material: a lower recommendation, tier or severity" against Emi's wording "**changes** the risk, impact or recommendation" | Emi said "changes", not "raises". §9.5 treats only escalations as material. A CALL that new evidence would now make MONITOR changes the recommendation but gets no follow-up. This is probably what she meant (a de-escalation does not undo a call already made), but it is a narrowing of her words and she has not said it. | R12.10 (g) written to §9.5 and marked W6c-Q2. |
+| C-1 | §9.5.1 "Not material: a lower recommendation, tier or severity" against Owner's wording "**changes** the risk, impact or recommendation" | Owner said "changes", not "raises". §9.5 treats only escalations as material. A CALL that new evidence would now make MONITOR changes the recommendation but gets no follow-up. This is probably what she meant (a de-escalation does not undo a call already made), but it is a narrowing of her words and she has not said it. | R12.10 (g) written to §9.5 and marked W6c-Q2. |
 | C-2 | §9.5.2 (2) "carried alerts count as reviewed; only new alerts need review under the follow-up's own tier" against R3.8 "if the new alert raises the tier, alerts covered only by a group review must be reviewed again as the new tier requires" | In worked example B the follow-up is tier C (Full review) but XT-201 to XT-203 may have had only a group review under tier B in A. R3.8 would make the analyst re-review them; §9.5 does not. At 3 a.m. this is a real difference: a full-review record where older evidence was never looked at one by one. | R12.14 follows §9.5, and requires the follow-up to show how each carried alert was reviewed in A (individual or group, by whom, when), so the analyst can see it. W6c-Q6 asks Adam to choose. |
 | C-3 | §9.5.1 precondition E (timestamp later than baseline `as_of`) against "no lost evidence" | An alert that arrives after approval with a timestamp before the baseline `as_of` (late delivery; R1.15 allows it) is evidence the approver never saw, but cannot satisfy E. Case A10: a late CRITICAL gives no trigger. The comparator already receives `new_alert_ids`, which would be the natural basis. | R12.2 (b) written to §9.5 and marked W6c-Q1. |
 | C-4 | §9.5.2 (2) "the system opens the follow-up with the groups" against R4.9 (analyst accepts or rejects each correlated group when opening) and R3.15 element 13 | Nobody accepts or rejects groups on a system-opened record. A group the analyst rejected when opening A (O-3, "k of n groups") will be pulled into the follow-up if it gets post-approval alerts, and it may already be in another record. | R12.13 written to §9.5, marked W6c-Q5. |
 | C-5 | §9.5.2 (3) "further triggers are appended as `follow_up_trigger`" against the comparison running on every store update | Every update is compared with the same baseline, so T1, T3 and T7 of worked example B keep firing on each update. Read literally, F1 would get a `follow_up_trigger` entry on every update, which buries the entries the approver must find (same argument as BA-11). | R12.15 writes an entry only for trigger reasons not yet recorded. W6c-Q7 asks Adam to confirm. |
 | C-6 | sprint-plan 9.1 W5b-4 ("the analyst may open a follow-up record ... Increment 2") against 9.5 (system creates it, this delivery) | Superseded, but 9.1 still reads as before. | R12 states it supersedes W5b-4. Adam to tidy 9.1 (not my file). |
-| C-7 | R12.1 "byte-for-byte unchanged" against entries already allowed on an APPROVED record | R3.12 (`administrator_called`), R3.16 (`follow_up_complete`), R1.6 (`lifecycle_changed`) and R2.8 (`access_denied`) can already append to an approved record. "Unchanged" therefore means: earlier entries byte-identical, status and decision unchanged, and R12 itself adds only `follow_up_required`. | Written that way in R12.1; no conflict with Emi's "preserve". |
+| C-7 | R12.1 "byte-for-byte unchanged" against entries already allowed on an APPROVED record | R3.12 (`administrator_called`), R3.16 (`follow_up_complete`), R1.6 (`lifecycle_changed`) and R2.8 (`access_denied`) can already append to an approved record. "Unchanged" therefore means: earlier entries byte-identical, status and decision unchanged, and R12 itself adds only `follow_up_required`. | Written that way in R12.1; no conflict with Owner's "preserve". |
 
 **Four-eyes: may the original approver approve the follow-up?** My
 assessment: **yes, it is acceptable under four-eyes**, and §9.5.2 (4) agrees
@@ -295,7 +295,7 @@ honestly:
   `cmon-system` as an actor.
 - The residual risk is **self-confirmation**: the person who approved A judges
   whether new evidence changes A's outcome. That is a governance preference,
-  not a four-eyes breach. It is for Emi (W6c-Q4); the rows follow §9.5 until
+  not a four-eyes breach. It is for Owner (W6c-Q4); the rows follow §9.5 until
   she says otherwise.
 
 ### 7.2 Open questions
@@ -303,9 +303,9 @@ honestly:
 | # | For | Question |
 |---|---|---|
 | W6c-Q1 | Adam | Should precondition E use "an alert ID not in the baseline" (`new_alert_ids`) instead of "a timestamp later than the baseline `as_of`", so a late-delivered alert counts (C-3)? |
-| W6c-Q2 | Emi, via Zain | Does "changes the risk, impact or recommendation" mean only increases? Today a lower recommendation, tier or severity, a recovery and a validated recovery never create a follow-up; they only show "N alerts after approval, not covered by this decision" (C-1). |
+| W6c-Q2 | Owner, via Zain | Does "changes the risk, impact or recommendation" mean only increases? Today a lower recommendation, tier or severity, a recovery and a validated recovery never create a follow-up; they only show "N alerts after approval, not covered by this decision" (C-1). |
 | W6c-Q3 | Adam | With a new alert present (E holds), a trigger caused only by a reference-data change (for example a catalogue raising criticality to TIER1) does fire. Intended? Read as written, one trivial repeat alert plus a catalogue change creates a follow-up. |
-| W6c-Q4 | Emi, via Zain | Do you accept that the person who approved the original decision may also approve its follow-up (a different analyst must still submit it)? My recommendation: accept. |
+| W6c-Q4 | Owner, via Zain | Do you accept that the person who approved the original decision may also approve its follow-up (a different analyst must still submit it)? My recommendation: accept. |
 | W6c-Q5 | Adam | Should a group rejected when A was opened, or a group already in another open record, be pulled into the follow-up (C-4)? And how does the analyst remove a group from a system-opened follow-up? |
 | W6c-Q6 | Adam | Carried alerts that had only a group review in A, when the follow-up's tier is higher: count as reviewed (§9.5) or re-review as R3.8 requires (C-2)? |
 | W6c-Q7 | Adam | Confirm that `follow_up_trigger` is written only for new trigger reasons, not on every update (C-5). Also: should a `follow_up_trigger` on a PENDING_APPROVAL follow-up with no new alert (for example T5 from a source going silent) block approval as R3.17 does for new alerts? R12.15 only requires it to be shown in the approval view. |
@@ -317,7 +317,7 @@ Abd (Business Analyst), W6c
 
 ## 8. W6d addendum: sponsor decisions SD-1 to SD-9 (sprint-plan 9.6; 9.7 pending)
 
-Input: Emi's decisions, verbatim in sponsor-decisions.md (SD-1 to SD-5 and
+Input: Owner's decisions, verbatim in sponsor-decisions.md (SD-1 to SD-5 and
 SD-4b re-confirmed; then SD-7, SD-8 and SD-9 at commit cc9b793; SD-6 at commit
 ace0ccc), Adam's sprint-plan 9.6, and Lara's W10 ambiguities A-1 to A-5
 (qa-w10-validation.md section 12). Every changed row in requirements.md is
@@ -341,22 +341,22 @@ parts are marked "pending §9.7".
 | SD-9 | none | R12.17, worked example B step 4 |
 | Lara W10 A-1, A-3, A-5 | none | R3.15 (5), R8.4, R1.21 |
 
-### 8.2 Where Emi's words and the design do not match
+### 8.2 Where Owner's words and the design do not match
 
-| # | Emi's words | What the design does | Effect | Rows |
+| # | Owner's words | What the design does | Effect | Rows |
 |---|---|---|---|---|
 | M-1 | SD-2 "equivalent evidence" | The seven-part signature leaves out `description`, `location` and every attribute other than the configured impact fields. Two alerts that differ only in the description (for example a different error code or tablespace) are "equivalent", and only the representative is shown in full. | At 3 a.m. the analyst would not see the second error code. This is the main gap against "material differences require additional review". | R13.1; W6d-Q1 |
 | M-2 | SD-2 "material differences" | Impact is grouped into three buckets: a value of 9 and a value of 90 above the same threshold are equivalent. | Low risk: the record is already tier C with impact OBSERVED. Noted only. | R13.1 |
-| M-3 | SD-3 "residual risk" | K5 checks only: open episodes of MAJOR or higher in the situation, conflict signal 4, and M2 or M3 on a CRITICAL component. It ignores open WARNING or MINOR episodes, conflict signals 1, 3 and 5, other missing-information items (for example M1, M1s, M5, M11), and anything outside the situation. | Narrower than her word. Safe for what it checks, but an M-item means missing evidence, and Emi said insufficient evidence keeps CALL. | R14.9; W6d-Q10 |
-| M-4 | SD-3 "mandatory escalation policies" (plural) | K6 is one boolean, `mandatory_call`, in CMON's `policies.json`. Bank escalation policies kept outside CMON, time-based policies, and escalation to anyone other than the administrator are not represented. A missing field gives UNKNOWN, which keeps CALL. | Safe, because absent means CALL. But no current policy file has the field, so Rule 1R cannot fire until policy owners fill it in under R7.2. Emi should know the downgrade does nothing in practice until then. | R14.10; W6d-Q10 |
+| M-3 | SD-3 "residual risk" | K5 checks only: open episodes of MAJOR or higher in the situation, conflict signal 4, and M2 or M3 on a CRITICAL component. It ignores open WARNING or MINOR episodes, conflict signals 1, 3 and 5, other missing-information items (for example M1, M1s, M5, M11), and anything outside the situation. | Narrower than her word. Safe for what it checks, but an M-item means missing evidence, and Owner said insufficient evidence keeps CALL. | R14.9; W6d-Q10 |
+| M-4 | SD-3 "mandatory escalation policies" (plural) | K6 is one boolean, `mandatory_call`, in CMON's `policies.json`. Bank escalation policies kept outside CMON, time-based policies, and escalation to anyone other than the administrator are not represented. A missing field gives UNKNOWN, which keeps CALL. | Safe, because absent means CALL. But no current policy file has the field, so Rule 1R cannot fire until policy owners fill it in under R7.2. Owner should know the downgrade does nothing in practice until then. | R14.10; W6d-Q10 |
 | M-5 | SD-3 "if evidence is insufficient, retain the call" | K3 looks for recurrence "within the supplied data". If the data covers less than the 24 h before `as_of`, K3 can PASS without the evidence existing. | Contradicts her rule. K3 should be UNKNOWN when the window is not covered. | R14.7; W6d-Q7 |
-| M-6 | SD-3 "duration", "recurrence" | The values 10 min (`transient_max`) and 24 h are design defaults, not Emi's. | Configurable; whoever owns the policy should confirm them. | R14.6, R14.7; W6d-Q10 |
+| M-6 | SD-3 "duration", "recurrence" | The values 10 min (`transient_max`) and 24 h are design defaults, not Owner's. | Configurable; whoever owns the policy should confirm them. | R14.6, R14.7; W6d-Q10 |
 | M-7 | SD-4b and SD-8 "customer impact", "materially changes" | The 9.6.6 Q3 gate: if **any** reference file version differs from the baseline, T2–T6 never create a follow-up, even when a genuinely new alert shows impact above threshold or a new leading candidate. A routine catalogue release therefore turns off impact follow-ups for every approved record older than that release. | **Material conflict** with SD-4b and SD-8. The gate should apply only to changes the reference data explains, for example by recomputing the baseline alerts under the current reference and comparing. | R12.11 (b), cases A11 and A12; W6d-Q4 |
 | M-8 | SD-8 "either direction", "recovery status", "recurrence risk" | T1–T7 detect increases only. T5 detects only a regression. There is no recurrence trigger and no per-application threshold. | Needs §9.7. R12.10 (g) is no longer tested; R12.23 states what is decided. | R12.10, R12.23 |
 | M-9 | SD-7 "material difference in severity requires additional review" | R3.14 tier A allows a severity spread of one level (for example INFO and WARNING) in one group review. | Conflict, pending §9.7. | R3.14, R16.2; W6d-Q12 |
 | M-10 | SD-9 "initiate, prepare or submit" | The design excluded only submitters. "Prepared" has no definition in the design. | BA reading in R12.17: anyone who reviewed, class-reviewed, accepted, rejected, removed or added groups on the follow-up. To be confirmed. | R12.17; W6d-Q11 |
 | M-11 | SD-9 "authorized approver within country and service scope"; SD-6 "authorized centralized management visibility" | The prototype has typed names, no roles, and no service scope. | Disclosed as TD-2, a pre-pilot gate. | R12.17, R10.15, known gaps |
-| M-12 | SD-6 "centralized management visibility across countries" | R10.7 forbids any cross-country sum, and CLAUDE.md requires country separation. | A view that shows each country side by side fits both. Totals do not; they need Emi and Adam. | R10.15; W6d-Q14 |
+| M-12 | SD-6 "centralized management visibility across countries" | R10.7 forbids any cross-country sum, and CLAUDE.md requires country separation. | A view that shows each country side by side fits both. Totals do not; they need Owner and Adam. | R10.15; W6d-Q14 |
 
 SD-1, SD-4 and SD-5 match the design as written. For SD-5 I checked that the
 recommendation is INFERRED even when ownership is VERIFIED. That is how I
@@ -377,7 +377,7 @@ it is what the design does.
 
 | # | For | Question |
 |---|---|---|
-| W6d-Q1 | Adam, then Emi | Should the SD-2 signature include `description` (and other non-impact attributes)? Or should the class screen at least list member fields that differ from the representative? (M-1) |
+| W6d-Q1 | Adam, then Owner | Should the SD-2 signature include `description` (and other non-impact attributes)? Or should the class screen at least list member fields that differ from the representative? (M-1) |
 | W6d-Q2 | Adam | Is `review_class` on a tier A or B record refused (logged or not) or simply not offered? R13.9 tests only that tier A and B behaviour is unchanged. |
 | W6d-Q3 | Adam | When Rule 2 also holds (R14.2, path D5), what is the exact retained-CALL wording next to the checklist? |
 | W6d-Q4 | Adam (material) | The 9.6.6 Q3 reference-data gate turns off T2–T6 follow-ups whenever any reference version changed, even for genuinely new impact evidence (M-7). Can the gate be limited to changes the reference data explains? |
@@ -386,11 +386,11 @@ it is what the design does.
 | W6d-Q7 | Adam | Should K3 be UNKNOWN when the supplied data starts after `as_of − 24 h` (M-5)? I recommend yes. |
 | W6d-Q8 | Adam | Confirm how items combine within one check (FAIL, then UNKNOWN, then PASS). For K6, does one application at `false` and another with no field give UNKNOWN (my reading)? |
 | W6d-Q9 | Adam | Can K0 be UNKNOWN, for example when the only blocker is "monitoring availability UNKNOWN for <source>"? |
-| W6d-Q10 | Emi, via Zain | Do you accept K5 (residual risk) and K6 (a single CMON policy flag) as written, and the 10 min and 24 h values (M-3, M-4, M-6)? Note that Rule 1R stays inactive until policy owners set `mandatory_call: false`. |
+| W6d-Q10 | Owner, via Zain | Do you accept K5 (residual risk) and K6 (a single CMON policy flag) as written, and the 10 min and 24 h values (M-3, M-4, M-6)? Note that Rule 1R stays inactive until policy owners set `mandatory_call: false`. |
 | W6d-Q11 | Adam, for §9.7 | Confirm the meaning of "prepared" (M-10). Should the SD-9 exclusion also apply to ordinary records, so that a reviewer who did not submit cannot approve? Today R2.9 excludes only the opener and the submitters. |
 | W6d-Q12 | Adam, for §9.7 | SD-7 against R3.14's severity spread (M-9). BA proposal for the per-application eligibility fields: allowed severities; allowed condition IDs; maximum alerts per acknowledgement; maximum span in minutes; criticality ceiling; whether customer-facing applications are excluded; the impact fields that must be present and below threshold. Strictest across applications. |
 | W6d-Q13 | Adam | SD-5: what status does a `verified_on` later than `as_of` get (I suggest NOT VERIFIED, "date after as_of")? What are the exact texts for "incomplete" and "too old", and for the VERIFIED line? |
-| W6d-Q14 | Emi and Adam, for §9.7 | May the centralized management view show cross-country totals, which R10.7 forbids today, or only countries side by side (M-12)? |
+| W6d-Q14 | Owner and Adam, for §9.7 | May the centralized management view show cross-country totals, which R10.7 forbids today, or only countries side by side (M-12)? |
 | W6d-Q15 | Adam | At 3 a.m., a group that shows CALL (Rule 1) inside a situation that shows MONITOR (Rule 1R) can confuse. Should the group line say "situation: MONITOR under Rule 1R (see checklist)"? |
 | W6d-Q16 | Adam | Lara's A-2 (8.3). |
 | W6d-Q17 | Adam | Lara's A-4 (8.3). |
@@ -409,7 +409,7 @@ Abd (Business Analyst), W6d
 
 ## 9. W6e addendum: sprint-plan 9.7 (W5d) and Lara's W10b questions
 
-Input: Adam's sprint-plan 9.7 (binding), Emi's verbatim words in
+Input: Adam's sprint-plan 9.7 (binding), Owner's verbatim words in
 sponsor-decisions.md (SD-6 to SD-9), and Lara's qa-w10b-retest.md section 7
 (A-6 to A-11, plus two notes). Every changed or new row is marked "(W6e)". No
 ID was renumbered. No row carries "pending §9.7" any more. Not read:
@@ -439,16 +439,16 @@ with T3 **and T6** under `reference_explained` (the W6d case missed T6). A14
 covers the older-snapshot fallback. Adam, please correct the A11 sentence in
 9.7.2 or tell me if you meant to change A11's inputs.
 
-### 9.2 Where §9.7 still does not match Emi's words
+### 9.2 Where §9.7 still does not match Owner's words
 
-| # | Emi's words | What §9.7 does | My view | Rows |
+| # | Owner's words | What §9.7 does | My view | Rows |
 |---|---|---|---|---|
-| W6e-M1 | SD-2: "YES. Repeated alerts with equivalent evidence may be reviewed once as a group." SD-7 delegates "application-specific eligibility criteria". | C-12: CRITICAL is never class-eligible, in any application. RP-GLOBAL's ceiling is WARNING, so MINOR and MAJOR repeats are class-eligible only where an owner writes a profile. | This takes back part of an explicit YES. A global floor is not an "application-specific" criterion. It is the safe direction, and the demonstration counts do not change. But in practice, tier C repeats lose most of the SD-2 saving: worked example C goes from 6 actions to 8. **I recommend putting it to Emi as a decision**: "May identical CRITICAL repeats in one group share one review action (all alerts still listed), or must each be reviewed on its own?" The rows follow Adam until she answers. | R13.4, R16.7, worked example C |
-| W6e-M2 | SD-8: "unless recurrence thresholds are **exceeded**" | T8 fires when the count **reaches** `recurrence.count`. Adam's own example fires at 3 against a threshold of 3. | Off by one against her words. **For Adam, not Emi**: fire at count + 1, or rename the field so that "threshold 3" means "more than 3". The boundary is not tested until then (W6e-Q1). | R12.28 |
-| W6e-M3 | SD-8: "materially **changes**" | D codes in both directions, always on (C-4). | "Either direction" is our reading of "changes", not her literal words. My W6d note M-8 put "either direction" in quotation marks as if she had said it; that was wrong, and I correct it here. I agree with the reading. D5 adds about one follow-up per approved situation that later fully recovers (C-5). **Inform Emi** together with C-5, saying it is a reading. | R12.24–R12.27, R12.31 |
-| W6e-M4 | SD-9 is about the approver of "a follow-up review" | The same exclusion is applied to **every** record (C-9). | It goes beyond her words, but it tightens four-eyes and is easier to explain. The operator cost: when a second analyst helps review, a third person must approve. I accept it. **Inform Emi.** | R2.9 |
+| W6e-M1 | SD-2: "YES. Repeated alerts with equivalent evidence may be reviewed once as a group." SD-7 delegates "application-specific eligibility criteria". | C-12: CRITICAL is never class-eligible, in any application. RP-GLOBAL's ceiling is WARNING, so MINOR and MAJOR repeats are class-eligible only where an owner writes a profile. | This takes back part of an explicit YES. A global floor is not an "application-specific" criterion. It is the safe direction, and the demonstration counts do not change. But in practice, tier C repeats lose most of the SD-2 saving: worked example C goes from 6 actions to 8. **I recommend putting it to Owner as a decision**: "May identical CRITICAL repeats in one group share one review action (all alerts still listed), or must each be reviewed on its own?" The rows follow Adam until she answers. | R13.4, R16.7, worked example C |
+| W6e-M2 | SD-8: "unless recurrence thresholds are **exceeded**" | T8 fires when the count **reaches** `recurrence.count`. Adam's own example fires at 3 against a threshold of 3. | Off by one against her words. **For Adam, not Owner**: fire at count + 1, or rename the field so that "threshold 3" means "more than 3". The boundary is not tested until then (W6e-Q1). | R12.28 |
+| W6e-M3 | SD-8: "materially **changes**" | D codes in both directions, always on (C-4). | "Either direction" is our reading of "changes", not her literal words. My W6d note M-8 put "either direction" in quotation marks as if she had said it; that was wrong, and I correct it here. I agree with the reading. D5 adds about one follow-up per approved situation that later fully recovers (C-5). **Inform Owner** together with C-5, saying it is a reading. | R12.24–R12.27, R12.31 |
+| W6e-M4 | SD-9 is about the approver of "a follow-up review" | The same exclusion is applied to **every** record (C-9). | It goes beyond her words, but it tightens four-eyes and is easier to explain. The operator cost: when a second analyst helps review, a third person must approve. I accept it. **Inform Owner.** | R2.9 |
 | W6e-M5 | SD-8: "Materiality thresholds must be configurable by application" | Thresholds exist only for severity, impact and recurrence. Recommendation, services, root cause and recovery are categorical, with no threshold. For a situation that spans applications, the strictest value applies, not one application's. | This is reasonable: a changed leading candidate has no size. But an owner cannot set "a root-cause change is not material for us". Information only. | R12.29, R16.5 |
-| W6e-M6 | SD-6: "Support authorized centralized management visibility across countries" | Designed now, built in Increment 3. In the prototype the role is not authenticated (TD-2). | It is a scheduling choice. Emi should know it is not in this delivery. Information only. | R10.15 |
+| W6e-M6 | SD-6: "Support authorized centralized management visibility across countries" | Designed now, built in Increment 3. In the prototype the role is not authenticated (TD-2). | It is a scheduling choice. Owner should know it is not in this delivery. Information only. | R10.15 |
 
 SD-7's other terms (severity, affected component, customer impact,
 evidence, preserving alerts, Tala implements, Lara validates) and SD-9's
@@ -457,7 +457,7 @@ and M-12 from section 8.2 are resolved. M-11 stays as TD-2.
 
 ### 9.3 Q10 and Q14: my position after §9.7.6
 
-- **Q10: I accept Adam's resolution**, sent to Emi as **information, not a
+- **Q10: I accept Adam's resolution**, sent to Owner as **information, not a
   decision**. K5 is widened, K3 is UNKNOWN on short data and K0 can be
   UNKNOWN. Every change keeps CALL more often, so nothing narrows her rule
   "if evidence is insufficient, retain the call". One condition: the
@@ -467,8 +467,8 @@ and M-12 from section 8.2 are resolved. M-11 stays as TD-2.
   escalation policies outside CMON and risk outside the situation are not
   checked. R14.10 now prints these limits in the report.
 - **Q14: I accept.** The view is side by side, with no totals (R10.7 stands).
-  Emi is asked only if management wants a bank-wide total row.
-- So the items for Emi are: **W6e-M1 (decision; decided as SD-10, W6f)**, and Q10, C-5/W6e-M3,
+  Owner is asked only if management wants a bank-wide total row.
+- So the items for Owner are: **W6e-M1 (decision; decided as SD-10, W6f)**, and Q10, C-5/W6e-M3,
   W6e-M4, W6e-M5 and W6e-M6 (information).
 
 ### 9.4 Lara's W10b questions (qa-w10b-retest.md section 7)
@@ -491,7 +491,7 @@ refused as "name is required" (W10b2-01, already a FAIL against R2.9).
 
 | # | For | Question |
 |---|---|---|
-| W6e-Q1 | Adam | T8 at exactly `count` alerts: fire (§9.7, "reach") or not (Emi, "exceeded")? See W6e-M2. |
+| W6e-Q1 | Adam | T8 at exactly `count` alerts: fire (§9.7, "reach") or not (Owner, "exceeded")? See W6e-M2. |
 | W6e-Q2 | Adam | Is the T8 window inclusive at anchor + `window_minutes`? |
 | W6e-Q3 | Adam | R12.2 says T5 satisfies precondition E for every code. Does D5, which also needs no new alert, do the same (for example D1 with D5 and no new alert)? |
 | W6e-Q4 | Adam | What is the R12.15 dedup key's "new value" for T8? Is it one reason per key and window? Should a second window crossing on the same key add a `follow_up_trigger`? |
@@ -500,7 +500,7 @@ refused as "name is required" (W10b2-01, already a FAIL against R2.9).
 | W6e-Q7 | Adam | Broken-chain recovery procedure. Also, where are (f) refusals written once the chain is broken? |
 | W6e-Q8 | Adam | A-8: confirm that record-level impact display (R9.13) does not change the snapshot, tier or T2/D2. |
 | W6e-Q9 | Adam (low) | The exact reason texts for explained changes and for ineligibility other than severity. The tests check only the prefix, the code and the profile. |
-| W6e-Q10 | Emi, via Zain | W6e-M1 (CRITICAL repeats and the RP-GLOBAL ceiling against SD-2). **Decided SD-10 (W6f): global limits approved as recommended; see section 10.** |
+| W6e-Q10 | Owner, via Zain | W6e-M1 (CRITICAL repeats and the RP-GLOBAL ceiling against SD-2). **Decided SD-10 (W6f): global limits approved as recommended; see section 10.** |
 
 ### 9.6 For Lara and the builders (flag only)
 
@@ -521,8 +521,8 @@ Abd (Business Analyst), W6e
 
 ## 10. W6f addendum: next capabilities, KPI framework, corrections
 
-Input: Zain's W6f assignment at Emi's direction (whole team in parallel; CMON
-intelligence first), then Emi's later directions relayed by Zain: core
+Input: Zain's W6f assignment at Owner's direction (whole team in parallel; CMON
+intelligence first), then Owner's later directions relayed by Zain: core
 capabilities first (cross-source correlation, application dependency
 mapping, probable root cause analysis, predictive intelligence); SD-10
 decided (44a3cd7) with "no added complexity, no redesign of the approved
@@ -556,7 +556,7 @@ scope**:
   D-code follow-ups) are listed as **not proposed**, because of SD-10.
 - Section 4: KPI framework VK-1 to VK-6 plus guard metrics G-1 to G-4, with
   reporting rules so synthetic results are never presented as value.
-- Sections 6 and 7: AQ-1 to AQ-10 for Adam, and W6f-E1 to W6f-E3 for Emi
+- Sections 6 and 7: AQ-1 to AQ-10 for Adam, and W6f-E1 to W6f-E3 for Owner
   (SPONSOR DECISION NEEDED). Adam's SDN-1 to SDN-10 are not repeated.
 
 Main finding for the value case: **"time to correct contact" cannot be
@@ -645,7 +645,7 @@ walkthrough counts the clicks.
 | W6f-Q1 | Adam | Does R1.6 write `lifecycle_changed` on APPROVED records ("open record" = any record, since nothing closes)? (10.3) |
 | W6f-Q2 | Adam | Re-align capabilities-next.md section 1 with §9.10 (W5g) when it lands: which XC, DM, RC and PI criteria are accepted, changed or rejected (AQ-1 there)? |
 | W6f-Q3 | Adam | In the unscoped PR #1 legacy incident view, does R3.4 apply to its "mark all" control, or does it stay until TD-1 removes the view? (design answer 7) |
-| W6f-Q4 | Emi, via Zain | W6f-E1 to W6f-E3 in capabilities-next.md section 7 (none urgent; all after Increment 2 passes QA). Also: may approvers act on phones in production? (design answer 5; pre-pilot gate with TD-2) |
+| W6f-Q4 | Owner, via Zain | W6f-E1 to W6f-E3 in capabilities-next.md section 7 (none urgent; all after Increment 2 passes QA). Also: may approvers act on phones in production? (design answer 5; pre-pilot gate with TD-2) |
 
 ### 10.7 For Lara (flag only)
 

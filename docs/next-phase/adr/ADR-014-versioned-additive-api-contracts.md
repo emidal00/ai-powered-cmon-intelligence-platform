@@ -4,7 +4,7 @@
 **Date:** 2026-12-22
 
 ## Context
-Emi asked for parallel workstreams. Tala (intelligence), Omar (backend, workflow, page) and Nour (UI redesign) now change code and designs at the same time. Their interfaces today are Python dicts (`report_to_dict`, `assessment_snapshot`, `classes_to_dict`) and JSON HTTP responses. None of them carries a version, and some shapes are stored for ever in the hash-chained ledger. A silent rename would break the follow-up comparator on old records, or drop a value in the UI.
+Owner asked for parallel workstreams. Tala (intelligence), Omar (backend, workflow, page) and Nour (UI redesign) now change code and designs at the same time. Their interfaces today are Python dicts (`report_to_dict`, `assessment_snapshot`, `classes_to_dict`) and JSON HTTP responses. None of them carries a version, and some shapes are stored for ever in the hash-chained ledger. A silent rename would break the follow-up comparator on old records, or drop a value in the UI.
 
 ## Decision
 - The contracts are listed in `api-contracts.md`, and each item is marked built, planned or proposed.

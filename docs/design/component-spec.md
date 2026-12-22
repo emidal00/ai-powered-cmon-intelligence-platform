@@ -1,7 +1,7 @@
 # CMON component specification (UX-2, for later implementation)
 
 Author: Nour (Design). Date: 2026-12-22. Status: **specification only.** Omar implements after
-Emi approves the design. This document turns [design-system.md](design-system.md) into exact
+Owner approves the design. This document turns [design-system.md](design-system.md) into exact
 values. The reference implementations are [`prototype/index.html`](prototype/index.html) and
 [`prototype/mobile-flow.html`](prototype/mobile-flow.html). It includes Abd's design review
 findings F-1 to F-5 and his answers 2, 3, 7 and 9 (design-handoff.md, "Answers from Abd").

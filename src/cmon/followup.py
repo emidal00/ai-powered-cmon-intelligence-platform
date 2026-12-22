@@ -11,7 +11,7 @@ snapshot at approval (the baseline, the ``system_recommended`` entry the
 DERIVED statement ("Calculated by rule") per trigger that fires.
 
 The comparator is **table-driven**: ``TRIGGER_TABLE`` has one row per code,
-with the direction, Emi's SD-8 factor, the snapshot keys it needs, whether it
+with the direction, Owner's SD-8 factor, the snapshot keys it needs, whether it
 needs precondition E, and the per-application threshold it uses. W7b-1 builds
 the increase rows T1-T7. W7b-2 adds D1, D2, D5, D6, D7 and T8 as further rows;
 nothing else in this module has to change for that.
@@ -107,7 +107,7 @@ class TriggerRule:
 
     code: str
     direction: str                 # "increase" or "decrease"
-    factor: str                    # Emi's SD-8 factor
+    factor: str                    # Owner's SD-8 factor
     needs: tuple[str, ...]         # snapshot keys the row cannot be computed without
     evaluate: Callable[..., list[tuple[str, str]]]  # (baseline, current, thresholds, new_alert_ids)
     needs_evidence: bool = True    # False only for time-driven rows (T5, D5), which also satisfy E

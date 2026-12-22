@@ -1,7 +1,7 @@
 # ADR-004: Risk-based review tiers replace per-alert acknowledgement
 
 **Status:** accepted by the sponsor (decision 5). The tier A eligibility list is pending BA confirmation (D3). *W6 status: the BA confirmed the list (requirements R3.14, ba-w6-notes.md); sponsor confirmation of D3 is still pending.* This is subject to independent BA and QA review.  
-*v3 status (W5d): **D3 is decided** by Emi's SD-7 ("approved with modifications"). SD-2 and SD-7 amend this ADR; see "Amendment v3" below and sprint-plan §9.7.1. The "(pending D3 confirmation)" label is withdrawn.*  
+*v3 status (W5d): **D3 is decided** by Owner's SD-7 ("approved with modifications"). SD-2 and SD-7 amend this ADR; see "Amendment v3" below and sprint-plan §9.7.1. The "(pending D3 confirmation)" label is withdrawn.*  
 **Date:** 2026-12-22 (v1); updated 2026-12-22 (v2); amended 2026-12-22 (v3, W5d)
 
 ## Context
@@ -22,7 +22,7 @@ Less work on low-risk repetitive groups, with no less scrutiny on risky ones. Th
 
 ## Amendment v3 (W5d): one acknowledgement mechanism (SD-2, SD-7)
 
-**Sponsor basis.** SD-2: "Repeated alerts with equivalent evidence may be reviewed once as a group, while preserving all original alerts and audit records. Material differences require additional review." SD-7: group acknowledgement is allowed "for repeated alerts with equivalent evidence, including eligible WARNING alerts"; "any material difference in severity, affected component, customer impact or evidence requires additional review"; eligibility is application-specific. Emi's words are recorded verbatim in sponsor-decisions.md.
+**Sponsor basis.** SD-2: "Repeated alerts with equivalent evidence may be reviewed once as a group, while preserving all original alerts and audit records. Material differences require additional review." SD-7: group acknowledgement is allowed "for repeated alerts with equivalent evidence, including eligible WARNING alerts"; "any material difference in severity, affected component, customer impact or evidence requires additional review"; eligibility is application-specific. Owner's words are recorded verbatim in sponsor-decisions.md.
 
 **Decision.** Tier A group acknowledgement and the SD-2 class review are **one mechanism**. Two independent inputs drive it:
 

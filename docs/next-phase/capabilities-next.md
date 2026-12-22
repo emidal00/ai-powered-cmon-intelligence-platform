@@ -4,14 +4,14 @@
 |---|---|
 | Author | Abd (Business Analyst), `requirements-analyst` agent |
 | Date | 2026-12-22 |
-| Status | **PROPOSED. Not approved scope.** Emi decides (section 7). Nothing here changes the current delivery (Increment 2) or a row of [requirements.md](requirements.md). |
-| Priority | Emi's direction: core intelligence first: **cross-source correlation, application dependency mapping, probable root cause analysis, predictive intelligence** (section 1, in depth). Explanations and the assistant follow (section 2). |
+| Status | **PROPOSED. Not approved scope.** Owner decides (section 7). Nothing here changes the current delivery (Increment 2) or a row of [requirements.md](requirements.md). |
+| Priority | Owner's direction: core intelligence first: **cross-source correlation, application dependency mapping, probable root cause analysis, predictive intelligence** (section 1, in depth). Explanations and the assistant follow (section 2). |
 | Companion | [intelligence-roadmap.md](intelligence-roadmap.md) (Adam, W5f) gives architecture and phases. This document gives operator needs, worked examples with exact expected output, testable criteria and KPIs, and names the roadmap IDs it serves (C1–C5, AH-1, AH-2, P1–P3, AS-0, SDN-n). **Adam's sprint-plan §9.10 (W5g) had not landed when this was written.** Section 1 must be re-aligned with it when it does (AQ-1). |
 | Input | requirements.md (W6e, plus the W6f corrections from sprint-plan §9.9), [analyst-flow.md](analyst-flow.md), [correlation-strategy.md](correlation-strategy.md), [backlog.md](backlog.md), [open-decisions.md](open-decisions.md), [sponsor-decisions.md](sponsor-decisions.md) (SD-1 to SD-10), ADR-007, intelligence-roadmap.md, `src/cmon/briefing.py`, `metrics.py`, `workflow.py` (read only) |
 | Not read | `qa-oracle/` (QA only) |
 | Data | Synthetic only. Country codes XA and XB (ISO user-assigned). Every host, team, application and alert ID is invented and is **not** in the demonstration scenario, so nothing here is an answer key. |
 
-**Emi's instructions that bind this document.**
+**Owner's instructions that bind this document.**
 - SD-10 (44a3cd7): no added complexity and no redesign of the approved
   workflow. Every step of the approved flow stays as it is: open, review by
   tier and class, submit, four-eyes approve or return, follow-up records,
@@ -27,7 +27,7 @@
 - New IDs: XC-n (correlation), DM-n (dependency mapping), RC-n (root cause),
   PI-n (predictive), EX-n (explanations), AS-n (assistant), WF-n (workflow
   views), VK-n and G-n (KPIs), AQ-n (questions for Adam), W6f-En (decisions
-  for Emi). The prefixes K, PR, SDN, AH, P and FC are already taken.
+  for Owner). The prefixes K, PR, SDN, AH, P and FC are already taken.
 - **"Needs sponsor approval"** marks anything that needs an LLM or SLM, a
   network call, or data CMON does not have today.
 - **"Changes situations"** marks a proposal that alters correlation output.
@@ -251,7 +251,7 @@ xa-core-db01 (APP-COREDB-T): IMPAIRED, S-N1; xa-mq-07 (APP-MQ-T): HEALTHY."
 "Unknown: no report from os-agent on xa-fx-app01 since 02:55 (expected every
 5 min) (M3)". It is neither HEALTHY nor hidden.
 
-**BA position on wording (for Adam and Emi, SDN-10).** I agree with Adam
+**BA position on wording (for Adam and Owner, SDN-10).** I agree with Adam
 that UNKNOWN must be shown to executives as it is. Hiding it would imply a
 state CMON cannot support. My concern is the word "HEALTHY": CMON sees only
 what its sources monitor. I propose the operator text "No problem evidence;
@@ -282,7 +282,7 @@ all sources reporting" for HEALTHY, keeping `HEALTHY` as the API value (AQ-4).
 **Needs sponsor approval.** Per-application baselines (AH-3) need 8 weeks of
 history that CMON does not hold. Health from metrics or synthetic transactions
 needs data CMON does not have. SDN-10 (health on the executive dashboard) is
-already with Emi.
+already with Owner.
 
 ### 1.3 Probable root cause analysis (correlation-strategy section 3; roadmap C3, B-21, B-22)
 
@@ -372,7 +372,7 @@ Variants:
 
 **Needs sponsor approval or labels.** Lag profiles (F8, roadmap C3) and
 learned weights (C4) need confirmed root causes from feedback (B-11, D9) and
-Emi's D18. A probabilistic ranking (C5) needs Emi's decision.
+Owner's D18. A probabilistic ranking (C5) needs Owner's decision.
 
 ### 1.4 Predictive intelligence (roadmap P1, P2, P3)
 
@@ -547,7 +547,7 @@ assistant cannot take actions. Use the controls on the record."
 | 10 | Handover to the bank incident system | Analyst | Re-enters the decision in the bank system by hand, then records the bank reference | R3.16, R1.9, SD-4 | Double keying of record ID, decision, alert IDs, approver and call time → WF-5 |
 | 11 | Shift handover | Shift lead | **No requirement covers it** | — | No list of open work for the incoming shift → WF-6 |
 
-### 3.3 Proposed views next to the workflow (later phase; Emi decides, W6f-E1)
+### 3.3 Proposed views next to the workflow (later phase; Owner decides, W6f-E1)
 
 Each is read-only and per country, computed from the existing report or
 ledger, writes no ledger entry, and changes no workflow step.
@@ -594,7 +594,7 @@ CMON sends nothing. Incident closure stays in the bank incident management syste
 |---|---|---|
 | Structured "who was called" field in `record_call` | Changes the call step and its ledger payload (SD-10: no redesign) | VK-3 measures the rank of the correct owner in CMON's suggestions; the note stays |
 | Override-reason picklist | Changes the decide step and the `submitted` payload | Free text, as approved |
-| Lighter path for follow-ups with only D codes | Changes four-eyes on follow-ups | Full cycle kept; Lara measures VK-6 so Emi can see the cost |
+| Lighter path for follow-ups with only D codes | Changes four-eyes on follow-ups | Full cycle kept; Lara measures VK-6 so Owner can see the cost |
 
 ---
 
@@ -616,7 +616,7 @@ CMON sends nothing. Incident closure stays in the bank incident management syste
    rate). A synthetic KPI shows that the mechanism behaves as specified, not
    what a bank shift would see.
 5. No value targets here. Only the guard metrics (4.3) have targets, which
-   follow from hard rules. Value targets are for Emi (W6f-E3).
+   follow from hard rules. Value targets are for Owner (W6f-E3).
 6. Held-out data is written by Lara and not shown to developers before the
    run.
 
@@ -654,7 +654,7 @@ Capability KPIs (XK, DK, RK, PK, EK) sit with their capabilities in sections
 - The CRITICAL grouping study (FC-1, future candidate only).
 - Automatic actions of any kind; cross-country totals (R10.7).
 - LLM or SLM use, network integration, history stores and metric feeds,
-  except as listed for Emi.
+  except as listed for Owner.
 - Visual design (Nour, UX-1).
 
 ## 6. Questions for Adam (feasibility)
@@ -672,7 +672,7 @@ Capability KPIs (XK, DK, RK, PK, EK) sit with their capabilities in sections
 | AQ-9 | Rule 7: can every display here be kept out of the assessment snapshot, so none writes R2.4 (d) entries or fires SD-8 triggers? |
 | AQ-10 | `metrics.py` keys `calls_per_situation` on the `correlation_accepted` entry. A follow-up opened by `cmon-system` may have none, so its calls count under "record <id>". Intended? (Flag for Omar and Lara.) |
 
-## 7. Decisions for Emi
+## 7. Decisions for Owner
 
 Adam's SDN-1 to SDN-10 (intelligence-roadmap.md section 7) already cover the
 roadmap direction, Phase A, the assistant, decision history, model work,

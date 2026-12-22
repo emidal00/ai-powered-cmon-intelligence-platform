@@ -1,6 +1,6 @@
 # CMON Intelligence Hub design system (v0.1, UX-1)
 
-Author: Nour (Design). Status: proposal for Emi's approval. Reference implementation: the CSS
+Author: Nour (Design). Status: proposal for Owner's approval. Reference implementation: the CSS
 custom properties at the top of [`prototype/index.html`](prototype/index.html).
 
 Character: **the Calm Command Center**. Dark first, quiet surfaces, colour reserved for meaning.
@@ -146,7 +146,7 @@ Each component lists its anatomy, behaviour and rules. The prototype implements 
 | **Chain approval history** | Table: record, status, submitted by, returned by (with comment), approved by | Oldest first, read from the ledger (R3.15 element 15) |
 | **Assistant panel** | Header with country, a "only CMON's own results" notice, suggested questions, answer cards (statement rows with evidence links), input | Answers only from deterministic results. Unknown questions get a fixed reply plus the "Future · needs sponsor approval" tag. No model, no network |
 | **Gate row** | Status icon, title with country, explanation | For chain verification, TD-1 and TD-2, pre-pilot gate |
-| **Manual-steps-removed note** | Check icon plus a list | Prototype only, for Emi's review; not in the product |
+| **Manual-steps-removed note** | Check icon plus a list | Prototype only, for Owner's review; not in the product |
 | **Badges** | `Concept` (violet dashed), `Future · needs sponsor approval` (amber dotted), `Approved · built in Increment n` (grey) | Mandatory on anything not built |
 
 ## 6. Navigation

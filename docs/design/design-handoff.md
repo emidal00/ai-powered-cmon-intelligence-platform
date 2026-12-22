@@ -1,7 +1,7 @@
 # Design handoff: CMON Intelligence Hub (UX-1)
 
-Author: Nour (Design). Date: 2026-12-22. Status: **for Emi's approval. Nothing here is built.**
-Omar and Tala implement only after Emi approves, and Lara validates usability, functional
+Author: Nour (Design). Date: 2026-12-22. Status: **for Owner's approval. Nothing here is built.**
+Omar and Tala implement only after Owner approves, and Lara validates usability, functional
 correctness and security afterwards.
 
 Files:
@@ -12,7 +12,7 @@ Files:
   illustrative and are not computed by CMON. The engine and QA's own run are authoritative. The
   prototype doesn't read or encode the QA oracle.
 
-## 0. Workflow unchanged (Emi, SD-10 decision: "no redesign of the approved workflow")
+## 0. Workflow unchanged (Owner, SD-10 decision: "no redesign of the approved workflow")
 
 The design **restyles and streamlines** the approved workflow. It changes no step, rule, status
 or actor. Open from a situation → review per tier (one action per eligible class) → recommend
@@ -35,8 +35,8 @@ delayed. There is no switch or alternative path.
 ## 1. Screen-by-screen mapping to requirements
 
 Legend: **In scope** = covered by an approved requirement (the design changes only its
-presentation). **Approved, later** = approved by Emi, scheduled in a later increment.
-**Optional** = presentation that isn't in a requirement; not built unless Emi picks it (§2).
+presentation). **Approved, later** = approved by Owner, scheduled in a later increment.
+**Optional** = presentation that isn't in a requirement; not built unless Owner picks it (§2).
 **Concept** = out of scope.
 
 ### 1.1 Executive overview (`#overview`)
@@ -114,13 +114,13 @@ presentation). **Approved, later** = approved by Emi, scheduled in a later incre
 | Latency trend forecast | — | **Concept**, out of scope |
 | Free-form assistant, summaries | — | **Future, needs sponsor approval** |
 
-## 2. What needs Emi's decision
+## 2. What needs Owner's decision
 
 **Recommended for approval (restyle and streamline, no new scope):** N0, the portal rebuilt on
 this design system, covering every "In scope" row above. It is the same workflow, data and rules,
 presented as designed.
 
-**Optional items.** Each adds frontend work. None is built unless Emi picks it.
+**Optional items.** Each adds frontend work. None is built unless Owner picks it.
 
 | ID | Item | Benefit | Effort and risk (designer's view; Adam to confirm) |
 |---|---|---|---|
@@ -129,7 +129,7 @@ presented as designed.
 | N3 | CMON Assistant (deterministic Q&A) | Fast "why" and "what changed" | Low to medium; must be tested like the briefing (no socket) |
 | N4 | Recurrence watch display (T8) | Early warning within the approved rule | Low |
 | N5 | Short display IDs (`G-XA-01`, `DR-XA-0001`) | Readability; hashes stay available | Must stay deterministic (Adam Q2) |
-| N6 | Executive overview before Increment 3 | Emi's executive view sooner | Already approved (SD-6); timing only; needs the R10.15 controls |
+| N6 | Executive overview before Increment 3 | Owner's executive view sooner | Already approved (SD-6); timing only; needs the R10.15 controls |
 | C1 | Predictive forecasting | — | Concept only; not designed for build |
 | F1 | LLM-based assistant | — | Future; needs sponsor approval and DLP review |
 
@@ -145,7 +145,7 @@ and every sponsor decision. The design adds no automatic action.
 | "Lower than at approval" follow-ups (SD-8 decrease triggers) | Follow-up card with the teal "Lower than at approval" banner and D-code chips |
 | Approval history of the whole chain | "Approval history of this chain" table on the record |
 | A country label on every figure | Country chip on every KPI, panel, heading and legend |
-| SD-10 | Decided by Emi; shown as the single rule (§0); "CRITICAL: always reviewed individually (SD-10)" on MB-009 |
+| SD-10 | Decided by Owner; shown as the single rule (§0); "CRITICAL: always reviewed individually (SD-10)" on MB-009 |
 
 ## 4. Feasibility questions for Adam
 
@@ -166,7 +166,7 @@ and every sponsor decision. The design adds no automatic action.
 7. **Timeline silence.** Can heartbeats per (source, resource) be returned so lanes show "not
    reporting since" (M3)?
 8. **Executive overview timing.** Could the R10.15 per-country summary come forward from
-   Increment 3 if Emi asks, given the TD-1 gate?
+   Increment 3 if Owner asks, given the TD-1 gate?
 9. **Single-file frontend.** The prototype is about 95 KB of vanilla HTML, CSS and JS with no build
    step. Is keeping the product frontend in that style (stdlib server, no bundler) acceptable,
    and how do we keep the browser copy of the workflow rules in step?
@@ -191,7 +191,7 @@ and every sponsor decision. The design adds no automatic action.
    "Explains other affected components", "Earliest problem", "Condition type hint", "Two or more
    sources", "Highest severity", "Dependants started earlier")?
 
-## 6. How to review the prototype (for Emi)
+## 6. How to review the prototype (for Owner)
 
 Open `docs/design/prototype/index.html`. A five-minute path:
 1. **Overview**: XA has a CALL, XB doesn't. Each figure carries its country, and there are no
@@ -250,7 +250,7 @@ Answers to §4. Design against these. Field names are in
    - The engine sets it as `display_id`, so the browser has no ID logic.
      `INC-` IDs are already short (8 hex) and stay as they are.
    - Full IDs remain the keys in the API, the ledger and URLs.
-   - This is N5, Emi's pick. It is about 0.25 days for Tala.
+   - This is N5, Owner's pick. It is about 0.25 days for Tala.
 3. **Layout at scale: yes, the situation subgraph only, and the engine does the
    layering.**
    - Every node gets `layer`: services 0, applications 1, components 2 and
@@ -270,7 +270,7 @@ Answers to §4. Design against these. Field names are in
        `default-src 'self'` stays);
      - a test that every answer is a verbatim statement from the payload, with
        its label and refs.
-   - This is N3, Emi's pick (SDN-3).
+   - This is N3, Owner's pick (SDN-3).
 5. **Class data: mostly there.**
    - Already in `groups[].classes`: the R16.6 reasons are in
      `ineligible_reasons`, and each reason text names the profile reference.
@@ -298,7 +298,7 @@ Answers to §4. Design against these. Field names are in
      §9.7.4). Moving it earlier needs no real data.
    - It does need the R10.15 controls built and validated by Lara.
    - Its banner must disclose that the role is not authenticated (TD-2).
-   - Emi decides the timing (N6), and Zain schedules it.
+   - Owner decides the timing (N6), and Zain schedules it.
    - TD-1 stays a gate before any real-data pilot, not before a synthetic demo.
 9. **Single-file frontend: acceptable** for this stage. A stdlib server, no
    bundler, CSP `'self'` and no external requests suit the DLP posture.
@@ -320,7 +320,7 @@ text searches over `prototype/index.html`. **I did not click through the
 prototype in a browser**, so I have not counted clicks by hand. Lara's
 walkthrough is the authority on click counts and layout. This review is
 about workflow fit and evidence. The design follows SD-10 and adds no
-workflow step, which is what Emi asked for.
+workflow step, which is what Owner asked for.
 
 ### 3 a.m. checks
 
@@ -342,7 +342,7 @@ workflow step, which is what Emi asked for.
 | F-1 | Major (for the build) | The full nine-heading report is a collapsed `<details>` on the investigation screen. That is acceptable there, because the same evidence, conflicts and missing information are on the screen. It is **not** acceptable in the approval view, where R3.15 requires every element "on one screen without further navigation" | R3.15, R9.11, R4.6 | In the approval view, show elements 1–15 expanded. Optional extras (graph, timeline) may be collapsed below them |
 | F-2 | Minor | State texts are shortened: "recovery confirmed" (legend, graph nodes, KPI) and "recovery reported, not confirmed". R1.21 sets the exact texts "Recovery confirmed by evidence" (followed by the evidence IDs) and "Recovery reported, not yet confirmed", and Lara's tests search for them | R1.21, R3.18 | Use the exact R1.21 texts. Where space is short (graph nodes), show the exact text on focus or hover and keep it in the legend |
 | F-3 | Minor | `ux-review.md` line 17 still says "SD-10 pending" | — | Change it to "SD-10 decided (44a3cd7)" |
-| F-4 | Minor | Recurrence watch (N4) shows "2 of 3 in 30 min". Adam's §9.8 rules that T8 fires when the count **exceeds** the threshold (Emi's word "exceeded"), not when it reaches it. "3 of 3" must not read as fired | R12.28, §9.8 | Text "<n> alerts; follow-up when more than <threshold> in <window> (profile <id> v<n>)" |
+| F-4 | Minor | Recurrence watch (N4) shows "2 of 3 in 30 min". Adam's §9.8 rules that T8 fires when the count **exceeds** the threshold (Owner's word "exceeded"), not when it reaches it. "3 of 3" must not read as fired | R12.28, §9.8 | Text "<n> alerts; follow-up when more than <threshold> in <window> (profile <id> v<n>)" |
 | F-5 | Minor | Feature F7 is named "Dependants started earlier" (plural). F7 applies when **one** dependant started more than 60 s earlier | correlation-strategy §3 | See answer 9 |
 
 No finding adds a workflow step. I found no use of "acknowledge",
@@ -357,7 +357,7 @@ prototype (R3.18, R8.4).
    trigger codes; review actions against alerts, labelled "synthetic test
    result"; TD and gate status. Add `as_of` per panel. The CALL headline is
    fine, because it is a drill-down of "situations by recommendation".
-   Application **health states** (roadmap AH-1) should wait for Emi's SDN-10.
+   Application **health states** (roadmap AH-1) should wait for Owner's SDN-10.
    Listing applications with criticality and customer impact (UNKNOWN with
    its reason) is fine. No totals and no "all countries" row (R10.7).
 2. **Increase wording.** Not "Higher than at approval" for every T code. T6
@@ -379,11 +379,11 @@ prototype (R3.18, R8.4).
    (N1/N2), but never replace the text of elements 7 (candidates) and 8
    (conflicting evidence).
 5. **Mobile.** I cannot decide this for the bank; it is a policy question for
-   Emi and bank security, tied to TD-2 (no authenticated identities yet). My
+   Owner and bank security, tied to TD-2 (no authenticated identities yet). My
    requirement for now: at phone width every screen must still show the CALL
    banner, the evidence and "Record administrator call" without horizontal
    scrolling (Lara found a mobile overflow defect in W10a). Whether approving
-   on a phone is allowed in production is **open for Emi** at the pre-pilot
+   on a phone is allowed in production is **open for Owner** at the pre-pilot
    gate.
 6. **Shift handover.** Per country, read-only, from the ledger: DRAFT and
    RETURNED records; PENDING_APPROVAL records with any block reason (new
@@ -407,7 +407,7 @@ prototype (R3.18, R8.4).
    not copy the legacy header's cross-country totals (R10.7 spirit; the
    legacy view is a disclosed known gap only). I would like invented codes,
    but renaming the legacy dataset changes PR #1 data and regression tests.
-   Emi asked for no added complexity, and the unscoped legacy mode is deleted
+   Owner asked for no added complexity, and the unscoped legacy mode is deleted
    when TD-1 closes (R10.14). So: no change to the legacy dataset now, and no
    legacy totals in the new design.
 9. **Feature names.** Acceptable, with two changes. F4: "Condition type hint

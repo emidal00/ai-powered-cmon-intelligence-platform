@@ -3,11 +3,11 @@
 Owner: Adam (Lead AI Architect).
 
 > **Status: PROPOSALS ONLY. This is not approved scope.**
-> - Nothing here is built, connected or scheduled until Emi decides the items
+> - Nothing here is built, connected or scheduled until Owner decides the items
 >   marked **SPONSOR DECISION NEEDED** (section 7).
 > - This document adds nothing to the current delivery (Increment 2: W7b, W7c,
 >   W8c and the W10 series) and changes no part of the approved workflow.
-> - Emi asked for no added complexity and no redesign of the approved workflow
+> - Owner asked for no added complexity and no redesign of the approved workflow
 >   (SD-10, 44a3cd7). Every proposal below sits **next to** the approved
 >   workflow, as an extra view, an offline step or reference data. None of
 >   them replaces a step of that workflow.
@@ -70,7 +70,7 @@ information M1–M11.
 | **C2 Cross-source entity resolution** | A per-country **resource alias table** (reference data) maps each tool's name for a resource to one catalogue component. Heartbeat health is shown as context (B-24). | Alerts from different tools about the same thing land together | Aliases are approved and cited. A name with no alias stays unmapped and is never guessed. | Owner time; A4 can propose aliases offline |
 | **C3 Time-lagged causality** | **Lag profiles** per edge kind or per edge: the typical delay from a provider problem to a dependant problem. A new feature **F8 "lag consistent with profile"** (+1, or −1 when the timing is implausible) refines the fixed `lead_tolerance` in F3 and F7. | Tolerates detection delay and penalises implausible orderings | Profiles are computed **offline** from confirmed situations and approved as a versioned file. At run time F8 is a lookup, printed with its version. | Confirmed root causes (B-11, D9); at least 30 per edge kind |
 | **C4 Learning from analyst decisions** | An offline **proposal miner** reads approved ledger records, one country at a time: accepted and rejected correlations, override direction, and root causes confirmed by feedback. It **proposes** changes to weights (D18), edges, aliases, lags and dictionaries, each citing its record IDs. A **replay harness** re-runs past weeks under the proposal and shows every change before approval. | Improves with use, and every change is reviewed | Nothing is learned online. The replay diff is attached to the approval (`feedback_validated` and `feedback_approved`, already reserved at `ledger.py:51`). | B-11, B-12, D8, D9 |
-| **C5 Probabilistic ranking** (only if C1–C4 stop improving) | A calibrated score over F1–F8, shown **next to** the rule ranking as INFERRED and never replacing it | Possibly better precision on large topologies | Pinned version; deterministic inference | At least 200 confirmed situations per country; Emi's decision |
+| **C5 Probabilistic ranking** (only if C1–C4 stop improving) | A calibrated score over F1–F8, shown **next to** the rule ranking as INFERRED and never replacing it | Possibly better precision on large topologies | Pinned version; deterministic inference | At least 200 confirmed situations per country; Owner's decision |
 
 **Evaluation, per country and synthetic first.** Today's rules are the
 baseline. Measures:
@@ -278,7 +278,7 @@ ground truth, so each method is checked where the answer is known.
 | Phase | Contents | Gate | Rough size |
 |---|---|---|---|
 | **0: this delivery (approved)** | Increment 2: W7b-1/2, W7c, W8c, W10c/d; W5f contracts; UX-1 prototype | — | in flight |
-| **A: pre-pilot foundations** | TD-1 and the management view (Increment 3, already designed); ADR-014 versioning; AS-0; AH-1; AH-2; C1; B-21 to B-24; B-10; B-11; B-12; B-20 | Emi approves the Phase A list and Nour's prototype | about 4–6 developer weeks |
+| **A: pre-pilot foundations** | TD-1 and the management view (Increment 3, already designed); ADR-014 versioning; AS-0; AH-1; AH-2; C1; B-21 to B-24; B-10; B-11; B-12; B-20 | Owner approves the Phase A list and Nour's prototype | about 4–6 developer weeks |
 | **B: synthetic AI evaluation** | A4, A2, Q&A (synthetic); K1 against A1; C4 harness on synthetic ledgers; AH-3 and P1 on generated history | Phase A complete; decision 6 (synthetic); D-a hardware in the development environment | about 4–6 weeks |
 | **C: one-country pilot, shadow mode** | Approved connector; output not used for decisions at first; D10 baseline; label collection | TD-1 and TD-2 closed; PR-01–06, PR-10, PR-11; D10; pilot country chosen; for any model use, D7 and PR-09 | about 8–12 weeks elapsed |
 | **D: learning and prediction** | C3; approved C4 changes (D18); P1 real; P3; P2 if metrics are approved; C5 only if justified | At least 3 months of pilot labels and the minimum counts above | ongoing |
@@ -325,7 +325,7 @@ Increment 2 passes QA.
 | **SDN-7** | **Metrics data** for P2 (connector scope PR-05, retention D14) | Defer to the pilot | P2 not pursued |
 | **SDN-8** | Pilot country and timing (with the D10 baseline design) | Decide after TD-1 and TD-2 | No pilot |
 | **SDN-9** | D7: a local model on **real** data in the pilot | Decide after the Phase B results | Synthetic only |
-| **SDN-10** | Show **application health** (AH-1) on the executive dashboard, separate from customer impact, with UNKNOWN shown as it is | Approve. Abd may prefer to hide UNKNOWN from executives; I think hiding it implies a health state CMON cannot support. Emi decides. | Not shown |
+| **SDN-10** | Show **application health** (AH-1) on the executive dashboard, separate from customer impact, with UNKNOWN shown as it is | Approve. Abd may prefer to hide UNKNOWN from executives; I think hiding it implies a health state CMON cannot support. Owner decides. | Not shown |
 
 The team resolves these without escalation: ADR-014, route names R13–R18,
 gaps G-1 to G-9 in api-contracts.md, and the §9.9 estimate corrections.

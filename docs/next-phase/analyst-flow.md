@@ -13,7 +13,7 @@ requirements R3.1–R3.18 and R2.7–R2.9. If this page and the requirements eve
 disagree, the requirements apply and the BA corrects this page. Changes from
 v2 are listed in [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md).
 
-**(W6d)** Emi has decided every sponsor item this page depends on
+**(W6d)** Owner has decided every sponsor item this page depends on
 ([sponsor-decisions.md](sponsor-decisions.md)):
 - SD-1: CMON never delays a call.
 - SD-2: one review per class of equivalent evidence in tier C (requirements
@@ -235,7 +235,7 @@ What replaces it:
   result; review clicks, not time, not value".
 - The Architect's and QA's design-time recount shows **no saving** from tiers
   alone on the demonstration, because nearly every situation there is tier C.
-  **(W6d)** Emi decided SD-2 (one review per class of equivalent evidence).
+  **(W6d)** Owner decided SD-2 (one review per class of equivalent evidence).
   The Architect's design-time estimate is 13 review actions instead of 19 at
   T1, and 20 instead of 26 at T2 (synthetic test result). QA's own run is
   authoritative (requirements R13.12). SD-7 makes acknowledgement one action per

@@ -869,8 +869,8 @@ function vPredict() {
   const X = i => 40 + i*(W-80)/12, Y = v => H - 20 - v*14;
   const line = pts.map((v,i) => `${i ? 'L' : 'M'}${X(i)},${Y(v)}`).join(' ');
   const fc = `M${X(9)},${Y(7)} L${X(10)},${Y(7.6)} L${X(11)},${Y(8.3)} L${X(12)},${Y(9)}`;
-  return `<div class="screen-head"><div style="flex:1;min-width:260px"><h1>Predictive insights</h1><p>A concept for discussion. It is not built and not in the approved scope.</p></div><span class="tag tag-concept">Concept · needs Emi's authorization</span></div>
-  <div class="banner concept"><div class="grow"><b>Concept only: not in the approved scope</b><span class="small">Shown to collect Emi's direction. Forecasting would need new data (history across shifts), new rules and Adam's feasibility review. The only approved piece shown here is the recurrence threshold T8, which is deterministic.</span></div></div>
+  return `<div class="screen-head"><div style="flex:1;min-width:260px"><h1>Predictive insights</h1><p>A concept for discussion. It is not built and not in the approved scope.</p></div><span class="tag tag-concept">Concept · needs Owner's authorization</span></div>
+  <div class="banner concept"><div class="grow"><b>Concept only: not in the approved scope</b><span class="small">Shown to collect Owner's direction. Forecasting would need new data (history across shifts), new rules and Adam's feasibility review. The only approved piece shown here is the recurrence threshold T8, which is deterministic.</span></div></div>
   <div class="grid g2">
    <section class="card" style="border-style:dashed;border-color:var(--concept)"><div class="card-h"><h2>Recurrence watch</h2>${cc('XA')}<span class="tag tag-later">T8 approved (SD-8)</span></div>
     <p class="small">${ev('derived')} mb-stor-01 read latency: <b>2 alerts</b>; follow-up when <b>more than 3</b> in 30 min (profile RP-XA-MB v1). Reaching 3 does not fire T8; a fourth within the window would.</p>

@@ -18,7 +18,7 @@ its own PID. No tracing was started, which is the library equivalent of
 Requirements are those in `docs/next-phase/requirements.md` at 5cacdae (W6 + W6b).
 Withdrawn and deferred rows are excluded.
 
-**Sponsor decisions:** I acknowledge Zain's note that Emi decided SD-1 to SD-5 and SD-4b.
+**Sponsor decisions:** I acknowledge Zain's note that Owner decided SD-1 to SD-5 and SD-4b.
 - I tested the current criteria. SD-1 (calls never delayed) and SD-4 (no closure)
   are tested below.
 - SD-4b (follow-up review, R12, W7b) is not built yet and is out of scope.

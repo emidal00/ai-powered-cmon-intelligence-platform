@@ -1,7 +1,7 @@
 # ADR-013: Country segregation enforced at every layer
 
 **Status:** proposed by the Architect (v2) in response to sponsor decision 8 and correction (c). Pending independent BA and QA review, and regulatory and security validation (PR-11).  
-*v3 status (W5d): amended after Emi's SD-6 ("approved with conditions") and SD-9. See "Amendment v3" below and sprint-plan §9.7.3 and §9.7.4. Regulatory and security validation (PR-11) is still pending.*  
+*v3 status (W5d): amended after Owner's SD-6 ("approved with conditions") and SD-9. See "Amendment v3" below and sprint-plan §9.7.3 and §9.7.4. Regulatory and security validation (PR-11) is still pending.*  
 **Date:** 2026-12-22; amended 2026-12-22 (v3, W5d)
 
 ## Context
@@ -30,7 +30,7 @@ A per-country deployment remains possible without code changes if residency rule
 - segregation is implemented and independently validated before any real-data pilot or production deployment;
 - "authorized centralized management visibility across countries" is supported.
 
-SD-9 requires authenticated identities, role-based access and country segregation before any real-data pilot. Emi's words are recorded verbatim in sponsor-decisions.md.
+SD-9 requires authenticated identities, role-based access and country segregation before any real-data pilot. Owner's words are recorded verbatim in sponsor-decisions.md.
 
 **Invariant (unchanged, restated).** No group, situation, equivalence class, decision record, follow-up or ledger chain ever holds data from more than one country. Every API response holds one country's data.
 

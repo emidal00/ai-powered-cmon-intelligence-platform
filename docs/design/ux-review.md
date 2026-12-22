@@ -1,7 +1,7 @@
 # UX review: current CMON portal and analyst journey (UX-1)
 
-Author: Nour (Design). Date: 2026-12-22. Status: for Zain's review, then Emi's approval.
-Nothing here changes `src/`; each fix is a design proposal to be built only after Emi approves.
+Author: Nour (Design). Date: 2026-12-22. Status: for Zain's review, then Owner's approval.
+Nothing here changes `src/`; each fix is a design proposal to be built only after Owner approves.
 
 ## How I reviewed
 

@@ -602,7 +602,7 @@ episode, and V-RECUR and V-NEGATION already give 1 and "not flapping".
   sees the attempt (production-readiness section 3).
 
 **W5b-4: new evidence after approval.** *Superseded by §9.5 and §9.6.6
-(Emi decided SD-4b): the system creates a DRAFT follow-up when new evidence
+(Owner decided SD-4b): the system creates a DRAFT follow-up when new evidence
 is material. It is not an analyst option, and it ships in this delivery. The
 text below is kept as history only (conflict C-6).*
 - It **never reopens** an approved record. The approved decision and its
@@ -678,7 +678,7 @@ the rest are confirmed. None affects the QA oracle.
 
 | # | Omar's choice | Ruling |
 |---|---|---|
-| O-1 | `?country=` is enforced only on country-scoped servers (`--country`, or the mobile dataset). The legacy multi-country shift, demo and synthetic views behave as in PR #1. | **Confirmed as a disclosed prototype exception**, with three conditions:<br>(a) Situations, intelligence reports, ledger reads and workflow on intelligence records are served **only** by country-scoped servers.<br>(b) Unscoped legacy views show the banner "Multi-country demonstration view: not country-segregated (prototype only)".<br>(c) Abd rewords R10.3 to state this scope, and the PR description lists it as a known gap against the sponsor's API-layer segregation correction. Production scopes every endpoint (production-readiness section 3).<br>*Amended by §9.7.4 (Emi decided SD-6): accepted for synthetic demonstrations only. The exception is technical debt TD-1, with a remediation design and a pre-pilot gate.* |
+| O-1 | `?country=` is enforced only on country-scoped servers (`--country`, or the mobile dataset). The legacy multi-country shift, demo and synthetic views behave as in PR #1. | **Confirmed as a disclosed prototype exception**, with three conditions:<br>(a) Situations, intelligence reports, ledger reads and workflow on intelligence records are served **only** by country-scoped servers.<br>(b) Unscoped legacy views show the banner "Multi-country demonstration view: not country-segregated (prototype only)".<br>(c) Abd rewords R10.3 to state this scope, and the PR description lists it as a known gap against the sponsor's API-layer segregation correction. Production scopes every endpoint (production-readiness section 3).<br>*Amended by §9.7.4 (Owner decided SD-6): accepted for synthetic demonstrations only. The exception is technical debt TD-1, with a remediation design and a pre-pilot gate.* |
 | O-2 | The snapshot at submit and approve is a reference (`system_recommended_seq`, `system_recommended_hash` in the `submitted` and `approved` payloads), not a new entry | **Confirmed**, on one condition: immediately before writing `submitted` or `approved`, the store recomputes. If the result differs from the last `system_recommended` entry, it writes a new one first, so the reference always points to the recommendation the human actually saw. |
 | O-3 | The `system_recommended` payload keeps the PR #1 keys and adds `situations: [assessment_snapshot…]`. A record may hold only some of a situation's groups. | **Confirmed.** The record view shows "k of n groups of this situation are in this record", consistent with W5b-2. The accepted and rejected groups remain in the `correlation_accepted` and `correlation_rejected` entries. |
 | O-4 | Briefing-only datasets are always tier C, with no `tier_assigned` entries | **Corrected:** tier C is confirmed, but write **one** `tier_assigned` entry at open: tier C, reason "briefing-only dataset; no tier computed". The ledger must always show which tier governed the review effort. |
@@ -691,7 +691,7 @@ the rest are confirmed. None affects the QA oracle.
 
 ### 9.5 SD-4b: material new evidence and the linked follow-up review (binding)
 
-Emi's decision (sponsor-decisions.md): "preserve the original approved
+Owner's decision (sponsor-decisions.md): "preserve the original approved
 decision and create a linked follow-up review whenever new material evidence
 changes the risk, impact or recommendation."
 
@@ -743,7 +743,7 @@ fires. Each trigger is computed from values the system already produces:
 Such changes still show as "N alerts after approval, not covered by this
 decision" (W7).
 
-*Superseded in part by §9.7.2 (Emi decided SD-8).* "More repeats" is not
+*Superseded in part by §9.7.2 (Owner decided SD-8).* "More repeats" is not
 material only while it stays below the application's recurrence threshold
 (T8). Recovery progress is not material per episode, but a situation whose
 problem episodes are all RECOVERY_VALIDATED fires D5. A lower recommendation,
@@ -788,7 +788,7 @@ human analyst, a submission and a four-eyes approval like any other record.
    to the human analysts: the approver must differ from the opener and from
    every analyst who submitted any version of the follow-up. The original
    approver may approve the follow-up.
-   *Superseded by §9.7.3 (Emi decided SD-9): the exclusion set is everyone who
+   *Superseded by §9.7.3 (Owner decided SD-9): the exclusion set is everyone who
    initiated, prepared or submitted the follow-up. The original approver is
    still allowed.*
 5. **Country.** The follow-up is created in the same country as the approved
@@ -824,7 +824,7 @@ human analyst, a submission and a four-eyes approval like any other record.
 
 ### 9.6 Sponsor decisions SD-2, SD-3, SD-5, and the W6c answers (binding)
 
-Emi's words are recorded verbatim in sponsor-decisions.md. SD-1 and SD-4
+Owner's words are recorded verbatim in sponsor-decisions.md. SD-1 and SD-4
 equal the defaults already built. SD-4b is §9.5, amended by §9.6.6. Every
 "pending SD-n" or "pending D17" label in the output is replaced by the rule
 below.
@@ -868,7 +868,7 @@ level of §9.5:
 
 **Review effort by tier.**
 
-*Superseded in part by §9.7.1 (Emi decided SD-7): rows A and B below no
+*Superseded in part by §9.7.1 (Owner decided SD-7): rows A and B below no
 longer read "unchanged". In every tier, one action covers one **eligible**
 equivalence class. A tier A group with one class still needs exactly one
 action.*
@@ -1081,21 +1081,21 @@ W7a-fix2 and W7b, Tala's current item, and Lara's W10.
 **Sponsor items SD-8 and SD-9.** Both are designed for either answer; each
 option is a one-line config.
 
-*Superseded by §9.7.2 and §9.7.3. Emi decided both. SD-8 counts changes in
+*Superseded by §9.7.2 and §9.7.3. Owner decided both. SD-8 counts changes in
 both directions, so there is no `follow_up_on_decrease` switch: decreases are
 always evaluated, and only the thresholds are configurable. SD-9 keeps
 `exclude_prior_approvers = False` (the original approver is allowed) and
 widens the exclusion to anyone who initiated, prepared or submitted the
 follow-up. The table below is kept as history.*
 
-| Item | Default (built) | If Emi picks the other answer |
+| Item | Default (built) | If Owner picks the other answer |
 |---|---|---|
 | SD-8: does "changes" mean increases only? | **Increases only** (§9.5 T1–T7). Decreases show only "N alerts after approval, not covered". | Config `follow_up_on_decrease = True` adds decrease triggers:<br>- D1: lower recommendation;<br>- D3: lower tier;<br>- D7: lower maximum severity;<br>- D5: every episode of the record is now RECOVERY_VALIDATED.<br>Each creates a "de-escalation follow-up" that records the new state and never undoes a call already made. Same E precondition and dedup. Expect a follow-up for most approved records once they recover. Size +S (Omar). |
 | SD-9: may the original approver approve the follow-up? | **Yes** (§9.5.2 (4); Abd agrees) | Config `exclude_prior_approvers = True`: the R2.9 exclusion set gains the approvers of every record in the `follow_up_of` chain. Approval is refused with "approved an earlier record in this chain". It is logged like a four-eyes violation (R2.8), because it extends the four-eyes rule. Size XS (Omar), plus one JS-mirror line. |
 
 ### 9.7 Sponsor decisions SD-6, SD-7, SD-8, SD-9 and the W6d answers (W5d, binding)
 
-Emi's words are verbatim in sponsor-decisions.md: SD-7, SD-8 and SD-9 at
+Owner's words are verbatim in sponsor-decisions.md: SD-7, SD-8 and SD-9 at
 commit cc9b793, SD-6 at commit ace0ccc. Each was approved with modifications
 or conditions. This section:
 - validates them against §9.5 and §9.6 (superseded text there is marked, not
@@ -1151,7 +1151,7 @@ different severity is a different class. R16.2's test (INFO plus WARNING
 gives two actions) holds.
 
 **The signature: nine parts, plus attributes per application (M-1 / Q1).**
-Emi's "evidence" means that nothing the analyst would read differently may
+Owner's "evidence" means that nothing the analyst would read differently may
 be hidden behind a representative. So the §9.6.1 signature gains:
 - (8) the `description`, normalised exactly like the title (lower-cased,
   whitespace collapsed, digits kept);
@@ -1169,9 +1169,9 @@ fields are therefore never invisible.
 already makes the record tier C with impact OBSERVED, and the per-member
 difference list shows the value.
 
-How Emi's four terms map onto the signature:
+How Owner's four terms map onto the signature:
 
-| Emi's term | How it forces additional review |
+| Owner's term | How it forces additional review |
 |---|---|
 | severity | signature part 3; every severity difference is material, with no tolerance band |
 | affected component | the grouping key includes `resource_id`, and classes never span groups (R13.3) |
@@ -1305,7 +1305,7 @@ enabled".
   3 of 3. They are reported as "reduction in review actions (synthetic test
   result)", never as a saving (R6.4).
 
-**Interfaces.** Tala builds the logic, as Emi decided. Omar keeps the store.
+**Interfaces.** Tala builds the logic, as Owner decided. Omar keeps the store.
 
 | Item | Owner, file | Contract |
 |---|---|---|
@@ -1356,7 +1356,7 @@ A PR #1 `group_reviewed` entry without `basis` reads as `"whole_group"`
 **D** codes are decreases, with the operator text "Lower than at approval".
 **T8** is the only new increase code.
 
-| Emi's factor | Increase | Decrease | Per-application threshold |
+| Owner's factor | Increase | Decrease | Per-application threshold |
 |---|---|---|---|
 | recommended action | **T1** higher (NO ACTION < MONITOR < CALL) | **D1** lower, including CALL → MONITOR by Rule 1R | none |
 | severity | **T7** max severity higher by ≥ `severity_step` | **D7** lower by ≥ `severity_step` | `severity_step`. **Floor:** a change to or from CRITICAL always fires. |
@@ -1587,12 +1587,12 @@ countries **side by side** puts no two countries into one container. Design:
   Every figure carries its country. Drill-down goes to that country's scoped
   view.
 - **Totals (Q14): none in this delivery, and R10.7 stands.**
-  - Abd's position: totals need Emi.
+  - Abd's position: totals need Owner.
   - My position: a total over figures the role can already see breaks no
     segregation rule. Whether to show a bank-wide row is a presentation and
     regulatory choice that depends on PR-11 (regulatory validation of
     centralised deployment).
-  - Both positions lead to the same build now: side by side only. Emi is
+  - Both positions lead to the same build now: side by side only. Owner is
     asked only if management wants a bank-wide total row (see 9.7.6).
 - **Logging.** Each panel load writes one `management_viewed` entry in
   **that** country's chain, under the pseudo-record `"management-view"`. The
@@ -1618,7 +1618,7 @@ countries **side by side** puts no two countries into one container. Design:
 | Q7 (M-5) | **Yes.** K3 is UNKNOWN when the supplied data for that country starts after `as_of − 24 h`. The data start is the dataset's optional `coverage_start`, otherwise the earliest alert or heartbeat of that country. Text: "K3 UNKNOWN: no data before <time> UTC; 24 h window not covered". **Demonstration T2: K3 UNKNOWN** (data starts 09:00:00; *corrected by §9.9: 08:50:00, the first heartbeat*); CALL is retained anyway. V-SD3 gains `coverage_start` 24 h before `as_of`, so it can still PASS. |
 | Q8 | Confirmed: FAIL, then UNKNOWN, then PASS. K6 with one application `false` and another without the field is **UNKNOWN**. |
 | Q9 | **Yes.** K0 is UNKNOWN when every non-validated CRITICAL episode is RECOVERY_DETECTED and its only blockers are "monitoring availability UNKNOWN". A running quiet period, missing required confirmation, flapping, DETECTED or ONGOING are FAIL. The demonstration's K0 stays FAIL (confirmation missing). |
-| Q10 (M-3, M-4, M-6) | **K5 widened (safe direction, resolved):** FAIL when any other problem episode above INFO in the situation is DETECTED, ONGOING or RECOVERY_DETECTED, when **any** conflict signal 1–5 is present, or when M2 or M3 is raised on a CRITICAL component. UNKNOWN when any other M-item that means missing evidence (M1, M1s, M5, M11) concerns a CRITICAL component. Anything outside the situation is out of scope and is a stated limit. **K6** stays one CMON flag: absent means UNKNOWN, which keeps CALL, so Rule 1R stays inactive until policy owners set `mandatory_call: false` under R7.2. Bank escalation policies held outside CMON are a stated limit. **10 min and 24 h** are configurable defaults, confirmed by policy owners through D8, not by the sponsor. Every change I made here keeps CALL more often, so none weakens SD-3. See 9.7.6 for Emi. |
+| Q10 (M-3, M-4, M-6) | **K5 widened (safe direction, resolved):** FAIL when any other problem episode above INFO in the situation is DETECTED, ONGOING or RECOVERY_DETECTED, when **any** conflict signal 1–5 is present, or when M2 or M3 is raised on a CRITICAL component. UNKNOWN when any other M-item that means missing evidence (M1, M1s, M5, M11) concerns a CRITICAL component. Anything outside the situation is out of scope and is a stated limit. **K6** stays one CMON flag: absent means UNKNOWN, which keeps CALL, so Rule 1R stays inactive until policy owners set `mandatory_call: false` under R7.2. Bank escalation policies held outside CMON are a stated limit. **10 min and 24 h** are configurable defaults, confirmed by policy owners through D8, not by the sponsor. Every change I made here keeps CALL more often, so none weakens SD-3. See 9.7.6 for Owner. |
 | Q11 (M-10) | §9.7.3. Confirmed and generalised. It also applies to ordinary records. |
 | Q12 (M-9) | §9.7.1. |
 | Q13 | `verified_on` after `as_of` gives **NOT VERIFIED**. Texts: VERIFIED "ownership VERIFIED (source <s>, verified <date> by <role>, <n> days before as_of; <catalogue>)", with "by <role>" left out when absent; incomplete "ownership NOT VERIFIED (verification record incomplete: <field> missing; <catalogue>)"; too old "ownership NOT VERIFIED (verified <date>, <n> days before as_of; maximum <max> days; <catalogue>)"; future "ownership NOT VERIFIED (verification date <date> is after as_of; <catalogue>)". |
@@ -1627,7 +1627,7 @@ countries **side by side** puts no two countries into one container. Design:
 | Q16 (A-2) | At **submit and approve only**, the O-2 recompute compares the **whole assessment snapshot** (by hash), not only recommendation, rule and evidence. If anything differs, a new `system_recommended` entry is written first, so the SD-8 baseline is exactly what the approver saw. Between those moments, R2.4 (b) is unchanged, which avoids ledger noise. R3.15 element 3 adds one informational line, "Assessment details changed since submission: <keys>". |
 | Q17 (A-4) | The rule depends on whether the serving process holds the target chain. If it does (a future centralised deployment), the refusal is written in the **target** chain (W5b-3, O-6). If it does not (a prototype single-country server), it is written in the **serving** country's chain under the pseudo-record `"out-of-scope"`, with the actor, the actor's scope, the route, the target country code, and the requested ID **only as a truncated SHA-256 of (country, ID)**. That is one documented piece of foreign-related content, and it never holds a raw foreign ID. The refusal is never dropped. QA reads it through the documented ledger read with `?country=<serving>`. Production adds the SIEM copy to the target's security team. |
 
-#### 9.7.6 Conflicts with the design, and what needs Emi
+#### 9.7.6 Conflicts with the design, and what needs Owner
 
 | # | Conflict | Resolution |
 |---|---|---|
@@ -1635,14 +1635,14 @@ countries **side by side** puts no two countries into one container. Design:
 | C-2 (M-1) | "Equivalent evidence" against a signature that omits description and attributes | Parts 8–10, plus a difference list. |
 | C-3 | SD-7 names Tala; §9.6.4 gave the classes to Omar | Logic to Tala, store to Omar, with a file-ownership rule and a stub. |
 | C-4 (M-8) | SD-8 "either direction" against R12.10 (g) and the increases-only default | D codes, always on. No switch, because her words leave none. |
-| C-5 | SD-8's D5 adds about one follow-up per recovered approved situation, which works against SD-7's workload aim | Her words are followed. The volume is disclosed and measured. *Inform Emi.* |
+| C-5 | SD-8's D5 adds about one follow-up per recovered approved situation, which works against SD-7's workload aim | Her words are followed. The volume is disclosed and measured. *Inform Owner.* |
 | C-6 (M-7) | The any-version reference gate switches off impact and candidate follow-ups | **Material; resolved** by B′ re-assessment, so the gate no longer suppresses new evidence. |
 | C-7 | Per-application thresholds, but a situation spans several applications | Strictest, with hard floors. |
-| C-8 (M-11) | SD-9 and SD-6 "authorized" cannot be enforced without identities. CMON has no service scope. | TD-2, the pre-pilot gate Emi set. Service scope is the catalogue application set. |
+| C-8 (M-11) | SD-9 and SD-6 "authorized" cannot be enforced without identities. CMON has no service scope. | TD-2, the pre-pilot gate Owner set. Service scope is the catalogue application set. |
 | C-9 (M-10) | SD-9 covers follow-ups only; R2.9 is narrower | One rule for all records. |
 | C-10 (M-12) | Central view against R10.7 and R10.13 | Composed, read-only, logged per country, no totals now. |
 | C-11 | "Measurable workload reduction" against R6.4 | Reported as a reduction in review actions (synthetic), not a saving. |
-| C-12 | §9.6.1 let CRITICAL repeats share a class | CRITICAL is never class-eligible. This falls within the criteria Emi delegated. No demonstration change. |
+| C-12 | §9.6.1 let CRITICAL repeats share a class | CRITICAL is never class-eligible. This falls within the criteria Owner delegated. No demonstration change. |
 | C-13 (M-3, M-5) | SD-3 "insufficient evidence keeps CALL" against a narrow K5 and a K3 that passes on short data | K5 widened, and K3 UNKNOWN. Safe direction. |
 
 **ESCALATE TO EMI: none.** Every conflict above is resolved within the
@@ -1724,10 +1724,10 @@ affected only where flagged at the end.
 - A12 gives T1 and T7, with **T3 and T6** under `reference_explained`.
 - A11's inputs stay as they are.
 
-**W6e-M1 (now SD-10 with Emi).** Abd's position: a global CRITICAL floor and
+**W6e-M1 (now SD-10 with Owner).** Abd's position: a global CRITICAL floor and
 a WARNING ceiling in RP-GLOBAL take back part of SD-2's explicit YES, and
 worked example C goes from 6 actions to 8. Mine: it is the safe direction,
-and it changes no demonstration count. It is right that Emi decides. Until
+and it changes no demonstration count. It is right that Owner decides. Until
 she does, the rows follow §9.7. Either answer is a configuration change of
 size XS:
 - If she allows CRITICAL repeats to share a class, `max_severity` accepts
@@ -1737,7 +1737,7 @@ size XS:
 
 | # | Ruling |
 |---|---|
-| W6e-M2 / Q1 | **Follow Emi's word "exceeded".** T8 fires when the number of post-baseline problem alerts of one key in one window is **greater than** `recurrence.count`. Exactly `count` alerts do not fire. The field keeps its name, and its meaning is "repeats allowed". Operator text: "more than <count> in <window> min". Effect on the demonstration profiles: RP-XA-MB fires on the 4th repeat, RP-GLOBAL on the 6th (Abd's R12.28 example of 6 against 5 already fits), and RP-XA-RPT on the 11th. The hypothetical T1→T2 estimate is unchanged at 0 (1 repeat). The validation range stays 2–100. |
+| W6e-M2 / Q1 | **Follow Owner's word "exceeded".** T8 fires when the number of post-baseline problem alerts of one key in one window is **greater than** `recurrence.count`. Exactly `count` alerts do not fire. The field keeps its name, and its meaning is "repeats allowed". Operator text: "more than <count> in <window> min". Effect on the demonstration profiles: RP-XA-MB fires on the 4th repeat, RP-GLOBAL on the 6th (Abd's R12.28 example of 6 against 5 already fits), and RP-XA-RPT on the 11th. The hypothetical T1→T2 estimate is unchanged at 0 (1 repeat). The validation range stays 2–100. |
 | Q2 | **Inclusive.** An alert belongs to the window when `alert.timestamp − anchor.timestamp ≤ window_minutes`. This matches grouping (`grouping.py`), the class span and K3. An alert at exactly anchor + window counts. The first alert later than that anchors a new window. |
 | Q3 | **Yes.** D5 satisfies precondition E, as T5 does, and for every code. Both are time-driven: a quiet period ending or a source going silent is new evidence even with no new alert. So D1 together with D5 and no new alert fires both, for example when validation enables Rule 1R. Under a reference change, B′ still separates what the reference data explains. |
 | Q4 | **One reason per recurrence key per baseline.** The dedup "new value" for T8 is the recurrence key `(resource_id, condition_key)`. A later window crossing on the same key, while the same follow-up is open, writes **no** further `follow_up_trigger`. The follow-up view shows the current count as information. This bounds the R12.15 approval blocking for a noisy source: the approver already knows the condition recurs. Once that follow-up is approved it becomes the baseline, and a new crossing fires again. A crossing on a **different** key is a new reason. |
@@ -1822,7 +1822,7 @@ size XS:
 - **Cited profile:** when several applications apply, cite the profile that
   set the strictest value. On a tie, cite the lowest `profile_id`.
 
-**Items for Emi.** Abd's list is SD-10 / W6e-M1 (a decision), plus Q10,
+**Items for Owner.** Abd's list is SD-10 / W6e-M1 (a decision), plus Q10,
 C-5 / W6e-M3, W6e-M4, W6e-M5 and W6e-M6 (information). I agree with that
 list and add nothing. W6e-M2 is resolved here by following her word.
 
@@ -1836,7 +1836,7 @@ use the "exceeded" rule and the inclusive window edge.
 
 Input: Zain's runs after W7b-1 and W8c were merged. All three findings are
 mine. They are errors in the text or the estimate, not in the code. No rule
-changes, no Emi item.
+changes, no Owner item.
 
 | # | Finding | Ruling | Effect |
 |---|---|---|---|
@@ -1870,7 +1870,7 @@ value) is new (§9.6.6 Q7).
 - Nothing else changes in groups, situations, ranking, lifecycle,
   recommendations or the base follow-up counts.
 
-**SD-10 (decided by Emi, 44a3cd7).** Emi accepted the recommended global
+**SD-10 (decided by Owner, 44a3cd7).** Owner accepted the recommended global
 limits:
 - CRITICAL alerts are always reviewed individually;
 - RP-GLOBAL keeps WARNING as its `max_severity`;
@@ -1888,7 +1888,7 @@ start, or V-RECUR as a T5 example, re-word it to 08:50:00 and T4.
 ### 9.10 Core intelligence, next increment (W5g, binding for Tala's next item)
 
 Input:
-- Emi's direction of 2026-12-22 (sponsor-decisions.md, History): prioritise
+- Owner's direction of 2026-12-22 (sponsor-decisions.md, History): prioritise
   cross-source correlation, application dependency mapping, probable root
   cause and predictive intelligence; continue the approved sprint without
   unnecessary complexity; do not start the CRITICAL grouping study (FC-1).
@@ -1912,10 +1912,10 @@ Omar's part is one route and one key (9.10.6).
   - synthetic data only, with no model and no network;
   - one label on every new statement;
   - every new key added to the key-set tests in the same PR.
-- **Scope.** I read Emi's direction as covering a synthetic-only build of
+- **Scope.** I read Owner's direction as covering a synthetic-only build of
   these items. Two of them, C2 and the recurrence outlook, are outside the
   roadmap's proposed Phase A list (SDN-2, still open). If Zain reads the
-  direction differently, he asks Emi before step 3 in 9.10.6.
+  direction differently, he asks Owner before step 3 in 9.10.6.
 
 #### 9.10.1 Cross-source correlation: build C2 and the C1 label now; defer C3
 
@@ -2137,7 +2137,7 @@ There is a new key, `situations[].forecast: {recurrence_watch: [...], recurrence
   the report built without it.
 
 **PI-1 Recurrence watch (build now; DERIVED, not a forecast).** This is early
-warning against the threshold Emi already approved (SD-8, T8), using only data
+warning against the threshold Owner already approved (SD-8, T8), using only data
 CMON has.
 - **Keys:** `(resource_id, condition_key)` from the situation's `alert_index`,
   problem alerts only.
@@ -2292,11 +2292,11 @@ CMON has.
 |---|---|---|---|
 | **SDN-11** | May the recurrence outlook (PI-2, "forecast, not observed") be **shown to analysts**? PI-1 is already within T8 and N4. | Show it only after PI-2 passes Lara's synthetic accuracy gate, in its own panel with the base rate. Not on the executive view. | It is computed in JSON and the UI shows nothing. |
 
-Nothing else in 9.10 needs Emi:
+Nothing else in 9.10 needs Owner:
 - C2 aliases are reference data under ADR-006 and decision 7.
 - The graph additions, `why_not`, C13 and PI-1 are read-only views of existing
   rules.
-- N1 and N4 are already on Emi's list in the design handoff.
+- N1 and N4 are already on Owner's list in the design handoff.
 
 **ADR-010 amendment (to write when Zain schedules it).** It covers two things:
 C2 alias resolution at the entry of the country analysis, and edge classes as

@@ -1,6 +1,6 @@
 # UX-2: the 3 a.m. mobile analyst flow (CALL → decision record → approval)
 
-Author: Nour (Design). Date: 2026-12-22. Status: design only, for Emi's verdict.
+Author: Nour (Design). Date: 2026-12-22. Status: design only, for Owner's verdict.
 Prototype: [`prototype/mobile-flow.html`](prototype/mobile-flow.html). On a phone it runs full
 screen; on a desktop it shows a phone with a live tap counter and the step list.
 
@@ -81,7 +81,7 @@ Compared with the current portal on a phone, the redesign removes:
 
 ## 5. Questions for Abd (UX-2)
 
-- **Q-M1** Is approving on a phone allowed under bank policy? Abd: open for Emi and bank
+- **Q-M1** Is approving on a phone allowed under bank policy? Abd: open for Owner and bank
   security at the pre-pilot gate (tied to TD-2). The flow works either way: screens 7 to 10
   can be desktop-only.
 - **Q-M2** Answered (Abd 3): yes, the CALL card names the contact in the exact R9.3 wording, as
