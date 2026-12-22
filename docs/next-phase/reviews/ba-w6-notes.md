@@ -468,7 +468,7 @@ and M-12 from section 8.2 are resolved. M-11 stays as TD-2.
   checked. R14.10 now prints these limits in the report.
 - **Q14: I accept.** The view is side by side, with no totals (R10.7 stands).
   Emi is asked only if management wants a bank-wide total row.
-- So the items for Emi are: **W6e-M1 (decision)**, and Q10, C-5/W6e-M3,
+- So the items for Emi are: **W6e-M1 (decision; decided as SD-10, W6f)**, and Q10, C-5/W6e-M3,
   W6e-M4, W6e-M5 and W6e-M6 (information).
 
 ### 9.4 Lara's W10b questions (qa-w10b-retest.md section 7)
@@ -500,7 +500,7 @@ refused as "name is required" (W10b2-01, already a FAIL against R2.9).
 | W6e-Q7 | Adam | Broken-chain recovery procedure. Also, where are (f) refusals written once the chain is broken? |
 | W6e-Q8 | Adam | A-8: confirm that record-level impact display (R9.13) does not change the snapshot, tier or T2/D2. |
 | W6e-Q9 | Adam (low) | The exact reason texts for explained changes and for ineligibility other than severity. The tests check only the prefix, the code and the profile. |
-| W6e-Q10 | Emi, via Zain | W6e-M1 (CRITICAL repeats and the RP-GLOBAL ceiling against SD-2). |
+| W6e-Q10 | Emi, via Zain | W6e-M1 (CRITICAL repeats and the RP-GLOBAL ceiling against SD-2). **Decided SD-10 (W6f): global limits approved as recommended; see section 10.** |
 
 ### 9.6 For Lara and the builders (flag only)
 

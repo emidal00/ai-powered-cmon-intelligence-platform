@@ -42,3 +42,15 @@ live from the database. It shows no number while the store cannot be reached.
 
 Zain never sets **Recorded** for anything that has not been committed and
 relayed.
+
+## Additional checks (from Lara's DC-1 validation, DC1-08)
+
+Before Zain records any submitted decision:
+
+1. **Content check.** Read `submission.text`, `rationale` and `comment` in full. If any contains page text (for example "Submit decision", "Decision history", "How a decision reaches the team") or words split across lines, the submission is not recorded from the page. Zain records it in sponsor-decisions.md History as received-but-not-recorded and asks Emi in chat. Two cases so far: SD-6 and SD-10.
+2. **Read-back failures** appear only in Emi's browser. If Emi reports a warning, or a document's `history` has a submission event without a matching `submission`, treat it as a failed submission and ask in chat.
+3. **Concurrency.** The page rewrites the whole `history` array. Zain writes with `ifVersion` and re-reads on a version mismatch, so nothing Emi wrote is overwritten. Whether the page should also use `ifVersion` is open (Omar).
+4. **Clarification.** When Emi clarifies a submission in chat, the stored `submission` is replaced with the clarified text, and the original stays in `history`.
+5. **Identity.** `submission.by` is a fixed label, not proof of who wrote it. The page is private to Emi's account, and this limit is accepted with the others above.
+6. **Unrecognised state.** At each checkpoint Zain lists every document and checks that its state is one of `pending`, `submitted` or `recorded`, not only those with `state == submitted`.
+7. **Verbatim** means the stored value, which is trimmed of leading and trailing spaces.
