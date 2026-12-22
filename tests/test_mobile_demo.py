@@ -402,3 +402,30 @@ def test_situations_view_payload_for_the_web_is_one_country():
 def test_apply_variant_rejects_unknown_alert_ids():
     with pytest.raises(ValueError, match="unknown alert"):
         apply_variant([{"alert_id": "x"}], [], {"variant": "V", "remove_alert_ids": ["y"]})
+
+
+# --- read-only Situations view in index.html (Dev-2 block only) ------------------------------
+
+
+def _page():
+    return (SRC / "web" / "index.html").read_text(encoding="utf-8")
+
+
+def test_situations_block_is_delimited_and_renders_only_precomputed_data():
+    html = _page()
+    assert html.count("<!-- SITUATIONS:BEGIN -->") == 1 and html.count("<!-- SITUATIONS:END -->") == 1
+    block = html.split("<!-- SITUATIONS:BEGIN -->")[1].split("<!-- SITUATIONS:END -->")[0]
+    assert '<script id="situations-js">' in block and "boot.situations" in block
+    # No decision logic in the browser: no severity thresholds, scoring or rule evaluation.
+    for word in ("CRITICAL", "MAJOR", "score +", "Rule 1", "fetch(", "XMLHttpRequest"):
+        assert word not in block
+    assert "</script>" in block and html.index("<!-- SITUATIONS:END -->") < html.index("<footer")
+
+
+def test_situations_view_embeds_into_the_page_for_one_country():
+    from cmon.web.server import render_page
+    rep = reports("T1")["XA"]
+    page = render_page({"mode": "preview", "dataset": "mobile", "situations": situations_view(rep)})
+    boot = json.loads(page.split('<script id="cmon-boot" type="application/json">')[1].split("</script>")[0])
+    assert boot["situations"]["country"] == "XA"
+    assert len(boot["situations"]["situations"]) == len(rep.assessments)

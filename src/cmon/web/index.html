@@ -127,6 +127,74 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
   </div>
 </nav>
 <main class="band"><div class="wrap" id="view"></div></main>
+<!-- SITUATIONS:BEGIN -->
+<!-- Read-only Situations view (Dev-2). It renders boot.situations, the precomputed payload from
+     cmon.intelligence.situations_view(report) for ONE country. It holds no decision logic: every
+     word, label and number comes from the Python report. Hidden when the payload is absent. -->
+<style>
+#situations{padding-block:8px 24px}
+#situations[hidden]{display:none}
+.sit-head{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin:18px 0 10px}
+.sit-head h2{margin:0}
+.sit-meta{color:var(--muted);font-size:14px}
+.sit-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 12px;overflow:hidden}
+.sit-card>summary{list-style:none;cursor:pointer;padding:14px 16px;display:grid;gap:4px}
+.sit-card>summary::-webkit-details-marker{display:none}
+.sit-card>summary:focus-visible{outline:2px solid var(--brick);outline-offset:-2px}
+.sit-title{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.sit-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sit-chip{font-size:13px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--soft)}
+.sit-chip.call{background:var(--brick);color:var(--brick-ink);border-color:var(--brick)}
+.sit-body{padding:0 16px 14px}
+.sit-body h3{font-size:15px;margin:14px 0 6px;padding-top:10px;border-top:1px solid var(--line)}
+.sit-body ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.sit-body li{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.sit-lbl{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:4px;
+ margin-right:6px;border:1px solid var(--line);vertical-align:1px}
+.sit-lbl.OBSERVED{background:light-dark(#e6f0ff,#1c2a40)}.sit-lbl.DERIVED{background:light-dark(#eef3e8,#22301f)}
+.sit-lbl.INFERRED{background:light-dark(#fff3dd,#3a2e17)}.sit-lbl.UNKNOWN{background:light-dark(#eee,#333)}
+.sit-refs{color:var(--muted);font-size:13px}
+.sit-note{color:var(--muted);font-size:14px;margin:0 0 10px}
+@media(min-width:760px){.sit-card>summary{grid-template-columns:1fr auto;align-items:center}}
+</style>
+<section id="situations" class="band" hidden aria-labelledby="sit-h">
+  <div class="wrap">
+    <div class="sit-head"><h2 id="sit-h">Situations</h2><span class="sit-meta" id="sit-meta"></span></div>
+    <p class="sit-note" id="sit-note"></p>
+    <div id="sit-list"></div>
+  </div>
+</section>
+<script id="situations-js">
+{
+  const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{}');
+  const data = boot.situations;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const REC = {call_administrator:'CALL ADMINISTRATOR', monitor:'MONITOR', no_action:'NO ACTION'};
+  const line = s => `<li><span class="sit-lbl ${esc(s.label)}" title="${esc(s.label)}">${esc(s.label)}</span>${esc(s.text)}` +
+    (s.refs && s.refs.length ? ` <span class="sit-refs">(${esc(s.refs.join(', '))})</span>` : '') + '</li>';
+  if (data && Array.isArray(data.situations)) {
+    const sec = document.getElementById('situations');
+    document.getElementById('sit-meta').textContent =
+      `${data.country} · as of ${data.as_of} · ${data.environment} · ${data.situations.length} situation(s)`;
+    document.getElementById('sit-note').textContent =
+      `Read-only. Reference data: ${(data.reference_versions || []).join('; ')}. Totals are a ${data.totals?.tag || 'synthetic test result'} for ${data.country} only.`;
+    document.getElementById('sit-list').innerHTML = data.situations.map((s, i) => `
+      <details class="sit-card" ${i === 0 ? 'open' : ''}>
+        <summary>
+          <span class="sit-title">${esc(s.situation_key)}${s.leading ? ` · leading probable candidate ${esc(s.leading)}` : ''}</span>
+          <span class="sit-chips">
+            <span class="sit-chip ${s.recommendation === 'call_administrator' ? 'call' : ''}">${esc(REC[s.recommendation] || s.recommendation)}</span>
+            <span class="sit-chip">Tier ${esc(s.review_tier)}</span>
+            <span class="sit-chip">${esc(s.groups)} group(s)</span>
+          </span>
+        </summary>
+        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}</div>
+      </details>`).join('');
+    sec.hidden = false;
+  }
+}
+</script>
+<!-- SITUATIONS:END -->
 <footer class="band"><div class="wrap">
   <p>Names are typed in, not signed in: the rule that a different person approves compares names only, so this prototype is not an access control.</p>
   <p>All alerts, hosts and names are synthetic. Recommendations come from transparent rules, with no AI model. Customer impact is UNKNOWN because the alerts carry no customer or service data. Nothing is sent outside this app: "submitted" means waiting in the approval queue.</p>
