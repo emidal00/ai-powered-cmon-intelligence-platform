@@ -2,6 +2,8 @@
 // Usage: node tests/e2e/analyst_flow.js <app-url> <screenshot-prefix>
 //   e.g. node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon
 // Exits non-zero if a step fails or the page logs a script error.
+// Writes <prefix>-briefing.txt and <prefix>-ledger.json: the server and preview
+// briefings must be identical once timestamps are masked.
 const { chromium, devices } = require('playwright');
 const assert = require('assert');
 (async () => {
@@ -64,6 +66,14 @@ const assert = require('assert');
   await shot('7-briefing');
   const text = await page.textContent('#briefing-text');
   console.log('--- briefing ---\n' + text);
+  // decision history (B-01): every ledger entry listed, chain verified (tamper-evident)
+  const histItems = await page.$$eval('#decision-history li', xs => xs.map(x => x.textContent));
+  const chainLine = await page.textContent('#chain-status');
+  console.log('decision history entries:', histItems.length, '|', chainLine);
+  const incId = (await page.textContent('h2')).trim();
+  const ledger = await page.evaluate(id => window.cmonLedger(id), incId);
+  console.log('ledger actions:', ledger.entries.map(e => e.action).join(', '), '| verify ok:', ledger.verify.ok);
+  require('fs').writeFileSync(`${prefix}-ledger.json`, JSON.stringify(ledger, null, 1));
   // country separation: an IQ group must not offer JO groups
   await page.goto(url + '#groups'); await page.waitForSelector('.card');
   await page.click('#view a.card:has-text("IQ ·"):has-text("jo-amm-db01")');
@@ -80,6 +90,11 @@ const assert = require('assert');
   assert(!wide, 'page scrolls sideways');
   assert.strictEqual(offered, 1);
   assert(text.includes('[Approved]') && text.includes('Evidence (4 of 4 reviewed)'));
+  assert(text.includes('Decision history (UTC, append-only ledger):'));
+  assert(text.includes('Chain verified (tamper-evident, not tamper-proof): JO chain, 7 entries.'));
+  assert.deepStrictEqual(ledger.entries.map(e => e.action),
+    ['system_recommended', 'opened', 'reviewed', 'reviewed', 'submitted', 'access_denied', 'approved']);
+  assert(ledger.verify.ok && histItems.length === 7 && chainLine.startsWith('Chain verified (tamper-evident)'));
   require('fs').writeFileSync(`${prefix}-briefing.txt`, text);
   await browser.close();
   console.log('PASS');

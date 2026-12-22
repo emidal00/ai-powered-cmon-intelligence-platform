@@ -14,6 +14,15 @@ Steps and rules:
    recommendation or returns it to the analyst with a comment. A returned
    incident can be edited and submitted again.
 
+Every action adds an entry to the append-only decision ledger
+(``cmon.ledger``), and the incident state is computed from those entries
+(``project_incident``). A resubmission adds entries, so the first
+justification, the return comment, the second justification and the approval
+all remain. The system recommendation is recorded when the incident is opened
+and again whenever it changes. A refused four-eyes approval is recorded as
+``access_denied``. The ledger's hash chain is tamper-evident, not
+tamper-proof.
+
 Nothing is sent anywhere: "submitted" means waiting in the approval queue.
 Customer impact stays UNKNOWN because the alerts carry no impact data.
 """
@@ -23,9 +32,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from cmon.briefing import Briefing, CUSTOMER_IMPACT_UNKNOWN, GroupBriefing, IMPACT_BASIS, Recommendation
+from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError
 
 
 class Status(str, Enum):
@@ -48,6 +58,8 @@ class WorkflowError(ValueError):
 
 @dataclass
 class Incident:
+    """Current state of an incident: a projection computed from its ledger entries."""
+
     incident_id: str
     country: str
     group_ids: tuple[str, ...]
@@ -61,7 +73,12 @@ class Incident:
     submitted_by: str | None = None
     decided_by: str | None = None
     decision_comment: str = ""
-    events: list[dict[str, str]] = field(default_factory=list)
+    # Latest recorded system recommendation, and the one in force at the last submission.
+    system_recommendation: Recommendation | None = None
+    system_at_submission: Recommendation | None = None
+    # Ledger entries as plain dicts (with a readable "detail"), oldest first.
+    events: list[dict[str, Any]] = field(default_factory=list)
+    history: tuple[LedgerEntry, ...] = ()
 
 
 def incident_id_for(group_ids: tuple[str, ...]) -> str:
@@ -99,42 +116,161 @@ def _id_list(values: object, what: str) -> list[str]:
     return list(values)
 
 
-class IncidentStore:
-    """Holds the current briefing and the incidents opened from it."""
+def entry_detail(action: str, payload: Any) -> str:
+    """One-line description of a ledger entry (mirrored in the browser preview)."""
+    rec = lambda v: Recommendation(v).label
+    if action == "opened":
+        return f"{len(payload['group_ids'])} group(s), {len(payload['alert_ids'])} alert(s)"
+    if action == "system_recommended":
+        return (f"{rec(payload['recommendation'])} (rule {payload['rule_id']}, {payload['rule_set_version']}); "
+                f"evidence {', '.join(payload['evidence_alert_ids'])}")
+    if action == "reviewed":
+        ids = ", ".join(payload["alert_ids"])
+        return ids if payload["reviewed"] else f"unmarked {ids}"
+    if action == "submitted":
+        text = rec(payload["recommendation"])
+        if payload["overrides_system"]:
+            text += f" (overrides system) instead of {rec(payload['system_recommendation'])}"
+        if payload["justification"]:
+            text += f"; justification: {payload['justification']}"
+        if payload["note"]:
+            text += f"; note: {payload['note']}"
+        return text
+    if action in ("returned", "approved"):
+        return payload["comment"]
+    if action == "access_denied":
+        text = f"{payload['attempted']} refused: {payload['reason']}"
+        return text + (f" (seq {payload['target_seq']})" if "target_seq" in payload else "")
+    return ""
 
-    def __init__(self, briefing: Briefing, clock: Callable[[], datetime] | None = None) -> None:
+
+def _event(e: LedgerEntry) -> dict[str, Any]:
+    return {**e.to_dict(), "detail": entry_detail(e.action, e.payload)}
+
+
+def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
+    """Compute an incident's current state from its ledger entries (oldest first)."""
+    entries = tuple(entries)
+    opened = next((e for e in entries if e.action == "opened"), None)
+    if opened is None:
+        raise WorkflowError("no 'opened' entry in the ledger for this incident")
+    inc = Incident(incident_id=opened.incident_id, country=opened.country,
+                   group_ids=tuple(opened.payload["group_ids"]), created_by=opened.actor,
+                   created_at=datetime.fromisoformat(opened.at))
+    for e in entries:
+        p = e.payload
+        if e.action == "system_recommended":
+            inc.system_recommendation = Recommendation(p["recommendation"])
+            inc.group_ids = tuple(p["group_ids"])
+        elif e.action == "reviewed":
+            if p["reviewed"]:
+                inc.reviewed_alert_ids |= set(p["alert_ids"])
+            else:
+                inc.reviewed_alert_ids -= set(p["alert_ids"])
+        elif e.action == "submitted":
+            inc.recommendation = Recommendation(p["recommendation"])
+            inc.justification, inc.analyst_note = p["justification"], p["note"]
+            inc.system_at_submission = Recommendation(p["system_recommendation"])
+            inc.status, inc.submitted_by = Status.PENDING_APPROVAL, e.actor
+            inc.decided_by, inc.decision_comment = None, ""
+        elif e.action in ("returned", "approved"):
+            inc.status = Status.APPROVED if e.action == "approved" else Status.RETURNED
+            inc.decided_by, inc.decision_comment = e.actor, p["comment"]
+    inc.events = [_event(e) for e in entries]
+    inc.history = entries
+    return inc
+
+
+class IncidentStore:
+    """Holds the current briefing, the decision ledger and the incidents opened from it.
+
+    The ledger is the record. ``Incident`` objects are projections of it and
+    are recomputed from the ledger after every action and on every read.
+    """
+
+    def __init__(self, briefing: Briefing, clock: Callable[[], datetime] | None = None,
+                 ledger: Ledger | None = None) -> None:
+        self._set_briefing(briefing)
+        self.ledger = ledger if ledger is not None else Ledger()
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        # incident_id -> projection object (kept so callers holding it see updates).
+        self._incidents: dict[str, Incident] = {}
+        for e in self.ledger.entries():
+            if e.action == "opened":
+                self._incidents[e.incident_id] = self._project(e.incident_id, e.country)
+
+    def _set_briefing(self, briefing: Briefing) -> None:
         self.briefing = briefing
         self.items: dict[str, GroupBriefing] = {i.group.group_id: i for i in briefing.items}
         self._order = {gid: n for n, gid in enumerate(self.items)}
-        self.incidents: dict[str, Incident] = {}
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     # -- helpers ---------------------------------------------------------------
 
     def _now(self) -> datetime:
         return self._clock().astimezone(timezone.utc).replace(microsecond=0)
 
-    def _log(self, inc: Incident, actor: str, action: str, detail: str = "") -> None:
-        inc.events.append({"at": self._now().isoformat(), "actor": actor, "action": action, "detail": detail})
+    def _project(self, incident_id: str, country: str) -> Incident:
+        return project_incident(self.ledger.entries(country=country, incident_id=incident_id))
+
+    def _refresh(self, incident_id: str) -> Incident:
+        """Recompute the incident from the ledger, updating the object callers hold."""
+        inc = self._incidents[incident_id]
+        inc.__dict__.update(self._project(incident_id, inc.country).__dict__)
+        return inc
+
+    def _append(self, incident_id: str, country: str, actor: str, role: str, action: str,
+                payload: dict[str, Any]) -> LedgerEntry:
+        return self.ledger.append(country=country, incident_id=incident_id, actor=actor, actor_role=role,
+                                  action=action, payload=payload, at=self._now())
+
+    @property
+    def incidents(self) -> dict[str, Incident]:
+        return {iid: self._refresh(iid) for iid in self._incidents}
 
     def get(self, incident_id: str) -> Incident:
-        try:
-            return self.incidents[incident_id]
-        except KeyError:
-            raise WorkflowError(f"unknown incident: {incident_id}") from None
+        if incident_id not in self._incidents:
+            raise WorkflowError(f"unknown incident: {incident_id}")
+        return self._refresh(incident_id)
 
     def incident_for_group(self, group_id: str) -> Incident | None:
-        return next((i for i in self.incidents.values() if group_id in i.group_ids), None)
+        return next((i for i in self._incidents.values() if group_id in i.group_ids), None)
+
+    def _items_for(self, group_ids: Iterable[str]) -> list[GroupBriefing]:
+        # Same order as the briefing: strongest recommendation first.
+        return [self.items[g] for g in sorted(group_ids, key=self._order.__getitem__)]
 
     def group_items(self, inc: Incident) -> list[GroupBriefing]:
-        # Same order as the briefing: strongest recommendation first.
-        return [self.items[g] for g in sorted(inc.group_ids, key=self._order.__getitem__)]
+        return self._items_for(inc.group_ids)
 
     def alert_ids(self, inc: Incident) -> list[str]:
         return [a for item in self.group_items(inc) for a in item.group.alert_ids]
 
     def system_recommendation(self, inc: Incident) -> Recommendation:
-        return min((i.recommendation for i in self.group_items(inc)), key=lambda r: r.priority)
+        """The system recommendation recorded in the ledger (current for the briefing)."""
+        return inc.system_recommendation or self._system_payload(inc.group_ids)["recommendation"]
+
+    def _system_payload(self, group_ids: Iterable[str]) -> dict[str, Any]:
+        items = self._items_for(group_ids)
+        top = items[0]  # briefing order puts the strongest recommendation first
+        rec = top.recommendation
+        return {
+            "recommendation": rec.value,
+            "rule_id": f"R{top.rule}",
+            "reason": top.reason,
+            "rule_set_version": self.briefing.rule_set_version,
+            "group_ids": sorted(i.group.group_id for i in items),
+            "alert_ids": [a for i in items for a in i.group.alert_ids],
+            "evidence_alert_ids": [a for i in items if i.recommendation is rec for a in i.group.alert_ids],
+        }
+
+    def _record_system(self, incident_id: str, country: str, group_ids: Iterable[str],
+                       last: LedgerEntry | None) -> bool:
+        """Append ``system_recommended`` if the computed result differs from the last one recorded."""
+        payload = self._system_payload(group_ids)
+        if last is not None and dict(last.to_dict()["payload"]) == payload:
+            return False
+        self._append(incident_id, country, "system", "system", "system_recommended", payload)
+        return True
 
     @staticmethod
     def _require_actor(actor: str, role: str) -> str:
@@ -166,13 +302,14 @@ class IncidentStore:
             raise WorkflowError(f"group {g} is already in incident {other.incident_id}")
 
         incident_id = incident_id_for(ids)
-        if incident_id in self.incidents:
+        if incident_id in self._incidents:
             raise WorkflowError(f"incident {incident_id} already exists")
-        inc = Incident(incident_id=incident_id, country=countries[0], group_ids=ids,
-                       created_by=analyst, created_at=self._now())
-        self.incidents[incident_id] = inc
-        self._log(inc, analyst, "opened", f"{len(ids)} group(s), {len(self.alert_ids(inc))} alert(s)")
-        return inc
+        country = countries[0]
+        self._record_system(incident_id, country, ids, None)
+        self._append(incident_id, country, analyst, "analyst", "opened",
+                     {"group_ids": list(ids), "alert_ids": [a for i in self._items_for(ids) for a in i.group.alert_ids]})
+        self._incidents[incident_id] = self._project(incident_id, country)
+        return self._incidents[incident_id]
 
     def review(self, incident_id: str, alert_ids: list[str], analyst: str, reviewed: bool = True) -> Incident:
         inc = self.get(incident_id)
@@ -186,13 +323,10 @@ class IncidentStore:
         if outside:
             raise WorkflowError(f"alert(s) not in this incident: {', '.join(outside)}")
         changed = sorted(set(alert_ids) - inc.reviewed_alert_ids if reviewed else set(alert_ids) & inc.reviewed_alert_ids)
-        if reviewed:
-            inc.reviewed_alert_ids |= set(alert_ids)
-        else:
-            inc.reviewed_alert_ids -= set(alert_ids)
         if changed:
-            self._log(inc, analyst, "reviewed" if reviewed else "unmarked", ", ".join(changed))
-        return inc
+            self._append(inc.incident_id, inc.country, analyst, "analyst", "reviewed",
+                         {"alert_ids": changed, "reviewed": reviewed})
+        return self._refresh(incident_id)
 
     def submit(self, incident_id: str, analyst: str, recommendation: Recommendation | str,
                justification: str = "", note: str = "") -> Incident:
@@ -213,11 +347,10 @@ class IncidentStore:
         if rec is not system and not justification:
             raise WorkflowError(
                 f"a justification is required to recommend {rec.label} instead of the system's {system.label}")
-        inc.recommendation, inc.justification, inc.analyst_note = rec, justification, _clean(note)
-        inc.status, inc.submitted_by = Status.PENDING_APPROVAL, analyst
-        inc.decided_by, inc.decision_comment = None, ""
-        self._log(inc, analyst, "submitted", rec.label + (" (overrides system)" if rec is not system else ""))
-        return inc
+        self._append(inc.incident_id, inc.country, analyst, "analyst", "submitted", {
+            "recommendation": rec.value, "system_recommendation": system.value,
+            "overrides_system": rec is not system, "justification": justification, "note": _clean(note)})
+        return self._refresh(incident_id)
 
     def decide(self, incident_id: str, approver: str, approve: bool, comment: str = "") -> Incident:
         inc = self.get(incident_id)
@@ -227,19 +360,84 @@ class IncidentStore:
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
         if same_person(approver, inc.submitted_by) or same_person(approver, inc.created_by):
-            raise WorkflowError("the approver must be a different person from the analyst who opened or submitted it")
+            reason = "the approver must be a different person from the analyst who opened or submitted it"
+            self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
+                                      actor_role="approver", attempted="approve" if approve else "return",
+                                      reason=reason, at=self._now())
+            self._refresh(incident_id)
+            raise WorkflowError(reason)
         comment = _clean(comment)
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
-        inc.status = Status.APPROVED if approve else Status.RETURNED
-        inc.decided_by, inc.decision_comment = approver, comment
-        self._log(inc, approver, "approved" if approve else "returned", comment)
-        return inc
+        self._append(inc.incident_id, inc.country, approver, "approver",
+                     "approved" if approve else "returned", {"comment": comment})
+        return self._refresh(incident_id)
+
+    def update_briefing(self, briefing: Briefing) -> list[str]:
+        """Replace the briefing (for example after new alerts arrive) and re-record system recommendations.
+
+        Each incident keeps every alert it had: its groups become the new
+        groups that hold those alerts. The update is refused if an alert would
+        be lost or two incidents would share a group. For every incident whose
+        computed system recommendation changed, a new ``system_recommended``
+        entry is added; earlier entries stay. Returns the IDs of those incidents.
+        """
+        where = {a: i.group.group_id for i in briefing.items for a in i.group.alert_ids}
+        plan: dict[str, tuple[str, ...]] = {}
+        owner: dict[str, str] = {}
+        for iid in self._incidents:
+            inc = self._refresh(iid)
+            lost = [a for a in self.alert_ids(inc) if a not in where]
+            if lost:
+                raise WorkflowError(f"update would lose evidence of {iid}: {', '.join(lost)}")
+            gids = tuple(sorted({where[a] for a in self.alert_ids(inc)}))
+            for g in gids:
+                if g in owner:
+                    raise WorkflowError(f"group {g} would belong to both {owner[g]} and {iid}")
+                owner[g] = iid
+            plan[iid] = gids
+        self._set_briefing(briefing)
+        changed = []
+        for iid, gids in plan.items():
+            inc = self._incidents[iid]
+            last = next(e for e in reversed(inc.history) if e.action == "system_recommended")
+            if self._record_system(iid, inc.country, gids, last):
+                changed.append(iid)
+            self._refresh(iid)
+        return changed
+
+    def refuse_ledger_change(self, incident_id: str, attempted: str, actor: str = "",
+                             target_seq: int | None = None) -> None:
+        """Record a refused attempt to change or delete ledger entries, then raise.
+
+        Used by the API for any route that tries to change the ledger. There
+        is no way to change or delete an entry.
+        """
+        inc = self.get(incident_id)
+        name = " ".join(actor.split()) if isinstance(actor, str) else ""
+        self.ledger.record_denied(country=inc.country, incident_id=incident_id, actor=name or "unknown",
+                                  actor_role="unknown", attempted=attempted,
+                                  reason="ledger entries cannot be changed or deleted", at=self._now(),
+                                  target_seq=target_seq if isinstance(target_seq, int) else None)
+        self._refresh(incident_id)
+        raise LedgerImmutableError(f"ledger entries cannot be changed or deleted ({attempted} refused)")
 
     # -- output ----------------------------------------------------------------
 
+    def incident_ledger(self, incident_id: str) -> dict[str, Any]:
+        """The incident's ledger entries and its country chain's verification result."""
+        inc = self.get(incident_id)
+        return {
+            "incident_id": inc.incident_id,
+            "country": inc.country,
+            "assurance": TAMPER_NOTE,
+            "entries": [_event(e) for e in inc.history],
+            "verify": self.ledger.verify(inc.country).to_dict(),
+        }
+
     def incident_to_dict(self, inc: Incident) -> dict[str, Any]:
-        system = self.system_recommendation(inc)
+        inc = self.get(inc.incident_id)
+        v = self.ledger.verify(inc.country)
         return {
             "incident_id": inc.incident_id,
             "country": inc.country,
@@ -250,7 +448,8 @@ class IncidentStore:
             "created_by": inc.created_by,
             "created_at": inc.created_at.isoformat(),
             "reviewed_alert_ids": sorted(inc.reviewed_alert_ids),
-            "system_recommendation": system.value,
+            "system_recommendation": self.system_recommendation(inc).value,
+            "system_at_submission": inc.system_at_submission.value if inc.system_at_submission else None,
             "recommendation": inc.recommendation.value if inc.recommendation else None,
             "justification": inc.justification,
             "analyst_note": inc.analyst_note,
@@ -259,6 +458,7 @@ class IncidentStore:
             "decision_comment": inc.decision_comment,
             "customer_impact": CUSTOMER_IMPACT_UNKNOWN,
             "events": list(inc.events),
+            "chain": {"ok": v.ok, "entries": v.entries, "first_bad_seq": v.first_bad_seq},
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -283,6 +483,7 @@ class IncidentStore:
         incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
         return {
             "total_alerts": self.briefing.total_alerts,
+            "rule_set_version": self.briefing.rule_set_version,
             "groups": groups,
             "incidents": [self.incident_to_dict(i) for i in incidents],
         }
@@ -314,6 +515,9 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
             lines.append(f"Justification: {inc.justification}")
         if inc.analyst_note:
             lines.append(f"Analyst note: {inc.analyst_note}")
+        if inc.system_at_submission and inc.system_at_submission is not system:
+            lines.append(f"Note: the system recommendation changed from {inc.system_at_submission.label} "
+                         f"to {system.label} after this was submitted.")
     lines += ["", f"Customer impact: {CUSTOMER_IMPACT_UNKNOWN} - {IMPACT_BASIS}.", "",
               f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed):"]
     for a in alerts:
@@ -323,10 +527,15 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     if inc.decided_by:
         verb = "Approved" if inc.status is Status.APPROVED else "Returned"
         lines += ["", f"{verb} by {inc.decided_by}" + (f": {inc.decision_comment}" if inc.decision_comment else "")]
-    trail = [e for e in inc.events if e["action"] in ("opened", "submitted", "returned", "approved")]
-    if trail:
-        lines += ["", "History (UTC):"]
-        for e in trail:
-            at = datetime.fromisoformat(e["at"]).astimezone(timezone.utc)
-            lines.append(f"  {at:%Y-%m-%d %H:%M}  {e['actor']} {e['action']}" + (f": {e['detail']}" if e["detail"] else ""))
+    lines += ["", "Decision history (UTC, append-only ledger):"]
+    for e in inc.events:
+        at = datetime.fromisoformat(e["at"]).astimezone(timezone.utc)
+        lines.append(f"  {'#' + str(e['seq']):<4} {at:%Y-%m-%d %H:%M:%S}  [{e['actor_role']}] {e['actor']} {e['action']}"
+                     + (f": {e['detail']}" if e["detail"] else ""))
+    v = store.ledger.verify(inc.country)
+    if v.ok:
+        lines.append(f"Chain verified (tamper-evident, not tamper-proof): {inc.country} chain, {v.entries} entries.")
+    else:
+        lines.append(f"CHAIN VERIFICATION FAILED at seq {v.first_bad_seq} ({inc.country} chain, "
+                     f"tamper-evident check): {v.reason}.")
     return "\n".join(lines)

@@ -26,8 +26,10 @@ different countries.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import timedelta
 from enum import Enum
 from typing import Iterable
@@ -37,6 +39,9 @@ from cmon.models import Severity
 from cmon.similarity import condition_tokens, jaccard
 
 CUSTOMER_IMPACT_UNKNOWN = "UNKNOWN"
+# Bump when the decision rules in _decide change. The thresholds are added as a
+# fingerprint by rule_set_version(), so a changed threshold is a new version.
+RULE_SET = "briefing-rules-v1"
 IMPACT_BASIS = "no customer, service or business-impact data in alerts"
 
 
@@ -119,6 +124,18 @@ class Briefing:
 
     def count(self, recommendation: Recommendation) -> int:
         return sum(1 for item in self.items if item.recommendation is recommendation)
+
+    @property
+    def rule_set_version(self) -> str:
+        return rule_set_version(self.config)
+
+
+def rule_set_version(cfg: BriefingConfig) -> str:
+    """Rule-set version recorded with every system recommendation, e.g. ``briefing-rules-v1+1a2b3c4d``."""
+    raw = {f.name: getattr(cfg, f.name) for f in fields(cfg)}
+    values = {k: v.name if isinstance(v, Enum) else str(v) for k, v in raw.items()}
+    digest = hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+    return f"{RULE_SET}+{digest}"
 
 
 def _decide(group: AlertGroup, cfg: BriefingConfig) -> tuple[Recommendation, int, str]:

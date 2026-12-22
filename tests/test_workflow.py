@@ -42,7 +42,8 @@ def test_open_incident_from_related_groups(store):
     assert inc.status is Status.DRAFT and inc.country == "JO"
     assert sorted(store.alert_ids(inc)) == ["JO-1001", "JO-1002", "JO-1003", "JO-1004"]
     assert store.system_recommendation(inc) is Recommendation.CALL_ADMINISTRATOR
-    assert inc.events[0]["action"] == "opened"
+    # B-01: the system recommendation is recorded first, then the opening (QA-HIS-01 order).
+    assert [e["action"] for e in inc.events] == ["system_recommended", "opened"]
 
 
 def test_incident_id_is_deterministic(store):
@@ -136,7 +137,9 @@ def test_return_requires_comment_then_resubmit(store):
     assert inc.status is Status.RETURNED
     store.submit(inc.incident_id, "Analyst A", "monitor", note="CPU back to 40% at 08:20.")
     assert inc.status is Status.PENDING_APPROVAL and inc.decided_by is None
-    assert [e["action"] for e in inc.events] == ["opened", "reviewed", "submitted", "returned", "submitted"]
+    # B-01: the ledger starts with the recorded system recommendation.
+    assert [e["action"] for e in inc.events] == ["system_recommended", "opened", "reviewed", "submitted",
+                                                 "returned", "submitted"]
 
 
 def test_unknown_incident(store):
@@ -160,7 +163,8 @@ def test_incident_briefing_text(store):
         assert f"[x] {a}" in text
     assert "IQ-2001" not in text
     assert "\nApproved by Shift lead B: Call the DB administrator.\n" in text
-    assert text.endswith("Shift lead B approved: Call the DB administrator.")
+    # B-01: the decision history is followed by the chain verification line.
+    assert "Shift lead B approved: Call the DB administrator.\nChain verified (tamper-evident" in text
 
 
 def test_state_marks_groups_with_their_incident(store):
@@ -220,6 +224,6 @@ def test_briefing_keeps_return_history_after_resubmit(store):
     store.submit(inc.incident_id, "Analyst A", "monitor", note="CPU 40% at 08:20.")
     store.decide(inc.incident_id, "Shift lead B", approve=True)
     text = store.incident_to_dict(inc)["briefing_text"]
-    assert "History (UTC):" in text
+    assert "Decision history (UTC, append-only ledger):" in text  # B-01: renamed from "History (UTC):"
     assert "Shift lead B returned: Check CPU again." in text
     assert text.count("Analyst A submitted") == 2 and "Shift lead B approved" in text

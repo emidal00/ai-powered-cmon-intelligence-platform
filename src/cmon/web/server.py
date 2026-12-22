@@ -14,6 +14,13 @@ keeping its incidents in that browser only. It calls nothing unless
 
 Names are typed in, not authenticated: the four-eyes check compares names and
 is a workflow aid for this prototype, not an access control.
+
+``GET /api/incidents/<id>/ledger`` returns the incident's decision-ledger
+entries and the verification result of its country's hash chain
+(tamper-evident, not tamper-proof). No route changes or deletes ledger
+entries: ``PUT``, ``PATCH`` and ``DELETE`` on any incident route, and ``POST``
+to a ledger route, get 405 and are recorded in the ledger as
+``access_denied``.
 """
 
 from __future__ import annotations
@@ -29,11 +36,16 @@ from typing import Any
 
 from cmon.briefing import build_briefing
 from cmon.grouping import group_alerts
+from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
 from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
 _INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/(review|submit|decision)$")
+_LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1,9}))?$")
+# Any route under one incident: a change attempt here is recorded before it is refused.
+_ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
+MUTATING = ("PUT", "PATCH", "DELETE")
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=Schibsted+Grotesk:wght@400;500;700&display=swap">')
@@ -79,6 +91,16 @@ class App:
         with self.lock:
             if method == "GET" and path == "/api/state":
                 return 200, {**st.to_state(), "dataset": self.dataset}
+            ledger = _LEDGER_PATH.match(path)
+            if method == "GET" and ledger and ledger.group(2) is None:
+                if ledger.group(1) not in st.incidents:
+                    return 404, {"error": f"unknown incident: {ledger.group(1)}"}
+                return 200, st.incident_ledger(ledger.group(1))
+            target = _ANY_INCIDENT_PATH.match(path)
+            if (method in MUTATING or (method == "POST" and ledger)) and target:
+                return self._refuse(method, path, target.group(1), ledger, body or {})
+            if method in MUTATING:
+                return 405, {"error": "method not allowed"}
             if method != "POST":
                 return 404, {"error": "not found"}
             body = body or {}
@@ -99,6 +121,18 @@ class App:
                 inc = st.decide(incident_id, body.get("approver", ""), body.get("approve"),
                                 body.get("comment", ""))
             return 200, st.incident_to_dict(inc)
+
+    def _refuse(self, method: str, path: str, incident_id: str, ledger: re.Match[str] | None,
+                body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        if incident_id not in self.store.incidents:
+            return 404, {"error": f"unknown incident: {incident_id}"}
+        actor = next((body[k] for k in ("actor", "analyst", "approver") if isinstance(body.get(k), str)), "")
+        seq = int(ledger.group(2)) if ledger and ledger.group(2) else None
+        try:
+            self.store.refuse_ledger_change(incident_id, f"{method} {path}", actor, seq)
+        except LedgerImmutableError as exc:
+            return 405, {"error": str(exc)}
+        return 405, {"error": "method not allowed"}  # not reached: refuse_ledger_change always raises
 
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
@@ -132,8 +166,31 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             else:
                 self._json(*app.handle("GET", path, None))
 
+        def _mutating(self, method: str) -> None:
+            # Always refused. A JSON body, if any, is read only to name the actor in the log.
+            body: dict[str, Any] = {}
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= MAX_BODY:
+                    parsed = json.loads(self.rfile.read(length))
+                    body = parsed if isinstance(parsed, dict) else {}
+            except ValueError:
+                pass
+            self._json(*app.handle(method, self.path.split("?", 1)[0], body))
+
+        def do_PUT(self) -> None:
+            self._mutating("PUT")
+
+        def do_PATCH(self) -> None:
+            self._mutating("PATCH")
+
+        def do_DELETE(self) -> None:
+            self._mutating("DELETE")
+
         def do_POST(self) -> None:
             path = self.path.split("?", 1)[0]
+            if _LEDGER_PATH.match(path):  # refused and recorded whatever the content type
+                return self._mutating("POST")
             # JSON only: a cross-site form post cannot set this without a CORS preflight.
             if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
                 return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "send application/json"})

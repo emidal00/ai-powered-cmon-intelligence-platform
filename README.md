@@ -260,7 +260,8 @@ Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN f
 
 The design for the CMON intelligence layer (architecture, ADRs, risk-based analyst flow,
 requirements, QA scenarios, backlog, production readiness and open decisions) is in
-[docs/next-phase/](docs/next-phase/README.md). None of it is implemented yet.
+[docs/next-phase/](docs/next-phase/README.md). Implemented so far: the
+append-only decision ledger (backlog B-01, see "Decision history" below).
 
 ## Analyst web app
 
@@ -301,11 +302,35 @@ network, and only with synthetic data.
    returned incident can be edited and submitted again.
 6. **Incident briefing.** A plain-text briefing, with every alert, the
    reviewed marks, both recommendations, customer impact UNKNOWN, the decision
-   and a history of every submission, return and approval, can be copied.
+   and the full decision history, can be copied.
+
+**Decision history (append-only ledger, `cmon.ledger`).** Every action adds one
+ledger entry: `system_recommended` (rule ID, rule-set version, evidence alert
+IDs; recorded at opening and again whenever it changes), `opened`, `reviewed`,
+`submitted` (recommendation, justification, note, whether it overrides the
+system), `returned` and `approved` (comment), and `access_denied` (a refused
+four-eyes approval, or any attempt to change the ledger). Entries are never
+changed or deleted, so a resubmission keeps the first justification, the return
+comment, the second justification and the approval. The incident state shown in
+the app and the API is computed from these entries. Each country has its own
+SHA-256 hash chain, and the incident page and briefing show "Chain verified
+(tamper-evident)". `GET /api/incidents/<id>/ledger` returns the entries and the
+verification result; `PUT`, `PATCH` and `DELETE` on incident routes, and `POST`
+to a ledger route, get 405 and are logged.
+
+The chain is **tamper-evident, not tamper-proof**: it shows that a stored entry
+was changed and names the first bad sequence number, but anyone who can rewrite
+the whole store can recompute every hash. This prototype keeps the ledger in
+memory (the preview keeps it in browser storage). Production protection
+(insert-only write access, independent copies, externally anchored chain heads
+and an independent verification job) is out of scope here; see
+[production-readiness.md, section 2](docs/next-phase/production-readiness.md).
 
 The same rules are in `cmon.workflow` (Python) and, for the exported preview,
 in the page itself. `tests/e2e/analyst_flow.js` runs the whole flow at iPhone
-size against either one and checks that both give the same incident briefing:
+size against either one. It checks the decision history and chain line, and
+writes `<prefix>-briefing.txt`; the server and preview briefings are identical
+once timestamps are masked:
 
 ```bash
 node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node + Playwright
@@ -317,7 +342,7 @@ node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node +
 pytest -v
 ```
 
-The 135 tests cover:
+The 161 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
@@ -334,6 +359,12 @@ The 135 tests cover:
 - the analyst workflow (country separation, one incident per group, review
   before submit, justified overrides, four-eyes approval, return and resubmit)
   and the web API
+- the decision ledger (`tests/test_ledger.py`, R2.1-R2.6, R10.4, QA-HIS-01..06):
+  one entry per action, no change or delete through any API, the
+  X1/Y1/Z1/W1 resubmission scenario, recorded system recommendations,
+  tamper detection at the first bad sequence number, state rebuilt from the
+  ledger equal to the API, per-country chains, and identical hashes in the
+  browser preview (needs Node)
 - generator realism (shared severities, overlapping sibling incidents)
 - the briefing's decision rules, thresholds, customer impact, observations,
   country separation, deterministic output, and the absence of
