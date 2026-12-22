@@ -479,11 +479,18 @@ def new_alert_ids_for(baseline: Mapping[str, Any], current_alert_times: Mapping[
             "Precondition E used the timestamp rule: the approval snapshot has no alert_ids")
 
 
+NOT_COMPARABLE_ORDER = ("T2", "D2", "T4", "T5", "D5", "T8")
+
+
 def not_comparable_line(pairs: Sequence[tuple[str, str]]) -> str:
     """R12.21: "Not comparable with this approval: T2, T4, T5 (snapshot has no customer_impact, ...)"."""
     if not pairs:
         return ""
-    order = {r.code: n for n, r in enumerate(TRIGGER_TABLE)}
+    # R12.21 (W6e): each T with its D, in the order T2, D2, T4, T5, D5, T8; any other code after them in
+    # TRIGGER_TABLE order.
+    table = {r.code: n for n, r in enumerate(TRIGGER_TABLE)}
+    order = {c: n for n, c in enumerate(NOT_COMPARABLE_ORDER)}
+    order.update({c: len(order) + n for c, n in table.items() if c not in order})
     seen: dict[tuple[str, str], None] = {}
     for p in sorted(pairs, key=lambda p: (order.get(p[0], 99), p[0])):
         seen.setdefault(p, None)
