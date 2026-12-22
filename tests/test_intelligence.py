@@ -604,7 +604,8 @@ def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     snap = _snap(report(cascade(crit=True)))
     assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
                                                   "alert_index", "follow_up_thresholds", "recovery_checks",
-                                                  "situation_rule"}
+                                                  "situation_rule", "max_severity", "effective_criticality",
+                                                  "affected_applications", "affected_application_details"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)
@@ -616,7 +617,8 @@ def test_w8_fix3_t2_customer_impact_observed_names_field_alert_and_application()
     ci = _snap(report(alerts))["customer_impact"]
     assert ci["label"] == "OBSERVED" and ci["status"] == "observed"
     assert ci["field"] == "txn_fail_pct" and ci["alert_id"] == "a5"
-    assert ci["observed"] == [{"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5"}]
+    assert ci["observed"] == [{"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5", "value": "12",
+                               "threshold": "5", "comparison": "gt", "threshold_text": "> 5"}]  # W8e: value, threshold
 
 
 @pytest.mark.parametrize("value,status,field,alert", [
@@ -845,3 +847,91 @@ def test_r15_7_base_contacts_are_not_verified_missing_and_max_age_is_configurabl
     assert "ownership max age 600 days" in render_report_text(report(cascade(crit=True), ref=ref,
                                                                     intelligence=IntelligenceConfig(
                                                                         ownership_max_age=timedelta(days=600))))
+
+
+# --- W8e-1: snapshot gaps (affected_applications, max_severity, effective_criticality, observed values) ---
+
+
+def test_w8e_1_snapshot_carries_max_severity_and_effective_criticality_like_workflow_derived():
+    a = main(report(cascade(crit=True)))
+    snap = assessment_snapshot(a)
+    assert snap["max_severity"] == "CRITICAL"
+    assert snap["effective_criticality"] == a.tier_input.effective_criticality == "TIER1"
+    m = main(report(cascade()))
+    assert assessment_snapshot(m)["max_severity"] == "MAJOR"
+
+
+def test_w8e_1_snapshot_affected_applications_direct_and_dependant():
+    snap = assessment_snapshot(main(report(cascade())))
+    apps = snap["affected_application_details"]
+    assert snap["affected_applications"] == [x["application_id"] for x in apps] == sorted(snap["affected_applications"])
+    mb = next(x for x in apps if x["application_id"] == "APP-ZZ-MB")
+    assert mb["relation"] == "direct" and mb["criticality"] == "TIER1" and mb["customer_facing"] is True
+    assert mb["resource_ids"] == ["c-app", "c-db", "c-host", "c-stor", "c-svc"]
+    assert set(mb) == {"application_id", "name", "criticality", "customer_facing", "relation", "resource_ids"}
+
+
+def test_w8e_1_unmapped_situation_has_no_affected_applications():
+    snap = assessment_snapshot(main(report([A("u1", 0, "lab-1", "misc")])))
+    assert snap["affected_applications"] == snap["affected_application_details"] == []
+    assert snap["effective_criticality"] == "UNKNOWN"
+
+
+def test_w8e_1_observed_impact_entries_carry_value_and_threshold():
+    alerts = cascade()
+    alerts[4] = A("a5", 4, "c-app", "err", attrs={"txn_fail_pct": "12.50"})
+    [o] = assessment_snapshot(main(report(alerts)))["customer_impact"]["observed"]
+    assert o == {"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5", "value": "12.50",
+                 "threshold": "5", "comparison": "gt", "threshold_text": "> 5"}
+
+
+# --- W8e-2: explainability block (why / why not / what would change) ---------------------------
+
+
+def report_to_dict_situation(rep):
+    d = report_to_dict(rep)
+    return max(d["situations"], key=lambda s: len(s["episode_ids"]))["explainability"]
+
+
+def test_w8e_2_call_rule_1_why_why_not_and_what_would_change():
+    ex = report_to_dict_situation(report(cascade(crit=True)))
+    assert ex["recommendation"] == "call_administrator" and ex["rule"] == "Rule 1"
+    assert ex["why"][0]["text"].startswith("CALL ADMINISTRATOR from group ") and "Rule 1" in ex["why"][0]["refs"]
+    alts = [w["alternative"] for w in ex["why_not"]]
+    assert alts == ["monitor", "no_action"]
+    assert "Rules 3 and 4 are checked only when Rules 1 and 2 do not fire" in ex["why_not"][0]["text"]
+    assert any(c["text"].startswith("Without a CRITICAL alert this situation would be") for c in ex["what_would_change"])
+    for part in ("why", "why_not", "what_would_change"):
+        for s in ex[part]:
+            assert s["label"] in ("OBSERVED", "DERIVED", "INFERRED", "UNKNOWN") and s["refs"]
+            assert any(r.startswith("Rule ") for r in s["refs"]) or s["code"] in ("OTHERS", "RECSTATE")
+
+
+def test_w8e_2_monitor_rule_3_why_not_call_and_no_action():
+    ex = report_to_dict_situation(report(cascade()))
+    assert ex["recommendation"] == "monitor" and ex["rule"] == "Rule 3"
+    by_alt = {w["alternative"]: w["text"] for w in ex["why_not"]}
+    assert set(by_alt) == {"call_administrator", "no_action"}
+    assert "no alert at CRITICAL (Rule 1)" in by_alt["call_administrator"]
+    assert "MAJOR or higher from 2 sources (Rule 2)" in by_alt["call_administrator"]
+    assert by_alt["no_action"].startswith("Not NO ACTION: problem alert at MAJOR")
+    assert any(c["code"] == "ESC" for c in ex["what_would_change"])
+
+
+def test_w8e_2_no_action_why_not_monitor():
+    rep = report([A("i1", 0, "c-app", "err", Severity.INFO)])
+    ex = report_to_dict_situation(rep)
+    assert ex["recommendation"] == "no_action"
+    [w] = ex["why_not"]
+    assert w["alternative"] == "monitor" and "Rule 3" in w["refs"]
+
+
+def test_w8e_2_text_report_shows_the_block_and_output_is_deterministic():
+    alerts = cascade(crit=True)
+    t1 = render_report_text(report(alerts))
+    t2 = render_report_text(report(list(reversed(alerts))))
+    assert t1 == t2
+    assert "\n  > Why, in short:\n" in t1 and "\n  > Why not the next recommendation:\n" in t1
+    assert "\n  > What would change it:\n" in t1
+    assert "     [DERIVED] Not NO ACTION" in t1
+    assert not forbidden_phrases_in(t1)
