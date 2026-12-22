@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CMON shift desk</title>
+<meta name="claude:search" content="An analyst desk for a technology monitoring platform. It lists grouped operational alerts with a rule-based recommendation for each, lets an analyst open an incident from related groups, tick off each alert as reviewed, choose a recommendation and submit it, and lets a second person approve or return it. Stone and brick colours with a plain incident briefing to copy. Also called an alert triage console or incident approval queue.">
+<!--CMON_BOOT-->
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#111,#f1ede8);
+ --muted:light-dark(#5c5650,#b3aca4);--line:light-dark(#cfcac3,#3a3530);--brick:light-dark(#c8371e,#ec6a50);
+ --brick-ink:#fff;--soft:light-dark(#f4f2ee,#1d1a18);--ok:light-dark(#1f6b3a,#6fcf8e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header.top{background:#111;color:#f1ede8;padding-top:max(20px,env(safe-area-inset-top,0px));padding-bottom:22px}
+.brand{font-weight:700;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.brand b{background:var(--brick);color:var(--brick-ink);padding:2px 8px;border-radius:4px}
+.note{color:#b3aca4;font-size:14px;margin:6px 0 0}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:14px 0 16px;font-weight:700}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px}
+h3{font-size:17px;margin:0 0 8px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:620px}
+.fig b{display:block;font-size:clamp(26px,5vw,36px);line-height:1}
+.fig span{font-size:14px;color:#b3aca4}
+.split{display:flex;height:12px;border-radius:6px;overflow:hidden;margin-top:16px;max-width:620px;background:#333}
+.split i{display:block}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:#d8d2cb;margin-top:8px}
+.k-call{background:var(--brick)}.k-mon{background:#f1ede8}.k-none{background:#77706a}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+nav.tabs{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav .wrap{display:flex;gap:4px;align-items:center;overflow-x:auto;padding-block:6px;scrollbar-width:none}
+.tab{flex:none;appearance:none;border:0;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:500;padding:10px 12px;min-height:44px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.tab[aria-current=page]{background:var(--ink);color:var(--panel)}
+.who{display:flex;align-items:center;gap:10px;font-size:14px;color:#b3aca4;margin-top:16px;max-width:620px}
+.who input{flex:1;background:#23201d;color:#f1ede8;border-color:#3a3530}
+main{padding-block:20px 40px}
+input[type=text],textarea,select{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:44px;width:100%}
+textarea{min-height:84px;resize:vertical}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+button.btn{font:inherit;font-weight:700;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--brick);border-color:var(--brick);color:var(--brick-ink)}
+button.dark{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.filters select{width:auto;min-width:9em}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.card{display:block;text-align:start;width:100%;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;text-decoration:none}
+.card:hover{border-color:var(--ink)}
+.card .res{font-weight:700;font-size:18px;overflow-wrap:anywhere}
+.card .meta,.muted{color:var(--muted);font-size:14px}
+.badge{display:inline-block;font-size:13px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--ink);white-space:nowrap}
+.b-call{background:var(--brick);border-color:var(--brick);color:var(--brick-ink)}
+.b-none{border-color:var(--line);color:var(--muted)}
+.b-status{border-color:var(--line)}
+.b-approved{border-color:var(--ok);color:var(--ok)}
+.b-pending{background:var(--ink);color:var(--panel)}
+.b-returned{border-color:var(--brick);color:var(--brick)}
+.tagline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.rel{margin-top:8px;font-size:14px;border-left:3px solid var(--brick);padding-left:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:960px){.grid2{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.back{display:inline-block;margin-bottom:10px;color:var(--ink);font-weight:500;min-height:44px;padding:10px 0}
+dl.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0}
+dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;overflow-wrap:anywhere}
+.impact{background:var(--soft);border-radius:8px;padding:10px 12px;margin-top:12px}
+.impact b{color:var(--brick)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 4px}
+.steps div{border-top:4px solid var(--line);padding-top:6px;font-size:14px;color:var(--muted)}
+.steps .done{border-color:var(--ok);color:var(--ink)}.steps .now{border-color:var(--brick);color:var(--ink);font-weight:700}
+.alerts{list-style:none;margin:0;padding:0}
+.alerts li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.alerts li:first-child{border-top:0}
+.alerts input[type=checkbox]{width:24px;height:24px;margin:2px 0 0;accent-color:var(--brick)}
+.alerts .t{font-weight:500;overflow-wrap:anywhere}
+.alerts li>.badge{align-self:start;margin-top:2px}
+.ghead{font-size:14px;font-weight:700;margin:14px 0 2px;color:var(--muted)}
+.choices{display:grid;gap:8px;margin:8px 0 12px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;min-height:44px}
+.choice input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--brick)}
+.choice:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sys{font-size:13px;color:var(--brick);font-weight:700}
+label.f{display:block;font-weight:500;margin:12px 0 4px}
+.hint{font-size:14px;color:var(--muted);margin:4px 0 0}
+.err{color:var(--brick);font-weight:500;margin:10px 0 0}
+.err:empty{display:none}
+pre{white-space:pre;overflow-x:auto;background:var(--soft);border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0 0}
+.pick{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.pick:first-of-type{border-top:0}
+.pick input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--brick)}
+ol.hist{margin:0;padding-left:20px;font-size:14px}
+ol.hist li{margin:4px 0}
+.empty{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--muted)}
+footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+#toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 16px;border-radius:999px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);text-align:center}
+#toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="top band">
+  <div class="wrap">
+    <div class="brand"><b>CMON</b> Shift desk</div>
+    <p class="note" id="mode-note">Synthetic alerts only.</p>
+    <h1 id="headline">Loading the shift briefing…</h1>
+    <div class="figs" id="figs"></div>
+    <div class="split" id="split" aria-hidden="true"></div>
+    <div class="legend" id="legend"></div>
+    <label class="who" for="analyst-name">Signed in as analyst <input type="text" id="analyst-name" autocomplete="off" value="Analyst A"></label>
+  </div>
+</header>
+<nav class="tabs band" aria-label="Views">
+  <div class="wrap">
+    <button class="tab" id="tab-groups" data-view="groups">Alert groups</button>
+    <button class="tab" id="tab-incidents" data-view="incidents">Incidents</button>
+    <button class="tab" id="tab-approvals" data-view="approvals">Approvals</button>
+  </div>
+</nav>
+<main class="band"><div class="wrap" id="view"></div></main>
+<footer class="band"><div class="wrap">
+  <p>All alerts, hosts and names are synthetic. Recommendations come from transparent rules, with no AI model. Customer impact is UNKNOWN because the alerts carry no customer or service data. Nothing is sent outside this app: "submitted" means waiting in the approval queue.</p>
+  <p id="reset-row" hidden><button class="btn" id="reset-btn">Reset preview</button> <span class="muted">Clears the incidents this browser has stored.</span></p>
+</div></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{
+const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{"mode":"server"}');
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REC = {call_administrator:'CALL ADMINISTRATOR', monitor:'MONITOR', no_action:'NO ACTION'};
+const PRIO = {call_administrator:0, monitor:1, no_action:2};
+const IMPACT = 'no customer, service or business-impact data in alerts';
+const statusLabel = s => { const t = s.replace(/_/g,' '); return t[0].toUpperCase() + t.slice(1); };
+const pad2 = n => String(n).padStart(2,'0');
+const hms = iso => { const d = new Date(iso); return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`; };
+const hm = iso => hms(iso).slice(0,5);
+const ymdhm = iso => { const d = new Date(iso); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
+const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+                set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+// ---- Browser engine for the preview: the same rules as cmon/workflow.py ----
+class WorkflowError extends Error {}
+const KEY = 'cmon-preview-v1';
+function incidentId(groupIds){
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode([...groupIds].sort().join('|'))) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  return 'INC-' + h.toString(16).toUpperCase().padStart(8,'0');
+}
+class LocalEngine {
+  constructor(state){
+    this.base = state;
+    this.groups = new Map(state.groups.map(g => [g.group_id, g]));
+    this.order = new Map(state.groups.map((g,i) => [g.group_id, i]));
+    const saved = store.get(KEY) || [];
+    this.incidents = new Map(saved.filter(i => i.group_ids.every(g => this.groups.has(g))).map(i => [i.incident_id, i]));
+  }
+  save(){ store.set(KEY, [...this.incidents.values()]); }
+  reset(){ this.incidents.clear(); this.save(); }
+  now(){ return new Date(Math.floor(Date.now()/1000)*1000).toISOString(); }
+  log(inc, actor, action, detail=''){ inc.events.push({at:this.now(), actor, action, detail}); }
+  get(id){ const i = this.incidents.get(id); if (!i) throw new WorkflowError(`unknown incident: ${id}`); return i; }
+  forGroup(gid){ return [...this.incidents.values()].find(i => i.group_ids.includes(gid)) || null; }
+  items(inc){ return [...inc.group_ids].sort((a,b) => this.order.get(a) - this.order.get(b)).map(g => this.groups.get(g)); }
+  alertIds(inc){ return this.items(inc).flatMap(g => g.alert_ids); }
+  system(inc){ return this.items(inc).map(g => g.recommendation).sort((a,b) => PRIO[a]-PRIO[b])[0]; }
+  actor(name, role){ const n = (name||'').trim(); if (!n) throw new WorkflowError(`${role} name is required`); return n; }
+  editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
+  open(groupIds, analyst){
+    analyst = this.actor(analyst, 'analyst');
+    const ids = [...new Set(groupIds)].sort();
+    if (!ids.length) throw new WorkflowError('select at least one alert group');
+    const unknown = ids.filter(g => !this.groups.has(g));
+    if (unknown.length) throw new WorkflowError(`unknown alert group: ${unknown.join(', ')}`);
+    const countries = [...new Set(ids.map(g => this.groups.get(g).country))].sort();
+    if (countries.length > 1) throw new WorkflowError(`an incident cannot mix countries (${countries.join(', ')})`);
+    for (const g of ids) { const o = this.forGroup(g); if (o) throw new WorkflowError(`group ${g} is already in incident ${o.incident_id}`); }
+    const id = incidentId(ids);
+    if (this.incidents.has(id)) throw new WorkflowError(`incident ${id} already exists`);
+    const inc = {incident_id:id, country:countries[0], group_ids:ids, created_by:analyst, created_at:this.now(), status:'draft',
+                 reviewed_alert_ids:[], recommendation:null, justification:'', analyst_note:'', submitted_by:null, decided_by:null, decision_comment:'', events:[]};
+    this.incidents.set(id, inc);
+    this.log(inc, analyst, 'opened', `${ids.length} group(s), ${this.alertIds(inc).length} alert(s)`);
+    this.save(); return this.toDict(inc);
+  }
+  review(id, alertIds, analyst, reviewed=true){
+    analyst = this.actor(analyst, 'analyst');
+    const inc = this.get(id); this.editable(inc);
+    const allowed = new Set(this.alertIds(inc));
+    const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
+    if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
+    const have = new Set(inc.reviewed_alert_ids);
+    const changed = [...new Set(alertIds)].filter(a => reviewed ? !have.has(a) : have.has(a)).sort();
+    alertIds.forEach(a => reviewed ? have.add(a) : have.delete(a));
+    inc.reviewed_alert_ids = [...have].sort();
+    if (changed.length) this.log(inc, analyst, reviewed ? 'reviewed' : 'unmarked', changed.join(', '));
+    this.save(); return this.toDict(inc);
+  }
+  submit(id, {analyst, recommendation, justification='', note=''}){
+    analyst = this.actor(analyst, 'analyst');
+    const inc = this.get(id); this.editable(inc);
+    if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
+    const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
+    if (missing.length) throw new WorkflowError(`review every alert before submitting; not reviewed: ${missing.join(', ')}`);
+    const sys = this.system(inc); justification = justification.trim();
+    if (recommendation !== sys && !justification) throw new WorkflowError(`a justification is required to recommend ${REC[recommendation]} instead of the system's ${REC[sys]}`);
+    Object.assign(inc, {recommendation, justification, analyst_note:note.trim(), status:'pending_approval', submitted_by:analyst, decided_by:null, decision_comment:''});
+    this.log(inc, analyst, 'submitted', REC[recommendation] + (recommendation !== sys ? ' (overrides system)' : ''));
+    this.save(); return this.toDict(inc);
+  }
+  decide(id, {approver, approve, comment=''}){
+    approver = this.actor(approver, 'approver');
+    const inc = this.get(id);
+    if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
+    if (approver.toLowerCase() === (inc.submitted_by||'').toLowerCase()) throw new WorkflowError('the approver must be a different person from the submitting analyst');
+    comment = comment.trim();
+    if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
+    Object.assign(inc, {status: approve ? 'approved' : 'returned', decided_by: approver, decision_comment: comment});
+    this.log(inc, approver, approve ? 'approved' : 'returned', comment);
+    this.save(); return this.toDict(inc);
+  }
+  briefing(inc){
+    const items = this.items(inc);
+    const alerts = items.flatMap(g => g.alerts).sort((a,b) => a.timestamp.localeCompare(b.timestamp) || a.alert_id.localeCompare(b.alert_id));
+    const sys = this.system(inc);
+    const L = [
+      `CMON INCIDENT BRIEFING ${inc.incident_id}  [${statusLabel(inc.status)}]`,
+      `Country: ${inc.country}   Opened by ${inc.created_by} at ${ymdhm(inc.created_at)} UTC`,
+      `Scope: ${items.length} alert group(s), ${alerts.length} original alert(s), ${hms(alerts[0].timestamp)}-${hms(alerts[alerts.length-1].timestamp)} UTC`,
+      '', `System recommendation: ${REC[sys]}`];
+    for (const g of items) L.push(`  - ${g.resource_id} (${g.category}): ${g.lead_title}; ${g.count} alert(s), max ${g.max_severity.toUpperCase()}; ${REC[g.recommendation]}. ${g.reason}`);
+    if (inc.recommendation) {
+      L.push('', `Analyst recommendation: ${REC[inc.recommendation]}` + (inc.recommendation !== sys ? ' (differs from system)' : '') + ` - by ${inc.submitted_by}`);
+      if (inc.justification) L.push(`Justification: ${inc.justification}`);
+      if (inc.analyst_note) L.push(`Analyst note: ${inc.analyst_note}`);
+    }
+    L.push('', `Customer impact: UNKNOWN - ${IMPACT}.`, '', `Evidence (${inc.reviewed_alert_ids.length} of ${alerts.length} reviewed):`);
+    for (const a of alerts) L.push(`  [${inc.reviewed_alert_ids.includes(a.alert_id) ? 'x' : ' '}] ${a.alert_id}  ${hms(a.timestamp)}  ${a.severity.toUpperCase().padEnd(8)} ${a.source.padEnd(15)} ${a.resource_id}  ${a.title}`);
+    if (inc.decided_by) L.push('', `${inc.status === 'approved' ? 'Approved' : 'Returned'} by ${inc.decided_by}` + (inc.decision_comment ? `: ${inc.decision_comment}` : ''));
+    return L.join('\n');
+  }
+  toDict(inc){
+    return {...inc, status_label: statusLabel(inc.status), alert_ids: this.alertIds(inc), system_recommendation: this.system(inc),
+            customer_impact: 'UNKNOWN', events: [...inc.events], briefing_text: this.briefing(inc)};
+  }
+  state(){
+    const incs = [...this.incidents.values()].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.incident_id.localeCompare(b.incident_id));
+    return {total_alerts: this.base.total_alerts, groups: this.base.groups.map(g => ({...g, incident_id: this.forGroup(g.group_id)?.incident_id || null})),
+            incidents: incs.map(i => this.toDict(i))};
+  }
+}
+
+// ---- API: the local Python server, or the browser engine in the preview ----
+const preview = boot.mode === 'preview';
+const engine = preview ? new LocalEngine(boot.state) : null;
+async function call(method, path, body){
+  const r = await fetch(path, {method, headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new WorkflowError(data.error || `request failed (${r.status})`);
+  return data;
+}
+const api = preview ? {
+  state: async () => engine.state(),
+  open: async (ids, analyst) => engine.open(ids, analyst),
+  review: async (id, alertIds, analyst, reviewed) => engine.review(id, alertIds, analyst, reviewed),
+  submit: async (id, p) => engine.submit(id, p),
+  decide: async (id, p) => engine.decide(id, p),
+} : {
+  state: () => call('GET', '/api/state'),
+  open: (ids, analyst) => call('POST', '/api/incidents', {group_ids: ids, analyst}),
+  review: (id, alert_ids, analyst, reviewed) => call('POST', `/api/incidents/${id}/review`, {alert_ids, analyst, reviewed}),
+  submit: (id, p) => call('POST', `/api/incidents/${id}/submit`, p),
+  decide: (id, p) => call('POST', `/api/incidents/${id}/decision`, p),
+};
+
+// ---- UI state ----
+let S = null;
+const prefs = Object.assign({analyst:'Analyst A', approver:'Shift lead B', country:'', rec:''}, store.get('cmon-prefs') || {});
+let drafts = store.get('cmon-drafts') || {};
+const savePrefs = () => store.set('cmon-prefs', prefs);
+const saveDrafts = () => store.set('cmon-drafts', drafts);
+window.claude?.hot?.snapshot?.(() => ({drafts, prefs}));
+const G = id => S.groups.find(g => g.group_id === id);
+const I = id => S.incidents.find(i => i.incident_id === id);
+const badge = rec => `<span class="badge ${rec === 'call_administrator' ? 'b-call' : rec === 'no_action' ? 'b-none' : ''}">${REC[rec]}</span>`;
+const sbadge = i => `<span class="badge b-status b-${i.status === 'pending_approval' ? 'pending' : i.status}">${esc(i.status_label)}</span>`;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
+
+function renderHeader(){
+  const n = r => S.groups.filter(g => g.recommendation === r).length;
+  const call = n('call_administrator'), mon = n('monitor'), none = n('no_action'), total = S.groups.length || 1;
+  const pending = S.incidents.filter(i => i.status === 'pending_approval').length;
+  $('headline').textContent = call ? `${call} alert group${call === 1 ? '' : 's'} need${call === 1 ? 's' : ''} an administrator call` : 'No alert group needs an administrator call';
+  $('figs').innerHTML = [[S.total_alerts, 'alerts received'], [S.groups.length, 'alert groups'], [pending, 'waiting for approval']]
+    .map(([v, l]) => `<div class="fig"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('split').innerHTML = [['k-call', call], ['k-mon', mon], ['k-none', none]].map(([k, v]) => `<i class="${k}" style="width:${v / total * 100}%"></i>`).join('');
+  $('legend').innerHTML = [['k-call', call, 'call administrator'], ['k-mon', mon, 'monitor'], ['k-none', none, 'no action']]
+    .map(([k, v, l]) => `<span><i class="dot ${k}"></i>${v} ${l}</span>`).join('');
+  $('tab-incidents').textContent = `Incidents (${S.incidents.length})`;
+  $('tab-approvals').textContent = `Approvals (${pending})`;
+}
+
+function groupCard(g){
+  const inc = g.incident_id && I(g.incident_id);
+  const rel = g.related_group_ids.map(G).filter(Boolean);
+  return `<a class="card" href="#group-${esc(g.group_id)}" id="card-${esc(g.group_id)}">
+    <div class="tagline">${badge(g.recommendation)}<span class="muted">${esc(g.country)} · ${esc(g.category)}</span>${inc ? sbadge(inc) : ''}</div>
+    <div class="res">${esc(g.resource_id)}</div>
+    <div>${esc(g.lead_title)}</div>
+    <div class="meta">${g.count} alert${g.count === 1 ? '' : 's'} · ${g.sources.length} source${g.sources.length === 1 ? '' : 's'} · ${esc(g.max_severity.toUpperCase())} · ${hm(g.first_seen)}–${hm(g.last_seen)} UTC</div>
+    ${rel.length ? `<div class="rel">Same condition on ${rel.map(r => esc(r.resource_id)).join(', ')}</div>` : ''}
+    ${inc ? `<div class="meta">In ${esc(inc.incident_id)}</div>` : ''}
+  </a>`;
+}
+
+function viewGroups(){
+  const countries = [...new Set(S.groups.map(g => g.country))].sort();
+  const list = S.groups.filter(g => (!prefs.country || g.country === prefs.country) && (!prefs.rec || g.recommendation === prefs.rec));
+  return `<h2>Alert groups</h2><p class="muted">Repeated alerts are grouped per country, resource and condition. Open a group to see its evidence and start an incident.</p>
+  <div class="filters">
+    <select id="f-country" aria-label="Country"><option value="">All countries</option>${countries.map(c => `<option ${c === prefs.country ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <select id="f-rec" aria-label="Recommendation"><option value="">All recommendations</option>${Object.entries(REC).map(([k, v]) => `<option value="${k}" ${k === prefs.rec ? 'selected' : ''}>${v}</option>`).join('')}</select>
+  </div>
+  ${list.length ? `<div class="cards">${list.map(groupCard).join('')}</div>` : '<div class="empty">No groups match these filters.</div>'}`;
+}
+
+function alertList(g, inc, editable){
+  return `<ul class="alerts">${g.alerts.map(a => {
+    const id = `rev-${a.alert_id}`;
+    const box = inc ? `<input type="checkbox" id="${esc(id)}" data-alert="${esc(a.alert_id)}" ${inc.reviewed_alert_ids.includes(a.alert_id) ? 'checked' : ''} ${editable ? '' : 'disabled'} aria-label="Reviewed ${esc(a.alert_id)}">` : `<span class="badge b-status">${esc(a.severity.toUpperCase())}</span>`;
+    return `<li>${box}<div><label for="${esc(id)}" class="t">${esc(a.alert_id)} · ${esc(a.title)}</label>
+      <div class="muted">${hms(a.timestamp)} UTC · ${inc ? esc(a.severity.toUpperCase()) + ' · ' : ''}${esc(a.source)}${a.description ? ' · ' + esc(a.description) : ''}</div></div></li>`;
+  }).join('')}</ul>`;
+}
+
+function viewGroup(g){
+  if (!g) return `<a class="back" href="#groups">← Alert groups</a><div class="empty">That alert group is not in this briefing.</div>`;
+  const inc = g.incident_id && I(g.incident_id);
+  const same = S.groups.filter(o => o.country === g.country && o.group_id !== g.group_id);
+  same.sort((a, b) => (g.related_group_ids.includes(b.group_id) - g.related_group_ids.includes(a.group_id)));
+  const picker = inc ? `<p>This group is part of <a href="#inc-${esc(inc.incident_id)}">${esc(inc.incident_id)}</a> (${esc(inc.status_label.toLowerCase())}).</p>
+      <a class="btn dark" href="#inc-${esc(inc.incident_id)}" style="display:inline-block;text-decoration:none;padding:10px 16px;border-radius:8px">View incident</a>` :
+    `<p class="muted">Add other ${esc(g.country)} groups that belong to the same problem. Groups from other countries cannot be combined.</p>
+     <div class="pick"><input type="checkbox" checked disabled id="pick-self"><label for="pick-self"><b>${esc(g.resource_id)}</b> · ${esc(g.lead_title)}<div class="muted">This group · ${g.count} alert(s)</div></label></div>
+     ${same.map(o => { const taken = o.incident_id; const rel = g.related_group_ids.includes(o.group_id);
+       return `<div class="pick"><input type="checkbox" id="pick-${esc(o.group_id)}" data-group="${esc(o.group_id)}" ${rel && !taken ? 'checked' : ''} ${taken ? 'disabled' : ''}>
+       <label for="pick-${esc(o.group_id)}"><b>${esc(o.resource_id)}</b> · ${esc(o.lead_title)}<div class="muted">${REC[o.recommendation]} · ${o.count} alert(s)${rel ? ' · same condition, suggested' : ''}${taken ? ' · already in ' + esc(taken) : ''}</div></label></div>`; }).join('')}
+     <p class="err" id="open-err" role="alert"></p>
+     <button class="btn primary" id="open-btn">Open incident</button>`;
+  return `<a class="back" href="#groups">← Alert groups</a>
+  <div class="grid2"><div>
+    <div class="panel">
+      <div class="tagline">${badge(g.recommendation)}<span class="muted">${esc(g.group_id)}</span></div>
+      <h2>${esc(g.resource_id)}</h2><p style="margin:0 0 12px">${esc(g.lead_title)}</p>
+      <dl class="facts">
+        <dt>Country</dt><dd>${esc(g.country)}</dd><dt>Category</dt><dd>${esc(g.category)}</dd>
+        <dt>Severity</dt><dd>${esc(g.max_severity.toUpperCase())} (lead ${esc(g.lead_alert_id)})</dd>
+        <dt>Window</dt><dd>${hms(g.first_seen)}–${hms(g.last_seen)} UTC</dd>
+        <dt>Sources</dt><dd>${g.sources.map(esc).join(', ')}</dd><dt>Reason</dt><dd>${esc(g.reason)}</dd>
+      </dl>
+      ${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}
+      <div class="impact">Customer impact: <b>UNKNOWN</b> – ${esc(g.impact_basis)}.</div>
+    </div>
+    <div class="panel"><h3>Evidence: ${g.count} original alert${g.count === 1 ? '' : 's'}</h3>${alertList(g, null, false)}</div>
+  </div><div><div class="panel"><h3>Incident</h3>${picker}</div></div></div>`;
+}
+
+function incCard(i){
+  const gs = i.group_ids.map(G).filter(Boolean);
+  return `<a class="card" href="#inc-${esc(i.incident_id)}" id="card-${esc(i.incident_id)}">
+    <div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)}</span></div>
+    <div class="res">${esc(i.incident_id)}</div>
+    <div>${gs.map(g => esc(g.resource_id)).join(', ')}</div>
+    <div class="meta">${i.reviewed_alert_ids.length} of ${i.alert_ids.length} alerts reviewed · system: ${REC[i.system_recommendation]}${i.recommendation ? ' · analyst: ' + REC[i.recommendation] : ''}</div>
+  </a>`;
+}
+const viewIncidents = () => `<h2>Incidents</h2><p class="muted">Incidents opened from alert groups on this shift.</p>
+  ${S.incidents.length ? `<div class="cards">${S.incidents.map(incCard).join('')}</div>` : '<div class="empty">No incidents yet. Open an alert group and start one.</div>'}`;
+function viewApprovals(){
+  const pend = S.incidents.filter(i => i.status === 'pending_approval');
+  return `<h2>Waiting for approval</h2><p class="muted">A different person from the submitting analyst approves or returns each recommendation.</p>
+  ${pend.length ? `<div class="cards">${pend.map(incCard).join('')}</div>` : '<div class="empty">Nothing is waiting for approval.</div>'}`;
+}
+
+function viewIncident(i){
+  if (!i) return `<a class="back" href="#incidents">← Incidents</a><div class="empty">That incident does not exist${preview ? ' in this browser' : ''}.</div>`;
+  const editable = i.status === 'draft' || i.status === 'returned';
+  const gs = i.group_ids.map(G).filter(Boolean).sort((a, b) => S.groups.indexOf(a) - S.groups.indexOf(b));
+  const all = i.reviewed_alert_ids.length === i.alert_ids.length;
+  const d = drafts[i.incident_id] || {};
+  const chosen = d.rec || i.recommendation || i.system_recommendation;
+  const step = !all && editable ? 0 : editable ? 1 : 2;
+  const stepCls = n => n < step || i.status === 'approved' ? 'done' : n === step ? 'now' : '';
+  const recPanel = editable ? `
+      <div class="choices" role="radiogroup" aria-label="Recommendation">${Object.entries(REC).map(([k, v]) => `
+        <label class="choice" for="rec-${k}"><input type="radio" name="rec" id="rec-${k}" value="${k}" ${k === chosen ? 'checked' : ''}>
+        <span><b>${v}</b>${k === i.system_recommendation ? '<br><span class="sys">System recommendation</span>' : ''}</span></label>`).join('')}</div>
+      <label class="f" for="justification">Justification</label>
+      <textarea id="justification" placeholder="Why this recommendation?">${esc(d.justification ?? i.justification)}</textarea>
+      <p class="hint">Required if you choose something other than the system recommendation.</p>
+      <label class="f" for="note">Note for the approver</label>
+      <textarea id="note" placeholder="What you checked, who to contact, anything unusual">${esc(d.note ?? i.analyst_note)}</textarea>
+      <p class="err" id="submit-err" role="alert"></p>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="submit-btn" ${all ? '' : 'disabled'}>Submit for approval</button>
+      ${all ? '' : `<span class="muted">Review all ${i.alert_ids.length} alerts first.</span>`}</div>`
+    : `<p><b>${REC[i.recommendation]}</b>${i.recommendation !== i.system_recommendation ? ' <span class="sys">differs from system</span>' : ''} – submitted by ${esc(i.submitted_by)}</p>
+       ${i.justification ? `<p><span class="muted">Justification:</span> ${esc(i.justification)}</p>` : ''}${i.analyst_note ? `<p><span class="muted">Note:</span> ${esc(i.analyst_note)}</p>` : ''}`;
+  const approval = i.status === 'pending_approval' ? `
+      <label class="f" for="approver-name">Approver</label><input type="text" id="approver-name" autocomplete="off" value="${esc(prefs.approver)}">
+      <label class="f" for="decision-comment">Comment</label><textarea id="decision-comment" placeholder="Required when returning to the analyst">${esc(d.comment || '')}</textarea>
+      <p class="err" id="decide-err" role="alert"></p>
+      <div class="row" style="margin-top:12px"><button class="btn dark" id="approve-btn">Approve</button><button class="btn" id="return-btn">Return to analyst</button></div>`
+    : i.decided_by ? `<p>${i.status === 'approved' ? 'Approved' : 'Returned'} by <b>${esc(i.decided_by)}</b>${i.decision_comment ? ': ' + esc(i.decision_comment) : ''}</p>${i.status === 'returned' ? '<p class="muted">The analyst can change the recommendation and submit again.</p>' : ''}`
+    : '<p class="muted">Submit a recommendation to send it to the approval queue.</p>';
+  return `<a class="back" href="#incidents">← Incidents</a>
+  <div class="panel"><div class="tagline">${sbadge(i)}<span class="muted">${esc(i.country)} · opened by ${esc(i.created_by)}</span></div>
+    <h2>${esc(i.incident_id)}</h2>
+    <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
+    <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
+    <div class="impact">Customer impact: <b>UNKNOWN</b> – ${IMPACT}.</div></div>
+  <div class="grid2"><div>
+    <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
+      ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>
+      ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}`).join('')}
+    </div>
+    <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Incident briefing</h3><button class="btn" id="copy-btn">Copy</button></div>
+      <pre id="briefing-text">${esc(i.briefing_text)}</pre></div>
+  </div><div>
+    <div class="panel" id="recommend"><h3>2 Recommend</h3>${recPanel}</div>
+    <div class="panel" id="approval"><h3>3 Approval</h3>${approval}</div>
+    <div class="panel"><h3>History</h3><ol class="hist">${i.events.map(e => `<li>${esc(ymdhm(e.at))} · <b>${esc(e.actor)}</b> ${esc(e.action)}${e.detail ? ': ' + esc(e.detail) : ''}</li>`).join('')}</ol></div>
+  </div></div>`;
+}
+
+function route(){
+  const h = location.hash.slice(1);
+  if (h.startsWith('group-')) return ['groups', viewGroup(G(h.slice(6)))];
+  if (h.startsWith('inc-')) return ['incidents', viewIncident(I(h.slice(4)))];
+  if (h === 'incidents') return ['incidents', viewIncidents()];
+  if (h === 'approvals') return ['approvals', viewApprovals()];
+  return ['groups', viewGroups()];
+}
+function render(keepScroll){
+  if (!S) return;
+  renderHeader();
+  const [tab, html] = route();
+  for (const t of document.querySelectorAll('.tab')) t.dataset.view === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current');
+  const y = scrollY; $('view').innerHTML = html; if (keepScroll) scrollTo(0, y);
+}
+async function refresh(keepScroll){ S = await api.state(); render(keepScroll); }
+async function act(fn, errId, ok){
+  try { const r = await fn(); await refresh(true); if (ok) toast(ok(r)); return r; }
+  catch (e) { const el = errId && $(errId); if (el) el.textContent = e.message; else toast(e.message); return null; }
+}
+const curInc = () => { const h = location.hash.slice(1); return h.startsWith('inc-') ? h.slice(4) : null; };
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.view) { location.hash = t.dataset.view; return; }
+  const id = curInc();
+  if (t.id === 'open-btn') {
+    const gid = location.hash.slice(7);
+    const ids = [gid, ...[...document.querySelectorAll('input[data-group]:checked')].map(x => x.dataset.group)];
+    const inc = await act(() => api.open(ids, prefs.analyst), 'open-err', r => `Opened ${r.incident_id}`);
+    if (inc) location.hash = `inc-${inc.incident_id}`;
+  } else if (t.id === 'review-all') {
+    const i = I(id); await act(() => api.review(id, i.alert_ids, prefs.analyst, true), null, () => 'All alerts marked reviewed');
+  } else if (t.id === 'submit-btn') {
+    const d = drafts[id] || {};
+    const p = {analyst: prefs.analyst, recommendation: document.querySelector('input[name=rec]:checked')?.value, justification: $('justification').value, note: $('note').value};
+    const r = await act(() => api.submit(id, p), 'submit-err', r => `${r.incident_id} sent for approval`);
+    if (r) { delete drafts[id]; saveDrafts(); }
+  } else if (t.id === 'approve-btn' || t.id === 'return-btn') {
+    const p = {approver: $('approver-name').value, approve: t.id === 'approve-btn', comment: $('decision-comment').value};
+    const r = await act(() => api.decide(id, p), 'decide-err', r => `${r.incident_id} ${r.status === 'approved' ? 'approved' : 'returned to the analyst'}`);
+    if (r) { delete drafts[id]; saveDrafts(); }
+  } else if (t.id === 'copy-btn') {
+    try { await navigator.clipboard.writeText($('briefing-text').textContent); toast('Briefing copied'); }
+    catch { toast('Copy is blocked here; select the text instead'); }
+  } else if (t.id === 'reset-btn') {
+    engine.reset(); drafts = {}; saveDrafts(); location.hash = 'groups'; await refresh(); toast('Preview reset');
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target, id = curInc();
+  if (t.id === 'f-country' || t.id === 'f-rec') { prefs[t.id === 'f-country' ? 'country' : 'rec'] = t.value; savePrefs(); render(); }
+  else if (t.dataset.alert && id) await act(() => api.review(id, [t.dataset.alert], prefs.analyst, t.checked), null);
+  else if (t.name === 'rec' && id) { (drafts[id] ||= {}).rec = t.value; saveDrafts(); }
+});
+document.addEventListener('input', e => {
+  const t = e.target, id = curInc();
+  if (t.id === 'analyst-name') { prefs.analyst = t.value; savePrefs(); }
+  else if (t.id === 'approver-name') { prefs.approver = t.value; savePrefs(); }
+  else if (id && ['justification', 'note', 'decision-comment'].includes(t.id)) { (drafts[id] ||= {})[t.id === 'decision-comment' ? 'comment' : t.id] = t.value; saveDrafts(); }
+});
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('claude:export', e => e.detail?.setRows?.('#view', S.groups.map(g => ({Recommendation: REC[g.recommendation], Country: g.country, Resource: g.resource_id,
+  Condition: g.lead_title, Alerts: String(g.count), 'Alert IDs': g.alert_ids.join(', '), Reason: g.reason, Incident: g.incident_id || ''}))));
+
+function start(hot){
+  if (hot?.drafts) drafts = hot.drafts;
+  if (hot?.prefs) Object.assign(prefs, hot.prefs);
+  $('analyst-name').value = prefs.analyst;
+  $('mode-note').textContent = preview
+    ? 'Preview: synthetic alerts. Incidents you create stay in this browser only.'
+    : `Local app: synthetic ${boot.dataset || ''} alerts. Incidents are kept until the server stops.`;
+  $('reset-row').hidden = !preview;
+  refresh().catch(err => { $('headline').textContent = 'Could not load the briefing'; $('view').innerHTML = `<div class="empty">${esc(err.message)}</div>`; });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

@@ -14,6 +14,7 @@ preserving the evidence an operator needs to investigate**.
 - **No lost evidence.** Every input alert ID appears in exactly one group.
 - **No LLM or network calls** in the core or briefing (bank DLP restrictions).
 - **Customer impact stays UNKNOWN** unless a named evidence field supports it.
+- **Four-eyes approval.** The approver must differ from the submitting analyst.
 - **Deterministic output.** The same alerts in any order give the same groups,
   group IDs, and lead alerts.
 
@@ -23,11 +24,15 @@ preserving the evidence an operator needs to investigate**.
 - `src/cmon/grouping.py`: `GroupingConfig`, `AlertGroup`, `group_alerts`
 - `src/cmon/similarity.py`: title normalisation and condition matching
 - `src/cmon/briefing.py`: rule-based operator briefing (no LLM, no network)
+- `src/cmon/workflow.py`: analyst incident workflow (open, review, submit, approve/return)
+- `src/cmon/scenario.py`: curated synthetic shift used by the web app
+- `src/cmon/web/`: local web app (`python -m cmon.web`, stdlib `http.server`) and `index.html`,
+  which also contains a browser copy of the workflow rules for `--export` previews; keep both in step
 - `src/cmon/synthetic.py`: seeded synthetic alert generator (also a CLI)
 - `src/cmon/demo.py`: runnable demo (`python -m cmon.demo`)
-- `tests/`: pytest suite
+- `tests/`: pytest suite; `tests/e2e/analyst_flow.js`: Playwright walkthrough of the web app
 
-Commands: `pip install -e ".[test]"`, `pytest`, `python -m cmon.demo`.
+Commands: `pip install -e ".[test]"`, `pytest`, `python -m cmon.demo`, `python -m cmon.web`.
 
 ## Project agents and handoffs
 

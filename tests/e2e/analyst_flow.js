@@ -1,0 +1,86 @@
+// Browser walkthrough of the analyst flow at iPhone size (Playwright, Node).
+// Usage: node tests/e2e/analyst_flow.js <app-url> <screenshot-prefix>
+//   e.g. node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon
+// Exits non-zero if a step fails or the page logs a script error.
+const { chromium, devices } = require('playwright');
+const assert = require('assert');
+(async () => {
+  const [url, prefix] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...devices['iPhone 14'] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  const shot = async name => page.screenshot({ path: `${prefix}-${name}.png`, fullPage: false });
+  await page.goto(url); await page.waitForSelector('.card');
+  await shot('1-groups');
+  console.log('headline:', await page.textContent('#headline'));
+  // open the JO db01 group
+  await page.click('#view a.card:has-text("jo-amm-db01"):has-text("JO ·")');
+  await page.waitForSelector('#open-btn');
+  await shot('2-group');
+  await page.screenshot({ path: `${prefix}-2b-group-full.png`, fullPage: true });
+  const suggested = await page.$$eval('input[data-group]:checked', xs => xs.map(x => x.dataset.group));
+  console.log('suggested related groups:', suggested);
+  await page.click('#open-btn');
+  await page.waitForSelector('#evidence');
+  console.log('incident:', await page.textContent('h2'));
+  // submit before review must be disabled
+  console.log('submit disabled before review:', await page.isDisabled('#submit-btn'));
+  // tick one alert by hand, then mark all
+  await page.check('input[data-alert="JO-1001"]');
+  await page.waitForFunction(() => document.querySelector('.steps div').textContent.includes('(1/'));
+  await page.click('#review-all');
+  await page.waitForFunction(() => !document.querySelector('#submit-btn').disabled);
+  await shot('3-evidence');
+  // try override without justification -> error
+  await page.check('#rec-monitor');
+  await page.click('#submit-btn');
+  await page.waitForFunction(() => document.querySelector('#submit-err').textContent.length > 0);
+  console.log('override error:', await page.textContent('#submit-err'));
+  await page.check('#rec-call_administrator');
+  await page.fill('#note', 'Pool exhausted on both JO database nodes; jo-amm-db01 reported by 3 sources. Ask the DB administrator to check connection leaks.');
+  await page.locator('#recommend').scrollIntoViewIfNeeded();
+  await shot('4-recommend');
+  await page.click('#submit-btn');
+  await page.waitForSelector('#approve-btn');
+  // four-eyes: same person cannot approve
+  await page.fill('#approver-name', 'Analyst A');
+  await page.click('#approve-btn');
+  await page.waitForFunction(() => document.querySelector('#decide-err').textContent.length > 0);
+  console.log('four-eyes error:', await page.textContent('#decide-err'));
+  await page.goto(url + '#approvals'); await page.waitForSelector('.card');
+  await shot('5-approvals');
+  await page.click('#view a.card');
+  await page.waitForSelector('#approve-btn');
+  await page.fill('#approver-name', 'Shift lead B');
+  await page.fill('#decision-comment', 'Approved. Call the JO database administrator now.');
+  await page.locator('#approval').scrollIntoViewIfNeeded();
+  await shot('6-approve');
+  await page.click('#approve-btn');
+  await page.waitForFunction(() => document.querySelector('.badge.b-approved'));
+  await page.locator('#briefing-text').scrollIntoViewIfNeeded();
+  await shot('7-briefing');
+  const text = await page.textContent('#briefing-text');
+  console.log('--- briefing ---\n' + text);
+  // country separation: an IQ group must not offer JO groups
+  await page.goto(url + '#groups'); await page.waitForSelector('.card');
+  await page.click('#view a.card:has-text("IQ ·"):has-text("jo-amm-db01")');
+  await page.waitForSelector('#open-btn');
+  const offered = await page.$$eval('input[data-group]', xs => xs.length);
+  console.log('groups offered for IQ incident (other IQ groups only):', offered);
+  // overflow check
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  console.log('horizontal overflow:', wide);
+  // only the two deliberately rejected actions may log HTTP 400s; no script errors
+  const scriptErrors = errors.filter(e => !e.includes('status of 400'));
+  console.log('errors:', scriptErrors);
+  assert.deepStrictEqual(scriptErrors, []);
+  assert(!wide, 'page scrolls sideways');
+  assert.strictEqual(offered, 1);
+  assert(text.includes('[Approved]') && text.includes('Evidence (4 of 4 reviewed)'));
+  require('fs').writeFileSync(`${prefix}-briefing.txt`, text);
+  await browser.close();
+  console.log('PASS');
+})().catch(e => { console.error(e); process.exit(1); });

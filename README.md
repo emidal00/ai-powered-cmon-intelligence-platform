@@ -14,9 +14,14 @@ This repository currently delivers:
   runnable demo, and tests;
 - a **rule-based operator briefing** that recommends, for each group, whether
   ABNET should call an administrator. It needs no LLM and makes no network
-  calls.
+  calls;
+- an **analyst workflow and local web app**: open an incident from related
+  alert groups, review every original alert, submit a recommendation, and have
+  a second person approve or return it. Standard library only.
 
-The FastAPI backend and Streamlit dashboard come later.
+The README originally planned a FastAPI backend and a Streamlit dashboard. The
+web app here uses Python's built-in `http.server` instead, so it needs no extra
+packages in a restricted environment.
 
 All data in this repository is **synthetic**.
 
@@ -80,12 +85,15 @@ All alert IDs accounted for (5/5): IQ-2001, JO-1001, JO-1002, JO-1003, JO-1004
 
 ```bash
 python -m cmon.synthetic --incidents 10 --seed 7 > alerts.json
+python -m cmon.synthetic --incidents 10 --seed 7 --related-ratio 0.3   # add overlapping incidents
 ```
 
 Each incident is one condition on one resource in one country. The generator
 emits one to four reworded alerts per incident, from different monitoring
 sources and within five minutes. It covers JO, IQ, AE and SA and all six
-categories, and shuffles the arrival order. The same seed always gives the same
+categories, and shuffles the arrival order. Duplicates of one condition mostly
+share a severity. With `--related-ratio`, some incidents also hit a second
+resource in the same country at the same time. The same seed always gives the same
 output. From Python, `generate_dataset()` also returns the ground-truth
 grouping, which the tests use.
 
@@ -248,13 +256,55 @@ Times in UTC. Recommendations are rule-based; customer impact is not in the data
 Summary: 1 call administrator, 2 monitor, 0 no action. Customer impact UNKNOWN for all groups.
 ```
 
+## Analyst web app
+
+```bash
+python -m cmon.web                       # http://127.0.0.1:8765/ with the synthetic shift (16 alerts)
+python -m cmon.web --dataset synthetic --incidents 60 --seed 7
+python -m cmon.web --host 0.0.0.0        # reachable from a phone on the same trusted network
+python -m cmon.web --export preview.html # self-contained preview file, no server needed
+```
+
+The app uses only the standard library. It loads no external fonts or scripts
+and calls nothing outside the machine. Incidents are kept in memory until the
+server stops. There is **no login**, so the person's name is typed in. Only use
+`--host 0.0.0.0` on a trusted network, and only with synthetic data.
+
+**The flow:**
+1. **Alert groups.** The shift's groups appear in briefing order with their
+   rule-based recommendation. Groups with the same condition on another
+   resource are marked.
+2. **Open an incident.** From a group, tick other groups *in the same country*
+   that belong to the same problem; related groups are suggested and ticked.
+   Groups from other countries are never offered, and a group can belong to
+   only one incident.
+3. **Review the evidence.** Tick each original alert as reviewed, or use
+   "Mark all reviewed". Submitting is blocked until every alert is reviewed.
+4. **Recommend.** The system recommendation is pre-selected. It is the
+   strongest one among the incident's groups. Choosing anything else needs a
+   justification. A note for the approver is optional.
+5. **Approve or return.** A different person from the submitting analyst
+   approves it, or returns it with a comment. A returned incident can be
+   edited and submitted again.
+6. **Incident briefing.** A plain-text briefing, with every alert, the
+   reviewed marks, both recommendations, customer impact UNKNOWN and the
+   decision, can be copied.
+
+The same rules are in `cmon.workflow` (Python) and, for the exported preview,
+in the page itself. `tests/e2e/analyst_flow.js` runs the whole flow at iPhone
+size against either one and checks that both give the same incident briefing:
+
+```bash
+node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node + Playwright
+```
+
 ## Tests
 
 ```bash
 pytest -v
 ```
 
-The 88 tests cover:
+The 119 tests cover:
 - model validation
 - regression tests for vague titles and short resource IDs
 - exact and near-duplicate merging, including different monitoring sources
@@ -268,6 +318,10 @@ The 88 tests cover:
 - generator reproducibility, and recovery of the generator's ground truth
   across 10 seeds
 - the demo's 3/1/1 result
+- the analyst workflow (country separation, one incident per group, review
+  before submit, justified overrides, four-eyes approval, return and resubmit)
+  and the web API
+- generator realism (shared severities, overlapping sibling incidents)
 - the briefing's decision rules, thresholds, customer impact, observations,
   country separation, deterministic output, and the absence of
   network/LLM imports
