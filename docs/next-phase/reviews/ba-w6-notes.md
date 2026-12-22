@@ -572,6 +572,7 @@ the correct owner in CMON's suggestions instead.
 | K3 reason text at demonstration T2: "no data before 08:50:00 UTC" (was 09:00:00) | R14 row on the demonstration checklist | sprint-plan 9.9-1 |
 | Follow-up volume: V-RECUR 1 through **T4** (was T5); V-IMPACT-HI approved at T1 and re-checked at T2: **0** (was 1, T2); Lara's new V-FU sequence with the impact value first at T2: 1 (T2). Five figures, not four | R12.31 | sprint-plan 9.9-2, 9.9-3 |
 | T8 fires when the count **exceeds** the threshold (was "reaches"); the window edge is inclusive; new boundary test. Closes W6e-Q1, W6e-Q2 and W6e-M2 | R12.28 | sprint-plan 9.8 |
+| Blank-rendering fillers (U+115F, U+1160, U+3164, U+FFA0, U+2800) used as a separator count as a space: "Ana" + filler + "Lee" is the same person as "Ana Lee". Five new same-person examples. A name of fillers only is still refused as empty; "AnaLee" stays different (known limit). Lara's W10b3-01 is therefore a defect against R2.9 (Python and browser copy) | R2.9 | Lara, qa-w10b3-retest.md, via Zain |
 | SD-10 decided; W6e-M1 closed; no row change, worked example C stays at 8 actions | Note under worked example C; section 9.3 and W6e-Q10 above marked decided | SD-10 (44a3cd7) |
 
 Worked example B's baseline `as_of` 2026-03-10 09:00:00 is a different
