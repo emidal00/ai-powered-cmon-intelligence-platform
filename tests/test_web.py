@@ -162,6 +162,7 @@ def scoped(country="JO"):
 def test_r10_3_state_needs_country_param():
     app = scoped()
     assert app.handle("GET", "/api/state", None, {})[0] == 400
+    assert len(app.store.ledger.entries()) == 0  # R10.3 a: no ledger entry for a missing ?country=
     code, body = app.handle("GET", "/api/state", None, {"country": "jo"})
     assert code == 200 and {g["country"] for g in body["groups"]} == {"JO"} and body["country"] == "JO"
 

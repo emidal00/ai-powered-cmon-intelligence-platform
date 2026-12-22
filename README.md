@@ -344,7 +344,7 @@ decision logic.
 python -m cmon.web                       # http://127.0.0.1:8765/ with the synthetic shift (16 alerts)
 python -m cmon.web --dataset synthetic --incidents 60 --seed 7
 python -m cmon.web --host 0.0.0.0        # reachable from a phone on the same trusted network
-python -m cmon.web --export preview.html # self-contained preview file, no server needed
+python -m cmon.web --country JO --export preview.html  # self-contained preview of one country, no server needed
 python -m cmon.web --country JO          # one country only: /api/state then needs ?country=JO
 python -m cmon.web --dataset mobile --snapshot T2 --country XA   # mobile-banking scenario (one country)
 ```
@@ -355,8 +355,17 @@ with `?country=` (400 without). Another country's state, group, situation or
 record ID gets the same response as an unknown ID, and the attempt is logged as
 `access_denied` in that country's chain. `--roles FILE` (JSON
 `{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
-action checks them. Without `--country`, the multi-country shift view works as
-before.
+action checks them. Every preview export needs `--country` and contains only
+that country.
+
+**Without `--country`** (shift, demo or synthetic data) the multi-country view
+works as in PR #1, with the banner "Multi-country demonstration view: not
+country-segregated (prototype only)" above every view. It is a known gap: it
+does not enforce `?country=`, and it is removed in production. Such a server
+serves no intelligence data: ledger routes and situation routes return 404 and
+write nothing, and a situation-assessment dataset cannot be served without
+`--country`. The incident page still shows the decision history from the record
+state.
 
 **Review tiers.** Each record has a tier: "Quick review" (A: "Mark group
 reviewed (alerts stay visible and recorded)" covers the group), "Key-evidence
@@ -378,9 +387,15 @@ makes no requests unless you add `--web-fonts`, which loads the typeface from
 Google Fonts. Incidents are kept in memory until the server stops.
 
 **There is no login.** Names are typed in, and the four-eyes rule compares
-names only, ignoring case, extra spaces, invisible characters (such as a
-zero-width space) and compatibility look-alikes (full-width "Ａｎａ" is "Ana",
-by NFKC normalisation). The approver must differ from the analyst who opened
+names only, ignoring case, extra spaces, invisible characters (every Unicode
+default-ignorable code point, such as a zero-width space, a variation selector
+or a Hangul filler, and the braille blank; a static table, no network) and
+compatibility look-alikes (full-width "Ａｎａ" is "Ana", by NFKC normalisation).
+ZWNJ and ZWJ stay inside a displayed name, where some scripts need them, but are
+ignored in the comparison. **Known limit:** letters from another script that look
+the same (Cyrillic "А", Greek "Α", Turkish "İ") are different names to this rule.
+Repeated four-eyes refusals on one record are logged at most once a minute and
+counted into the next entry. The approver must differ from the analyst who opened
 the incident and from every analyst who submitted any version of it. That makes it
 a workflow aid, not an access control. Real use needs sign-in, for example
 through the bank's single sign-on. Only use `--host 0.0.0.0` on a trusted
@@ -409,8 +424,12 @@ network, and only with synthetic data.
 **Decision history (append-only ledger, `cmon.ledger`).** Every action adds one
 ledger entry: `system_recommended` (rule ID, rule-set version, evidence alert
 IDs; recorded at opening and again whenever it changes), `opened`, `reviewed`,
-`submitted` (recommendation, justification, note, whether it overrides the
-system), `returned` and `approved` (comment), and `access_denied` (a refused
+`tier_assigned` (every record, at opening; a briefing-only dataset records tier
+C, "briefing-only dataset; no tier computed"), `review_needed` (one per update,
+listing the alerts that joined), `submitted` (recommendation, justification,
+note, whether it overrides the system), `returned` and `approved` (comment;
+both reference the system recommendation the person saw, recomputed just
+before), and `access_denied` (a refused
 four-eyes approval, or any attempt to change the ledger). Entries are never
 changed or deleted, so a resubmission keeps the first justification, the return
 comment, the second justification and the approval. The incident state shown in
@@ -428,7 +447,12 @@ breaks show as "⏎" and control or bidirectional-override characters as
 `\uXXXX`, so a note cannot add lines that look like history entries. The
 ledger keeps the original text. If a stored entry cannot be read, the app keeps
 working: it shows the last readable state, reports the chain verification
-failure, and blocks further actions on that incident.
+failure, and blocks further actions on that incident. While a country's chain
+fails verification, every record in that country is **read-only**: review,
+group review, submit, approve, return and follow-up are refused with the first
+bad sequence number, and the refusal is logged (at most once a minute per
+record). Recording an administrator call still works and is marked "recorded on
+a broken chain (first bad seq N)".
 
 The chain is **tamper-evident, not tamper-proof**: it shows that a stored entry
 was changed and names the first bad sequence number, but anyone who can rewrite
