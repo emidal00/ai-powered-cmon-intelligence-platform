@@ -5,7 +5,7 @@ const KEY='emira-works:v1';
 const ROOM={executive:'المكتب التنفيذي',business:'تطوير الأعمال',lab:'مختبر CMON'};
 const people=[
  {id:'executive-secretary',room:'executive',en:'Executive Secretary',ar:'سكرتير تنفيذي',about:'ينظّم جدولك ومراسلاتك، ويحوّل كل طلب إلى المختص المناسب في الفريق.',focus:['التقويم والمواعيد','المراسلات','المتابعة'],c:'#7a2234'},
- {id:'travel-analyst',room:'executive',name:'Abd',nameAr:'عبد',en:'Travel Analyst',ar:'محلل سفر',photo:'img/abd.jpg',about:'يقارن خيارات السفر والإقامة على أساس السعر الإجمالي الفعلي، شاملًا الضرائب والرسوم وشروط الإلغاء.',focus:['الفنادق','الطيران','شروط الإلغاء'],c:'#3b3e3a'},
+ {id:'travel-analyst',room:'executive',name:'Abd',nameAr:'عبد',en:'Travel Analyst',ar:'محلل سفر',about:'يقارن خيارات السفر والإقامة على أساس السعر الإجمالي الفعلي، شاملًا الضرائب والرسوم وشروط الإلغاء.',focus:['الفنادق','الطيران','شروط الإلغاء'],c:'#3b3e3a'},
  {id:'market-analyst',room:'business',en:'Market Analyst',ar:'محلل سوق',about:'يدرس حجم السوق والمنافسين والاتجاهات، ويلخّصها في نتائج قابلة للقرار.',focus:['حجم السوق','المنافسون','الاتجاهات'],c:'#7a2234'},
  {id:'commercial-analyst',room:'business',en:'Commercial Analyst',ar:'محلل تجاري',about:'يبني نماذج التسعير والإيرادات، ويقيّم جدوى الصفقات وهوامشها.',focus:['التسعير','الإيرادات','الهوامش'],c:'#1f2a44'},
  {id:'demand-validation-analyst',room:'business',en:'Demand Validation Analyst',ar:'محلل التحقق من الطلب',about:'يختبر وجود طلب حقيقي قبل الاستثمار، عبر فرضيات قابلة للقياس وإشارات من العملاء.',focus:['فرضيات الطلب','مقابلات العملاء','إشارات السوق'],c:'#5d6b7a'},
@@ -14,7 +14,7 @@ const people=[
  {id:'developer',room:'lab',en:'Developer',ar:'مطوّر',about:'يبني الميزات ويصلح الأخطاء في منصة CMON، ويكتب الشيفرة واختباراتها.',focus:['الميزات','إصلاح الأخطاء','الاختبارات الآلية'],c:'#222'},
  {id:'qa-tester',room:'lab',en:'QA Tester',ar:'مختبِر الجودة',about:'يتحقق من سلوك المنصة بحالات اختبار موثّقة، ويبلغ عن أي انحراف بالأدلة.',focus:['حالات الاختبار','الانحدار','الأدلة'],c:'#4a5a8a'}
 ];
-const EMI={id:'emi',name:'Emi',nameAr:'إيمي',en:'Company Director',ar:'مديرة الشركة',photo:'img/emi.jpg',about:'مديرة إميرا ووركس. تتجول في المكتب، وتُسند المهام للفريق، وتتابع النتائج.'};
+const EMI={id:'emi',name:'Emi',nameAr:'إيمي',en:'Company Director',ar:'مديرة الشركة',about:'مديرة إميرا ووركس. تتجول في المكتب، وتُسند المهام للفريق، وتتابع النتائج.'};
 const P=Object.fromEntries(people.map(p=>[p.id,p]));
 const ST={assigned:'مُسندة',copied:'نُسخت لإرسالها للوكيل',result:'النتيجة مسجّلة',closed:'مغلقة يدويًا'};
 const PRI={normal:'عادية',high:'عالية'},PRIen={normal:'Normal',high:'High'};

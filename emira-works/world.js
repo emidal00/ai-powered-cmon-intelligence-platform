@@ -228,7 +228,7 @@ lounge(-8.4,5.4,Math.PI*.75);lounge(-8.4,3.8,Math.PI*.25);cyl(.3,.3,.04,new T.Me
 /* ---------- people ---------- */
 const skin={a:'#e8bfa1',b:'#d9a988',c:'#c48c68',d:'#a8704e'};
 const LOOK={
- emi:{skin:'#e6b49c',top:'#141416',pants:'#141416',hijab:'#bcb0a9',pendant:1,lashes:1,arch:1,browH:.0045,brow:'#1a110c',eyes:'#2e1a10',lips:'#b45a60',lips2:'#c46d70'},
+ emi:{skin:'#e6b49c',top:'#141416',pants:'#141416',hair:'long',hc:'#1f1510',fem:1,tilt:-.5,pendant:1,lashes:1,arch:1,browH:.0045,brow:'#1a110c',eyes:'#2e1a10',lips:'#b45a60',lips2:'#c46d70'},
  'travel-analyst':{skin:'#cfa186',top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#141010',volume:1,tilt:-.62,beard:'#1d1612',grey:'#4a423c',browH:.0068,lips:'#94584e',lips2:'#a3665a',brow:'#120d0a',eyes:'#4a2e1c',mouth:'#7c3d36'},
  'executive-secretary':{skin:skin.a,top:'#ece4d6',inner:'#7a2234',pants:'#2a2a2e',hair:'bun',hc:'#2a1a12',fem:1},
  'market-analyst':{skin:skin.a,top:'#7a2234',pants:'#1f1f22',hair:'long',hc:'#3a2418',fem:1},
@@ -302,7 +302,7 @@ function rig(L){
   if(L.volume){const v=sph(.09,hcM,0,.088,-.004,head,18,10);v.scale.set(.98,.42,1.08);
    [-1,1].forEach(s=>{const sb=sph(.03,hcM,s*.098,.0,.012,head,10,8);sb.scale.set(.35,1.3,.8)});}
   if(L.hair==='bun')sph(.06,hcM,0,.1,-.1,head,10,8);
-  if(L.hair==='long'){const lh=add(new T.CylinderGeometry(.118,.15,.34,16,1,true,Math.PI*.78,Math.PI*1.44),hcM,0,-.1,-.012,head);lh.material.side=T.DoubleSide}
+  if(L.hair==='long'){const lh=add(new T.CylinderGeometry(.112,.15,.36,20,1,true,Math.PI*.38,Math.PI*1.24),hcM,0,-.1,-.016,head);lh.material.side=T.DoubleSide}
   if(L.hair==='curly')for(let i=0;i<10;i++){const a=i/10*Math.PI*2;sph(.05,hcM,Math.cos(a)*.1,.06+Math.abs(Math.sin(a))*.03,Math.sin(a)*.08-.02,head,8,6)}}
  if(L.glasses){const gm=M('#1a1a1a',.4,.3);[-1,1].forEach(s=>add(new T.TorusGeometry(.024,.004,6,16),gm,s*.041,.012,.115,head,false));box(.02,.004,.004,gm,0,.016,.116,head,false)}
  if(L.phones){const pm=M('#2a2a2e',.5);const band=add(new T.TorusGeometry(.13,.012,6,18,Math.PI),pm,0,.02,0,head);band.rotation.y=0;[-1,1].forEach(s=>{const c=cyl(.04,.04,.03,pm,s*.12,0,0,head,12);c.rotation.z=Math.PI/2})}
@@ -516,6 +516,25 @@ if(saved){
  if(saved.abd&&seats[saved.abd]&&saved.abd!=='abd'&&!occ[saved.abd]){occ.abd=null;sitAt(abd,saved.abd,true)}
 }
 EW.debug={chars,emi,abd,seats,occ,tap,approach,camera,cam,findPath};
+/* character portraits for profiles: drawn from each 3D character, no photos */
+function portraits(){
+ Object.values(chars).forEach(c=>update(c,0));
+ const w=canvas.width,h=canvas.height,out=document.createElement('canvas');out.width=300;out.height=400;const g2=out.getContext('2d');
+ const fov=camera.fov,asp=camera.aspect;camera.fov=26;camera.updateProjectionMatrix();
+ const key=new T.PointLight('#fff4e8',.9,4);scene.add(key);
+ const hp=new T.Vector3();
+ Object.values(chars).forEach(c=>{
+  c.r.head.getWorldPosition(hp);const a=c.ry+.18;
+  camera.position.set(hp.x+Math.sin(a)*1.45,hp.y+.08,hp.z+Math.cos(a)*1.45);camera.lookAt(hp.x,hp.y-.14,hp.z);key.position.set(hp.x+Math.sin(a-.6)*1.2,hp.y+.5,hp.z+Math.cos(a-.6)*1.2);
+  renderer.render(scene,camera);
+  const ch=Math.min(h,w*4/3)*.9,cw=ch*.75;g2.drawImage(canvas,(w-cw)/2,(h-ch)/2,cw,ch,0,0,300,400);
+  let url='';try{url=out.toDataURL('image/jpeg',.86)}catch(e){}
+  if(!url)return;
+  if(c.id==='emi'){EW.EMI.photo=url;const im=$('meimg');im.src=url;im.hidden=false}else EW.P[c.id].photo=url;
+ });
+ scene.remove(key);camera.fov=fov;camera.aspect=asp;camera.updateProjectionMatrix();
+}
+try{portraits()}catch(e){console.error(e)}
 requestAnimationFrame(t=>{last=t;$('load').classList.add('gone');frame(t)});
 }
 function start(d){d=d||{};try{boot(d.world)}catch(e){console.error(e);fail('تعذّر تشغيل المكتب ثلاثي الأبعاد على هذا الجهاز. لا تزال قائمة الفريق والمهام تعمل.')}EW.restoreUI(d);EW.snap()}
