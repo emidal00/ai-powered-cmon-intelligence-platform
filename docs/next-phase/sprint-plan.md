@@ -1868,6 +1868,16 @@ value) is new (§9.6.6 Q7).
 - Nothing else changes in groups, situations, ranking, lifecycle,
   recommendations or the base follow-up counts.
 
+**SD-10 (decided by Emi, 44a3cd7).** Emi accepted the recommended global
+limits:
+- CRITICAL alerts are always reviewed individually;
+- RP-GLOBAL keeps WARNING as its `max_severity`;
+- an application profile may allow MINOR and MAJOR classes;
+- mandatory escalation is never delayed.
+
+This is §9.7.1 and §9.8 exactly as written. No design, code, oracle or count
+changes, and W6e-M1 is closed. Worked example C stays at 8 actions.
+
 **For Abd:** if any R12 worked case or R14 row cites 09:00:00 as the T2 data
 start, or V-RECUR as a T5 example, re-word it to 08:50:00 and T4.
 
