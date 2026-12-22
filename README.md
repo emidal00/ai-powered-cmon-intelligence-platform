@@ -491,7 +491,11 @@ fails verification, every record in that country is **read-only**: review,
 group review, submit, approve, return and follow-up are refused with the first
 bad sequence number, and the refusal is logged (at most once a minute per
 record). Recording an administrator call still works and is marked "recorded on
-a broken chain (first bad seq N)".
+a broken chain (first bad seq N) in side log side-N". Nothing is appended to a
+broken chain: refusals and calls go to that country's side log `side-<first bad
+seq>`, which has its own hash chain. Its first entry (`side_log_opened`) records
+the first bad sequence number, the last good and stored head hashes and the time
+it was detected. Restoring a chain is a later procedure.
 
 The chain is **tamper-evident, not tamper-proof**: it shows that a stored entry
 was changed and names the first bad sequence number, but anyone who can rewrite

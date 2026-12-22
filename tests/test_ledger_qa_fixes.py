@@ -346,14 +346,16 @@ def test_d6_state_changes_are_refused_on_a_broken_chain_and_logged(store, clock,
     n = len(store.ledger.entries("JO"))
     with pytest.raises(WorkflowError, match="read-only: the JO chain failed verification at seq 4"):
         do()
-    entries = store.ledger.entries("JO")
-    assert len(entries) == n + 1 and entries[-1].action == "access_denied"
-    assert entries[-1].payload["first_bad_seq"] == 4
+    # 9.8 Q7: nothing is appended to the broken chain; the refusal goes to side-4 after its genesis
+    assert len(store.ledger.entries("JO")) == n
+    side = store.ledger.side_entries("JO")
+    assert [e.action for e in side] == ["side_log_opened", "access_denied"]
+    assert side[-1].payload["first_bad_seq"] == 4 and side[-1].payload["side_log"] == "side-4"
     assert store.get(iid).status is not Status.APPROVED
     # repeated refusals within a minute are counted, not logged again (R2.8)
     with pytest.raises(WorkflowError):
         do()
-    assert len(store.ledger.entries("JO")) == n + 1
+    assert len(store.ledger.entries("JO")) == n and len(store.ledger.side_entries("JO")) == 2
 
 
 def test_d6_reads_keep_working_and_a_call_is_recorded_marked_broken(store):
@@ -362,11 +364,14 @@ def test_d6_reads_keep_working_and_a_call_is_recorded_marked_broken(store):
     assert "CHAIN VERIFICATION FAILED at seq 4" in d["briefing_text"]
     assert d["read_only_reason"] == "the JO chain failed verification at seq 4"
     assert "READ-ONLY: the JO chain failed verification at seq 4" in d["briefing_text"]
+    n = len(store.ledger.entries("JO"))
     store.record_call(inc.incident_id, "Ana", note="paged DBA")
-    call = store.ledger.entries("JO")[-1]
+    assert len(store.ledger.entries("JO")) == n  # 9.8 Q7: the call goes to the side log, never lost
+    call = store.ledger.side_entries("JO")[-1]
     assert call.action == "administrator_called" and call.payload["chain_broken_at"] == 4
+    assert call.payload["side_log"] == "side-4"
     text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
-    assert "recorded on a broken chain (first bad seq 4)" in text
+    assert "recorded on a broken chain (first bad seq 4) in side log side-4" in text
     assert not any(line.startswith("Approved by") for line in text.splitlines())
 
 

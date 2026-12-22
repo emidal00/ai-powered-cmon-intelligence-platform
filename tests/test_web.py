@@ -322,6 +322,8 @@ def test_js_mirror_matches_python_ledger_and_briefing(monkeypatch, tmp_path, tie
     js = json.loads(out.stdout)
     assert js["results"] == py_results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
     assert js["briefings"][iid] == wf_render(store, iid)
 
 
@@ -404,6 +406,8 @@ def test_js_mirror_matches_python_on_broken_chain_and_name_key_rules(tmp_path):
     js = json.loads(out.stdout)
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
     assert js["briefings"][iid] == wf_render(store, iid)
 
 
@@ -537,6 +541,8 @@ def test_w10_02_js_mirror_shows_the_same_customer_impact(tmp_path, variant):
     assert js["results"] == ["ok"]
     assert js["briefings"][iid] == wf_render(store, iid)
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
 
 
 # --- W10b2-01 (High): a name whose comparison key is empty is refused and logged ----------
@@ -651,6 +657,8 @@ def test_w10b2_01_js_mirror_refuses_blank_names_like_python(tmp_path):
     js = json.loads(out.stdout)
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
     assert js["briefings"][iid] == wf_render(store, iid)
 
 
@@ -699,7 +707,7 @@ def test_w10b2_04_self_approval_on_a_broken_chain_is_logged_as_four_eyes():
     store.ledger._chains["JO"][0] = (body.replace('"system"', '"systen"', 1), h)
     with pytest.raises(wf.WorkflowError, match="different person"):
         store.decide(inc.incident_id, "ana", True, "")
-    denied = [json.loads(b) for b, _ in store.ledger._chains["JO"] if '"access_denied"' in b]
+    denied = [e.to_dict() for e in store.ledger.side_entries("JO") if e.action == "access_denied"]  # 9.8 Q7
     assert any("different person" in d["payload"]["reason"] for d in denied)
     with pytest.raises(wf.WorkflowError, match="read-only"):
         store.decide(inc.incident_id, "Bob", True, "")
@@ -783,6 +791,8 @@ def test_w7b1_js_mirror_matches_python_on_sd9_remove_groups_and_system_actor(mon
     js = json.loads(out.stdout)
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
     assert js["briefings"][iid] == wf_render(store, iid)
     entries = [json.loads(body) for chain in js["chains"].values() for body, _ in chain]
     # the mirror never creates a follow-up (R12.17); cmon-system now writes every system entry (W10d-02)

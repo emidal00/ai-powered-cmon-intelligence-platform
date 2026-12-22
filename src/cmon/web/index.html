@@ -330,22 +330,46 @@ const TIER_RULES_REF = 'Review tier rules v2.1';
 const BRIEFING_ONLY_REASON = 'No situation assessment for this dataset (briefing only): every alert is reviewed individually';
 const PRIORITY = {call_administrator: 0, monitor: 1, no_action: 2};
 const overrideDirection = (sys, chosen) => chosen === sys ? 'none' : PRIORITY[chosen] < PRIORITY[sys] ? 'up' : 'down';
+const SIDE_LOG_ACTIONS = ['access_denied', 'administrator_called'];  // 9.8 Q7, as cmon.ledger.SIDE_LOG_ACTIONS
 class LocalLedger {
-  constructor(chains){ this.chains = chains && typeof chains === 'object' && !Array.isArray(chains) ? chains : {}; }  // country -> [[body, hash]], append-only
+  constructor(chains){ this.chains = chains && typeof chains === 'object' && !Array.isArray(chains) ? chains : {}; this.sides = {}; }  // country -> [[body, hash]], append-only
   append({country, incident_id, actor, actor_role, action, payload, at}){
     if (!ACTOR_ROLES.includes(actor_role)) throw new Error(`unknown actor role: ${actor_role}`);
-    const chain = this.chains[country] ||= [];
+    if ((this.chains[country] || []).length) {  // 9.8 Q7, same rule as Ledger.append: never extend a broken chain
+      const v = this.verify(country);
+      if (!v.ok) {
+        if (!SIDE_LOG_ACTIONS.includes(action)) throw new Error(`the ${country} chain failed verification at seq ${v.first_bad_seq}; nothing is appended to it`);
+        const name = `side-${v.first_bad_seq}`, logs = this.sides[country] ||= {};
+        if (!logs[name]) {
+          logs[name] = [];
+          this.push(logs[name], {country, incident_id: 'side-log', actor: SYSTEM_ACTOR, actor_role: 'system', action: 'side_log_opened', at,
+            payload: {side_log: name, first_bad_seq: v.first_bad_seq, reason: v.reason, last_good_hash: v.head_hash,
+                      stored_head_hash: this.chains[country][this.chains[country].length - 1][1], detected_at: at}});
+        }
+        this.push(logs[name], {country, incident_id, actor, actor_role, action, at, payload: {...payload, side_log: name}});
+        return;
+      }
+    }
+    this.push(this.chains[country] ||= [], {country, incident_id, actor, actor_role, action, payload, at});
+  }
+  push(chain, {country, incident_id, actor, actor_role, action, payload, at}){
     const prev = chain.length ? chain[chain.length - 1][1] : GENESIS;
     const body = canon({seq: chain.length + 1, at, country, incident_id, actor, actor_role, action, payload: JSON.parse(canon(payload)), prev_hash: prev});
     chain.push([body, sha256hex(body)]);
   }
+  sideEntries(country, incidentId){
+    return Object.values(this.sides[country] || {}).flatMap(rows => this.view(rows)).filter(e => e && (!incidentId || e.incident_id === incidentId));
+  }
   entries(country, incidentId){  // fresh copies: changing them cannot change the ledger
+    return this.view(Array.isArray(this.chains[country]) ? this.chains[country] : []).filter(e => e && (!incidentId || e.incident_id === incidentId));
+  }
+  view(rows){
     // An entry that cannot be read is skipped here (verify() reports where), never thrown.
     const types = {seq: 'number', at: 'string', country: 'string', incident_id: 'string', actor: 'string', actor_role: 'string', action: 'string', payload: 'object', prev_hash: 'string'};
     const view = ([b, h]) => { try { const d = JSON.parse(b);
       if (!d || typeof d !== 'object' || Array.isArray(d) || Object.entries(types).some(([k, t]) => typeof d[k] !== t || d[k] === null || Array.isArray(d[k]) || (t === 'number' && !Number.isInteger(d[k])))) return null;
       return {...d, hash: h}; } catch { return null; } };
-    return (Array.isArray(this.chains[country]) ? this.chains[country] : []).map(view).filter(e => e && (!incidentId || e.incident_id === incidentId));
+    return rows.map(view);
   }
   verify(country){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
     const chain = this.chains[country] || [];
@@ -383,7 +407,8 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'review_needed') return oneLine(p.reason);
   if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
   if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '')
-    + ('chain_broken_at' in p ? `; recorded on a broken chain (first bad seq ${p.chain_broken_at})` : '');
+    + ('chain_broken_at' in p ? `; recorded on a broken chain (first bad seq ${p.chain_broken_at})` : '')
+    + ('side_log' in p ? ` in side log ${p.side_log}` : '');
   if (action === 'follow_up_complete') return `external reference ${oneLine(p.external_ref)}`;
   if (action === 'lifecycle_changed') return `${p.episode_id} ${p.from_state ? STATE_TEXT[p.from_state] : 'new'} -> ${STATE_TEXT[p.to_state]} at ${histTime(p.at)} UTC (${oneLine(p.cause)}; ${p.alert_id})`;
   if (action === 'correlation_accepted' || action === 'correlation_rejected') return `${p.situation_key}: ${p.group_ids.join(', ') || 'none'}`;
@@ -433,7 +458,7 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
       inc.last_submitted_seq = e.seq;
       if (!inc.submitters.includes(e.actor)) inc.submitters.push(e.actor); }
     else if (e.action === 'returned' || e.action === 'approved') Object.assign(inc, {status: e.action, decided_by: e.actor, decision_comment: p.comment});
-    else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at, chain_broken_at: p.chain_broken_at ?? null});
+    else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at, chain_broken_at: p.chain_broken_at ?? null, ...(p.side_log ? {side_log: p.side_log} : {})});
     else if (e.action === 'follow_up_complete') inc.follow_up = {actor: e.actor, external_ref: p.external_ref, at: e.at};
     else if (e.action === 'correlation_accepted') inc.situation_key = p.situation_key;
     else if (e.action === 'correlation_rejected') inc.rejected_group_ids = p.removed ? [...inc.rejected_group_ids, ...p.group_ids.filter(g => !inc.rejected_group_ids.includes(g))] : [...p.group_ids];
@@ -469,7 +494,7 @@ class LocalEngine {
   append(id, country, actor, role, action, payload){ this.ledger.append({country, incident_id: id, actor, actor_role: role, action, payload, at: this.now()}); }
   get(id){
     const c = this.index.get(id); if (!c) throw new WorkflowError(`unknown incident: ${id}`);
-    try { const inc = {...projectIncident(this.ledger.entries(c, id)), integrity_error: ''}; this.cache.set(id, inc); return inc; }
+    try { const inc = {...projectIncident([...this.ledger.entries(c, id), ...this.ledger.sideEntries(c, id)]), integrity_error: ''}; this.cache.set(id, inc); return inc; }
     catch {  // damaged ledger: keep the last good state, flag it, never throw on read
       const v = this.ledger.verify(c);
       const prev = this.cache.get(id) || {incident_id: id, country: c, group_ids: [], created_by: '', created_at: '1970-01-01T00:00:00+00:00', status: 'draft',
@@ -812,7 +837,8 @@ class LocalEngine {
     if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`,
       `${inc.group_ids.length} of ${inc.group_ids.length + inc.rejected_group_ids.length} groups of this situation are in this record`);  // O-3
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
-      + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : ''));
+      + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : '')
+      + (c.side_log ? ` in side log ${c.side_log}` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
     const missing = this.alertsNotLoaded(inc);  // same as IncidentStore.alerts_not_loaded / briefing line
     if (missing.length) L.push(`Alerts not loaded in this view (rebuilt from the ledger without alert data): ${missing.length} approval-time alert(s) ${missing.join(', ')}; alerts after approval cannot be shown`);

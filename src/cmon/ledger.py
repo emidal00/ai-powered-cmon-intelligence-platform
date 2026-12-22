@@ -48,11 +48,21 @@ ACTIONS = frozenset({
     "review_needed",  # one per update listing new alert IDs (R3.17, sprint-plan 9.4 O-5)
     # Linked follow-up review after material new evidence (SD-4b, SD-8; sprint-plan 9.5.2, 9.6.6 Q7).
     "follow_up_required", "follow_up_trigger",
+    # Genesis of a broken-chain side log (sprint-plan 9.8 Q7).
+    "side_log_opened",
     # Reserved by the architecture (section 4) for later backlog items:
     "tier_computed", "group_acknowledged", "lifecycle_changed", "closed",
     "feedback_submitted", "feedback_validated", "feedback_approved",
 })
 TAMPER_NOTE = "tamper-evident, not tamper-proof"
+# While a country's chain fails verification nothing is appended to it (sprint-plan 9.8 Q7): these
+# actions go to that country's side log instead; any other append is refused.
+SIDE_LOG_ACTIONS = frozenset({"access_denied", "administrator_called"})
+SIDE_LOG_RECORD = "side-log"
+
+
+class ChainBrokenError(ValueError):
+    """An append other than a refusal or a call was attempted on a broken chain (9.8 Q7)."""
 
 
 _FIELDS = {"seq": int, "at": str, "country": str, "incident_id": str, "actor": str, "actor_role": str,
@@ -139,6 +149,8 @@ class Ledger:
     def __init__(self) -> None:
         # country -> list of (canonical body without hash, hash). Append-only.
         self._chains: dict[str, list[tuple[str, str]]] = {}
+        # country -> side-log name ("side-<first bad seq>") -> its own hash chain (9.8 Q7).
+        self._side: dict[str, dict[str, list[tuple[str, str]]]] = {}
 
     # -- writing (append only) -------------------------------------------------
 
@@ -152,6 +164,13 @@ class Ledger:
             raise LedgerError(f"unknown ledger action: {action!r}")
         if not isinstance(actor, str) or not actor:
             raise LedgerError("every entry needs an actor")
+        if self._chains.get(country):
+            v = self.verify(country)
+            if not v.ok:  # 9.8 Q7: never extend untrusted history
+                if action not in SIDE_LOG_ACTIONS:
+                    raise ChainBrokenError(f"the {country} chain failed verification at seq {v.first_bad_seq}; "
+                                           f"nothing is appended to it")
+                return self._side_append(v, incident_id, actor, actor_role, action, payload, at)
         chain = self._chains.setdefault(country, [])
         prev = chain[-1][1] if chain else GENESIS_HASH
         # Round-trip through canonical JSON: a deep copy that later changes to
@@ -162,6 +181,49 @@ class Ledger:
         body = canonical_json(body_obj)
         chain.append((body, sha256_hex(body)))
         return self._view(body, chain[-1][1])
+
+    def _side_append(self, v: VerifyResult, incident_id: str, actor: str, actor_role: str, action: str,
+                     payload: Mapping[str, Any], at: datetime) -> LedgerEntry:
+        """Append to ``side-<first bad seq>`` of the country, its own hash chain. Its genesis
+        entry records the first bad seq, the last good and stored head hashes and the detection time."""
+        name = f"side-{v.first_bad_seq}"
+        logs = self._side.setdefault(v.country, {})
+        side = logs.get(name)
+        if side is None:
+            side = logs[name] = []
+            self._push(side, v.country, SIDE_LOG_RECORD, "cmon-system", "system", "side_log_opened",
+                       {"side_log": name, "first_bad_seq": v.first_bad_seq, "reason": v.reason,
+                        "last_good_hash": v.head_hash, "stored_head_hash": self._chains[v.country][-1][1],
+                        "detected_at": utc_iso(at)}, at)
+        return self._push(side, v.country, incident_id, actor, actor_role, action, {**dict(payload), "side_log": name},
+                          at)
+
+    def _push(self, chain: list[tuple[str, str]], country: str, incident_id: str, actor: str, actor_role: str,
+              action: str, payload: Mapping[str, Any], at: datetime) -> LedgerEntry:
+        prev = chain[-1][1] if chain else GENESIS_HASH
+        body = canonical_json({"seq": len(chain) + 1, "at": utc_iso(at), "country": country,
+                               "incident_id": incident_id, "actor": actor, "actor_role": actor_role,
+                               "action": action, "payload": json.loads(canonical_json(dict(payload))),
+                               "prev_hash": prev})
+        chain.append((body, sha256_hex(body)))
+        return self._view(body, chain[-1][1])
+
+    def side_logs(self, country: str) -> list[str]:
+        return list(self._side.get(country, {}))
+
+    def side_entries(self, country: str, incident_id: str | None = None) -> tuple[LedgerEntry, ...]:
+        """Readable side-log entries of the country, every side log in creation order."""
+        out = []
+        for side in self._side.get(country, {}).values():
+            for body, digest in side:
+                e = self._view(body, digest)
+                if e is not None and (incident_id is None or e.incident_id == incident_id):
+                    out.append(e)
+        return tuple(out)
+
+    def verify_side(self, country: str, name: str) -> VerifyResult:
+        """Same checks as verify(), on one side log."""
+        return self._verify_chain(country, self._side.get(country, {}).get(name, []))
 
     def update_entry(self, country: str, seq: int, *, actor: str, actor_role: str, at: datetime,
                      **_changes: Any) -> None:
@@ -239,7 +301,10 @@ class Ledger:
         recomputed hashes passes, which is why production anchors chain heads
         externally.
         """
-        chain = self._chains.get(country, [])
+        return self._verify_chain(country, self._chains.get(country, []))
+
+    @staticmethod
+    def _verify_chain(country: str, chain: list[tuple[str, str]]) -> VerifyResult:
         prev = GENESIS_HASH
         for n, (body, digest) in enumerate(chain, start=1):
             bad = None

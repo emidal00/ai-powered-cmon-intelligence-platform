@@ -98,8 +98,10 @@ def test_w10b2_04_r2_10_open_on_a_broken_chain_is_refused_naming_the_seq():
     with pytest.raises(wf.WorkflowError, match=f"cannot open a new record: the JO chain failed verification at "
                                                f"seq {seq}"):
         store.open_incident([other], "Bo Chen")
-    new = [json.loads(b) for b, _ in store.ledger._chains["JO"][n:]]
-    assert [e["action"] for e in new] == ["access_denied"]  # no opened entry, one logged refusal
+    assert len(store.ledger._chains["JO"]) == n  # 9.8 Q7: nothing appended to the broken chain
+    new = [e.to_dict() for e in store.ledger.side_entries("JO")]
+    assert [e["action"] for e in new] == ["side_log_opened", "access_denied"]  # no opened entry, one refusal
+    new = new[1:]
     assert new[0]["incident_id"] == "open-attempt" and new[0]["payload"]["first_bad_seq"] == seq
     assert list(new[0]["payload"]["group_ids"]) == [other]
     assert wf.incident_id_for((other,)) not in store.incidents
@@ -119,7 +121,7 @@ def test_w10b2_04_r2_10_open_from_situation_on_a_broken_chain_is_refused():
     seq = _break(store, "XA")
     with pytest.raises(wf.WorkflowError, match=f"seq {seq}"):
         store.open_from_situation(s2.situation_key, list(s2.group_ids), "Bo Chen")
-    last = json.loads(store.ledger._chains["XA"][-1][0])
+    last = store.ledger.side_entries("XA")[-1].to_dict()
     assert last["action"] == "access_denied" and last["payload"]["situation_key"] == s2.situation_key
 
 
@@ -130,7 +132,8 @@ def test_w10b2_04_r2_8_self_approval_on_a_broken_chain_names_both_reasons_in_one
     with pytest.raises(wf.WorkflowError) as e:
         store.decide(iid, "Ana\u2800Lee", True, "self")
     assert "different person" in str(e.value) and f"failed verification at seq {seq}" in str(e.value)
-    new = [json.loads(b) for b, _ in store.ledger._chains["JO"][n:]]
+    assert len(store.ledger._chains["JO"]) == n
+    new = [e.to_dict() for e in store.ledger.side_entries("JO")][1:]
     assert len(new) == 1 and new[0]["action"] == "access_denied"
     p = new[0]["payload"]
     assert list(p["reasons"]) == ["four_eyes", "broken_chain"] and p["first_bad_seq"] == seq
@@ -186,4 +189,7 @@ def test_w10b3_js_mirror_matches_python_on_filler_names_and_broken_chain_open(tm
     js = json.loads(out.stdout)
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}  # 9.8 Q7 side logs match too
+    assert js["sides"]["JO"]["side-4"]  # the refusals after the damage are in the side log
     assert js["briefings"][iid] == wf_render(store, iid)

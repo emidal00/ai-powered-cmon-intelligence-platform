@@ -137,7 +137,8 @@ def test_r2_2_ledger_offers_no_mutation_api_and_attempts_are_logged(store):
     # No public method changes or removes entries.
     public = {m for m in dir(Ledger) if not m.startswith("_")}
     assert public == {"append", "countries", "delete_entry", "entries", "entry", "record_denied",
-                      "update_entry", "verify", "verify_all"}
+                      "update_entry", "verify", "verify_all",
+                      "side_entries", "side_logs", "verify_side"}  # read-only side-log views (9.8 Q7)
     assert not hasattr(Ledger, "__setitem__") and not hasattr(Ledger, "__delitem__")
 
 

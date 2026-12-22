@@ -303,7 +303,8 @@ def entry_detail(action: str, payload: Any) -> str:
     if action == "administrator_called":
         return (f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
                 + (f"; recorded on a broken chain (first bad seq {payload['chain_broken_at']})"
-                   if "chain_broken_at" in payload else ""))
+                   if "chain_broken_at" in payload else "")
+                + (f" in side log {payload['side_log']}" if "side_log" in payload else ""))
     if action == "follow_up_complete":
         return f"external reference {one_line(payload['external_ref'])}"
     if action == "lifecycle_changed":
@@ -385,7 +386,8 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
             inc.decided_by, inc.decision_comment = e.actor, p["comment"]
         elif e.action == "administrator_called":
             inc.calls += ({"actor": e.actor, "at": p["at"], "note": p["note"], "recorded_at": e.at,
-                           "chain_broken_at": p.get("chain_broken_at")},)
+                           "chain_broken_at": p.get("chain_broken_at"),
+                           **({"side_log": p["side_log"]} if p.get("side_log") else {})},)
         elif e.action == "follow_up_complete":
             inc.follow_up = {"actor": e.actor, "external_ref": p["external_ref"], "at": e.at}
         elif e.action == "correlation_accepted":
@@ -722,7 +724,10 @@ class IncidentStore:
         return self._clock().astimezone(timezone.utc).replace(microsecond=0)
 
     def _project(self, incident_id: str, country: str) -> Incident:
-        return project_incident(self.ledger.entries(country=country, incident_id=incident_id))
+        # Refusals and calls made while the chain is broken live in its side log (9.8 Q7); they
+        # are shown on the record after the readable chain entries.
+        return project_incident(self.ledger.entries(country=country, incident_id=incident_id)
+                                + self.ledger.side_entries(country, incident_id))
 
     def _placeholder(self, opened: LedgerEntry) -> Incident:
         gids = opened.payload.get("group_ids")
@@ -750,7 +755,7 @@ class IncidentStore:
             return inc
         inc.__dict__.update(proj.__dict__)
         live = getattr(self, "_live_groups", {}).get(incident_id)
-        if live is not None and inc.status is Status.APPROVED:
+        if live is not None:  # set only for approved records (R12.1) and broken-chain records (9.8 Q7)
             inc.group_ids = live
         return inc
 
@@ -1233,8 +1238,18 @@ class IncidentStore:
         old_alerts = {iid: set(self.alert_ids(self._incidents[iid])) for iid in plan}
         self._set_briefing(briefing)
         changed = []
+        intact: dict[str, bool] = {}
         for iid, gids in plan.items():
             inc = self._incidents[iid]
+            if inc.country not in intact:
+                intact[inc.country] = self.ledger.verify(inc.country).ok
+            if not intact[inc.country]:
+                # 9.8 Q7: nothing is appended to a broken chain. The read-only record follows its
+                # alerts into their current groups in memory only, as an approved record does.
+                if gids:
+                    self._live_groups[iid] = gids
+                self._refresh(iid)
+                continue
             if inc.status is Status.APPROVED:
                 if not gids:
                     continue  # its alerts are not loaded (a ledger-only view): nothing to follow
@@ -1946,7 +1961,8 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
         lines.append(f"Call already placed at {_history_time(c['at'])[11:16]} by {one_line(c['actor'])}"
                      + (f" ({one_line(c['note'])})" if c["note"] else "")
                      + (f"; recorded on a broken chain (first bad seq {c['chain_broken_at']})"
-                        if c.get("chain_broken_at") else ""))
+                        if c.get("chain_broken_at") else "")
+                     + (f" in side log {c['side_log']}" if c.get("side_log") else ""))
     if inc.follow_up:
         lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
                      f"by {one_line(inc.follow_up['actor'])}")

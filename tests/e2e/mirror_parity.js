@@ -35,5 +35,5 @@ for (const [op, ...args] of input.ops) {
   if (op === '__damage') { const [c, i, cut] = args, row = E.ledger.chains[c][i]; E.ledger.chains[c][i] = [row[0].slice(0, -cut), row[1]]; results.push('ok'); continue; }
   try { E[op](...args); results.push('ok'); } catch (e) { results.push('error: ' + e.message); }
 }
-process.stdout.write(JSON.stringify({results, chains: E.ledger.chains,
+process.stdout.write(JSON.stringify({results, chains: E.ledger.chains, sides: E.ledger.sides,
   briefings: Object.fromEntries([...E.index.keys()].map(id => [id, E.briefing(E.get(id))]))}));
