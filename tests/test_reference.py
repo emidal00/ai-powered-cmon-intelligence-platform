@@ -422,3 +422,35 @@ def test_invalid_json_names_the_file(tmp_path):
     shutil.copytree(ROOT, tmp_path / "rd")
     (tmp_path / "rd" / "XB" / "sources.json").write_text("{not json")
     assert "sources.json" in _err(lambda: load_reference_dir(tmp_path / "rd"))
+
+
+# --- sprint-plan 9.3 (W8-1 and recorded readings) -------------------------------------------
+
+
+def test_w8_dictionary_recovery_policy_is_ignored_with_a_lint_warning():
+    d = K.dictionary("DICT-ZZ-A", "ZZ", [K.cond("aaa_one", "other", [["queue", "backlog"]])])
+    assert not any("recovery_policy" in w for w in parse_dictionary(d, "f.json", "ZZ").warnings)
+    d["conditions"][0]["recovery_policy"] = {"quiet_period_minutes": 99}
+    d["default_recovery_policy"] = {"quiet_period_minutes": 77}
+    parsed = parse_dictionary(d, "f.json", "ZZ")
+    lint = [w for w in parsed.warnings if "recovery_policy in DICT-ZZ-A is ignored; policies come from policies.json" in w]
+    assert len(lint) == 2
+    assert any("conditions[0].recovery_policy" in w for w in lint) and any("default_recovery_policy" in w for w in lint)
+    ref = _dict_ref(d, apps=[K.app("APP-ZZ-A", dictionary="DICT-ZZ-A")])
+    assert any("is ignored; policies come from policies.json" in w for w in ref.warnings)
+
+
+def test_w8_1_mixed_cycle_loads_and_is_reported():
+    doc = _small_catalogue()
+    doc["dependencies"].append({"from": "c-base", "to": "c-front", "type": "calls"})  # runs_on + calls + calls
+    ref = _ref(catalogue=doc)
+    assert ref.catalogue.cycles() == (frozenset({"c-front", "c-mid", "c-base"}),)
+
+
+@pytest.mark.parametrize("missing", ["threshold", "comparison"])
+def test_r7_8_impact_field_missing_threshold_or_comparison_names_file_and_field(missing):
+    field = {"field": "txn_fail_pct", "description": "failed transactions", "threshold": 5, "comparison": "gt"}
+    del field[missing]
+    doc = K.catalogue("ZZ", [K.app("APP-ZZ-A", fields=[field])], [K.comp("c-a", ["APP-ZZ-A"])])
+    msg = _err(lambda: _ref(catalogue=doc))
+    assert msg.startswith("ZZ/catalogue.json: ") and "customer_impact_evidence_fields[0]" in msg and missing in msg

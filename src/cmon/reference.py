@@ -674,8 +674,10 @@ def parse_dictionary(doc: Any, file: str, country: str, *, allow_draft: bool = F
     c.string(doc["owner"]["contact_ref"], "owner.contact_ref", _CONTACT)
     c.approval(doc["approval"])
     _check_status(c, doc, allow_draft)
+    ignored_policies: list[str] = []  # sprint-plan 9.3: accepted, ignored, and linted
     if "default_recovery_policy" in doc:
         _policy_block(c, doc["default_recovery_policy"], "default_recovery_policy")
+        ignored_policies.append("default_recovery_policy")
 
     syn = doc["synonyms"]
     if not isinstance(syn, dict):
@@ -734,10 +736,14 @@ def parse_dictionary(doc: Any, file: str, country: str, *, allow_draft: bool = F
             c.enum(cat, f"{p}.categories[{j}]", [x.value for x in Category])
         if "recovery_policy" in cd:
             _policy_block(c, cd["recovery_policy"], f"{p}.recovery_policy")
+            ignored_policies.append(f"{p}.recovery_policy")
         conds.append(ConditionDef(
             condition_id=cid, name=cd["name"], condition_class=cls, cause_hint=hint or default_hint,
             match_tokens=tuple(patterns), codes=codes, categories=tuple(Category(x) for x in cats),
             hint_overridden=hint is not None and hint != default_hint, source_ref=ref))
+    for path in ignored_policies:
+        warnings.append(f"{file}: {path}: recovery_policy in {did} is ignored; policies come from policies.json "
+                        f"(lint warning)")
     code_owner: dict[str, str] = {}
     for cd in conds:  # lint: a code shared between conditions (sprint-plan 9.2)
         for code in cd.codes:
