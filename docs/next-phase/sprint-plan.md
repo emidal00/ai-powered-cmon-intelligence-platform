@@ -562,7 +562,7 @@ episode, and V-RECUR and V-NEGATION already give 1 and "not flapping".
 | W5b-1 | Flap counting | Completed cycles only, as in R1.20; I-7 text corrected above. **No oracle change.** |
 | W5b-2 | A new group joins the situation after a record was opened | See below |
 | W5b-3 | Which chain records a cross-country `access_denied` | See below |
-| W5b-4 | New evidence after approval | See below |
+| W5b-4 | New evidence after approval | **Superseded by §9.5 and §9.6.6** (see below) |
 | W5b-5 | D-2 compromise and D-4 safeguard | Both accepted for the **backlog** (B-21, B-22 in backlog.md). They are not in this delivery, and nothing changes for Tala now. |
 
 **W5b-2: a group joins the situation after the record was opened.**
@@ -598,7 +598,10 @@ episode, and V-RECUR and V-NEGATION already give 1 and "not flapping".
 - Production adds a SIEM copy, so the actor's home-country security team also
   sees the attempt (production-readiness section 3).
 
-**W5b-4: new evidence after approval.**
+**W5b-4: new evidence after approval.** *Superseded by §9.5 and §9.6.6
+(Emi decided SD-4b): the system creates a DRAFT follow-up when new evidence
+is material. It is not an analyst option, and it ships in this delivery. The
+text below is kept as history only (conflict C-6).*
 - It **never reopens** an approved record. The approved decision and its
   ledger entries stay as they are.
 - The record shows "N alerts after approval, not covered by this decision",
@@ -801,3 +804,238 @@ human analyst, a submission and a four-eyes approval like any other record.
 - **R10.3(a):** a missing `?country=` gives **400 and is correctly not
   logged.** It is a malformed request, not an attempt on another country's
   data, and it has no target country whose chain could hold an entry.
+
+### 9.6 Sponsor decisions SD-2, SD-3, SD-5, and the W6c answers (binding)
+
+Emi's words are recorded verbatim in sponsor-decisions.md. SD-1 and SD-4
+equal the defaults already built. SD-4b is §9.5, amended by §9.6.6. Every
+"pending SD-n" or "pending D17" label in the output is replaced by the rule
+below.
+
+#### 9.6.1 SD-2: one review for repeats with equivalent evidence
+
+> "Repeated alerts with equivalent evidence may be reviewed once as a group,
+> while preserving all original alerts and audit records. Material
+> differences require additional review."
+
+**Equivalent evidence.** Two alerts in the **same group** are equivalent when
+their *evidence signature* is identical. The signature has seven parts:
+1. `event_type`. **UNCLASSIFIED is never equivalent to anything**: each such
+   alert is reviewed individually.
+2. `source`.
+3. `severity`.
+4. `condition_id`. If there is none, the state-stripped token set.
+5. The normalised title: lower-cased, whitespace collapsed, **digits kept**.
+   "port 12" and "port 13" differ, and "85%" and "87%" differ.
+6. Customer-impact status per configured field: absent, at or below
+   threshold, or above threshold.
+7. The source `state`.
+
+Country, resource and category are already equal inside a group. An
+*equivalence class* is a maximal set of alerts in one group with one
+signature. Its class key (the seven values) is shown verbatim to the analyst.
+
+**Material differences (any one forces separate review).** This is the alert
+level of §9.5:
+- a different signature, which is a new class. This covers a severity rise
+  (T7), a new impact observation (T2), and a new source (a possible new rule
+  outcome, T1);
+- any UNCLASSIFIED alert;
+- a new alert after a class was reviewed. If it has the same signature, the
+  class action is repeated once to cover it. If not, it forms its own class.
+
+**Review effort by tier.**
+
+| Tier | Review |
+|---|---|
+| A | Unchanged: one group review |
+| B | Unchanged: highlighted alerts individually, then one group review of the rest |
+| C (new) | **One action per equivalence class.** The action shows the representative (earliest, then lowest ID) in full, with the full member list, and covers every member. UNCLASSIFIED alerts are classes of one. Every highlighted alert (I-10) is a class representative or a class of one, so each is still shown in full. |
+
+**Ledger and evidence preservation.**
+- No alert is removed, merged or rewritten.
+- Each class action writes one `group_reviewed` entry. The payload holds:
+  - `basis: "equivalent_evidence"`;
+  - `class_key`;
+  - `representative_alert_id`;
+  - `covered_alert_ids`, listing **every** original alert ID individually;
+  - `tier`;
+  - `shown_alert_ids`.
+- The R3.11 staleness rule applies per class.
+
+**Interfaces (Omar, additive).**
+- `review.equivalence_classes(group) -> tuple[EvidenceClass, ...]`, a pure
+  function, sorted by the representative's `(timestamp, alert_id)`.
+- `IncidentStore.review_class(incident_id, group_id, class_key, shown_alert_ids, analyst)`.
+- The JS mirror implements the same rule.
+
+**Demonstration re-estimate.** Hand-computed by Adam, labelled "synthetic
+test result"; QA verifies.
+
+| Snapshot | Before SD-2 (actions / alerts) | With SD-2 | Saving |
+|---|---|---|---|
+| XA, T1 | 19 / 19 | **13** | 6 (32 %) |
+| XA, T2 | 26 / 26 | **20** | 6 (23 %) |
+
+How the T1 figure is made up:
+- S-MB (tier C) needs 10 actions:
+  - classes of two or more: stor {001, 002}; dbhost {003, 005}; db slow
+    {004, 007}; gw {011, 013, 015}; net {012, 016};
+  - classes of one: {009}, {008}, {010}, {014}, recovery {006}.
+- batch (A): 1. lab and bk (B): 1 each.
+
+At T2, S-MB adds net-2 {026} and six single-alert recovery groups. XB is
+unchanged (2 actions at T1, 3 at T2).
+
+#### 9.6.2 SD-3: conditional handling of a recovered CRITICAL
+
+> "Confirmed recovery of a CRITICAL alert requires evaluation of application
+> criticality, duration, recurrence, customer impact, residual risk and
+> mandatory escalation policies. If evidence is insufficient, retain the
+> administrator-call recommendation."
+
+**Scope.** The rule applies to the **situation** recommendation, only when
+CALL comes from Rule 1 alone and not from Rule 2. Per-group Rules 1–4 are
+unchanged (PR #1).
+
+**When the checklist is shown.** Whenever any CRITICAL problem episode in the
+situation has a recovery event.
+
+**Checks.** Each check gives PASS, FAIL or UNKNOWN.
+
+| Check | Factor | PASS only when | Evidence |
+|---|---|---|---|
+| K0 | confirmed recovery | Every CRITICAL episode in the situation is RECOVERY_VALIDATED at `as_of` and not flapping | I-7 |
+| K1 | application criticality | The `effective_criticality` of each CRITICAL component is TIER2 or TIER3. TIER1 → FAIL. UNKNOWN → UNKNOWN. | I-4 |
+| K2 | duration | `recovery_at − first_problem_at` ≤ `transient_max` (default 10 min) for each CRITICAL episode | episode times |
+| K3 | recurrence | `flap_count = 0`, and no other episode of the same key and condition had a problem in `[as_of − 24 h, as_of]`, within the supplied data | episodes |
+| K4 | customer impact | "No impact observed" (R9.9): a configured impact field is present and no value is above its threshold. UNKNOWN → UNKNOWN. Observed → FAIL. | R9.9 |
+| K5 | residual risk | No other problem episode ≥ MAJOR in the situation is DETECTED, ONGOING or RECOVERY_DETECTED. No conflict signal 4. No M2 or M3 on a CRITICAL component. | episodes, signals, M-items |
+| K6 | mandatory escalation policy | The resolved policy states `mandatory_call: false` explicitly. `true` → FAIL. Field absent → UNKNOWN. | new `policies.json` field; strictest wins (any `true` gives `true`) |
+
+**Outcomes.**
+- **All PASS:** the situation recommendation becomes **MONITOR**, never NO
+  ACTION. The rule ID is `Rule 1R`. The wording is "MONITOR: recovered
+  CRITICAL, all recovery checks passed (K0–K6). Without these checks this
+  would be CALL ADMINISTRATOR under Rule 1 (MB-…)."
+- **Any FAIL or UNKNOWN:** CALL is retained, with one line per failing check,
+  "CALL retained: K<n> <FAIL/UNKNOWN>: <reason>".
+- The full checklist is always shown.
+
+**What does not change.**
+- The tier stays C, every alert stays visible, and an upward override needs a
+  reason only. `record_call` stays available.
+- A Rule 1R MONITOR that later becomes CALL fires §9.5 T1.
+- For records opened from a situation, override direction is measured against
+  the situation recommendation, including Rule 1R (Omar, one line).
+
+**Shipping.** The full rule ships now. Every missing input gives UNKNOWN, so
+CALL is retained, and deferring the downgrade would add no safety.
+
+On the demonstration at T2, CALL is retained, and the checklist reads:
+- K0 FAIL (db pool not confirmed);
+- K1 FAIL (TIER1);
+- K2 FAIL (18.5 min);
+- K3 PASS;
+- K4 UNKNOWN;
+- K5 FAIL;
+- K6 UNKNOWN.
+
+New variant **V-SD3** exercises PASS: a TIER2 component; a CRITICAL lasting
+4 min; a second-source confirmation; an impact field below threshold;
+`mandatory_call: false`; no other open episode.
+
+#### 9.6.3 SD-5: verified ownership against inferred recommendation
+
+> "CMON may recommend the appropriate technical contact, distinguishing
+> verified ownership from inferred recommendations. No automatic calls or
+> notifications to administrators."
+
+**Catalogue field (new, optional).** Components get
+`ownership_verification: {source, verified_on, verified_by_role}`.
+
+**Ownership status of a component.**
+- **VERIFIED** when `source` and `verified_on` are present, and
+  `verified_on` is no more than `ownership_max_age` (default 180 days) before
+  the country's `as_of` date.
+- **NOT VERIFIED** otherwise. The report states why: missing, incomplete or
+  too old.
+- No `owner_team` → M9, UNKNOWN, and no contact for that component.
+
+**Labels.**
+- The ownership fact is DERIVED and cites the catalogue version, with the
+  verification status next to it.
+- The contact **recommendation** is always INFERRED, because it comes from the
+  ranking.
+
+Wording: "Suggested first contact (INFERRED from ranking): XA Storage Team
+(oncall-xa-storage); ownership NOT VERIFIED (no verification record in
+XA-CAT-1). CMON sends nothing."
+
+**Nothing is ever sent.**
+- There is no network, notification or paging code. The no-network test
+  covers this.
+- `record_call` only records a human's call.
+- There is no "call" or "notify" control.
+
+The base catalogue has no verification records, so every contact is NOT
+VERIFIED. Variant **V-OWNER** adds a current verification to mb-stor-01 and
+a 400-day-old one to mb-db-01. The frozen XA-CAT-1 is unchanged.
+
+#### 9.6.4 Scope, owner and queue
+
+All of this is in **this delivery (Increment 2)**, queued behind Omar's
+W7a-fix2 and W7b, Tala's current item, and Lara's W10.
+
+| Item | Developer | Size | Files |
+|---|---|---|---|
+| SD-2 classes, `review_class`, ledger payload, JS mirror | Omar, W7c (after W7b) | M (about 3 days) | `review.py`, `workflow.py`, `index.html` workflow part, tests |
+| §9.6.6 amendments to W7b (E by IDs, reference-change gate, carried-review rule, group removal, trigger dedup and approval block, `cmon-system` guard) | Omar, folded into W7b | S (about +1 day) | `workflow.py`, `review.py` or `followup.py` |
+| SD-3 checklist and Rule 1R; `mandatory_call`; `transient_max`; V-SD3 | Tala, W8c | M (about 2–3 days) | `intelligence.py`, `reference.py`, variant files, tests |
+| SD-3 override direction against the situation recommendation | Omar, in W7c | XS | `workflow.py` |
+| SD-5 verification status and wording; V-OWNER | Tala, W8c | S (about 1 day) | `reference.py`, `intelligence.py`, variant files |
+| Snapshot keys (§9.5.1, plus `alert_ids` from §9.6.6 Q1) | Tala, before W7b integrates | S | `intelligence.py` |
+
+#### 9.6.5 For Abd (criteria) and Lara (oracle)
+
+**Abd: criteria to write.**
+- SD-2: the seven signature parts; UNCLASSIFIED never grouped; one action per
+  class in tier C; `covered_alert_ids` complete; class staleness; repeat and
+  new-class cases; counts 13 and 20 as synthetic test results.
+- SD-3: K0–K6 with PASS, FAIL and UNKNOWN each; Rule 1R wording; never NO
+  ACTION; Rule 1 only; T1 interplay.
+- SD-5: VERIFIED, NOT VERIFIED (three reasons) and UNKNOWN; INFERRED
+  recommendation; "CMON sends nothing"; no notify control.
+- Rows that said "depends on SD-n" become decided: R3.4, R3.12, R1.5, R9.3,
+  R9.8, R1.9, R3.16.
+- The §9.6.6 answers: R12.2 (b), R12.11, R12.13, R12.14, R12.15, R12.18,
+  R12.21, and the R3.16 operator text.
+
+**Lara: oracle impact.** Flagged only, not edited.
+- Section 8 review effort: 19 → 13 (XA T1), and 20 of 26 at T2.
+- Section 8 contacts: add "ownership NOT VERIFIED", and remove "pending D17".
+- Section 8 explanation at T2: the SD-3 checklist above, with CALL retained.
+  There is none at T1.
+- V-SD3 and V-OWNER need expected values. Adam computes them on request.
+- No group, situation, ranking, lifecycle or count changes otherwise.
+
+#### 9.6.6 Answers to Abd's W6c questions (they amend §9.5)
+
+| # | Question | Ruling |
+|---|---|---|
+| Q1 | Precondition E by IDs (C-3) | **Yes.** E holds when `new_alert_ids` (alert IDs in the record's situations that are not in the baseline) is non-empty, or T5 applies. Late-delivered alerts count. The snapshot gains the key `alert_ids` (all alert IDs of the record's situations at baseline; Tala). Older snapshots without it fall back to the timestamp rule and say so. |
+| Q3 | Reference-data change plus one trivial repeat | **No follow-up.** If any reference version differs from the baseline, only T1 computed from Rules 1–4 and T7 can create a follow-up. T2, T3, T4, T5, T6, and a T1 caused by Rule 1R, are shown as "changed since approval; possibly due to the reference-data change <old> → <new>", and they create nothing. |
+| Q5 | Groups in a system-opened follow-up (C-4) | **Pulled in:** the current groups of A's groups that hold new alerts, plus groups that joined the situation after approval.<br>**Not pulled in** (shown as "related, not in this record", W5b-2): a group the analyst rejected at A's opening, and a group already in another open record.<br>**Removal (additive, W7b):** `remove_groups(incident_id, group_ids, analyst, reason)` in DRAFT or RETURNED, logged as `correlation_rejected`, reason mandatory, and listed in the approval view. `add_groups` (W5b-2) also applies. |
+| Q6 | Carried alerts under a higher tier (C-2) | **Apply R3.8 (re-review).** A carried alert counts as reviewed only when its review in A meets the follow-up's tier:<br>- tier A or B: any review;<br>- tier C: an individual review, or an SD-2 class review.<br>Otherwise it is re-reviewed under the follow-up's rules. SD-2 keeps this cheap. This supersedes §9.5.2 (2) "count as reviewed". |
+| Q7 | `follow_up_trigger` dedup, and blocking (C-5) | **Confirmed:** written only for a trigger reason not yet recorded. The reason key is (code, situation_key, new value). **Yes, it blocks approval** of a PENDING_APPROVAL follow-up, as R3.17 does: the approver sees the new reason, and the analyst must return and resubmit. Dedup bounds the blocking. |
+| Q8 | A human typing `cmon-system` | **Refused and logged** as `access_denied`: impersonating the system actor is governance-relevant (R2.8). It goes in the record's country chain and is rate-limited. |
+| Q9 | Name the triggers that are not comparable | **Yes:** "Not comparable with this approval: T2, T4, T5 (snapshot has no customer_impact, conflict_signals, episode_states)". |
+| Q10 | Confusable wording | **Rename the R3.16 operator text** to "Record external follow-up reference". The internal ledger action `follow_up_complete` keeps its name, to avoid breaking built code. "Follow-up review required" stays. |
+
+**Sponsor items SD-8 and SD-9.** Both are designed for either answer; each
+option is a one-line config.
+
+| Item | Default (built) | If Emi picks the other answer |
+|---|---|---|
+| SD-8: does "changes" mean increases only? | **Increases only** (§9.5 T1–T7). Decreases show only "N alerts after approval, not covered". | Config `follow_up_on_decrease = True` adds decrease triggers:<br>- D1: lower recommendation;<br>- D3: lower tier;<br>- D7: lower maximum severity;<br>- D5: every episode of the record is now RECOVERY_VALIDATED.<br>Each creates a "de-escalation follow-up" that records the new state and never undoes a call already made. Same E precondition and dedup. Expect a follow-up for most approved records once they recover. Size +S (Omar). |
+| SD-9: may the original approver approve the follow-up? | **Yes** (§9.5.2 (4); Abd agrees) | Config `exclude_prior_approvers = True`: the R2.9 exclusion set gains the approvers of every record in the `follow_up_of` chain. Approval is refused with "approved an earlier record in this chain". It is logged like a four-eyes violation (R2.8), because it extends the four-eyes rule. Size XS (Omar), plus one JS-mirror line. |
