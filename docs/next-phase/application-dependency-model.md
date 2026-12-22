@@ -19,6 +19,10 @@ and [ADR-011](adr/ADR-011-catalogue-and-dictionaries-as-reference-data.md).
 > - **Customer-impact fields** carry `threshold` and `comparison`; impact is
 >   OBSERVED only above the threshold (BA-30).
 > - **Load validation:** requirements R7.8 (BA-24).
+> - **Edge types (W8-1):** `runs_on` is added, with the same meaning as
+>   `hosted_on`. Physical types are `hosted_on`, `runs_on`, `uses_storage`
+>   and `stores_in`. A cycle made only of physical types is rejected (R8.8
+>   supersedes CV6's list).
 > - **Examples:** the JO examples below are illustrative. The demonstration
 >   uses `XA-CAT-1`, `XA-CAT-2` and `XB-CAT-1` ([demonstration-scenario.md](demonstration-scenario.md)).
 

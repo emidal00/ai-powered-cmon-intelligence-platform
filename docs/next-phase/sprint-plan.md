@@ -623,3 +623,44 @@ episode, and V-RECUR and V-NEGATION already give 1 and "not flapping".
 | Tala | Categories restrict both code and token matching; the lowest `condition_id` wins on shared codes | **Confirmed.** A shared code within one dictionary also raises a load-time lint warning (R7.8). |
 | Tala | `SYNONYMS` and `NOISE_WORDS` move to `vocabulary.py` and are re-exported from `similarity.py` | **Confirmed.** Existing imports and the 135 tests must keep working unchanged. |
 | Tala | `Vocabulary` is hashable | **Confirmed.** Caches are still keyed by `(country, resource_id)` (R10.8), never by the `Vocabulary` object alone. |
+
+### 9.3 Tala W8 phase 2: answers (binding)
+
+None of these changes an interface signature, and none changes an expected
+value in the QA oracle.
+
+| # | Topic | Ruling |
+|---|---|---|
+| W8-1 | Physical edge types | **Confirmed:** `PHYSICAL_TYPES = {hosted_on, runs_on, uses_storage, stores_in}`.<br>- R8.8 supersedes the CV6 example in the dependency model.<br>- `runs_on` is a valid edge type, with the same meaning as `hosted_on`. The demonstration uses it, and the dependency-model enum gains it.<br>- A cycle made only of physical edges is a load error. A cycle containing at least one other edge type (for example `calls`) loads and is reported (M10, C8).<br>- The demonstration has no cycles, so the oracle is unaffected. |
+| W8-2 | "Related events" lists every linked pair (23 lines at T1) | **Change in this delivery; display only.** See below. |
+
+**W8-2: the "Related events" display.**
+- `report_to_dict` keeps **every** link (unchanged), for audit and for QA.
+- The text report and the Situations view show a **spanning set**: one line
+  per episode after the first, giving the link that joined it.
+- The set is chosen by Kruskal over the links, sorted by:
+  1. hop count;
+  2. the later first-problem time of the pair;
+  3. the earlier first-problem time;
+  4. the two episode IDs, as the final tie-break.
+
+  Only links with identical times can be reordered by renaming, which is the
+  same principle as the candidate tie-break (R4.10).
+- Then the line "N further links between these events (full list in the
+  JSON report)".
+- The main XA situation has 9 problem episodes at T1, so it shows 8 link
+  lines instead of 23.
+- The oracle does not specify link lines, so no oracle change.
+- If this endangers Increment 2, ship the full list and record the change as
+  backlog item B-25. Do not reduce the JSON.
+
+**Tala's recorded readings: confirmed or corrected.**
+
+| Reading | Ruling |
+|---|---|
+| C5 "unexplained" attached to the leading candidate only | **Confirmed** for the unexplained part. The shared-infrastructure part of C5 is attached to the shared component X, whatever its rank (correlation-strategy section 2.3). |
+| All seven features printed, even at +0 | **Confirmed.** The feature table shows F1–F7 with their points. "Supporting evidence" still lists only features with positive points. |
+| `long_running` measured on problem activity | **Confirmed.** The span runs from the first to the last problem alert in the situation. Recoveries do not extend it. |
+| Dictionary `recovery_policy` blocks accepted but ignored | **Corrected:** accepted, ignored, **and** a load-time lint warning is emitted: "recovery_policy in <dictionary> is ignored; policies come from policies.json". An author must never believe a policy is in force when it is not. |
+| Impact fields need both threshold and comparison | **Confirmed.** A field missing either is a load error naming the file and the field (R7.8). |
+| A single-episode situation shows only the SINGLE confidence line | **Confirmed, keyed on candidates rather than episodes.** One candidate (even with several episodes on the same component) gives only "Single affected component; ranking not informative", with no sensitivity line. Zero candidates (unmapped) gives no ranking section; M1s explains why. |
