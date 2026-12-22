@@ -1914,9 +1914,10 @@ Omar's part is one route and one key (9.10.6).
   - every new key added to the key-set tests in the same PR.
 - **Scope.** I read the Owner's direction as covering a synthetic-only build
   of these items. The recurrence outlook is now explicitly approved (SDN-11,
-  9.10.8). C2 is outside the roadmap's proposed Phase A list, and SDN-2 is
-  still open. If Zain reads the direction differently, he asks the Owner
-  before step 3 in 9.10.6.
+  9.10.8). C2 is outside the roadmap's proposed Phase A list (SDN-2 is still
+  open). Zain reads the Owner's priority on cross-source correlation as
+  covering a synthetic-only C2 build, so no further question is needed
+  (recorded in the ADR-010 amendment v3).
 
 #### 9.10.1 Cross-source correlation: build C2 and the C1 label now; defer C3
 
@@ -2301,8 +2302,8 @@ Nothing else in 9.10 needs the Owner:
   rules.
 - N1 and N4 are already on Owner's list in the design handoff.
 
-**ADR-010 amendment (to write when Zain schedules it).** It covers two things:
-C2 alias resolution at the entry of the country analysis, and edge classes as
-labels only. Until then this section is the record.
+**ADR-010 amendment v3 (written, W5g):** C2 alias resolution at the entry of
+the country analysis, and edge classes as labels only. See
+`adr/ADR-010-topology-correlation-transparent-scoring.md`.
 
 *Adam (Lead AI Architect), W5g, 2026-12-22. If it isn't in an ADR, it wasn't decided.*
