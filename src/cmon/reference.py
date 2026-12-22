@@ -46,6 +46,11 @@ UNKNOWN = "UNKNOWN"
 ROLES = ("api_gateway", "microservice", "database", "os_host", "storage_array", "network_switch",
          "load_balancer", "cache", "message_queue", "batch_host", "other")
 # ``runs_on`` is added to the schema enum by demonstration-scenario.md section 1.
+# C1 label (sprint-plan 9.10.1, "edge classes v1"): a display class per dependency type; no parameters.
+EDGE_CLASSES_VERSION = "edge classes v1"
+EDGE_CLASS = {"calls": "runtime", "publishes_to": "runtime", "consumes_from": "runtime", "stores_in": "data",
+              "hosted_on": "hosting", "runs_on": "hosting", "uses_storage": "storage", "routes_via": "network",
+              "load_balanced_by": "network", "authenticates_via": "auth"}
 DEPENDENCY_TYPES = ("calls", "stores_in", "hosted_on", "uses_storage", "routes_via", "load_balanced_by",
                     "publishes_to", "consumes_from", "authenticates_via", "runs_on")
 # Edges that describe placement; a cycle made only of these is impossible (CV6, R8.8 names

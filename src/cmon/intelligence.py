@@ -28,13 +28,13 @@ from typing import Any, Iterable, Mapping, Sequence
 from cmon.acknowledgement import classes_for_group, classes_to_dict, resolve_profile, review_action_count
 from cmon.correlation import (
     FORBIDDEN_PHRASES, NO_ALTERNATIVE, ROLE_ALTERNATIVE, ROLE_LEADING, ROLE_TEXT, ROOT_CAUSE_HEADING,
-    CorrelationConfig, Situation, activity, build_situations, concurrent_unmapped_groups, render_link,
+    CorrelationConfig, Situation, activity, build_situations, concurrent_unmapped_groups, feature_names, render_link,
 )
 from cmon import recovery_checks as rchecks
 from cmon.labels import Label, Statement
 from cmon.models import Alert, Heartbeat, Severity
 from cmon.reference import (
-    OWNERSHIP_MAX_AGE, UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds,
+    EDGE_CLASS, EDGE_CLASSES_VERSION, OWNERSHIP_MAX_AGE, UNKNOWN, ReferenceData, criticality_rank, empty_reference, impact_value_exceeds,
     ownership_status, parse_impact_value,
 )
 
@@ -74,12 +74,15 @@ class IntelligenceConfig:
     ownership_max_age: timedelta = OWNERSHIP_MAX_AGE  # SD-5 (R15.2)
     transient_max: timedelta = timedelta(minutes=10)  # SD-3 K2, inclusive
     recurrence_window: timedelta = timedelta(hours=24)  # SD-3 K3, inclusive
+    graph_max_nodes: int = 60  # 9.10.2 G10
 
     def __post_init__(self) -> None:
         for name in ("ownership_max_age", "transient_max", "recurrence_window"):
             v = getattr(self, name)
             if not isinstance(v, timedelta) or v < timedelta(0):
                 raise ValueError(f"{name} must be a non-negative timedelta")
+        if not isinstance(self.graph_max_nodes, int) or self.graph_max_nodes < 1:
+            raise ValueError("graph_max_nodes must be a positive integer")
 
     def describe(self) -> str:
         return (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
@@ -163,6 +166,8 @@ class CountryReport:
     totals: Mapping[str, int]
     # Additive (SD-7, 9.7.1): equivalence classes per group ID.
     classes: Mapping[str, tuple[Any, ...]] = MappingProxyType({})
+    # Additive (9.10.3): the correlation configuration used (feature names, F7 tolerance).
+    correlation_config: Any = None
 
     def situation(self, situation_key: str) -> SituationAssessment | None:
         """Look up a situation by its stable key (W5b-2: compare a record's groups with ``group_ids``)."""
@@ -364,7 +369,7 @@ def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbe
     }
     return CountryReport(country, as_of, ENVIRONMENT, ref.versions(), MappingProxyType(cfgs), ignored,
                          tuple(groups), brief, tuple(episodes), assessments, MappingProxyType(totals),
-                         MappingProxyType(classes))
+                         MappingProxyType(classes), ccfg)
 
 
 def _describe(cfg: Any) -> str:
@@ -449,71 +454,251 @@ _STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_
 
 
 def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -> dict:
-    """W8f: the situation's components, their one-hop catalogue neighbours (context) and their applications.
+    """W8f plus 9.10.2 (G1-G10): the situation's components, their one-hop catalogue neighbours, the
+    concurrent unmapped resources (M1), components on impact paths, their applications and services.
 
-    Dependency edges are the catalogue edges between nodes (``from`` depends on ``to``, same ``type``).
-    ``on_leading_path`` marks edges on a dependency path from a component the leading candidate explains
-    to the leading candidate. Membership edges (component ``part_of`` application) are not catalogue edges.
-    Order: components then applications, each by ID; edges by (kind, from, to, type).
+    Dependency edges are the catalogue edges between nodes (``from`` depends on ``to``, same ``type``,
+    with its C1 ``edge_class``). ``on_leading_path`` marks edges on a dependency path from a component the
+    leading candidate explains to the leading candidate. Membership (``part_of``) and ``serves`` edges are
+    not catalogue edges. Order: components, applications, services, each by ID; edges by (kind, from, to,
+    type). Built only from this country's reference data; never states health.
     """
-    ref, cat = ctx.ref, ctx.ref.catalogue
+    ref, cat, cfg = ctx.ref, ctx.ref.catalogue, ctx.ccfg
     in_sit = sorted({g.resource_id for g in groups})
     mapped = [r for r in in_sit if ref.is_mapped(r)]
-    ids = set(in_sit)
+    context: dict[str, str] = {r: "in_situation" for r in in_sit}
     if cat is not None:
         for r in mapped:
-            ids |= {d.to_id for d in cat.providers(r)} | {d.from_id for d in cat.dependants(r)}
+            for n in sorted({d.to_id for d in cat.providers(r)} | {d.from_id for d in cat.dependants(r)}):
+                context.setdefault(n, "neighbour")
+    if len({e.resource_id for e in episodes if ref.is_mapped(e.resource_id)}) >= 2:  # same rule as M1
+        for g in concurrent_unmapped_groups(activity(episodes), ctx.groups, ref, cfg):
+            context.setdefault(g.resource_id, "concurrent_unmapped")
     roles = {c.resource_id: c for c in sit.candidates}
     lead = next((c for c in sit.candidates if c.role == ROLE_LEADING), None)
-    states: dict[str, str] = {}
-    for e in episodes:
+    details = _application_details(ctx, groups)
+    app_ids = [row["application_id"] for row in details]
+    services = [sv for sv in (cat.services() if cat is not None else ())
+                if set(sv.application_ids) & set(app_ids)]
+    paths = _impact_paths(cat, lead.resource_id if lead else None, app_ids, services) if cat is not None else []
+    for p in paths:
+        for n in p["nodes"]:
+            if cat.component(n) is not None:
+                context.setdefault(n, "impact_path")
+    # G10: cap, dropping neighbour components with no alert, in descending ID order.
+    own_eps = [e for e in episodes]
+    unmapped_eps = [e for e in ctx.episodes if context.get(e.resource_id) == "concurrent_unmapped"]
+    states: dict[str, Any] = {}
+    for e in own_eps + unmapped_eps:
         st = _state_name(e.state)
-        if e.resource_id not in states or _STATE_WEIGHT.get(st, 9) < _STATE_WEIGHT.get(states[e.resource_id], 9):
-            states[e.resource_id] = st
+        cur = states.get(e.resource_id)
+        if cur is None or _STATE_WEIGHT.get(st, 9) < _STATE_WEIGHT.get(_state_name(cur.state), 9):
+            states[e.resource_id] = e
+    total = len(context) + len(details) + len(services)
+    omitted: list[str] = []
+    for r in sorted((r for r, c in context.items() if c == "neighbour" and r not in states), reverse=True):
+        if total - len(omitted) <= ctx.icfg.graph_max_nodes:
+            break
+        omitted.append(r)
+    for r in omitted:
+        del context[r]
+    ids = sorted(context)
+    start = min([e.first_problem_at for e in episodes] or [_first(g) for g in groups]) - cfg.correlation_window
     nodes = []
-    for r in sorted(ids):
+    for r in ids:
         comp = cat.component(r) if cat is not None else None
         c = roles.get(r)
+        e = states.get(r)
+        status = _state_name(e.state) if e is not None else ("RECOVERY_ONLY" if r in in_sit else "NO_ALERT")
+        monitored = bool(comp.monitored_by) if comp is not None else None
+        heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == r) or \
+            any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == r)
+        names = sorted({(a.source, dict(a.attributes).get("cmon.observed_resource_id"),
+                         dict(a.attributes).get("cmon.alias_ref")) for g in ctx.groups if g.resource_id == r
+                        for a in g.alerts if dict(a.attributes).get("cmon.observed_resource_id")})
         nodes.append({
             "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
             "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
-                                                                else str(g.category) for g in groups
+                                                                else str(g.category) for g in ctx.groups
                                                                 if g.resource_id == r), None),
-            "mapped": comp is not None, "in_situation": r in in_sit,
-            "status": states.get(r, "RECOVERY_ONLY" if r in in_sit else "NO_ALERT"),
+            "mapped": comp is not None, "in_situation": r in in_sit, "status": status,
             "criticality": cat.criticality_of(r) if comp else UNKNOWN,
             "effective_criticality": ref.effective_criticality(r),
-            "candidate_role": c.role if c else None, "candidate_rank": c.rank if c else None})
+            "candidate_role": c.role if c else None, "candidate_rank": c.rank if c else None,
+            "monitored": monitored, "heard": heard,
+            "status_reason": _status_reason(ctx, status, e, monitored, heard, start, cat).to_dict(),
+            "context": context[r],
+            "observed_names": [{"source": s_, "name": n_, "alias_ref": a_} for s_, n_, a_ in names],
+            "layer": None})
     edges = []
+    idset = set(ids)
     if cat is not None:
         explained = set(lead.explained) if lead else set()
         reach_from = explained | {p for e in explained for p in cat.transitive_providers(e)}
-        for r in sorted(ids):
+        for r in ids:
             if cat.component(r) is None:
                 continue
             for d in cat.providers(r):
-                if d.to_id not in ids:
+                if d.to_id not in idset:
                     continue
                 on = lead is not None and (d.to_id == lead.resource_id
                                            or lead.resource_id in cat.transitive_providers(d.to_id)) \
                     and d.from_id in reach_from
                 edges.append({"kind": "dependency", "from": d.from_id, "to": d.to_id, "type": d.type,
-                              "on_leading_path": bool(on)})
-    details = _application_details(ctx, groups)
+                              "on_leading_path": bool(on), "edge_class": EDGE_CLASS.get(d.type)})
+    layers = _layers([n["id"] for n in nodes if n["mapped"]], [(e["from"], e["to"]) for e in edges])
+    for n in nodes:
+        n["layer"] = layers.get(n["id"])
     for row in details:
         nodes.append({"id": row["application_id"], "kind": "application", "name": row["name"],
                       "country": ctx.country, "criticality": row["criticality"],
-                      "customer_facing": row["customer_facing"], "relation": row["relation"]})
+                      "customer_facing": row["customer_facing"], "relation": row["relation"], "layer": 1})
+    for sv in sorted(services, key=lambda x: x.service_id):
+        nodes.append({"id": sv.service_id, "kind": "service", "name": sv.name, "country": ctx.country,
+                      "customer_facing": bool(sv.customer_facing), "layer": 0})
+        for aid in sorted(set(sv.application_ids) & set(app_ids)):
+            edges.append({"kind": "serves", "from": aid, "to": sv.service_id, "type": "serves",
+                          "on_leading_path": False, "edge_class": None})
     if cat is not None:
-        app_ids = {row["application_id"] for row in details}
-        for r in sorted(ids):
+        for r in ids:
             for a in (cat.applications_of(r) if cat.component(r) else ()):
                 if a.application_id in app_ids:
                     edges.append({"kind": "membership", "from": r, "to": a.application_id, "type": "part_of",
-                                  "on_leading_path": False})
+                                  "on_leading_path": False, "edge_class": None})
     edges.sort(key=lambda e: (e["kind"], e["from"], e["to"], e["type"]))
     return {"leading": lead.resource_id if lead else None, "nodes": nodes, "edges": edges,
-            "affected_applications": [row["application_id"] for row in details]}
+            "affected_applications": app_ids,
+            "graph_version": "1", "catalogue_ref": cat.ref if cat is not None else None,
+            "edge_classes": EDGE_CLASSES_VERSION,
+            "impact_paths": [{"from": p["from"], "to": p["to"], "nodes": p["nodes"],
+                              "statement": Statement(Label.INFERRED, "Possible impact path (INFERRED, not observed): "
+                                                     + " → ".join(p["nodes"]) + ". This never changes customer "
+                                                     "impact.", (cat.ref,), "GPATH").to_dict()} for p in paths],
+            "omitted": {"nodes": sorted(omitted),
+                        "reason": (f"graph_max_nodes {ctx.icfg.graph_max_nodes}: neighbour components with no alert "
+                                   f"omitted") if omitted else None}}
+
+
+def _status_reason(ctx: _Ctx, status: str, e: Any, monitored: bool | None, heard: bool, start: datetime,
+                   cat: Any) -> Statement:
+    """9.10.2 G4: why a node has its status; never a health statement."""
+    if status in ("DETECTED", "ONGOING") and e is not None:
+        first = min((a for gid in e.problem_group_ids if gid in ctx.gmap for a in ctx.gmap[gid].alerts),
+                    key=lambda a: (a.timestamp, a.alert_id), default=None)
+        return Statement(Label.OBSERVED, f"Problem open since {_when(e.first_problem_at, ctx.as_of)}",
+                         (first.alert_id,) if first else ("lifecycle rules",), "GSTATUS")
+    if status == "RECOVERY_DETECTED" and e is not None:
+        why = f": {e.blockers[0].text}" if e.blockers else ""
+        return Statement(Label.OBSERVED, f"Recovery reported, not yet confirmed{why}",
+                         tuple(e.recovery_alert_ids[:1]) or ("lifecycle rules",), "GSTATUS")
+    if status == "RECOVERY_VALIDATED" and e is not None:
+        return Statement(Label.DERIVED, "Recovery confirmed by evidence",
+                         tuple(e.policy.policy_refs) or ("lifecycle rules",), "GSTATUS")
+    if status == "RECOVERY_ONLY":
+        return Statement(Label.UNKNOWN, "Recovery with no matching problem (M11)", (), "GSTATUS")
+    if monitored and heard:
+        return Statement(Label.DERIVED, "No problem evidence (not a health statement)",
+                         (cat.ref,) if cat is not None else ("M2 rule",), "GSTATUS")
+    if not monitored:
+        return Statement(Label.UNKNOWN, "not monitored", (), "GSTATUS")
+    return Statement(Label.UNKNOWN, f"no alert or heartbeat since {_when(start, ctx.as_of)}", (), "GSTATUS")
+
+
+def _layers(ids: list[str], edges: list[tuple[str, str]]) -> dict[str, int]:
+    """9.10.2 G7: 2 + the longest chain from a component with no included dependant, cycles condensed."""
+    out: dict[str, list[str]] = {i: [] for i in ids}
+    for a, b in edges:
+        if a in out and b in out:
+            out[a].append(b)
+    # Tarjan (recursive is fine: graphs are capped at graph_max_nodes).
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on: set[str] = set()
+    comp_of: dict[str, int] = {}
+    counter = [0]
+    ncomp = [0]
+
+    def visit(v: str) -> None:
+        index[v] = low[v] = counter[0]
+        counter[0] += 1
+        stack.append(v)
+        on.add(v)
+        for w in sorted(out[v]):
+            if w not in index:
+                visit(w)
+                low[v] = min(low[v], low[w])
+            elif w in on:
+                low[v] = min(low[v], index[w])
+        if low[v] == index[v]:
+            while True:
+                w = stack.pop()
+                on.discard(w)
+                comp_of[w] = ncomp[0]
+                if w == v:
+                    break
+            ncomp[0] += 1
+
+    for v in sorted(ids):
+        if v not in index:
+            visit(v)
+    succ: dict[int, set[int]] = {c: set() for c in range(ncomp[0])}
+    preds: dict[int, set[int]] = {c: set() for c in range(ncomp[0])}
+    for a in ids:
+        for b in out[a]:
+            ca, cb = comp_of[a], comp_of[b]
+            if ca != cb:
+                succ[ca].add(cb)
+                preds[cb].add(ca)
+    depth: dict[int, int] = {}
+
+    def d(c: int) -> int:
+        if c not in depth:
+            depth[c] = 0 if not preds[c] else 1 + max(d(p) for p in preds[c])
+        return depth[c]
+
+    return {i: 2 + d(comp_of[i]) for i in ids}
+
+
+def _impact_paths(cat: Any, leader: str | None, app_ids: list[str], services: list[Any]) -> list[dict]:
+    """9.10.2 G9: shortest consumer path from the leader to a component of each affected application
+    (BFS over dependants, sorted, no hop limit), continued to the application and its service."""
+    if leader is None or cat.component(leader) is None:
+        return []
+
+    def chain(app_id: str) -> list[str] | None:
+        prev: dict[str, str] = {}
+        frontier, seen = [leader], {leader}
+        while frontier:
+            for node in frontier:
+                if any(a.application_id == app_id for a in cat.applications_of(node)):
+                    out = [node]
+                    while out[-1] != leader:
+                        out.append(prev[out[-1]])
+                    return list(reversed(out))
+            nxt = []
+            for node in frontier:
+                for dep in sorted(cat.dependants(node), key=lambda x: x.from_id):
+                    if dep.from_id not in seen:
+                        seen.add(dep.from_id)
+                        prev[dep.from_id] = node
+                        nxt.append(dep.from_id)
+            frontier = nxt
+        return None
+
+    chains = {a: chain(a) for a in app_ids}
+    out = []
+    served: set[str] = set()
+    for sv in sorted(services, key=lambda x: x.service_id):
+        opts = sorted((chains[a] + [a] for a in sorted(set(sv.application_ids) & set(app_ids)) if chains[a]),
+                      key=lambda ns: (len(ns), ns))
+        served |= set(sv.application_ids)
+        if opts:
+            out.append({"from": leader, "to": sv.service_id, "nodes": opts[0] + [sv.service_id]})
+    for a in app_ids:
+        if a not in served and chains[a]:
+            out.append({"from": leader, "to": a, "nodes": chains[a] + [a]})
+    return out
 
 
 def _mandatory_call(ctx: _Ctx, episodes: list[Any], problem: list[Any]) -> bool | None:
@@ -1497,6 +1682,7 @@ def report_to_dict(report: CountryReport) -> dict:
         "episodes": [_episode_dict(e) for e in sorted(report.episodes, key=lambda e: e.episode_id)],
         "situations": [],
     }
+    fnames = feature_names(report.correlation_config) if report.correlation_config is not None else {}
     for a in report.assessments:
         sit = a.situation
         out["situations"].append({
@@ -1506,8 +1692,9 @@ def report_to_dict(report: CountryReport) -> dict:
                        "catalogue_ref": l.catalogue_ref} for l in sit.links],
             "mapped": sit.mapped, "long_running": sit.long_running,
             "candidates": [{"resource_id": c.resource_id, "rank": c.rank, "score": c.score, "role": c.role,
-                            "features": [{"code": f.code, "points": f.points, "statement": f.statement.to_dict()}
-                                         for f in c.features],
+                            "features": [{"code": f.code, "points": f.points, "statement": f.statement.to_dict(),
+                                          "name": fnames.get(f.code)} for f in c.features],
+                            "why_not": _stmts(c.why_not),
                             "explained": list(c.explained), "affected_providers": list(c.affected_providers),
                             "supporting": _stmts(c.supporting), "conflicting": _stmts(c.conflicting)}
                            for c in sit.candidates],
