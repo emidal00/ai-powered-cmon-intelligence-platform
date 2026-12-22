@@ -406,3 +406,115 @@ it is what the design does.
   you to measure false grouping and workload, pending §9.7.
 
 Abd (Business Analyst), W6d
+
+## 9. W6e addendum: sprint-plan 9.7 (W5d) and Lara's W10b questions
+
+Input: Adam's sprint-plan 9.7 (binding), Emi's verbatim words in
+sponsor-decisions.md (SD-6 to SD-9), and Lara's qa-w10b-retest.md section 7
+(A-6 to A-11, plus two notes). Every changed or new row is marked "(W6e)". No
+ID was renumbered. No row carries "pending §9.7" any more. Not read:
+`qa-oracle/`. I could not pull the branch (no shell in this run), so I worked
+on the checked-out files.
+
+### 9.1 Rows
+
+| Topic | New rows | Reworded rows |
+|---|---|---|
+| SD-7 profiles, one mechanism | R16.5–R16.11, worked example F (F1–F9), worked example C′ | R3.2, R3.3, R3.4, R3.14, R3.18, R13.1, R13.4, R13.5, R13.7, R13.8, R13.9, R13.11, R13.12, R16.1–R16.4, worked example C (note), worked example B step 4 |
+| SD-8 codes, thresholds, B′ | R12.24–R12.31; cases A13–A26 | R12.4, R12.9, R12.10, R12.11, R12.21, R12.23, A9, A11, A12, R2.7 |
+| SD-9 "prepared" | none | R2.9 (all records), R12.17, R3.15 (element 15) |
+| SD-6 | none | R10.7, R10.12 (tagging), R10.13, R10.14 (remediation), R10.15 (design), out of scope, TD-1, TD-2 |
+| SD-3 (K0, K3, K5, Q3, Q8, Q15) | worked example D paths D6–D8 | R14.2, R14.3, R14.4, R14.7, R14.9, R14.10, R14.11, R14.15, R14.16, worked example D |
+| SD-5 texts (Q13) | none | R15.2, R15.3 |
+| Lara A-2, A-4 | none | R2.4 (d), R2.8 (b) |
+| Lara W10b A-6 to A-11 | R2.10, R9.13 | R2.8, R2.9 (empty name), R3.17, R10.11, R10.13, R12.18 |
+
+**A11 and A12 re-derived.** A11 (a repeat plus a catalogue release) still
+creates **no** follow-up under B′: compare(B′, current) is empty, and the T3
+and T6 changes are now definitely "explained by" the release. Sprint-plan
+9.7.2 describes A11 as "a new leading candidate caused by a new alert", which
+is not the case as written. I kept A11's inputs (tests may cite it) and added
+**A13** for Adam's scenario; A13 creates a T6 follow-up. A12 gives T1 and T7,
+with T3 **and T6** under `reference_explained` (the W6d case missed T6). A14
+covers the older-snapshot fallback. Adam, please correct the A11 sentence in
+9.7.2 or tell me if you meant to change A11's inputs.
+
+### 9.2 Where §9.7 still does not match Emi's words
+
+| # | Emi's words | What §9.7 does | My view | Rows |
+|---|---|---|---|---|
+| W6e-M1 | SD-2: "YES. Repeated alerts with equivalent evidence may be reviewed once as a group." SD-7 delegates "application-specific eligibility criteria". | C-12: CRITICAL is never class-eligible, in any application. RP-GLOBAL's ceiling is WARNING, so MINOR and MAJOR repeats are class-eligible only where an owner writes a profile. | This takes back part of an explicit YES. A global floor is not an "application-specific" criterion. It is the safe direction, and the demonstration counts do not change. But in practice, tier C repeats lose most of the SD-2 saving: worked example C goes from 6 actions to 8. **I recommend putting it to Emi as a decision**: "May identical CRITICAL repeats in one group share one review action (all alerts still listed), or must each be reviewed on its own?" The rows follow Adam until she answers. | R13.4, R16.7, worked example C |
+| W6e-M2 | SD-8: "unless recurrence thresholds are **exceeded**" | T8 fires when the count **reaches** `recurrence.count`. Adam's own example fires at 3 against a threshold of 3. | Off by one against her words. **For Adam, not Emi**: fire at count + 1, or rename the field so that "threshold 3" means "more than 3". The boundary is not tested until then (W6e-Q1). | R12.28 |
+| W6e-M3 | SD-8: "materially **changes**" | D codes in both directions, always on (C-4). | "Either direction" is our reading of "changes", not her literal words. My W6d note M-8 put "either direction" in quotation marks as if she had said it; that was wrong, and I correct it here. I agree with the reading. D5 adds about one follow-up per approved situation that later fully recovers (C-5). **Inform Emi** together with C-5, saying it is a reading. | R12.24–R12.27, R12.31 |
+| W6e-M4 | SD-9 is about the approver of "a follow-up review" | The same exclusion is applied to **every** record (C-9). | It goes beyond her words, but it tightens four-eyes and is easier to explain. The operator cost: when a second analyst helps review, a third person must approve. I accept it. **Inform Emi.** | R2.9 |
+| W6e-M5 | SD-8: "Materiality thresholds must be configurable by application" | Thresholds exist only for severity, impact and recurrence. Recommendation, services, root cause and recovery are categorical, with no threshold. For a situation that spans applications, the strictest value applies, not one application's. | This is reasonable: a changed leading candidate has no size. But an owner cannot set "a root-cause change is not material for us". Information only. | R12.29, R16.5 |
+| W6e-M6 | SD-6: "Support authorized centralized management visibility across countries" | Designed now, built in Increment 3. In the prototype the role is not authenticated (TD-2). | It is a scheduling choice. Emi should know it is not in this delivery. Information only. | R10.15 |
+
+SD-7's other terms (severity, affected component, customer impact,
+evidence, preserving alerts, Tala implements, Lara validates) and SD-9's
+original-approver clause now match the design. M-1, M-3, M-5, M-7, M-9, M-10
+and M-12 from section 8.2 are resolved. M-11 stays as TD-2.
+
+### 9.3 Q10 and Q14: my position after §9.7.6
+
+- **Q10: I accept Adam's resolution**, sent to Emi as **information, not a
+  decision**. K5 is widened, K3 is UNKNOWN on short data and K0 can be
+  UNKNOWN. Every change keeps CALL more often, so nothing narrows her rule
+  "if evidence is insufficient, retain the call". One condition: the
+  information note must say plainly that, until policy owners set
+  `mandatory_call: false`, **Rule 1R never gives MONITOR**, so SD-3's
+  conditional downgrade does nothing in practice. It must also say that
+  escalation policies outside CMON and risk outside the situation are not
+  checked. R14.10 now prints these limits in the report.
+- **Q14: I accept.** The view is side by side, with no totals (R10.7 stands).
+  Emi is asked only if management wants a bank-wide total row.
+- So the items for Emi are: **W6e-M1 (decision)**, and Q10, C-5/W6e-M3,
+  W6e-M4, W6e-M5 and W6e-M6 (information).
+
+### 9.4 Lara's W10b questions (qa-w10b-retest.md section 7)
+
+| # | Answer | Where | Needs Adam? |
+|---|---|---|---|
+| A-6 | **Yes.** Four-eyes refusals (a) join the rate-limited set, so W10b test 19 passes against the amended text. New (f): a refusal because of a broken chain. When a refusal has several reasons, the entry or carried count names all of them, so a four-eyes violation is never hidden behind "broken chain" (the second half of W10b2-04). | R2.8 | Where (f) entries are written, given that the chain is already broken (W6e-Q7). |
+| A-7 | **No ledger view unscoped.** The ledger is a new feature, and SD-6 keeps new features segregated. An unscoped legacy page may show a PR #1-style history (action, actor, role, time, comment), but no `seq`, `hash`, `prev_hash`, `payload` and no chain line. **W10b2-02 stands** (Omar). | R10.11 | No |
+| A-8 | **A record is judged on its own alerts.** OBSERVED evidence outside the record is shown on a separate line, "Customer impact observed outside this record: …", so the approver still sees it at once. A mixed record lists every basis, OBSERVED first. Tier and T2/D2 stay per situation. | R9.13 (new) | Confirm the snapshot and T2 are unaffected (W6e-Q8). |
+| A-9 | **Yes, block.** A tier raise while pending blocks approval even with no new alert in the record, with "tier raised from <old> to <new> since submission; return the record to the analyst", logged as R2.8 (d). Lara's repro (approval accepted) is now a defect. | R3.17 | No |
+| A-10 | **Acceptable** on DRAFT and RETURNED (one per update; it blocks nothing beyond R3.8). It is **never** written on an APPROVED record, where R12.1 allows only `follow_up_required`. | R3.17 | No |
+| A-11 | **Whole-country lock confirmed.** **Opening a new record is also refused** (the first half of W10b2-04 is now a defect). A call is always accepted and marked. Views say "Read-only: …; contact the platform administrator; no entry is deleted or rewritten". | R2.10 (new) | **Yes:** the recovery procedure: who restores the chain, how, and how the restoration is itself recorded (W6e-Q7). Until then, restoring the original entry is the only unlock. |
+| System actor | **`cmon-system`.** It is already in R2.8 (e), R12 and the design, and it is less likely than "system" to match a typed name. Omar changes the code in W7b. Old `system` entries are read as system entries and never rewritten. A human typing "system" is refused the same way. | R12.18 | No |
+| R10.13 routes | `call`, `follow-up` and `review-group` are new in this delivery, so they are **not** legacy routes and must answer 4xx on unscoped servers, also for legacy records. A route counts as legacy only if it is in PR #1's route list. | R10.13 | No |
+
+Also from W10b: R2.9 now states that a name whose normalised form is empty is
+refused as "name is required" (W10b2-01, already a FAIL against R2.9).
+
+### 9.5 Open questions
+
+| # | For | Question |
+|---|---|---|
+| W6e-Q1 | Adam | T8 at exactly `count` alerts: fire (§9.7, "reach") or not (Emi, "exceeded")? See W6e-M2. |
+| W6e-Q2 | Adam | Is the T8 window inclusive at anchor + `window_minutes`? |
+| W6e-Q3 | Adam | R12.2 says T5 satisfies precondition E for every code. Does D5, which also needs no new alert, do the same (for example D1 with D5 and no new alert)? |
+| W6e-Q4 | Adam | What is the R12.15 dedup key's "new value" for T8? Is it one reason per key and window? Should a second window crossing on the same key add a `follow_up_trigger`? |
+| W6e-Q5 | Adam | Where does the per-alert R10.12 environment tag sit? `Alert` has no environment field today. Is it an attribute named `environment`? |
+| W6e-Q6 | Adam | How many hex characters does the A-4 truncated SHA-256 keep? |
+| W6e-Q7 | Adam | Broken-chain recovery procedure. Also, where are (f) refusals written once the chain is broken? |
+| W6e-Q8 | Adam | A-8: confirm that record-level impact display (R9.13) does not change the snapshot, tier or T2/D2. |
+| W6e-Q9 | Adam (low) | The exact reason texts for explained changes and for ineligibility other than severity. The tests check only the prefix, the code and the profile. |
+| W6e-Q10 | Emi, via Zain | W6e-M1 (CRITICAL repeats and the RP-GLOBAL ceiling against SD-2). |
+
+### 9.6 For Lara and the builders (flag only)
+
+- Worked example C now needs **8** actions. The class-action tests moved to
+  worked example **C′** (R13.4, R13.7, R13.8). R13.9 counts change in
+  general, though not on the demonstration.
+- Worked example D now declares `coverage_start`. Without it, D1 becomes K3
+  UNKNOWN (path D6).
+- R12.10 (g) is now testable: only a lower tier or a conflict signal
+  disappearing is not material.
+- W10b test 19 passes under the amended R2.8. W10b2-02 stands. W10b2-04 is
+  now two defects against R2.10 and R2.8. Lara's A-9 repro is a defect
+  against R3.17.
+- Omar: `system` → `cmon-system`; the three unscoped routes; R9.13; the
+  R10.12 tagging rule (W7c).
+
+Abd (Business Analyst), W6e

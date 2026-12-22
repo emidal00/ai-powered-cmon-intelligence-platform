@@ -24,14 +24,21 @@ v2 are listed in [reviews/ba-w6-notes.md](reviews/ba-w6-notes.md).
   system.
 - SD-5: the contact is INFERRED, ownership is VERIFIED or NOT VERIFIED, and
   CMON sends nothing (R15).
-- SD-7: application-specific group acknowledgement (R16, pending §9.7).
-- SD-8: material change in either direction triggers a follow-up (R12.23,
-  pending §9.7).
-- SD-9: whoever initiated, prepared or submitted a follow-up may not approve
-  it (R12.17).
+- SD-7: one acknowledgement action per eligible class of equivalent
+  evidence, in every tier, with eligibility set per application in review
+  profiles (R16).
+- SD-8: a material change, higher (T codes) or lower (D codes, "Lower than
+  at approval"), including recurrence past a per-application threshold (T8),
+  triggers a follow-up (R12.23–R12.31).
+- SD-9: whoever initiated, prepared or submitted a record may not approve it,
+  on every record; the original approver may approve a follow-up (R2.9,
+  R12.17).
+- SD-6: legacy unscoped views are synthetic-only and labelled; the
+  management view is side by side, read-only, and built in Increment 3
+  (R10.12, R10.15).
 
-Items that wait for the Architect's sprint-plan 9.7 are marked "pending
-§9.7".
+**(W6e)** Sprint-plan 9.7 is published and nothing on this page is "pending
+§9.7" any more.
 
 ## 1. Why change
 
@@ -56,9 +63,9 @@ of a record opened from it.
 
 | Tier | Review required | When |
 |---|---|---|
-| **A: Quick review** | One "Mark group reviewed" action covers the group. The ledger lists every alert ID it covered. | **All** of: max problem severity WARNING or lower (INFO allowed; MINOR never) · recommendation MONITOR or NO ACTION · a single problem episode · one condition: every problem alert matched the same dictionary condition (an unrecognised condition gives tier B) · severity spread ≤ 1 level · component mapped, effective criticality (including transitive dependants' applications) known and not TIER1 · no UNCLASSIFIED alert, no unlinked recovery · no conflict signal · no M1, M2 or M3 · at most 20 problem alerts. This is the global default; an application may have its own criteria under SD-7 (R16, pending §9.7). (W6d) |
-| **B: Key-evidence review** | The analyst reviews the **highlighted** alerts individually: the lead alert, the highest-severity alert, for each source its highest-severity (then earliest, then lowest-ID) alert, and every recovery alert. One "Mark group reviewed" then covers the rest. | Not tier A and not tier C. |
-| **C: Full review** | Every alert is covered, either individually or by **one action per equivalence class** (SD-2, R13). A class is the alerts of one group with the same seven-part evidence signature. The analyst sees the representative in full, the class key and every member ID. Every UNCLASSIFIED alert is a class of one. "Mark group reviewed" is not offered. (W6d) | **Any** of: any CRITICAL alert, of any event type · recommendation CALL · a conflict signal (section 3) · criticality TIER1 or UNKNOWN at MAJOR or higher · customer impact observed above threshold · long-running situation (span over 60 min) · shared-infrastructure link · a recovery-only group of MAJOR or higher · flapping · the analyst's **downgrade** override. |
+| **A: Quick review** | One action per eligible class: a group of repeats with the same evidence needs one "Mark group reviewed" action; alerts of a different severity or other evidence need their own action (W6e, R3.2). The ledger lists every alert ID each action covered. | **All** of: max problem severity WARNING or lower (INFO allowed; MINOR never) · recommendation MONITOR or NO ACTION · a single problem episode · one condition: every problem alert matched the same dictionary condition (an unrecognised condition gives tier B) · severity spread ≤ 1 level · component mapped, effective criticality (including transitive dependants' applications) known and not TIER1 · no UNCLASSIFIED alert, no unlinked recovery · no conflict signal · no M1, M2 or M3 · at most 20 problem alerts. · the application's review profile has acknowledgement enabled (W6e, R3.14). (W6d; W6e) |
+| **B: Key-evidence review** | The analyst reviews the **highlighted** alerts individually: the lead alert, the highest-severity alert, for each source its highest-severity (then earliest, then lowest-ID) alert, and every recovery alert. The rest take one action per eligible class (W6e, R3.3). | Not tier A and not tier C. |
+| **C: Full review** | Every alert is covered, either individually or by **one action per equivalence class** (SD-2, R13). A class is the alerts of one group with the same evidence signature (ten parts since W6e, including description and location; any other field that differs from the representative is listed). The analyst sees the representative in full, the class key and every member ID. Every UNCLASSIFIED alert is a class of one. "Mark group reviewed" is not offered. **(W6e)** Only eligible classes take one action; every CRITICAL alert, and every alert in an ineligible class, is reviewed individually, with the reason shown. | **Any** of: any CRITICAL alert, of any event type · recommendation CALL · a conflict signal (section 3) · criticality TIER1 or UNKNOWN at MAJOR or higher · customer impact observed above threshold · long-running situation (span over 60 min) · shared-infrastructure link · a recovery-only group of MAJOR or higher · flapping · the analyst's **downgrade** override. |
 
 An **upgrade** override (for example MONITOR → CALL) needs a reason but adds
 no review steps (BA-18). The tier and its reasons are shown at the top of the
@@ -105,10 +112,10 @@ flowchart TD
   R --> SUB[Submit: ledger entry]
   J --> SUB
   J2 --> SUB
-  SUB --> NEW{New alerts or new follow-up<br/>trigger since submission?}
+  SUB --> NEW{New alerts, tier raise or new follow-up<br/>trigger since submission?}
   NEW -->|yes| BLOCK[Approval refused and logged<br/>approver returns the record]
   BLOCK --> O2
-  NEW -->|no| AP{Approver differs from opener and every submitter<br/>and, for a follow-up, from whoever prepared it - SD-9}
+  NEW -->|no| AP{Approver did not open, prepare<br/>or submit the record - SD-9}
   AP -->|return with comment| O2[Analyst revises: earlier entries kept] --> SUB
   AP -->|approve| DONE[Decision approved<br/>recovery evidence keeps being linked]
   DONE -.->|optional| FU[Record external follow-up reference<br/>bank incident system - SD-4]
@@ -151,11 +158,30 @@ Notes:
   approve it (SD-9, R12.17). Later material changes are added to the same open
   follow-up, and a new one while it is pending approval blocks approval until
   the record is returned and resubmitted (R12.15). CMON never approves or
-  closes it (R12.12–R12.18). What counts as material follows SD-8: severity,
-  customer impact, affected services, probable root cause, recovery status,
-  recurrence risk or recommended action, in either direction, with thresholds
-  per application (R12.23, pending §9.7). The call is never blocked by any of
-  this.
+  closes it (R12.12–R12.18). What counts as material follows SD-8 (W6e,
+  R12.23–R12.31): a higher recommendation, severity, impact, criticality or
+  new application, a new leading candidate, a regression, a higher tier or a
+  new conflict signal (T1–T7); repeats past the application's recurrence
+  threshold (T8); and, shown as "Lower than at approval", a lower
+  recommendation, severity, impact or criticality, an application no longer
+  affected, or a situation whose every problem episode is now confirmed
+  recovered (D1, D2, D5, D6, D7). Repeats below the threshold, a lower tier
+  alone, and per-episode recovery progress are not material. A reference-data
+  release alone never creates a follow-up: CMON re-assesses the approved
+  alerts under the new data and shows what the release explains ("Changed
+  since approval, explained by the reference-data change …"), so only new
+  evidence fires (R12.11). The call is never blocked by any of this: when the
+  recommendation rises to CALL, both records show "Administrator call
+  recommended now; no approval is needed to call. CMON sends nothing."
+  (R12.30).
+- **(W6e) Approval independence (SD-9).** On every record, the approver must
+  not have opened, prepared (reviewed, class-reviewed, accepted or rejected
+  groups, added notes) or submitted it. Returning a record or recording an
+  administrator call never disqualifies anyone. The approval view lists the
+  approval history of the whole follow-up chain (R2.9, R3.15 element 15).
+- **(W6e) Pending approval.** A tier raise while pending blocks approval
+  even with no new alert in the record (R3.17). A broken ledger chain makes
+  the country read-only except for recording a call (R2.10).
 - **(W6d)** The control on an approved record is now "Record external
   follow-up reference" (R3.16). It records the bank incident system's
   reference and has nothing to do with the follow-up **review** (R12).
@@ -212,9 +238,11 @@ What replaces it:
   **(W6d)** Emi decided SD-2 (one review per class of equivalent evidence).
   The Architect's design-time estimate is 13 review actions instead of 19 at
   T1, and 20 instead of 26 at T2 (synthetic test result). QA's own run is
-  authoritative (requirements R13.12). SD-7 adds application-specific group
-  acknowledgement; its workload effect is measured by QA (R16.4, pending
-  §9.7).
+  authoritative (requirements R13.12). SD-7 makes acknowledgement one action per
+  eligible class in every tier; the estimate is unchanged on the
+  demonstration (W6e, R13.12). QA measures false grouping (target 0, held-out
+  set V-ACK), over-splitting and the reduction in review actions, next to the
+  follow-up volume that SD-8 adds (R16.4, R12.31).
 - Value is measured only by MEA-1 to MEA-6 (requirements R6.1, R6.4), and
   claimed only against a baseline (D10).
 
@@ -227,11 +255,11 @@ What replaces it:
   again as the new tier requires, and the ledger records why
   (`tier_assigned`).
 - New alerts while pending approval block approval until reviewed (R3.17).
-- The approver sees, on one screen, the 14 elements of requirements R3.15,
+- The approver sees, on one screen, the 15 elements of requirements R3.15 (W6e: element 15 is the chain's approval history),
   including which alerts were reviewed individually and which were covered by
   each group review.
-- The approver must differ from the opener and from every analyst who
-  submitted any version of the record (R2.9). In the prototype this compares
+- The approver must differ from the opener, from everyone who prepared the
+  record and from every analyst who submitted any version of it (R2.9, W6e). In the prototype this compares
   typed names, which prevents accidental self-approval only. Production
   compares SSO identities.
 - Governance-relevant refusals are logged as `access_denied`; input mistakes
@@ -244,6 +272,9 @@ What replaces it:
   another alert's review (R13).
 - **(W6d)** A recovered CRITICAL never becomes NO ACTION, and any missing
   evidence keeps CALL (R14).
+- **(W6e)** A CRITICAL alert is never covered by another alert's
+  acknowledgement, and every ineligible alert shows why it is reviewed on
+  its own (R16.7).
 - **(W6d)** A suggested contact is always INFERRED. Ownership is shown as
   VERIFIED or NOT VERIFIED with a reason. There is no call, page or notify
   control, and CMON sends nothing (R15).
