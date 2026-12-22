@@ -429,3 +429,14 @@ def test_situations_view_embeds_into_the_page_for_one_country():
     boot = json.loads(page.split('<script id="cmon-boot" type="application/json">')[1].split("</script>")[0])
     assert boot["situations"]["country"] == "XA"
     assert len(boot["situations"]["situations"]) == len(rep.assessments)
+
+
+def test_demo_cli_names_a_missing_dev1_module_instead_of_a_traceback(monkeypatch, capsys):
+    import cmon.mobile_demo as md
+
+    def missing(*a, **k):
+        raise ModuleNotFoundError("No module named 'cmon.lifecycle'", name="cmon.lifecycle")
+    monkeypatch.setattr(md, "run", missing)
+    with pytest.raises(SystemExit) as ei:
+        md.main(["--snapshot", "T1", "--country", "XA"])
+    assert ei.value.code == 2 and "cmon.lifecycle is not installed yet" in capsys.readouterr().err

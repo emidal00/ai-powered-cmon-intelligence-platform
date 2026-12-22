@@ -36,7 +36,15 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--variant", default=BASE, choices=[BASE, *variants()])
     p.add_argument("--json", action="store_true", help="print the report as JSON")
     args = p.parse_args(argv)
-    sys.stdout.write(run(args.snapshot, args.country.upper(), args.variant, args.json))
+    try:
+        out = run(args.snapshot, args.country.upper(), args.variant, args.json)
+    except ModuleNotFoundError as exc:
+        if not (exc.name or "").startswith("cmon."):
+            raise
+        sys.stderr.write(f"{exc.name} is not installed yet (Dev-1 module). Until it lands, run "
+                         "tests/standin_demo.py with the same arguments.\n")
+        raise SystemExit(2) from None
+    sys.stdout.write(out)
 
 
 if __name__ == "__main__":
