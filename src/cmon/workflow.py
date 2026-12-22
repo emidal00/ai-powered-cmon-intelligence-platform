@@ -827,13 +827,21 @@ class IncidentStore:
                                "(downgrade override)", (TIER_RULES_REF,), "OVERRIDE")
             self._record_tier(inc.incident_id, inc.country,
                               self._tier_payload(inc.group_ids, reason, ReviewTier.C), last)
-        sys_entry = self._last(inc.incident_id, inc.country, "system_recommended")
+        sys_entry = self._recommendation_seen(inc)
         self._append(inc.incident_id, inc.country, analyst, "analyst", "submitted", {
             "recommendation": rec.value, "system_recommendation": system.value,
             "overrides_system": rec is not system, "override_direction": direction,
             "justification": justification, "note": note, "alert_ids": self.alert_ids(inc),
             "system_recommended_seq": sys_entry.seq, "system_recommended_hash": sys_entry.hash})
         return self._refresh(incident_id)
+
+    def _recommendation_seen(self, inc: Incident) -> LedgerEntry:
+        """Recompute just before submitted/approved; if the result changed, record it
+        first, so the reference points to what the human saw (R2.4 c, O-2)."""
+        last = self._last(inc.incident_id, inc.country, "system_recommended")
+        if self._record_system(inc.incident_id, inc.country, inc.group_ids, last):
+            last = self._last(inc.incident_id, inc.country, "system_recommended")
+        return last
 
     def _last(self, incident_id: str, country: str, action: str) -> LedgerEntry:
         return [e for e in self.ledger.entries(country, incident_id) if e.action == action][-1]
@@ -937,7 +945,7 @@ class IncidentStore:
             raise WorkflowError(reason)
         payload: dict[str, Any] = {"comment": comment}
         if approve:
-            sys_entry = self._last(inc.incident_id, inc.country, "system_recommended")
+            sys_entry = self._recommendation_seen(inc)
             payload.update(system_recommended_seq=sys_entry.seq, system_recommended_hash=sys_entry.hash)
         self._append(inc.incident_id, inc.country, approver, "approver",
                      "approved" if approve else "returned", payload)

@@ -526,6 +526,12 @@ class LocalEngine {
     this.governanceRefusal(inc.country, inc.incident_id, 'broken_chain', actor, role, attempted, reason, {first_bad_seq: v.first_bad_seq});
     throw new WorkflowError(reason);
   }
+  recommendationSeen(inc){  // R2.4 c, O-2: recompute; record a changed result before submitted/approved
+    const last = this.last(inc.incident_id, inc.country, 'system_recommended'), payload = this.systemPayload(inc.group_ids);
+    if (canon(last.payload) === canon(payload)) return last;
+    this.append(inc.incident_id, inc.country, 'system', 'system', 'system_recommended', payload);
+    return this.last(inc.incident_id, inc.country, 'system_recommended');
+  }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
   open(groupIds, analyst){ return this.openWith(groupIds, analyst, null, []); }
   openSituation(key, accepted, analyst){
@@ -593,7 +599,7 @@ class LocalEngine {
       const payload = this.tierPayload(inc.group_ids, reason, 'C'), last = this.last(id, inc.country, 'tier_assigned');
       if (!last || canon(last.payload) !== canon(payload)) this.append(id, inc.country, 'system', 'system', 'tier_assigned', payload);
     }
-    const s = this.last(id, inc.country, 'system_recommended');
+    const s = this.recommendationSeen(inc);
     this.append(id, inc.country, analyst, 'analyst', 'submitted', {recommendation, system_recommendation: sys, overrides_system: recommendation !== sys,
       override_direction: direction, justification, note, alert_ids: this.alertIds(inc), system_recommended_seq: s.seq, system_recommended_hash: s.hash});
     this.save(); return this.toDict(this.get(id));
@@ -659,7 +665,7 @@ class LocalEngine {
       this.save(); throw new WorkflowError(reason);
     }
     const payload = {comment};
-    if (approve) { const s = this.last(id, inc.country, 'system_recommended'); Object.assign(payload, {system_recommended_seq: s.seq, system_recommended_hash: s.hash}); }
+    if (approve) { const s = this.recommendationSeen(inc); Object.assign(payload, {system_recommended_seq: s.seq, system_recommended_hash: s.hash}); }
     this.append(id, inc.country, approver, 'approver', approve ? 'approved' : 'returned', payload);
     this.save(); return this.toDict(this.get(id));
   }

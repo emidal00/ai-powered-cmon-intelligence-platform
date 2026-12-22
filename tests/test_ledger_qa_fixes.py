@@ -405,3 +405,33 @@ def test_o_4_briefing_only_record_writes_one_tier_c_entry_at_open(store):
     store.review(inc.incident_id, store.alert_ids(inc), "Ana")
     store.submit(inc.incident_id, "Ana", "call_administrator")
     assert [e.action for e in store.ledger.entries("JO", inc.incident_id)].count("tier_assigned") == 1
+
+
+# --- sprint-plan 9.4 O-2 (R2.4 c): recompute just before submitted and approved -------------
+
+def test_o_2_unchanged_recompute_adds_no_system_entry_at_submit_and_approve(store):
+    inc = ready(store, "JO", "jo-amm-db01")
+    store.submit(inc.incident_id, "Ana", "call_administrator")
+    store.decide(inc.incident_id, "Bob", True, "ok")
+    entries = store.ledger.entries("JO", inc.incident_id)
+    assert [e.action for e in entries].count("system_recommended") == 1
+    assert entries[-1].payload["system_recommended_seq"] == entries[0].seq
+
+
+def test_o_2_changed_recompute_writes_a_system_entry_first_and_points_to_it(store, monkeypatch):
+    inc = ready(store, "JO", "jo-amm-db01")
+    real = store._system_payload
+    changed = [False]
+    monkeypatch.setattr(store, "_system_payload",
+                        lambda ids: {**real(ids), "rule_set_version": "changed"} if changed[0] else real(ids))
+    changed[0] = True
+    store.submit(inc.incident_id, "Ana", "call_administrator")
+    e = store.ledger.entries("JO", inc.incident_id)
+    assert [x.action for x in e[-2:]] == ["system_recommended", "submitted"]
+    assert (e[-1].payload["system_recommended_seq"], e[-1].payload["system_recommended_hash"]) == (e[-2].seq, e[-2].hash)
+    assert [x.action for x in e].count("system_recommended") == 2    # the old one is kept
+    monkeypatch.setattr(store, "_system_payload", lambda ids: {**real(ids), "rule_set_version": "again"})
+    store.decide(inc.incident_id, "Bob", True, "ok")
+    e = store.ledger.entries("JO", inc.incident_id)
+    assert [x.action for x in e[-2:]] == ["system_recommended", "approved"]
+    assert e[-1].payload["system_recommended_seq"] == e[-2].seq
