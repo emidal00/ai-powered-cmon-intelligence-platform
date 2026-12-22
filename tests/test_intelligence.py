@@ -37,7 +37,7 @@ IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent"
 
 
 def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=(),
-             review_profiles=None, global_review_profiles=None, ownership=None):
+             review_profiles=None, global_review_profiles=None, ownership=None, policies=None):
     apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
                   fields=[IMPACT] if impact else []),
             K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
@@ -65,7 +65,7 @@ def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_
     return reference_from_documents(
         country, catalogue=K.catalogue(country, apps, comps, edges), dictionaries=dicts,
         sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies(),
-        review_profiles=review_profiles, global_review_profiles=global_review_profiles)
+        policies=K.policies(country, policies) if policies else None, review_profiles=review_profiles, global_review_profiles=global_review_profiles)
 
 
 def A(aid, minute, rid, kind, sev=Severity.MAJOR, source="mon-a", state=None, country="ZZ", attrs=()):
@@ -604,7 +604,9 @@ def test_w8_fix3_snapshot_gains_three_keys_and_keeps_the_existing_ones():
     snap = _snap(report(cascade(crit=True)))
     assert set(snap) == EXISTING_SNAPSHOT_KEYS | {"customer_impact", "episode_states", "conflict_signals", "alert_ids",
                                                   "alert_index", "follow_up_thresholds", "recovery_checks",
-                                                  "situation_rule"}
+                                                  "situation_rule", "max_severity", "effective_criticality",
+                                                  "affected_applications", "affected_application_details",
+                                                  "mandatory_call"}
     assert set(snap["customer_impact"]) == {"label", "field", "alert_id", "status", "observed"}
     assert all(set(e) == {"resource_id", "condition_id", "state", "blockers"} for e in snap["episode_states"])
     assert isinstance(snap["conflict_signals"], list)
@@ -616,7 +618,8 @@ def test_w8_fix3_t2_customer_impact_observed_names_field_alert_and_application()
     ci = _snap(report(alerts))["customer_impact"]
     assert ci["label"] == "OBSERVED" and ci["status"] == "observed"
     assert ci["field"] == "txn_fail_pct" and ci["alert_id"] == "a5"
-    assert ci["observed"] == [{"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5"}]
+    assert ci["observed"] == [{"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5", "value": "12",
+                               "threshold": "5", "comparison": "gt", "threshold_text": "> 5"}]  # W8e: value, threshold
 
 
 @pytest.mark.parametrize("value,status,field,alert", [
@@ -845,3 +848,192 @@ def test_r15_7_base_contacts_are_not_verified_missing_and_max_age_is_configurabl
     assert "ownership max age 600 days" in render_report_text(report(cascade(crit=True), ref=ref,
                                                                     intelligence=IntelligenceConfig(
                                                                         ownership_max_age=timedelta(days=600))))
+
+
+# --- W8e-1: snapshot gaps (affected_applications, max_severity, effective_criticality, observed values) ---
+
+
+def test_w8e_1_snapshot_carries_max_severity_and_effective_criticality_like_workflow_derived():
+    a = main(report(cascade(crit=True)))
+    snap = assessment_snapshot(a)
+    assert snap["max_severity"] == "CRITICAL"
+    assert snap["effective_criticality"] == a.tier_input.effective_criticality == "TIER1"
+    m = main(report(cascade()))
+    assert assessment_snapshot(m)["max_severity"] == "MAJOR"
+
+
+def test_w8e_1_snapshot_affected_applications_direct_and_dependant():
+    snap = assessment_snapshot(main(report(cascade())))
+    apps = snap["affected_application_details"]
+    assert snap["affected_applications"] == [x["application_id"] for x in apps] == sorted(snap["affected_applications"])
+    mb = next(x for x in apps if x["application_id"] == "APP-ZZ-MB")
+    assert mb["relation"] == "direct" and mb["criticality"] == "TIER1" and mb["customer_facing"] is True
+    assert mb["resource_ids"] == ["c-app", "c-db", "c-host", "c-stor", "c-svc"]
+    assert set(mb) == {"application_id", "name", "criticality", "customer_facing", "relation", "resource_ids"}
+
+
+def test_w8e_1_unmapped_situation_has_no_affected_applications():
+    snap = assessment_snapshot(main(report([A("u1", 0, "lab-1", "misc")])))
+    assert snap["affected_applications"] == snap["affected_application_details"] == []
+    assert snap["effective_criticality"] == "UNKNOWN"
+
+
+def test_w8e_1_observed_impact_entries_carry_value_and_threshold():
+    alerts = cascade()
+    alerts[4] = A("a5", 4, "c-app", "err", attrs={"txn_fail_pct": "12.50"})
+    [o] = assessment_snapshot(main(report(alerts)))["customer_impact"]["observed"]
+    assert o == {"application_id": "APP-ZZ-MB", "field": "txn_fail_pct", "alert_id": "a5", "value": "12.50",
+                 "threshold": "5", "comparison": "gt", "threshold_text": "> 5"}
+
+
+# --- W8e-2: explainability block (why / why not / what would change) ---------------------------
+
+
+def report_to_dict_situation(rep):
+    d = report_to_dict(rep)
+    return max(d["situations"], key=lambda s: len(s["episode_ids"]))["explainability"]
+
+
+def test_w8e_2_call_rule_1_why_why_not_and_what_would_change():
+    ex = report_to_dict_situation(report(cascade(crit=True)))
+    assert ex["recommendation"] == "call_administrator" and ex["rule"] == "Rule 1"
+    assert ex["why"][0]["text"].startswith("CALL ADMINISTRATOR from group ") and "Rule 1" in ex["why"][0]["refs"]
+    alts = [w["alternative"] for w in ex["why_not"]]
+    assert alts == ["monitor", "no_action"]
+    assert "Rules 3 and 4 are checked only when Rules 1 and 2 do not fire" in ex["why_not"][0]["text"]
+    assert any(c["text"].startswith("Without a CRITICAL alert this situation would be") for c in ex["what_would_change"])
+    for part in ("why", "why_not", "what_would_change"):
+        for s in ex[part]:
+            assert s["label"] in ("OBSERVED", "DERIVED", "INFERRED", "UNKNOWN") and s["refs"]
+            assert any(r.startswith("Rule ") for r in s["refs"]) or s["code"] in ("OTHERS", "RECSTATE")
+
+
+def test_w8e_2_monitor_rule_3_why_not_call_and_no_action():
+    ex = report_to_dict_situation(report(cascade()))
+    assert ex["recommendation"] == "monitor" and ex["rule"] == "Rule 3"
+    by_alt = {w["alternative"]: w["text"] for w in ex["why_not"]}
+    assert set(by_alt) == {"call_administrator", "no_action"}
+    assert "no alert at CRITICAL (Rule 1)" in by_alt["call_administrator"]
+    assert "MAJOR or higher from 2 sources (Rule 2)" in by_alt["call_administrator"]
+    assert by_alt["no_action"].startswith("Not NO ACTION: problem alert at MAJOR")
+    assert any(c["code"] == "ESC" for c in ex["what_would_change"])
+
+
+def test_w8e_2_no_action_why_not_monitor():
+    rep = report([A("i1", 0, "c-app", "err", Severity.INFO)])
+    ex = report_to_dict_situation(rep)
+    assert ex["recommendation"] == "no_action"
+    [w] = ex["why_not"]
+    assert w["alternative"] == "monitor" and "Rule 3" in w["refs"]
+
+
+def test_w8e_2_text_report_shows_the_block_and_output_is_deterministic():
+    alerts = cascade(crit=True)
+    t1 = render_report_text(report(alerts))
+    t2 = render_report_text(report(list(reversed(alerts))))
+    assert t1 == t2
+    assert "\n  > Why, in short:\n" in t1 and "\n  > Why not the next recommendation:\n" in t1
+    assert "\n  > What would change it:\n" in t1
+    assert "     [DERIVED] Not NO ACTION" in t1
+    assert not forbidden_phrases_in(t1)
+
+
+# --- W8e-3: contract keys from api-contracts 2.3 and 2.6 (contacts, mandatory_call) -------------
+
+
+def test_contract_2_6_structured_contacts_follow_the_contact_lines():
+    ref = make_ref(ownership={"c-stor": {"source": "ZZ-OWN-REG-1", "verified_on": "2026-04-01",
+                                         "verified_by_role": "service owner"},
+                              "c-host": {"source": "ZZ-OWN-REG-1", "verified_on": "2025-01-01"}})
+    rep = report(cascade(crit=True), ref=ref)
+    sit = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))
+    c = sit["contacts"]
+    assert [x["resource_id"] for x in c] == ["c-stor", "c-host"] and [x["order"] for x in c] == [0, 1]
+    assert c[0] == {"resource_id": "c-stor", "role": "leading candidate", "order": 0, "label": "INFERRED",
+                    "owner_team": "Team owner", "oncall_ref": "oncall-team",
+                    "ownership": {"status": "VERIFIED", "reason": None, "source": "ZZ-OWN-REG-1",
+                                  "verified_on": "2026-04-01", "verified_by_role": "service owner", "age_days": 33,
+                                  "max_age_days": 180, "catalogue_ref": "ZZ-CAT-1"}}
+    assert c[1]["ownership"]["status"] == "NOT_VERIFIED" and c[1]["ownership"]["reason"] == "too_old"
+    assert c[1]["ownership"]["age_days"] == 488
+    view = situations_view(rep)
+    assert max(view["situations"], key=lambda s: len(s["group_ids"]))["contacts"] == c
+
+
+def test_contract_2_6_contact_reasons_use_the_contract_enum():
+    from cmon.intelligence import _ownership_dict
+    from cmon.reference import OwnershipStatus
+    assert _ownership_dict(OwnershipStatus("NOT VERIFIED", "date after as_of", "b"), None, None, 180, "C")["reason"] \
+        == "future"
+    assert _ownership_dict(OwnershipStatus("UNKNOWN", "no owner", "b"), None, None, 180, "C") == {
+        "status": "UNKNOWN", "reason": None, "source": None, "verified_on": None, "verified_by_role": None,
+        "age_days": None, "max_age_days": 180, "catalogue_ref": "C"}
+
+
+def test_contract_2_6_no_contacts_unless_call_and_unknown_owner_entry():
+    assert max(report_to_dict(report(cascade()))["situations"], key=lambda s: len(s["episode_ids"]))["contacts"] == []
+    rep = report(cascade(crit=True), ref=make_ref(owners=False))
+    c = max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["contacts"]
+    if any(x["resource_id"] == "c-db" for x in c):
+        x = next(x for x in c if x["resource_id"] == "c-db")
+        assert x["label"] == "UNKNOWN" and x["owner_team"] is None and x["ownership"]["status"] == "UNKNOWN"
+
+
+def test_contract_2_3_snapshot_mandatory_call_strictest_over_problem_components():
+    assert assessment_snapshot(main(report(cascade(crit=True))))["mandatory_call"] is None
+    rows = [{"policy_id": "POL-ZZ-MB", "version": 1, "level": "application", "application_id": "APP-ZZ-MB",
+             "mandatory_call": False}]
+    ref = make_ref(policies=rows)
+    assert assessment_snapshot(main(report(cascade(crit=True), ref=ref)))["mandatory_call"] is False
+    rows[0]["mandatory_call"] = True
+    assert assessment_snapshot(main(report(cascade(crit=True), ref=make_ref(policies=rows))))["mandatory_call"] is True
+
+
+# --- W8f-1: dependency graph per situation ------------------------------------------------------
+
+
+def _graph(rep):
+    return max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["dependency_graph"]
+
+
+def test_w8f_1_graph_nodes_edges_and_leading_path():
+    g = _graph(report(cascade(crit=True), hb=beats()))
+    comps = {n["id"]: n for n in g["nodes"] if n["kind"] == "component"}
+    apps = {n["id"]: n for n in g["nodes"] if n["kind"] == "application"}
+    assert {"c-app", "c-svc", "c-db", "c-host", "c-stor"} <= set(comps)
+    assert comps["c-cache"]["in_situation"] is False and comps["c-cache"]["status"] == "NO_ALERT"
+    assert comps["c-stor"]["candidate_role"] == "leading" and comps["c-stor"]["candidate_rank"] == 1
+    assert comps["c-db"]["country"] == "ZZ" and comps["c-db"]["effective_criticality"] == "TIER1"
+    assert comps["c-db"]["status"] in ("DETECTED", "ONGOING")
+    assert set(apps) == {"APP-ZZ-MB"} and apps["APP-ZZ-MB"]["relation"] == "direct"
+    deps = [e for e in g["edges"] if e["kind"] == "dependency"]
+    assert {(e["from"], e["to"], e["type"]) for e in deps} >= {("c-host", "c-stor", "uses_storage"),
+                                                               ("c-db", "c-host", "runs_on")}
+    path = {(e["from"], e["to"]) for e in deps if e["on_leading_path"]}
+    assert path == {("c-app", "c-svc"), ("c-svc", "c-db"), ("c-db", "c-host"), ("c-host", "c-stor")}
+    assert not any(e["on_leading_path"] for e in g["edges"] if e["to"] == "c-cache")
+    member = [e for e in g["edges"] if e["kind"] == "membership"]
+    assert all(e["type"] == "part_of" and e["to"] == "APP-ZZ-MB" for e in member)
+    assert g["leading"] == "c-stor" and g["affected_applications"] == ["APP-ZZ-MB"]
+
+
+def test_w8f_1_graph_order_is_deterministic():
+    alerts = cascade(crit=True)
+    a, b = _graph(report(alerts)), _graph(report(list(reversed(alerts))))
+    assert a == b
+    assert [n["id"] for n in a["nodes"]] == sorted((n["id"] for n in a["nodes"]),
+                                                   key=lambda i: (i.startswith("APP-"), i))
+    assert a["edges"] == sorted(a["edges"], key=lambda e: (e["kind"], e["from"], e["to"], e["type"]))
+
+
+def test_w8f_1_unmapped_component_is_a_node_without_edges_or_application():
+    g = _graph(report([A("u1", 0, "lab-1", "misc")]))
+    [n] = g["nodes"]
+    assert n["id"] == "lab-1" and n["mapped"] is False and n["criticality"] == "UNKNOWN" and g["edges"] == []
+    assert g["leading"] is None
+
+
+def test_w8f_1_graph_in_situations_view():
+    rep = report(cascade(crit=True))
+    view = situations_view(rep)
+    assert max(view["situations"], key=lambda s: len(s["group_ids"]))["dependency_graph"] == _graph(rep)

@@ -1,0 +1,11 @@
+{
+  "description": "Development ground truth for the correlation evaluation harness (Tala, Dev-2). The injected fault of each case, declared from how the case is built (demonstration-scenario.md section 5): the base story starts at the storage array; V-NET injects the switch first and removes the storage alerts; V-DB keeps and retimes only the database-led alerts. Variants that do not change the injected fault inherit the base. V-CAT is excluded (null): its catalogue no longer has the path, so correctness is not defined there. XB is not scored. This is NOT the QA oracle (never read by developers) and no src/ code reads this file.",
+  "country": "XA",
+  "injected_fault": {
+    "base": "mb-stor-01",
+    "V-NET": "mb-net-sw01",
+    "V-DB": "mb-db-01",
+    "V-CAT": null
+  },
+  "default": "base"
+}
