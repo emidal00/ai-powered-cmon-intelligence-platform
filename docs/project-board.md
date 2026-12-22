@@ -46,7 +46,7 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W8-fix | Adam's rulings (sprint-plan §9.3): Related events shows one joining link per episode plus a count, with the full list kept in JSON; a lint warning for an ignored dictionary recovery_policy; the SINGLE confidence line keyed on one candidate | Tala (Dev-2) | **Done**: integrated | W8 |
 | W8-fix2 | Fill TierInput.leading_group_ids so conflict signal 3 fires | Tala (Dev-2) | **In progress** | W7 |
 | W9 | Portal update: intelligence view, risk-based review, history | Omar or Tala | Waiting | W7, W8 | `src/cmon/web/*` |
-| W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | **In progress**: Lara validating bdff733 against final criteria and her own oracle; W7a-fix2 and W8-fix2 recorded as expected-open | W7–W9, W6 | QA report |
+| W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | **NOT DONE** (71 PASS, 7 FAIL): High W10-01, W10-02 → W7a-fix3 (Omar); re-test after the fix | W7–W9, W6 | QA report |
 | W11 | Updated portal preview and screenshots | Zain | Waiting | W10 PASS | preview page |
 
 Parallel where possible: W1 ∥ W2 ∥ W3 now; W7 ∥ W8 once the sprint plan is
