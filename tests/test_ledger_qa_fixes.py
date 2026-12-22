@@ -320,3 +320,69 @@ def test_l3_format_characters_are_escaped_in_briefing_lines():
     assert one_line("a\u2060b\ufeffc\u00add\u2061e\U000e0041") == "a\\u2060b\\ufeffc\\u00add\\u2061e\\ue0041"
     assert one_line("Mi\u200cr") == "Mi\u200cr"  # ZWNJ/ZWJ kept (L1)
     assert one_line("\u0600x\U000110bd") == "\\u0600x\\u110bd"
+
+
+# --- W10b D6: a broken chain makes its records read-only for state changes -------------------
+
+def _broken(store, analyst="Ana"):
+    inc = ready(store, "JO", "jo-amm-db01", analyst)
+    store.submit(inc.incident_id, analyst, "monitor", "first submission")
+    chain = store.ledger._chains["JO"]
+    body, digest = chain[3]          # seq 4: the 'submitted' entry, made unreadable
+    chain[3] = (body[:-2], digest)
+    return inc
+
+
+@pytest.mark.parametrize("action", ["submit", "approve", "return", "review", "follow_up"])
+def test_d6_state_changes_are_refused_on_a_broken_chain_and_logged(store, clock, action):
+    inc = _broken(store)
+    iid = inc.incident_id
+    do = {"submit": lambda: store.submit(iid, "Ana", "call_administrator", "second"),
+          "approve": lambda: store.decide(iid, "Bob", True, "approved on a broken chain"),
+          "return": lambda: store.decide(iid, "Bob", False, "back"),
+          "review": lambda: store.review(iid, store.alert_ids(store.get(iid)), "Ana", reviewed=False),
+          "follow_up": lambda: store.follow_up_complete(iid, "Ana", "SYN-1")}[action]
+    n = len(store.ledger.entries("JO"))
+    with pytest.raises(WorkflowError, match="read-only: the JO chain failed verification at seq 4"):
+        do()
+    entries = store.ledger.entries("JO")
+    assert len(entries) == n + 1 and entries[-1].action == "access_denied"
+    assert entries[-1].payload["first_bad_seq"] == 4
+    assert store.get(iid).status is not Status.APPROVED
+    # repeated refusals within a minute are counted, not logged again (R2.8)
+    with pytest.raises(WorkflowError):
+        do()
+    assert len(store.ledger.entries("JO")) == n + 1
+
+
+def test_d6_reads_keep_working_and_a_call_is_recorded_marked_broken(store):
+    inc = _broken(store)
+    d = store.incident_to_dict(store.get(inc.incident_id))
+    assert "CHAIN VERIFICATION FAILED at seq 4" in d["briefing_text"]
+    store.record_call(inc.incident_id, "Ana", note="paged DBA")
+    call = store.ledger.entries("JO")[-1]
+    assert call.action == "administrator_called" and call.payload["chain_broken_at"] == 4
+    text = store.incident_to_dict(store.get(inc.incident_id))["briefing_text"]
+    assert "recorded on a broken chain (first bad seq 4)" in text
+    assert not any(line.startswith("Approved by") for line in text.splitlines())
+
+
+def test_d6_other_countries_are_not_affected(store):
+    _broken(store)
+    sa = ready(store, "SA", "sa-ruh-stor01")
+    assert store.submit(sa.incident_id, "Ana", "monitor").status is Status.PENDING_APPROVAL
+
+
+def test_l2_four_eyes_refusals_are_rate_limited_per_record(store, clock):
+    inc = ready(store, "SA", "sa-ruh-stor01")
+    store.submit(inc.incident_id, "Ana", "monitor")
+    n = len(store.ledger.entries("SA"))
+    for _ in range(3):
+        with pytest.raises(WorkflowError, match="different person"):
+            store.decide(inc.incident_id, "Ana", True)
+    assert len(store.ledger.entries("SA")) == n + 1
+    clock.t += timedelta(minutes=2)
+    with pytest.raises(WorkflowError):
+        store.decide(inc.incident_id, "ana", True)
+    last = store.ledger.entries("SA")[-1]
+    assert len(store.ledger.entries("SA")) == n + 2 and last.payload["repeats_not_logged"] == 2

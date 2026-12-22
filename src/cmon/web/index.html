@@ -368,7 +368,8 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   if (action === 'tier_assigned') return `tier ${p.tier} (${TIER_TEXT[p.tier]}): ` + p.reasons.map(r => oneLine(r.text)).join('; ')
     + (p.review_needed ? `; review needed: ${oneLine(p.review_needed)}` : '');
   if (action === 'group_reviewed') return `${p.group_id}: covered ${p.covered_alert_ids.join(', ') || 'no further alerts'}`;
-  if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '');
+  if (action === 'administrator_called') return `call at ${histTime(p.at)} UTC` + (p.note ? `; note: ${oneLine(p.note)}` : '')
+    + ('chain_broken_at' in p ? `; recorded on a broken chain (first bad seq ${p.chain_broken_at})` : '');
   if (action === 'follow_up_complete') return `external reference ${oneLine(p.external_ref)}`;
   if (action === 'lifecycle_changed') return `${p.episode_id} ${p.from_state ? STATE_TEXT[p.from_state] : 'new'} -> ${STATE_TEXT[p.to_state]} at ${histTime(p.at)} UTC (${oneLine(p.cause)}; ${p.alert_id})`;
   if (action === 'correlation_accepted' || action === 'correlation_rejected') return `${p.situation_key}: ${p.group_ids.join(', ') || 'none'}`;
@@ -400,7 +401,7 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
       decided_by: null, decision_comment: '', review_needed: '', submitted_alert_ids: [...(p.alert_ids || [])]});
       if (!inc.submitters.includes(e.actor)) inc.submitters.push(e.actor); }
     else if (e.action === 'returned' || e.action === 'approved') Object.assign(inc, {status: e.action, decided_by: e.actor, decision_comment: p.comment});
-    else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at});
+    else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at, chain_broken_at: p.chain_broken_at ?? null});
     else if (e.action === 'follow_up_complete') inc.follow_up = {actor: e.actor, external_ref: p.external_ref, at: e.at};
     else if (e.action === 'correlation_accepted') inc.situation_key = p.situation_key;
     else if (e.action === 'correlation_rejected') inc.rejected_group_ids = [...p.group_ids];
@@ -424,6 +425,7 @@ class LocalEngine {
     this.ledger = new LocalLedger(store.get(this.key));
     this.index = new Map();  // incident_id -> country, from the 'opened' entries
     this.cache = new Map();  // incident_id -> last good projection
+    this.refusals = new Map();  // "country|record|kind" -> [time of last logged refusal, refusals not logged since]
     for (const c of Object.keys(this.ledger.chains).sort()) for (const e of this.ledger.entries(c))
       if (e.action === 'opened' && e.payload.group_ids.every(g => this.groups.has(g))) this.index.set(e.incident_id, c);
   }
@@ -510,6 +512,20 @@ class LocalEngine {
     if (cpLen(n) > MAX_NAME) throw new WorkflowError(`${role} name is too long (${cpLen(n)} characters; the limit is ${MAX_NAME})`);
     return n;
   }
+  governanceRefusal(country, id, kind, actor, role, attempted, reason, extra={}){  // R2.8: one per record and kind per minute
+    const now = this.now(), key = `${country}|${id}|${kind}`, last = this.refusals.get(key);
+    if (last && Date.parse(now) - Date.parse(last[0]) < 60000) { this.refusals.set(key, [last[0], last[1] + 1]); return false; }
+    const payload = {...extra, attempted, reason};
+    if (last && last[1]) payload.repeats_not_logged = last[1];
+    this.append(id, country, actor, role, 'access_denied', payload);
+    this.refusals.set(key, [now, 0]); this.save(); return true;
+  }
+  requireIntact(inc, actor, role, attempted){  // W10b D6: a broken chain makes its records read-only
+    const v = this.ledger.verify(inc.country); if (v.ok) return;
+    const reason = `incident ${inc.incident_id} is read-only: the ${inc.country} chain failed verification at seq ${v.first_bad_seq} (${v.reason}); state changes are refused (tamper-evident check)`;
+    this.governanceRefusal(inc.country, inc.incident_id, 'broken_chain', actor, role, attempted, reason, {first_bad_seq: v.first_bad_seq});
+    throw new WorkflowError(reason);
+  }
   editable(inc){ if (!['draft','returned'].includes(inc.status)) throw new WorkflowError(`incident ${inc.incident_id} is ${statusLabel(inc.status).toLowerCase()} and cannot be edited`); }
   open(groupIds, analyst){ return this.openWith(groupIds, analyst, null, []); }
   openSituation(key, accepted, analyst){
@@ -547,7 +563,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   review(id, alertIds, analyst, reviewed=true){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireIntact(inc, analyst, 'analyst', 'review'); this.editable(inc);
     const allowed = new Set(this.alertIds(inc));
     const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
     if (outside.length) throw new WorkflowError(`alert(s) not in this incident: ${outside.join(', ')}`);
@@ -557,7 +573,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   submit(id, {analyst, recommendation, justification='', note=''}){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.editable(inc);
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireIntact(inc, analyst, 'analyst', 'submit'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
     if (direction === 'down') {
@@ -584,7 +600,7 @@ class LocalEngine {
   reviewGroup(id, groupId, shown, analyst){
     const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
     if (!Array.isArray(shown) || shown.some(a => typeof a !== 'string')) throw new WorkflowError('shown_alert_ids must be a list of IDs');
-    this.editable(inc);
+    this.requireIntact(inc, analyst, 'analyst', 'review group'); this.editable(inc);
     if (!inc.group_ids.includes(groupId) || !this.groups.has(groupId)) throw new WorkflowError(`group ${groupId} is not in incident ${id}`);
     const members = this.groups.get(groupId).alert_ids, fresh = members.filter(a => !shown.includes(a)), gone = shown.filter(a => !members.includes(a));
     if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);
@@ -608,11 +624,14 @@ class LocalEngine {
       if (!t || isNaN(t)) throw new WorkflowError('the call time must be a timezone-aware time');
       when = new Date(Math.floor(t.getTime()/1000)*1000).toISOString().replace('.000Z', '+00:00'); }
     if (Date.parse(when) > Date.parse(now)) throw new WorkflowError('the call time cannot be in the future');
-    this.append(id, inc.country, analyst, 'analyst', 'administrator_called', {at: when, note: cleanText(note, 'note')});
+    const payload = {at: when, note: cleanText(note, 'note')}, v = this.ledger.verify(inc.country);
+    if (!v.ok) payload.chain_broken_at = v.first_bad_seq;  // never blocked (R3.12), but marked (D6)
+    this.append(id, inc.country, analyst, 'analyst', 'administrator_called', payload);
     this.save(); return this.toDict(this.get(id));
   }
   followUp(id, analyst, ref){
     const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    this.requireIntact(inc, analyst, 'analyst', 'follow-up complete');
     if (inc.status !== 'approved') throw new WorkflowError('follow-up can be marked complete only after the decision is approved');
     ref = cleanText(ref, 'external reference');
     if (!ref) throw new WorkflowError('an external reference is required');
@@ -622,11 +641,13 @@ class LocalEngine {
   decide(id, {approver, approve, comment=''}){
     const inc = this.getForAction(id); approver = this.actor(approver, 'approver');
     if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
+    const attempted = approve ? 'approve' : 'return';
+    this.requireIntact(inc, approver, 'approver', attempted);
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
     if (samePerson(approver, inc.created_by) || inc.submitters.some(s => samePerson(approver, s))) {
       const reason = 'the approver must be a different person from the analyst who opened it and from every analyst who submitted it';
-      this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: approve ? 'approve' : 'return', reason});
-      this.save(); throw new WorkflowError(reason);
+      this.governanceRefusal(inc.country, id, 'four_eyes', approver, 'approver', attempted, reason);
+      throw new WorkflowError(reason);
     }
     comment = cleanText(comment, 'comment');
     if (!approve && !comment) throw new WorkflowError('a comment is required when returning an incident');
@@ -671,7 +692,8 @@ class LocalEngine {
     for (const e of inc.events) if (e.action === 'group_reviewed')
       L.push(`Group review by ${oneLine(e.actor)} at ${histTime(e.at)} UTC: ${e.payload.group_id} covers ${e.payload.covered_alert_ids.join(', ') || 'no further alerts'}`);
     if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`);
-    for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : ''));
+    for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
+      + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
     const pending = this.reviewGaps(inc)[1];
     const byGroup = alerts.map(a => a.alert_id).filter(a => inc.group_covered_alert_ids.includes(a) && !inc.reviewed_alert_ids.includes(a));

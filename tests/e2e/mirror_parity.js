@@ -11,9 +11,11 @@ const m = html.match(/<script>\n([\s\S]*?)<\/script>/);
 let code = m[1].replace('window.cmonLedger =', 'globalThis.__E = engine; window.cmonLedger =');
 const el = () => ({textContent: '', innerHTML: '', value: '', hidden: false, classList: {add(){}, remove(){}}, dataset: {}, setAttribute(){}, removeAttribute(){}});
 const mem = {};
-const fixed = Date.parse(input.now);
+let fixed = Date.parse(input.now);
 const RealDate = Date;
 class FixedDate extends RealDate { constructor(...a){ super(...(a.length ? a : [fixed])); } static now(){ return fixed; } }
+// Test-only operations: ["__advance", seconds] moves the clock; ["__damage", country, index, cut] cuts
+// `cut` characters off the end of a stored entry, as an attacker with storage access would.
 const ctx = {
   console, JSON, Math, Map, Set, Array, Object, String, Number, Boolean, RegExp, Error, TypeError, Symbol, Promise, TextEncoder, Uint8Array, Uint32Array, DataView, ArrayBuffer, isNaN, parseInt, encodeURIComponent,
   Date: FixedDate,
@@ -27,6 +29,8 @@ vm.createContext(ctx);
 vm.runInContext(code, ctx);
 const E = ctx.__E, results = [];
 for (const [op, ...args] of input.ops) {
+  if (op === '__advance') { fixed += args[0] * 1000; results.push('ok'); continue; }
+  if (op === '__damage') { const [c, i, cut] = args, row = E.ledger.chains[c][i]; E.ledger.chains[c][i] = [row[0].slice(0, -cut), row[1]]; results.push('ok'); continue; }
   try { E[op](...args); results.push('ok'); } catch (e) { results.push('error: ' + e.message); }
 }
 process.stdout.write(JSON.stringify({results, chains: E.ledger.chains,

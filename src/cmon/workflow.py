@@ -237,7 +237,9 @@ def entry_detail(action: str, payload: Any) -> str:
     if action == "group_reviewed":
         return f"{payload['group_id']}: covered {', '.join(payload['covered_alert_ids']) or 'no further alerts'}"
     if action == "administrator_called":
-        return f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
+        return (f"call at {_history_time(payload['at'])} UTC" + (f"; note: {one_line(payload['note'])}" if payload["note"] else "")
+                + (f"; recorded on a broken chain (first bad seq {payload['chain_broken_at']})"
+                   if "chain_broken_at" in payload else ""))
     if action == "follow_up_complete":
         return f"external reference {one_line(payload['external_ref'])}"
     if action == "lifecycle_changed":
@@ -304,7 +306,8 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
             inc.status = Status.APPROVED if e.action == "approved" else Status.RETURNED
             inc.decided_by, inc.decision_comment = e.actor, p["comment"]
         elif e.action == "administrator_called":
-            inc.calls += ({"actor": e.actor, "at": p["at"], "note": p["note"], "recorded_at": e.at},)
+            inc.calls += ({"actor": e.actor, "at": p["at"], "note": p["note"], "recorded_at": e.at,
+                           "chain_broken_at": p.get("chain_broken_at")},)
         elif e.action == "follow_up_complete":
             inc.follow_up = {"actor": e.actor, "external_ref": p["external_ref"], "at": e.at}
         elif e.action == "correlation_accepted":
@@ -523,20 +526,42 @@ class IncidentStore:
         counted and the count goes into the next logged entry. Returns whether
         an entry was written.
         """
+        return self._governance_refusal(country, record_id, "scope", actor, role, attempted, reason,
+                                        {"actor_scope": list(actor_scope), "requested_id": record_id},
+                                        always_count=True)
+
+    def _governance_refusal(self, country: str, record_id: str, kind: str, actor: str, role: str,
+                            attempted: str, reason: str, extra: dict[str, Any] | None = None,
+                            always_count: bool = False) -> bool:
+        """Log a governance refusal (R2.8): at most one per record and kind per
+        REFUSAL_LOG_INTERVAL; later ones are counted into the next logged entry."""
         now = self._now()
-        key = (country, record_id)
+        key = (country, record_id, kind)
         last = self._scope_refusals.get(key)
         if last is not None and now - last[0] < REFUSAL_LOG_INTERVAL:
             self._scope_refusals[key] = (last[0], last[1] + 1)
             return False
+        extra = dict(extra or {})
+        if always_count or (last and last[1]):
+            extra["repeats_not_logged"] = last[1] if last else 0
         self.ledger.record_denied(country=country, incident_id=record_id, actor=actor, actor_role=role,
-                                  attempted=attempted, reason=reason, at=now,
-                                  extra={"actor_scope": list(actor_scope), "requested_id": record_id,
-                                         "repeats_not_logged": last[1] if last else 0})
+                                  attempted=attempted, reason=reason, at=now, extra=extra)
         self._scope_refusals[key] = (now, 0)
         if record_id in self._incidents:
             self._refresh(record_id)
         return True
+
+    def _require_intact_chain(self, inc: Incident, actor: str, role: str, attempted: str) -> None:
+        """A record whose country chain has an unreadable or failed entry is read-only
+        for state changes (W10b D6). The refusal names the first bad seq and is logged."""
+        v = self.ledger.verify(inc.country)
+        if v.ok:
+            return
+        reason = (f"incident {inc.incident_id} is read-only: the {inc.country} chain failed verification at seq "
+                  f"{v.first_bad_seq} ({v.reason}); state changes are refused (tamper-evident check)")
+        self._governance_refusal(inc.country, inc.incident_id, "broken_chain", actor, role, attempted, reason,
+                                 {"first_bad_seq": v.first_bad_seq})
+        raise WorkflowError(reason)
 
     # -- helpers ---------------------------------------------------------------
 
@@ -731,6 +756,7 @@ class IncidentStore:
         if not isinstance(reviewed, bool):
             raise WorkflowError("reviewed must be true or false")
         self._check_scope(analyst, inc.country, incident_id, "review", "analyst")
+        self._require_intact_chain(inc, analyst, "analyst", "review")
         self._require_editable(inc)
         allowed = set(self.alert_ids(inc))
         outside = sorted(set(alert_ids) - allowed)
@@ -746,6 +772,8 @@ class IncidentStore:
                justification: str = "", note: str = "") -> Incident:
         inc = self._get_for_action(incident_id)
         analyst = self._require_actor(analyst, "analyst")
+        self._check_scope(analyst, inc.country, incident_id, "submit", "analyst")
+        self._require_intact_chain(inc, analyst, "analyst", "submit")
         self._require_editable(inc)
         try:
             if not isinstance(recommendation, (str, Recommendation)):
@@ -753,7 +781,6 @@ class IncidentStore:
             rec = Recommendation(recommendation)
         except ValueError:
             raise WorkflowError(f"unknown recommendation: {recommendation!r}") from None
-        self._check_scope(analyst, inc.country, incident_id, "submit", "analyst")
         system = self.system_recommendation(inc)
         direction = override_direction(system, rec)
         if direction == "down":
@@ -805,6 +832,7 @@ class IncidentStore:
         analyst = self._require_actor(analyst, "analyst")
         shown = _id_list(shown_alert_ids, "shown_alert_ids")
         self._check_scope(analyst, inc.country, incident_id, "review group", "analyst")
+        self._require_intact_chain(inc, analyst, "analyst", "review group")
         self._require_editable(inc)
         if group_id not in inc.group_ids or group_id not in self.items:
             raise WorkflowError(f"group {group_id} is not in incident {incident_id}")
@@ -842,8 +870,11 @@ class IncidentStore:
         at = at.astimezone(timezone.utc).replace(microsecond=0)
         if at > now:
             raise WorkflowError("the call time cannot be in the future")
-        self._append(inc.incident_id, inc.country, analyst, "analyst", "administrator_called",
-                     {"at": at.isoformat(), "note": _clean(note, "note")})
+        payload: dict[str, Any] = {"at": at.isoformat(), "note": _clean(note, "note")}
+        v = self.ledger.verify(inc.country)
+        if not v.ok:  # a call is never blocked (R3.12), but it is marked (W10b D6)
+            payload["chain_broken_at"] = v.first_bad_seq
+        self._append(inc.incident_id, inc.country, analyst, "analyst", "administrator_called", payload)
         return self._refresh(incident_id)
 
     def follow_up_complete(self, incident_id: str, actor: str, external_ref: str) -> Incident:
@@ -852,6 +883,7 @@ class IncidentStore:
         inc = self._get_for_action(incident_id)
         actor = self._require_actor(actor, "analyst")
         self._check_scope(actor, inc.country, incident_id, "follow-up complete", "analyst")
+        self._require_intact_chain(inc, actor, "analyst", "follow-up complete")
         if inc.status is not Status.APPROVED:
             raise WorkflowError("follow-up can be marked complete only after the decision is approved")
         ref = _clean(external_ref, "external reference")
@@ -865,16 +897,16 @@ class IncidentStore:
         approver = self._require_actor(approver, "approver")
         if not isinstance(approve, bool):
             raise WorkflowError("approve must be true or false")
+        attempted = "approve" if approve else "return"
+        self._check_scope(approver, inc.country, incident_id, attempted, "approver")
+        self._require_intact_chain(inc, approver, "approver", attempted)
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
-        self._check_scope(approver, inc.country, incident_id, "approve" if approve else "return", "approver")
         if same_person(approver, inc.created_by) or any(same_person(approver, s) for s in inc.submitters):
             reason = ("the approver must be a different person from the analyst who opened it and from "
                       "every analyst who submitted it")
-            self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
-                                      actor_role="approver", attempted="approve" if approve else "return",
-                                      reason=reason, at=self._now())
-            self._refresh(incident_id)
+            self._governance_refusal(inc.country, inc.incident_id, "four_eyes", approver, "approver", attempted,
+                                     reason)
             raise WorkflowError(reason)
         comment = _clean(comment, "comment")
         if not approve and not comment:
@@ -1145,7 +1177,9 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
                      f"rejected {', '.join(inc.rejected_group_ids) or 'none'}")
     for c in inc.calls:
         lines.append(f"Call already placed at {_history_time(c['at'])[11:16]} by {one_line(c['actor'])}"
-                     + (f" ({one_line(c['note'])})" if c["note"] else ""))
+                     + (f" ({one_line(c['note'])})" if c["note"] else "")
+                     + (f"; recorded on a broken chain (first bad seq {c['chain_broken_at']})"
+                        if c.get("chain_broken_at") else ""))
     if inc.follow_up:
         lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
                      f"by {one_line(inc.follow_up['actor'])}")

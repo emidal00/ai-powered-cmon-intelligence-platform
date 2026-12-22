@@ -332,3 +332,60 @@ def test_i_15_mobile_dataset_one_country_with_real_modules():
     assert [e.action for e in store.ledger.entries("XB")] == ["access_denied"]
     html = export_preview(store, "mobile", country="XA")
     assert '"situations":{' in html and not any(k in html for k in others)
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_js_mirror_matches_python_on_broken_chain_and_name_key_rules(tmp_path):
+    """W10b D6 (read-only on a broken chain, marked call), D3b (default-ignorable names),
+    L2 (rate-limited four-eyes refusals): identical entries, hashes, refusals and briefing."""
+    from datetime import timedelta
+    import cmon.workflow as wf
+    now = [datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)]
+    store = make_store(load_alerts("shift"), clock=lambda: now[0])
+    state = store.to_state()
+    g = next(i.group.group_id for i in store.briefing.items if i.group.resource_id == "jo-amm-db01"
+             and i.group.country == "JO")
+    iid = wf.incident_id_for((g,))
+    alerts = list(store.items[g].group.alert_ids)
+    sub = {"analyst": "Ana", "recommendation": "call_administrator", "justification": "", "note": ""}
+    ops = [
+        (lambda: store.open_incident([g], "Ana"), ["open", [g], "Ana"]),
+        (lambda: store.review(iid, alerts, "Ana"), ["review", iid, alerts, "Ana", True]),
+        (lambda: store.submit(iid, "Ana", "call_administrator"), ["submit", iid, sub]),
+        (lambda: store.decide(iid, "Ana\u3164", True), ["decide", iid, {"approver": "Ana\u3164", "approve": True}]),
+        (lambda: store.decide(iid, "An\u034fa", True), ["decide", iid, {"approver": "An\u034fa", "approve": True}]),
+        ("advance", ["__advance", 120]),
+        (lambda: store.decide(iid, "Ana\ufe0f", True), ["decide", iid, {"approver": "Ana\ufe0f", "approve": True}]),
+        ("damage", ["__damage", "JO", 3, 2]),
+        (lambda: store.decide(iid, "Bob", True, "on a broken chain"),
+         ["decide", iid, {"approver": "Bob", "approve": True, "comment": "on a broken chain"}]),
+        (lambda: store.submit(iid, "Ana", "monitor", "again"),
+         ["submit", iid, {**sub, "recommendation": "monitor", "justification": "again"}]),
+        (lambda: store.record_call(iid, "Ana", None, "paged DBA"), ["recordCall", iid, "Ana", None, "paged DBA"]),
+    ]
+    results = []
+    for py, _ in ops:
+        if py == "advance":
+            now[0] += timedelta(seconds=120)
+            results.append("ok")
+        elif py == "damage":
+            body, h = store.ledger._chains["JO"][3]
+            store.ledger._chains["JO"][3] = (body[:-2], h)
+            results.append("ok")
+        else:
+            try:
+                py()
+                results.append("ok")
+            except wf.WorkflowError as e:
+                results.append(f"error: {e}")
+    assert results[3].startswith("error") and results[8].startswith("error: incident") and results[10] == "ok"
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc).isoformat(),
+                               "ops": [js for _, js in ops]}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == results
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["briefings"][iid] == wf_render(store, iid)
