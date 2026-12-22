@@ -124,6 +124,8 @@ class SituationAssessment:
     contacts: tuple[Mapping[str, Any], ...] = ()
     # Additive (api-contracts 2.3): mandatory_call resolved over the problem components, strictest wins.
     mandatory_call: bool | None = None
+    # Additive (W8f): dependency graph of the situation for the dependency view.
+    dependency_graph: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -439,7 +441,79 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         affected_application_details=_application_details(ctx, groups),
         explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule),
         contacts=_contact_records(ctx, sit, driver) if rec is Rec.CALL_ADMINISTRATOR else (),
-        mandatory_call=_mandatory_call(ctx, episodes, problem))
+        mandatory_call=_mandatory_call(ctx, episodes, problem),
+        dependency_graph=_dependency_graph(ctx, sit, groups, episodes))
+
+
+_STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_VALIDATED": 3}
+
+
+def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -> dict:
+    """W8f: the situation's components, their one-hop catalogue neighbours (context) and their applications.
+
+    Dependency edges are the catalogue edges between nodes (``from`` depends on ``to``, same ``type``).
+    ``on_leading_path`` marks edges on a dependency path from a component the leading candidate explains
+    to the leading candidate. Membership edges (component ``part_of`` application) are not catalogue edges.
+    Order: components then applications, each by ID; edges by (kind, from, to, type).
+    """
+    ref, cat = ctx.ref, ctx.ref.catalogue
+    in_sit = sorted({g.resource_id for g in groups})
+    mapped = [r for r in in_sit if ref.is_mapped(r)]
+    ids = set(in_sit)
+    if cat is not None:
+        for r in mapped:
+            ids |= {d.to_id for d in cat.providers(r)} | {d.from_id for d in cat.dependants(r)}
+    roles = {c.resource_id: c for c in sit.candidates}
+    lead = next((c for c in sit.candidates if c.role == ROLE_LEADING), None)
+    states: dict[str, str] = {}
+    for e in episodes:
+        st = _state_name(e.state)
+        if e.resource_id not in states or _STATE_WEIGHT.get(st, 9) < _STATE_WEIGHT.get(states[e.resource_id], 9):
+            states[e.resource_id] = st
+    nodes = []
+    for r in sorted(ids):
+        comp = cat.component(r) if cat is not None else None
+        c = roles.get(r)
+        nodes.append({
+            "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
+            "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
+                                                                else str(g.category) for g in groups
+                                                                if g.resource_id == r), None),
+            "mapped": comp is not None, "in_situation": r in in_sit,
+            "status": states.get(r, "RECOVERY_ONLY" if r in in_sit else "NO_ALERT"),
+            "criticality": cat.criticality_of(r) if comp else UNKNOWN,
+            "effective_criticality": ref.effective_criticality(r),
+            "candidate_role": c.role if c else None, "candidate_rank": c.rank if c else None})
+    edges = []
+    if cat is not None:
+        explained = set(lead.explained) if lead else set()
+        reach_from = explained | {p for e in explained for p in cat.transitive_providers(e)}
+        for r in sorted(ids):
+            if cat.component(r) is None:
+                continue
+            for d in cat.providers(r):
+                if d.to_id not in ids:
+                    continue
+                on = lead is not None and (d.to_id == lead.resource_id
+                                           or lead.resource_id in cat.transitive_providers(d.to_id)) \
+                    and d.from_id in reach_from
+                edges.append({"kind": "dependency", "from": d.from_id, "to": d.to_id, "type": d.type,
+                              "on_leading_path": bool(on)})
+    details = _application_details(ctx, groups)
+    for row in details:
+        nodes.append({"id": row["application_id"], "kind": "application", "name": row["name"],
+                      "country": ctx.country, "criticality": row["criticality"],
+                      "customer_facing": row["customer_facing"], "relation": row["relation"]})
+    if cat is not None:
+        app_ids = {row["application_id"] for row in details}
+        for r in sorted(ids):
+            for a in (cat.applications_of(r) if cat.component(r) else ()):
+                if a.application_id in app_ids:
+                    edges.append({"kind": "membership", "from": r, "to": a.application_id, "type": "part_of",
+                                  "on_leading_path": False})
+    edges.sort(key=lambda e: (e["kind"], e["from"], e["to"], e["type"]))
+    return {"leading": lead.resource_id if lead else None, "nodes": nodes, "edges": edges,
+            "affected_applications": [row["application_id"] for row in details]}
 
 
 def _mandatory_call(ctx: _Ctx, episodes: list[Any], problem: list[Any]) -> bool | None:
@@ -1444,6 +1518,7 @@ def report_to_dict(report: CountryReport) -> dict:
             "explainability": a.explainability.to_dict() if a.explainability is not None else None,
             "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
             "contacts": _contacts_list(a),
+            "dependency_graph": a.dependency_graph,
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
@@ -1467,6 +1542,7 @@ def situations_view(report: CountryReport) -> dict:
                                          for st in h["statements"]]} for h in s["headings"]],
             # Additive (api-contracts 2.7, W8c): structured checklist and contacts.
             "recovery_checks": s["recovery_checks"], "contacts": s["contacts"],
+            "dependency_graph": s["dependency_graph"],
         } for s in d["situations"]],
     }
 

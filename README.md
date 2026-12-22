@@ -343,6 +343,15 @@ ownership status (VERIFIED, NOT VERIFIED with a reason, or UNKNOWN), then an INF
 contact line that ends "CMON sends nothing." Variant `V-OWNER` adds verification
 records to a catalogue copy.
 
+**Dependency graph and evaluation (W8f).** Each situation in `report_to_dict` (and the
+Situations view payload) has `dependency_graph`: component and application nodes
+(status, criticality, country, candidate role), catalogue dependency edges plus
+`part_of` membership edges, `on_leading_path` on the edges from the explained
+components to the leading candidate, and the affected applications. A development
+harness, `PYTHONPATH=src python tests/eval/harness.py`, scores the leading candidate
+against the injected fault declared in `tests/eval/ground_truth.json` and checks
+rank and grouping stability under shuffles (synthetic test result; not the QA oracle).
+
 The expected values for the demonstration are kept in the QA-only oracle, not here.
 The code holds no scenario names. The tests prove that the conclusions come from the
 data: they rename, shuffle, re-identify, time-shift and country-swap the inputs, and

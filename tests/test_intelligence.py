@@ -987,3 +987,53 @@ def test_contract_2_3_snapshot_mandatory_call_strictest_over_problem_components(
     assert assessment_snapshot(main(report(cascade(crit=True), ref=ref)))["mandatory_call"] is False
     rows[0]["mandatory_call"] = True
     assert assessment_snapshot(main(report(cascade(crit=True), ref=make_ref(policies=rows))))["mandatory_call"] is True
+
+
+# --- W8f-1: dependency graph per situation ------------------------------------------------------
+
+
+def _graph(rep):
+    return max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["dependency_graph"]
+
+
+def test_w8f_1_graph_nodes_edges_and_leading_path():
+    g = _graph(report(cascade(crit=True), hb=beats()))
+    comps = {n["id"]: n for n in g["nodes"] if n["kind"] == "component"}
+    apps = {n["id"]: n for n in g["nodes"] if n["kind"] == "application"}
+    assert {"c-app", "c-svc", "c-db", "c-host", "c-stor"} <= set(comps)
+    assert comps["c-cache"]["in_situation"] is False and comps["c-cache"]["status"] == "NO_ALERT"
+    assert comps["c-stor"]["candidate_role"] == "leading" and comps["c-stor"]["candidate_rank"] == 1
+    assert comps["c-db"]["country"] == "ZZ" and comps["c-db"]["effective_criticality"] == "TIER1"
+    assert comps["c-db"]["status"] in ("DETECTED", "ONGOING")
+    assert set(apps) == {"APP-ZZ-MB"} and apps["APP-ZZ-MB"]["relation"] == "direct"
+    deps = [e for e in g["edges"] if e["kind"] == "dependency"]
+    assert {(e["from"], e["to"], e["type"]) for e in deps} >= {("c-host", "c-stor", "uses_storage"),
+                                                               ("c-db", "c-host", "runs_on")}
+    path = {(e["from"], e["to"]) for e in deps if e["on_leading_path"]}
+    assert path == {("c-app", "c-svc"), ("c-svc", "c-db"), ("c-db", "c-host"), ("c-host", "c-stor")}
+    assert not any(e["on_leading_path"] for e in g["edges"] if e["to"] == "c-cache")
+    member = [e for e in g["edges"] if e["kind"] == "membership"]
+    assert all(e["type"] == "part_of" and e["to"] == "APP-ZZ-MB" for e in member)
+    assert g["leading"] == "c-stor" and g["affected_applications"] == ["APP-ZZ-MB"]
+
+
+def test_w8f_1_graph_order_is_deterministic():
+    alerts = cascade(crit=True)
+    a, b = _graph(report(alerts)), _graph(report(list(reversed(alerts))))
+    assert a == b
+    assert [n["id"] for n in a["nodes"]] == sorted((n["id"] for n in a["nodes"]),
+                                                   key=lambda i: (i.startswith("APP-"), i))
+    assert a["edges"] == sorted(a["edges"], key=lambda e: (e["kind"], e["from"], e["to"], e["type"]))
+
+
+def test_w8f_1_unmapped_component_is_a_node_without_edges_or_application():
+    g = _graph(report([A("u1", 0, "lab-1", "misc")]))
+    [n] = g["nodes"]
+    assert n["id"] == "lab-1" and n["mapped"] is False and n["criticality"] == "UNKNOWN" and g["edges"] == []
+    assert g["leading"] is None
+
+
+def test_w8f_1_graph_in_situations_view():
+    rep = report(cascade(crit=True))
+    view = situations_view(rep)
+    assert max(view["situations"], key=lambda s: len(s["group_ids"]))["dependency_graph"] == _graph(rep)
