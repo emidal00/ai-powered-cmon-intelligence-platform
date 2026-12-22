@@ -9,9 +9,9 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Emi decides
 |---|---|---|---|---|---|---|
 | 👑 | **Emi** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
 | 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | **W6**: final requirements wording |
-| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | **W5**: response to Abd's and Lara's reviews |
-| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | W7a-fix done; next: W7 package after Adam's W5 |
-| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | Next: W8 intelligence package, after W5 |
+| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | W5 done; on call for design questions |
+| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7**: Dev-1 package (phase 1: interfaces) |
+| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8**: Dev-2 package (phase 1: interfaces) |
 | 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | **W10b**: re-testing the ledger fixes |
 | 🗂️ | **Zain** | Project Coordinator | **The Air-Traffic Controller**: "Nothing lands without a clear runway." | Concise; keeps this board current; escalates only what needs Emi | main session | Coordination, integration, previews |
 
@@ -27,14 +27,14 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W2 | Abd's independent review of requirements, analyst flow and criteria | Abd | **Done**: 33 findings (6 blockers, 18 major, 9 minor), 9 sponsor questions | — | `docs/next-phase/reviews/ba-review.md` |
 | W3 | Mobile banking demo: operational requirements and test oracle | Abd | **Done**: 29 synthetic alerts (XA, XB), criteria MB-1 to MB-9, no-hardcoding rules H-1 to H-10, QA-only oracle | — | `docs/next-phase/reviews/mobile-banking-scenario-requirements.md` |
 | W4 | Lara's independent challenge of design v2: assumptions and failure scenarios; recompute the expected demo results | Lara | **Done** (commit 312bc41): 34 findings (2 blockers, 19 major, 13 minor). Core demo numbers reproduce; the missing-information oracle is incomplete. Proposed v2 scenarios. | W1 | `docs/next-phase/reviews/qa-design-review.md` |
-| W5 | Adam responds to the findings from Abd and Lara; records unresolved disagreements; agrees one demo scenario; splits implementation into two parallel work packages | Adam | **In progress** | W1, W2, W4 | `docs/next-phase/reviews/architect-response.md` |
-| W6 | Abd updates requirements and acceptance criteria after Adam's response | Abd | Waiting | W5 | `requirements.md` |
+| W5 | Adam responds to the findings from Abd and Lara; records unresolved disagreements; agrees one demo scenario; splits implementation into two parallel work packages | Adam | **Done** (commit 11f5f74): 67 findings answered (55 accepted, 9 accepted with changes, 0 rejected, 3 for Emi); 6 disagreements recorded; one XA/XB scenario; a QA-only oracle (hand-computed, not yet run) | W1, W2, W4 | `reviews/architect-response.md`, `demonstration-scenario.md`, `sprint-plan.md` |
+| W6 | Abd finalises requirements wording after Adam's response; answers Lara's ledger questions; states his position on the disagreements | Abd | **In progress** (parallel to W7/W8; criterion IDs stay stable) | W5 | `requirements.md`, `analyst-flow.md`, `reviews/ba-w6-notes.md` |
 | W7a | Append-only decision ledger (B-01): ledger, history in the briefing, preview mirror | Omar (Dev-1) | **Done**, awaiting QA (commit 5458d37): 26 new tests, 161 total pass; e2e PASS on server and preview; per-country tamper-evident chain; history in the briefing | W1 |
 | W10a | Lara's independent validation of the decision ledger | Lara | **Done**: 17 PASS, 2 FAIL (look-alike names get past four-eyes; mobile overflow), 1 partial; 5 defects and 5 concerns | W7a |
 | W7a-fix | Fix ledger defects D1–D5, C1 (other websites could add log entries), C2 | Omar (Dev-1) | **Done** (commit 0ebc597): 31 new tests, 192 pass; e2e PASS on server and preview | W10a |
 | W10b | Re-test of the ledger fixes | Lara | **In progress** | W7a-fix |
-| W7 | Implementation, part A: recovery classification and lifecycle, labels, review tiers, baseline metrics | Omar (Dev-1) | Waiting | W5 | `src/cmon/*`, tests |
-| W8 | Sprint 1 implementation, part B: catalogue, dictionaries, dependency mapping, correlation, explainable recommendations, mobile banking scenario | Tala (Dev-2) | Waiting | W1 sprint plan, W3, W5 | `src/cmon/*`, tests |
+| W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | **In progress**: phase 1 = shared interfaces I-1 and I-3 | W5 |
+| W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | **In progress**: phase 1 = shared interface I-2 | W5 |
 | W9 | Portal update: intelligence view, risk-based review, history | Omar or Tala | Waiting | W7, W8 | `src/cmon/web/*` |
 | W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | Waiting | W7–W9, W6 | QA report |
 | W11 | Updated portal preview and screenshots | Zain | Waiting | W10 PASS | preview page |
@@ -67,6 +67,31 @@ approval.
 - QA-HIS-06 (from Lara): which name variants count as the same person?
 - R2.1: should other refused actions be logged too?
 
+## Decisions for Emi
+
+Each has a default that the team uses until Emi decides. Nothing is blocked.
+
+| # | Question | Team default |
+|---|---|---|
+| SD-1 (from Abd, BA-13) | May CMON's review or approval delay an administrator call? | No. A call can be recorded at any status; approval covers the recorded decision. |
+| SD-2 (BA-17) | May repeated alerts with identical evidence in a full-review group be reviewed once? | No, until there is pilot evidence. On the demo scenario, risk-based review saves 0 of 19 actions. |
+| SD-3 (BA-08) | Should a CRITICAL alert whose recovery is confirmed still recommend a call? | Yes, with the recovery state shown |
+| SD-4 (BA-10) | Is CMON's record a decision record only, with incident closure staying in the bank's incident system? | Yes. CMON has no closure step (D5 withdrawn). |
+| SD-5 (D17) | May CMON name a suggested first contact? | Yes, labelled INFERRED, with "CMON sends nothing" |
+
+## Unresolved disagreements between Abd and Adam (for Emi to rule on if she wishes; none blocks work)
+
+| # | Topic | Abd | Adam |
+|---|---|---|---|
+| D-1 | How many dependency hops can link two alerts | Up to 4 | 2 |
+| D-2 | Root-cause ranking method | Time first, 30 s clock tolerance | Points-based score, 60 s tolerance, plus a timing feature and a printed line when timing decides the result |
+| D-3 | Label for approved reference lookups | DERIVED | Adam adopted Abd's rule (Lara had said INFERRED) |
+| D-4 | Shared storage linking unrelated applications | (Lara: refuse the link) | Keep the link, flag it, add a conflict item, require full review |
+| D-5 | Rule H-10 (removing a conflicting alert) | Removes every conflict | Removes only its own conflict item |
+| D-6 | Healthy-storage alert as counter-evidence | Show it | No generic rule yet; moved to the backlog |
+
+Abd gives his position on each in W6.
+
 ## Pending decisions for Emi (raised by Abd)
 
 - **Q1 (from BA-13):** CMON should never hold back an administrator call. Approval would apply to the recorded decision, not to making the call. This needs your decision.
@@ -74,6 +99,8 @@ approval.
 
 ## Log
 
+- 2026-12-22: W5 done (Adam). W6 (Abd), W7 (Omar) and W8 (Tala) started in parallel. The developers deliver their shared interfaces first, then Zain integrates them. Developers are told not to read the QA-only oracle.
+- 2026-12-22: Abd's role updated to Technology Business Analyst (CMON and AIOps).
 - 2026-12-22: Omar delivered the ledger fixes (0ebc597). Zain's check: 192 passed, demo 3/1/1. Lara started W10b.
 - 2026-12-22: the team was given permanent names (presentation only; responsibilities unchanged).
 
