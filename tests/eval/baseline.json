@@ -1,0 +1,5 @@
+{
+  "description": "Recorded harness result before any later ranking change (synthetic test result, W5g step 5). A ranking change must keep precision_at_1 and link_precision at or above these values (roadmap section 1).",
+  "precision_at_1": 1.0,
+  "link_precision": 0.778
+}

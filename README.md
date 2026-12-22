@@ -351,6 +351,13 @@ components to the leading candidate, and the affected applications. A developmen
 harness, `PYTHONPATH=src python tests/eval/harness.py`, scores the leading candidate
 against the injected fault declared in `tests/eval/ground_truth.json` and checks
 rank and grouping stability under shuffles (synthetic test result; not the QA oracle).
+It also prints precision@1 and precision@3, pairwise link precision and recall
+against the true situations declared in the same file, and the unmapped-alert rate.
+It ends with the roadmap gate against `tests/eval/baseline.json` (precision@1 must not
+fall and link precision must not drop) and exits 1 if the gate fails. Current result:
+precision@1 1.00, precision@3 1.00, link precision 0.78, link recall 0.97,
+unmapped-alert rate 0.05. The false links are the coincident switch warnings, which
+CMON places in the main situation.
 
 The expected values for the demonstration are kept in the QA-only oracle, not here.
 The code holds no scenario names. The tests prove that the conclusions come from the
