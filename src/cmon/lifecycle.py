@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
@@ -155,9 +155,10 @@ def heartbeat_ref(hb: Heartbeat) -> str:
 
 def _hms(t: datetime, as_of: datetime | None = None) -> str:
     """UTC time for operator text; the date is left out when it is the as_of date."""
-    if as_of is not None and t.date() == as_of.date():
+    t = t.astimezone(timezone.utc)
+    if as_of is not None and t.date() == as_of.astimezone(timezone.utc).date():
         return f"{t:%H:%M:%S} UTC"
-    return f"{t:%Y-%m-%d %H:%M:%S} UTC"
+    return f"{t.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S}Z"  # another date: full ISO, UTC (O-10)
 
 
 def _interval_text(td: timedelta) -> str:

@@ -245,3 +245,15 @@ def test_r3_7_full_path_opens_no_socket(monkeypatch):
     build_episodes(groups, ALIVE, Reference(), at(30))
     for i in build_briefing(groups).items:
         compute_tier(briefing_tier_input(i.group, i.recommendation))
+
+
+def test_o_10_blocker_time_shows_full_iso_utc_date_when_not_the_as_of_date():
+    # Recovery at 23:58 on the 15th, as_of on the 16th: the earlier time carries its date.
+    from dataclasses import replace as _r
+    alerts = [_r(a, timestamp=a.timestamp.replace(hour=23, minute=50 + n)) for n, a in enumerate(base_alerts()[:3])]
+    late = [Heartbeat("XA", "xa-app01", s, alerts[0].timestamp.replace(hour=23, minute=40)) for s in ("apm", "probe")]
+    as_of = alerts[-1].timestamp + timedelta(minutes=10)  # 00:02 on the 16th
+    ep = build_episodes(group_alerts(alerts), late, Reference(), as_of)[0]
+    texts = " | ".join(b.text for b in ep.blockers)
+    assert "since 2026-01-15T23:40:00Z" in texts
+    assert "runs until 00:07:00 UTC (15 min after the recovery at 2026-01-15T23:52:00Z)" in texts
