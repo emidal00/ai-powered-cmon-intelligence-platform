@@ -469,10 +469,17 @@ writes `<prefix>-briefing.txt`; the server and preview briefings are identical
 once timestamps are masked. `tests/e2e/mirror_parity.js` runs the preview's
 engine in Node with a fixed clock, and `tests/test_web.py` checks it writes the
 same ledger entries and hashes, and the same briefing, as the Python workflow
-for review tiers A, B and C:
+for review tiers A, B and C, a broken chain, the name rules and the
+mobile customer-impact cases:
+
+`tests/e2e/situation_flow.js` opens a decision record from the Situations
+view of a mobile server or export and checks the record's customer impact.
 
 ```bash
 node tests/e2e/analyst_flow.js http://127.0.0.1:8765/ /tmp/cmon   # needs Node + Playwright
+python -m cmon.web --country JO --export /tmp/jo.html && node tests/e2e/analyst_flow.js file:///tmp/jo.html /tmp/cmon-exp
+python -m cmon.web --dataset mobile --snapshot T1 --country XA --variant V-IMPACT-HI --port 8913 &
+node tests/e2e/situation_flow.js http://127.0.0.1:8913/ /tmp/sit OBSERVED
 ```
 
 ## Tests
