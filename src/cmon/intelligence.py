@@ -120,6 +120,12 @@ class SituationAssessment:
     # Additive (W8e): structured affected applications, and the why / why not / what would change block.
     affected_application_details: tuple[Mapping[str, Any], ...] = ()
     explainability: Any = None  # Explainability
+    # Additive (api-contracts 2.6, SD-5): structured form of the CONTACT lines; empty unless CALL.
+    contacts: tuple[Mapping[str, Any], ...] = ()
+    # Additive (api-contracts 2.3): mandatory_call resolved over the problem components, strictest wins.
+    mandatory_call: bool | None = None
+    # Additive (W8f): dependency graph of the situation for the dependency view.
+    dependency_graph: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -433,7 +439,135 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
             sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
         recovery_checklist=checklist, situation_rule=situation_rule,
         affected_application_details=_application_details(ctx, groups),
-        explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule))
+        explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule),
+        contacts=_contact_records(ctx, sit, driver) if rec is Rec.CALL_ADMINISTRATOR else (),
+        mandatory_call=_mandatory_call(ctx, episodes, problem),
+        dependency_graph=_dependency_graph(ctx, sit, groups, episodes))
+
+
+_STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_VALIDATED": 3}
+
+
+def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -> dict:
+    """W8f: the situation's components, their one-hop catalogue neighbours (context) and their applications.
+
+    Dependency edges are the catalogue edges between nodes (``from`` depends on ``to``, same ``type``).
+    ``on_leading_path`` marks edges on a dependency path from a component the leading candidate explains
+    to the leading candidate. Membership edges (component ``part_of`` application) are not catalogue edges.
+    Order: components then applications, each by ID; edges by (kind, from, to, type).
+    """
+    ref, cat = ctx.ref, ctx.ref.catalogue
+    in_sit = sorted({g.resource_id for g in groups})
+    mapped = [r for r in in_sit if ref.is_mapped(r)]
+    ids = set(in_sit)
+    if cat is not None:
+        for r in mapped:
+            ids |= {d.to_id for d in cat.providers(r)} | {d.from_id for d in cat.dependants(r)}
+    roles = {c.resource_id: c for c in sit.candidates}
+    lead = next((c for c in sit.candidates if c.role == ROLE_LEADING), None)
+    states: dict[str, str] = {}
+    for e in episodes:
+        st = _state_name(e.state)
+        if e.resource_id not in states or _STATE_WEIGHT.get(st, 9) < _STATE_WEIGHT.get(states[e.resource_id], 9):
+            states[e.resource_id] = st
+    nodes = []
+    for r in sorted(ids):
+        comp = cat.component(r) if cat is not None else None
+        c = roles.get(r)
+        nodes.append({
+            "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
+            "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
+                                                                else str(g.category) for g in groups
+                                                                if g.resource_id == r), None),
+            "mapped": comp is not None, "in_situation": r in in_sit,
+            "status": states.get(r, "RECOVERY_ONLY" if r in in_sit else "NO_ALERT"),
+            "criticality": cat.criticality_of(r) if comp else UNKNOWN,
+            "effective_criticality": ref.effective_criticality(r),
+            "candidate_role": c.role if c else None, "candidate_rank": c.rank if c else None})
+    edges = []
+    if cat is not None:
+        explained = set(lead.explained) if lead else set()
+        reach_from = explained | {p for e in explained for p in cat.transitive_providers(e)}
+        for r in sorted(ids):
+            if cat.component(r) is None:
+                continue
+            for d in cat.providers(r):
+                if d.to_id not in ids:
+                    continue
+                on = lead is not None and (d.to_id == lead.resource_id
+                                           or lead.resource_id in cat.transitive_providers(d.to_id)) \
+                    and d.from_id in reach_from
+                edges.append({"kind": "dependency", "from": d.from_id, "to": d.to_id, "type": d.type,
+                              "on_leading_path": bool(on)})
+    details = _application_details(ctx, groups)
+    for row in details:
+        nodes.append({"id": row["application_id"], "kind": "application", "name": row["name"],
+                      "country": ctx.country, "criticality": row["criticality"],
+                      "customer_facing": row["customer_facing"], "relation": row["relation"]})
+    if cat is not None:
+        app_ids = {row["application_id"] for row in details}
+        for r in sorted(ids):
+            for a in (cat.applications_of(r) if cat.component(r) else ()):
+                if a.application_id in app_ids:
+                    edges.append({"kind": "membership", "from": r, "to": a.application_id, "type": "part_of",
+                                  "on_leading_path": False})
+    edges.sort(key=lambda e: (e["kind"], e["from"], e["to"], e["type"]))
+    return {"leading": lead.resource_id if lead else None, "nodes": nodes, "edges": edges,
+            "affected_applications": [row["application_id"] for row in details]}
+
+
+def _mandatory_call(ctx: _Ctx, episodes: list[Any], problem: list[Any]) -> bool | None:
+    """api-contracts 2.3: true if any application of a problem component states true, false only if every
+    one states false, otherwise null (absent means UNKNOWN). Same per-application chain as K6."""
+    pids = {g.group_id for g in problem}
+    keys = {(e.resource_id, e.condition_id) for e in episodes if pids & set(e.problem_group_ids)}
+    covered = {r for r, _ in keys}
+    keys |= {(g.resource_id, None) for g in problem if g.resource_id not in covered}
+    values = [m.value for r, c in sorted(keys, key=lambda k: (k[0], k[1] or "")) for m in ctx.ref.mandatory_call(r, c)]
+    if not values:
+        return None
+    if any(v is True for v in values):
+        return True
+    return False if all(v is False for v in values) else None
+
+
+_REASON_ENUM = {"missing": "missing", "incomplete": "incomplete", "too old": "too_old", "date after as_of": "future"}
+
+
+def _ownership_dict(own: Any, comp: Any, as_of: datetime | None, max_age_days: int, cref: str) -> dict:
+    """api-contracts 2.6 ``ownership``; status and reason use the contract enums (G-9: four reasons)."""
+    v = comp.ownership_verification if comp is not None else None
+    age = None
+    if v is not None and v.verified_on is not None and as_of is not None:
+        age = (as_of.astimezone(timezone.utc).date() - v.verified_on).days
+    return {"status": own.status.replace(" ", "_"),
+            "reason": _REASON_ENUM.get(own.reason) if own.status == "NOT VERIFIED" else None,
+            "source": v.source if v else None,
+            "verified_on": v.verified_on.isoformat() if v and v.verified_on else None,
+            "verified_by_role": v.verified_by_role if v else None,
+            "age_days": age, "max_age_days": max_age_days, "catalogue_ref": cref}
+
+
+def _contact_targets(sit: Situation, driver: Any) -> list[tuple[str, str]]:
+    ranked = [c for c in sit.candidates if c.role == ROLE_LEADING] + \
+             [c for c in sit.candidates if c.role == ROLE_ALTERNATIVE]
+    return [(c.resource_id, ROLE_TEXT[c.role]) for c in ranked] or [(driver.resource_id, "the CALL group")]
+
+
+def _contact_records(ctx: _Ctx, sit: Situation, driver: Any) -> tuple[Mapping[str, Any], ...]:
+    """Same targets and order as the CONTACT lines."""
+    cat = ctx.ref.catalogue
+    out = []
+    for n, (rid, role) in enumerate(_contact_targets(sit, driver)):
+        comp = cat.component(rid) if cat else None
+        own = ownership_status(cat, rid, ctx.as_of, ctx.icfg.ownership_max_age)
+        known = comp is not None and bool(comp.owner_team) and bool(comp.oncall_ref)
+        out.append(MappingProxyType({
+            "resource_id": rid, "role": role, "order": n, "label": "INFERRED" if known else "UNKNOWN",
+            "owner_team": comp.owner_team if known else None, "oncall_ref": comp.oncall_ref if known else None,
+            "ownership": MappingProxyType(_ownership_dict(own, comp, ctx.as_of, ctx.icfg.ownership_max_age.days,
+                                                          cat.ref if cat else ""))}))
+    return tuple(out)
 
 
 def _application_details(ctx: _Ctx, groups: list[Any]) -> tuple[Mapping[str, Any], ...]:
@@ -1314,6 +1448,7 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         "effective_criticality": ti.effective_criticality if ti is not None else None,
         # Application IDs (direct and dependant), the form followup._t6 compares; details alongside.
         "affected_applications": [r["application_id"] for r in a.affected_application_details],
+        "mandatory_call": a.mandatory_call,
         "affected_application_details": [{**dict(r), "resource_ids": list(r["resource_ids"])}
                                          for r in a.affected_application_details],
     }
@@ -1344,6 +1479,10 @@ def _impact_snapshot(a: SituationAssessment) -> dict:
                 "status": "observed" if a.customer_impact.label is Label.OBSERVED else "unknown", "observed": []}
     return {"label": d["label"], "field": d["field"], "alert_id": d["alert_id"], "status": d["status"],
             "observed": [dict(o) for o in d["observed"]]}
+
+
+def _contacts_list(a: SituationAssessment) -> list[dict]:
+    return [{**dict(c), "ownership": dict(c["ownership"])} for c in a.contacts]
 
 
 def report_to_dict(report: CountryReport) -> dict:
@@ -1377,6 +1516,9 @@ def report_to_dict(report: CountryReport) -> dict:
             "customer_impact": a.customer_impact.to_dict(),
             "headings": [{"title": t, "statements": _stmts(s)} for t, s in headed_statements(a)],
             "explainability": a.explainability.to_dict() if a.explainability is not None else None,
+            "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
+            "contacts": _contacts_list(a),
+            "dependency_graph": a.dependency_graph,
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
@@ -1398,6 +1540,9 @@ def situations_view(report: CountryReport) -> dict:
             "headings": [{"title": h["title"],
                           "statements": [dict(st, operator_label=_operator_label(Label(st["label"])))
                                          for st in h["statements"]]} for h in s["headings"]],
+            # Additive (api-contracts 2.7, W8c): structured checklist and contacts.
+            "recovery_checks": s["recovery_checks"], "contacts": s["contacts"],
+            "dependency_graph": s["dependency_graph"],
         } for s in d["situations"]],
     }
 
