@@ -643,8 +643,11 @@ def _status_reason(ctx: _Ctx, status: str, e: Any, monitored: bool | None, heard
         return Statement(Label.OBSERVED, f"Recovery reported, not yet confirmed{why}",
                          tuple(e.recovery_alert_ids[:1]) or ("lifecycle rules",), "GSTATUS")
     if status == "RECOVERY_VALIDATED" and e is not None:
-        return Statement(Label.DERIVED, "Recovery confirmed by evidence",
-                         tuple(e.policy.policy_refs) or ("lifecycle rules",), "GSTATUS")
+        # Q-U5 (9.10.2): name the evidence, recovery alerts first, then the episode's evidence_refs (R1.21).
+        ids = tuple(dict.fromkeys((*e.recovery_alert_ids, *e.evidence_refs)))
+        text = "Recovery confirmed by evidence" + (f": {', '.join(ids)}" if ids else "")
+        refs = tuple(dict.fromkeys((*ids, *e.policy.policy_refs)))
+        return Statement(Label.DERIVED, text, refs or ("lifecycle rules",), "GSTATUS")
     if status == "RECOVERY_ONLY":
         return Statement(Label.UNKNOWN, "Recovery with no matching problem (M11)", (), "GSTATUS")
     if monitored and heard:
