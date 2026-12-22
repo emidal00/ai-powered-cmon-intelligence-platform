@@ -10,8 +10,8 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Emi decides
 | 👑 | **Emi** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Emi approves) |
 | 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | **W6**: final requirements wording |
 | 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | W5 done; on call for design questions |
-| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7**: Dev-1 package (phase 1: interfaces) |
-| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8**: Dev-2 package (phase 1: interfaces) |
+| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7** phase 2: recovery, lifecycle, tiers, metrics |
+| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8** phase 2: catalogue, correlation, explanations, scenario |
 | 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | **W10b**: re-testing the ledger fixes |
 | 🗂️ | **Zain** | Project Coordinator | **The Air-Traffic Controller**: "Nothing lands without a clear runway." | Concise; keeps this board current; escalates only what needs Emi | main session | Coordination, integration, previews |
 
@@ -33,8 +33,8 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W10a | Lara's independent validation of the decision ledger | Lara | **Done**: 17 PASS, 2 FAIL (look-alike names get past four-eyes; mobile overflow), 1 partial; 5 defects and 5 concerns | W7a |
 | W7a-fix | Fix ledger defects D1–D5, C1 (other websites could add log entries), C2 | Omar (Dev-1) | **Done** (commit 0ebc597): 31 new tests, 192 pass; e2e PASS on server and preview | W10a |
 | W10b | Re-test of the ledger fixes | Lara | **In progress** | W7a-fix |
-| W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | **In progress**: phase 1 = shared interfaces I-1 and I-3 | W5 |
-| W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | **In progress**: phase 1 = shared interface I-2 | W5 |
+| W7 | Dev-1 package: labels, model extension, recovery classification and groups, lifecycle with recovery evidence, review tiers enforced (Python and preview), record_call, country scope, baseline metrics | Omar (Dev-1) | Phase 1 **done** (labels, alert state and heartbeats; 0d70fb3). Phase 2 **in progress** | W5 |
+| W8 | Dev-2 package: vocabulary, reference data (catalogue, dictionaries, sources, policies), correlation and root-cause ranking, situation explanation with missing information, mobile banking scenario data, demo CLI, read-only Situations view | Tala (Dev-2) | Phase 1 **done** (vocabulary; 987b772). Phase 2 **in progress** | W5 |
 | W9 | Portal update: intelligence view, risk-based review, history | Omar or Tala | Waiting | W7, W8 | `src/cmon/web/*` |
 | W10 | Lara's independent validation of the implementation against the acceptance criteria and demo oracle | Lara | Waiting | W7–W9, W6 | QA report |
 | W11 | Updated portal preview and screenshots | Zain | Waiting | W10 PASS | preview page |
@@ -99,6 +99,7 @@ Abd gives his position on each in W6.
 
 ## Log
 
+- 2026-12-22: shared interfaces from Omar and Tala integrated (987b772). Zain's check: 266 passed, demo 3/1/1. Both started phase 2.
 - 2026-12-22: W5 done (Adam). W6 (Abd), W7 (Omar) and W8 (Tala) started in parallel. The developers deliver their shared interfaces first, then Zain integrates them. Developers are told not to read the QA-only oracle.
 - 2026-12-22: Abd's role updated to Technology Business Analyst (CMON and AIOps).
 - 2026-12-22: Omar delivered the ledger fixes (0ebc597). Zain's check: 192 passed, demo 3/1/1. Lara started W10b.
