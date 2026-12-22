@@ -536,6 +536,15 @@ class IncidentStore:
                                         {"actor_scope": list(actor_scope), "requested_id": record_id},
                                         always_count=True)
 
+    def record_open_refusal(self, country: str, actor: str, role: str, attempted: str, reason: str,
+                            actor_scope: Iterable[str], group_ids: Iterable[str],
+                            situation_key: str | None) -> bool:
+        """Log a refused open in the TARGET country's chain under the pseudo-record
+        "open-attempt" (R2.8 b, O-6), rate-limited like the other scope refusals."""
+        return self._governance_refusal(country, OPEN_ATTEMPT, "scope", actor, role, attempted, reason,
+                                        {"actor_scope": list(actor_scope), "group_ids": list(group_ids),
+                                         "situation_key": situation_key}, always_count=True)
+
     def _governance_refusal(self, country: str, record_id: str, kind: str, actor: str, role: str,
                             attempted: str, reason: str, extra: dict[str, Any] | None = None,
                             always_count: bool = False) -> bool:
@@ -960,15 +969,17 @@ class IncidentStore:
         attempted = "approve" if approve else "return"
         self._require_comparable_name(approver, "approver", inc.country, incident_id, attempted)
         self._check_scope(approver, inc.country, incident_id, attempted, "approver")
-        self._require_intact_chain(inc, approver, "approver", attempted)
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
+        # Four-eyes before the broken-chain check, so a self-approval on a broken chain is
+        # still logged as a four-eyes refusal (W10b2-04).
         if same_person(approver, inc.created_by) or any(same_person(approver, s) for s in inc.submitters):
             reason = ("the approver must be a different person from the analyst who opened it and from "
                       "every analyst who submitted it")
             self._governance_refusal(inc.country, inc.incident_id, "four_eyes", approver, "approver", attempted,
                                      reason)
             raise WorkflowError(reason)
+        self._require_intact_chain(inc, approver, "approver", attempted)
         comment = _clean(comment, "comment")
         if not approve and not comment:
             raise WorkflowError("a comment is required when returning an incident")
@@ -1178,6 +1189,16 @@ class IncidentStore:
         return state
 
 
+def impact_basis_text(impact: str, basis: str) -> str:
+    """The basis without a leading repeat of the status ("UNKNOWN: ...", "Customer impact
+    UNKNOWN: ...") and without trailing full stops (W10b2-07). Mirrored in index.html."""
+    for prefix in (f"Customer impact {impact}: ", f"{impact}: "):
+        if basis.startswith(prefix) and len(basis) > len(prefix):
+            basis = basis[len(prefix):]
+            break
+    return basis.rstrip(".")
+
+
 def _history_time(at: str) -> str:
     try:
         return f"{datetime.fromisoformat(at).astimezone(timezone.utc):%Y-%m-%d %H:%M:%S}"
@@ -1262,7 +1283,7 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     by_group = [a.alert_id for a in alerts
                 if a.alert_id in inc.group_covered_alert_ids and a.alert_id not in inc.reviewed_alert_ids]
     impact, basis = store.customer_impact(inc)
-    lines += ["", f"Customer impact: {impact} - {one_line(basis).rstrip('.')}.", "",
+    lines += ["", f"Customer impact: {impact} - {impact_basis_text(impact, one_line(basis))}.", "",
               f"Evidence ({len(inc.reviewed_alert_ids)} of {len(alerts)} reviewed"
               + (f" individually, {len(by_group)} by group review" if by_group else "")
               + (f", {len(pending)} not yet reviewed" if pending and by_group else "") + "):"]

@@ -186,7 +186,9 @@ def test_r10_3_other_country_group_gets_same_error_and_is_logged():
         app.handle("POST", "/api/incidents", {"group_ids": ["grp-0000000000000000"], "analyst": "Ana"})
     assert str(e1.value).split(":")[0] == str(e2.value).split(":")[0] == "unknown alert group"
     iq = app.store.ledger.entries("IQ")
-    assert len(iq) == 1 and iq[0].actor == "Ana" and iq[0].payload["requested_id"] == foreign
+    # W10b2-03: logged under the pseudo-record "open-attempt" with the requested group IDs (R2.8 b, O-6).
+    assert len(iq) == 1 and iq[0].actor == "Ana" and iq[0].incident_id == "open-attempt"
+    assert list(iq[0].payload["group_ids"]) == [foreign] and iq[0].payload["situation_key"] is None
 
 
 def test_r10_3_legacy_view_unchanged_without_country():
@@ -637,3 +639,73 @@ def test_w10b2_01_js_mirror_refuses_blank_names_like_python(tmp_path):
     assert js["results"] == results
     assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
     assert js["briefings"][iid] == wf_render(store, iid)
+
+
+# --- W10b2-03, -04, -05, -07 (Low) -----------------------------------------------------------
+
+
+def test_w10b2_03_cross_country_opens_log_one_open_attempt_entry_each():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    app = srv.App(store, "mobile", "XA", others)
+    xb_groups = sorted(k for k, c in others.items() if c == "XB" and k.startswith("grp-"))[:2]
+    with pytest.raises(srv.WorkflowError):
+        app.handle("POST", "/api/incidents", {"group_ids": xb_groups, "analyst": "Ana"})
+    xb = store.ledger.entries("XB")
+    assert len(xb) == 1 and xb[0].incident_id == "open-attempt"
+    assert list(xb[0].payload["group_ids"]) == xb_groups and xb[0].payload["situation_key"] is None
+    with pytest.raises(srv.WorkflowError):
+        app.handle("POST", "/api/situations/XB%3AMB-101/open", {"accepted_group_ids": xb_groups[:1], "analyst": "Ana"})
+    xb = store.ledger.entries("XB")
+    assert len(xb) == 1 and store._scope_refusals[("XB", "open-attempt", "scope")][1] == 1  # rate-limited, counted
+
+
+def test_w10b2_03_situation_open_is_logged_with_its_key():
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T2", variant="base")
+    store, others = srv.build(args)
+    app = srv.App(store, "mobile", "XA", others)
+    with pytest.raises(srv.WorkflowError):
+        app.handle("POST", "/api/situations/XB%3AMB-101/open", {"accepted_group_ids": [], "analyst": "Ana"})
+    (e,) = store.ledger.entries("XB")
+    assert e.incident_id == "open-attempt" and e.payload["situation_key"] == "XB:MB-101"
+
+
+def test_w10b2_04_self_approval_on_a_broken_chain_is_logged_as_four_eyes():
+    import cmon.workflow as wf
+    store = make_store(load_alerts("shift"))
+    g = next(i.group.group_id for i in store.briefing.items if i.group.country == "JO")
+    inc = store.open_incident([g], "Ana")
+    store.review(inc.incident_id, store.alert_ids(inc), "Ana")
+    store.submit(inc.incident_id, "Ana", store.system_recommendation(inc).value)
+    body, h = store.ledger._chains["JO"][0]
+    store.ledger._chains["JO"][0] = (body.replace('"system"', '"systen"', 1), h)
+    with pytest.raises(wf.WorkflowError, match="different person"):
+        store.decide(inc.incident_id, "ana", True, "")
+    denied = [json.loads(b) for b, _ in store.ledger._chains["JO"] if '"access_denied"' in b]
+    assert any("different person" in d["payload"]["reason"] for d in denied)
+    with pytest.raises(wf.WorkflowError, match="read-only"):
+        store.decide(inc.incident_id, "Bob", True, "")
+
+
+def test_w10b2_05_export_without_country_is_a_clean_message(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        srv.main(["--dataset", "shift", "--export", str(tmp_path / "x.html")])
+    assert "needs --country" in str(e.value.code) and not (tmp_path / "x.html").exists()
+
+
+def test_w10b2_07_customer_impact_status_is_not_repeated():
+    import cmon.workflow as wf
+    assert wf.impact_basis_text("UNKNOWN", "Customer impact UNKNOWN: no x field.") == "no x field"
+    assert wf.impact_basis_text("UNKNOWN", "UNKNOWN: no customer-impact field configured for A") == \
+        "no customer-impact field configured for A"
+    assert wf.impact_basis_text("OBSERVED", "Customer-impact evidence present for A") == \
+        "Customer-impact evidence present for A"
+    args = argparse.Namespace(dataset="mobile", seed=42, incidents=40, country="XA", roles=None,
+                              snapshot="T2", variant="base")
+    store, _ = srv.build(args)
+    for s in store.to_state()["situations"]:
+        inc = store.open_from_situation(s["situation_key"], s["group_ids"], "Ana")
+        text = store.incident_to_dict(inc)["briefing_text"]
+        assert "UNKNOWN - Customer impact UNKNOWN" not in text and "UNKNOWN - UNKNOWN" not in text
