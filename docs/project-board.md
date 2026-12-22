@@ -36,8 +36,8 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W7a-fix2 | Fix D6, the invisible-character part of D3b, R3.17 (a new alert must be reviewed before approval) and R2.9 (the approver must differ from every submitter). Cross-script look-alikes (Cyrillic or Greek letters) are recorded as a known limit of typed names until bank sign-in exists (PR-01). | Omar (Dev-1) | **In progress**: D6 and D3b re-run on bdff733 and still open | W10b |
 | W7b | SD-4b follow-up review (sprint-plan §9.5): material-change comparator for triggers T1–T7; automatic DRAFT follow-up record opened by `cmon-system`, linked by `follow_up_of`; nothing is approved or closed automatically | Omar (Dev-1) | Queued after W7a-fix2 (size M) | W7a-fix2, W8-fix3, W6c |
 | W7c | SD-2 class review (one action per equivalence class; every alert ID kept in the ledger) and the SD-3 override direction (§9.6.1) | Omar (Dev-1) | Queued after W7b (size M) | W7b, W6d |
-| W8c | SD-3 recovered-CRITICAL checks K0–K6 and Rule 1R; SD-5 verified versus not-verified ownership; variants V-SD3 and V-OWNER (§9.6.2–3) | Tala (Dev-2) | Queued (size M+S) | W6d |
-| W8-fix4 | Snapshot key `alert_ids` (precondition E, §9.6.6 Q1) | Tala (Dev-2) | **In progress** (size S) | §9.6 |
+| W8c | SD-3 recovered-CRITICAL checks K0–K6 and Rule 1R; SD-5 verified versus not-verified ownership; variants V-SD3 and V-OWNER (§9.6.2–3) | Tala (Dev-2) | Queued until Abd's W6d criteria land | W6d |
+| W8-fix4 | Snapshot key `alert_ids` (precondition E, §9.6.6 Q1) | Tala (Dev-2) | **Done**: integrated (642 passed) | §9.6 |
 | W6d | Criteria for SD-2, SD-3 and SD-5; R12 updates for §9.6.6; mark the "depends on SD-n" rows as decided; rename the R3.16 button | Abd | **In progress** | §9.6 |
 | W8-fix3 | `assessment_snapshot` gains `customer_impact`, `episode_states` and `conflict_signals` | Tala (Dev-2) | **Done**: integrated (639 passed) | §9.5 |
 | W6c | Acceptance criteria for SD-4b follow-up (T1–T7, the not-material cases, DRAFT creation, carried-over reviews, four-eyes) | Abd | **Done**: R12.1–R12.22; 7 conflicts noted; 2 questions for Emi (SD-8, SD-9), 8 for Adam | §9.5 |
@@ -107,6 +107,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Tala's W8-fix4 (`alert_ids`) integrated. Zain re-ran: 642 passed; demo 3/1/1. W8c starts once W6d lands.
 - 2026-12-22: Adam's W5c (§9.6) gives designs for SD-2 (equivalence classes; review actions 19→13 at XA T1, hand-computed), SD-3 (checks K0–K6; CALL kept unless all pass, then MONITOR under Rule 1R), SD-5 (verified ownership within 180 days), and answers to Abd's W6c questions. Everything is in this delivery, queued behind the current work. The CEO Decision Center is live in the office preview, backed by its own database: 6 decisions recorded, 4 pending (SD-6 to SD-9).
 - 2026-12-22: Abd's W6c done (R12, follow-up criteria). Two questions became sponsor items SD-8 and SD-9; eight design questions went to Adam.
 - 2026-12-22: **Emi decided SD-1 to SD-5 and re-confirmed SD-4b**, recorded and relayed. Adam assesses the impact of the changed defaults (W5c) without interrupting the sprint. The CEO Decision Center is being built (Zain), separate from CMON.
