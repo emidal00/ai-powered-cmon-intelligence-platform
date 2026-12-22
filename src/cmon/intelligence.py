@@ -117,6 +117,29 @@ class SituationAssessment:
     # Additive (SD-3, 9.6.2): the K0-K6 checklist when R14.1 applies, and the situation rule ID.
     recovery_checklist: Any = None  # cmon.recovery_checks.Checklist
     situation_rule: str = ""  # "Rule 1R" when the recovery checks turned CALL into MONITOR
+    # Additive (W8e): structured affected applications, and the why / why not / what would change block.
+    affected_application_details: tuple[Mapping[str, Any], ...] = ()
+    explainability: Any = None  # Explainability
+
+
+@dataclass(frozen=True)
+class Explainability:
+    """W8e: why this recommendation, why not the adjacent ones, and what would change it.
+
+    Built only from the existing rules (briefing Rules 1-4, Rule 1R) and the statements
+    already in "Why this recommendation"; no new rule. Each item is a labelled Statement
+    that cites its rule IDs; ``why_not`` pairs each item with the alternative it rules out.
+    """
+    recommendation: str
+    rule: str
+    why: tuple[Statement, ...]
+    why_not: tuple[tuple[str, Statement], ...]
+    what_would_change: tuple[Statement, ...]
+
+    def to_dict(self) -> dict:
+        return {"recommendation": self.recommendation, "rule": self.rule, "why": _stmts(self.why),
+                "why_not": [{"alternative": alt, **s.to_dict()} for alt, s in self.why_not],
+                "what_would_change": _stmts(self.what_would_change)}
 
 
 @dataclass(frozen=True)
@@ -394,13 +417,13 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         rec, situation_rule = Rec.MONITOR, rchecks.RULE_1R
         tier_input = replace(tier_input, recommendation=rec)
     tier, reasons = ctx.review.compute_tier(tier_input, ctx.rcfg)
+    explanation = _explanation(ctx, sit, problem, episodes, rec, driver, checklist, rule2, situation_rule)
     return SituationAssessment(
         situation=sit, recommendation=rec, what_happened=_what_happened(groups),
         affected_applications=_affected_applications(ctx, groups), root_cause=_root_cause(sit),
         supporting=supporting, conflicting=conflicting, recovery=_recovery(ctx, groups, episodes),
         customer_impact=impact,
-        recommendation_explanation=_explanation(ctx, sit, problem, episodes, rec, driver, checklist, rule2,
-                                                situation_rule),
+        recommendation_explanation=explanation,
         missing_information=missing, review_tier=tier, tier_reasons=tuple(reasons),
         highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
         related_events=_related_events(sit, episodes), tier_input=tier_input,
@@ -408,7 +431,86 @@ def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -
         follow_up_thresholds=resolve_profile(
             ctx.ref.review_profiles,
             sorted({a for g in groups for a in ctx.ref.profile_applications(g.resource_id)})).follow_up,
-        recovery_checklist=checklist, situation_rule=situation_rule)
+        recovery_checklist=checklist, situation_rule=situation_rule,
+        affected_application_details=_application_details(ctx, groups),
+        explainability=_explainability(ctx, problem, rec, driver, explanation, checklist, rule2, situation_rule))
+
+
+def _application_details(ctx: _Ctx, groups: list[Any]) -> tuple[Mapping[str, Any], ...]:
+    """W8e: the applications of the situation's components ("direct") and of their transitive
+    dependants ("dependant"), as in the Affected applications heading; canonical-JSON safe."""
+    ref, cat = ctx.ref, ctx.ref.catalogue
+    if cat is None:
+        return ()
+    rows: dict[str, dict[str, Any]] = {}
+    mapped = sorted({g.resource_id for g in groups if ref.is_mapped(g.resource_id)})
+    for rid in mapped:
+        for a in cat.applications_of(rid):
+            r = rows.setdefault(a.application_id, {"app": a, "relation": "direct", "resources": set()})
+            r["relation"] = "direct"
+            r["resources"].add(rid)
+    for rid in mapped:
+        for d in sorted(cat.transitive_dependants(rid)):
+            for a in cat.applications_of(d):
+                r = rows.setdefault(a.application_id, {"app": a, "relation": "dependant", "resources": set()})
+                if r["relation"] == "dependant":
+                    r["resources"].add(rid)
+    return tuple(MappingProxyType({
+        "application_id": aid, "name": r["app"].name, "criticality": r["app"].criticality,
+        "customer_facing": bool(r["app"].customer_facing), "relation": r["relation"],
+        "resource_ids": tuple(sorted(r["resources"]))}) for aid, r in sorted(rows.items()))
+
+
+def _explainability(ctx: _Ctx, problem: list[Any], rec: Any, driver: Any, explanation: tuple[Statement, ...],
+                    checklist: Any, rule2: tuple[Any, str] | None, situation_rule: str) -> Explainability:
+    """W8e: regroup the existing explanation lines and restate the adjacent rules; no new rule."""
+    Rec = ctx.briefing_mod.Recommendation
+    cfg = ctx.bcfg
+    rule_set = ctx.briefing_mod.rule_set_version(cfg)
+    by = lambda *codes: [s for s in explanation if s.code in codes]  # noqa: E731
+    if driver is None:
+        rule = "Rule 4"
+    else:
+        rule = situation_rule or f"Rule {ctx.items[driver.group_id].rule}"
+    why = by("RULE", "GROUPRULE", "OTHERS", "RECSTATE") + (by("RCHECK") if situation_rule else [])
+    why_not: list[tuple[str, Statement]] = []
+    change: list[Statement] = by("CF", "ESC")
+    top = max((a.severity for g in problem for a in g.alerts), default=None)
+    ids = tuple(sorted({a for g in problem for a in _evidence_ids(g)}))
+
+    def d(text: str, refs: tuple[str, ...], code: str) -> Statement:
+        return Statement(Label.DERIVED, text, refs, code)
+
+    not_call = d(f"Not CALL ADMINISTRATOR: no alert at {cfg.call_min_severity.name} (Rule 1) and no group with "
+                 f"{cfg.corroborated_min_severity.name} or higher from {cfg.corroboration_min_sources} sources (Rule 2)",
+                 ("Rule 1", "Rule 2", rule_set), "WHYNOT")
+    if rec is Rec.CALL_ADMINISTRATOR:
+        why_not += [(Rec.MONITOR.value, s) for s in by("LOWER")]
+        if checklist is not None:
+            why_not += [(Rec.MONITOR.value, s) for s in by("RETAIN")]
+            if rule2 is None and ctx.items[driver.group_id].rule == 1:
+                failed = ", ".join(c.code for c in checklist.not_passed)
+                change.append(d(f"MONITOR under Rule 1R if {failed} passed (all of K0–K6) and no group met Rule 2",
+                                (rchecks.RULE_1R, "Rule 1", "Rule 2", rule_set), "WHYCHANGE"))
+        why_not.append((Rec.NO_ACTION.value, d(
+            f"Not NO ACTION: problem alerts reach {top.name}, at or above the MONITOR threshold "
+            f"{cfg.monitor_min_severity.name}; Rule 4 applies only below it", ("Rule 4", rule_set) + ids, "WHYNOT")))
+    elif rec is Rec.MONITOR and situation_rule:
+        why_not.append((Rec.CALL_ADMINISTRATOR.value, d(
+            "Not CALL ADMINISTRATOR: Rule 1 fired, but all seven recovery checks passed and no group meets Rule 2",
+            (rchecks.RULE_1R, "Rule 1", "Rule 2", rule_set), "WHYNOT")))
+        why_not.append((Rec.NO_ACTION.value, d("Not NO ACTION: Rule 1R never gives NO ACTION",
+                                               (rchecks.RULE_1R, rule_set), "WHYNOT")))
+    elif rec is Rec.MONITOR:
+        why_not.append((Rec.CALL_ADMINISTRATOR.value, not_call))
+        why_not.append((Rec.NO_ACTION.value, d(
+            f"Not NO ACTION: problem alert at {top.name}, at or above the MONITOR threshold "
+            f"{cfg.monitor_min_severity.name} (Rule 3)", ("Rule 3", rule_set) + ids, "WHYNOT")))
+    else:
+        why_not.append((Rec.MONITOR.value, d(
+            f"Not MONITOR: no problem alert at {cfg.monitor_min_severity.name} or higher (Rule 3)",
+            ("Rule 3", "Rule 4", rule_set) + ids, "WHYNOT")))
+    return Explainability(rec.value, rule, tuple(why), tuple(why_not), tuple(change))
 
 
 def _recovery_checklist(ctx: _Ctx, episodes: list[Any], impact: Statement, impact_detail: Mapping[str, Any],
@@ -613,11 +715,13 @@ def _affected_applications(ctx: _Ctx, groups: list[Any]) -> tuple[Statement, ...
 def _impact_detail(status: str, field: str | None = None, alert_id: str | None = None,
                    observed: Sequence[tuple[Any, Any, Any, Any]] = ()) -> Mapping[str, Any]:
     """Structured customer impact for the snapshot (sprint-plan 9.5.1, T2); canonical-JSON safe."""
-    obs = sorted({(app.application_id, f.field, a.alert_id) for app, f, a, _v in observed})
+    obs = sorted({(app.application_id, f.field, a.alert_id, str(a.attribute(f.field)).strip(), f"{f.threshold:g}",
+                   f.comparison, f.threshold_text) for app, f, a, _v in observed})
+    keys = ("application_id", "field", "alert_id", "value", "threshold", "comparison", "threshold_text")
     return MappingProxyType({
         "label": "OBSERVED" if status == "observed" else "UNKNOWN", "field": field, "alert_id": alert_id,
         "status": status,
-        "observed": tuple(MappingProxyType({"application_id": x, "field": y, "alert_id": z}) for x, y, z in obs)})
+        "observed": tuple(MappingProxyType(dict(zip(keys, row))) for row in obs)})
 
 
 def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, dict[str, str], Mapping[str, Any]]:
@@ -1123,6 +1227,14 @@ def render_report_text(report: CountryReport) -> str:
         for title, stmts in headed_statements(a):
             lines.append(f"-- {title}")
             lines += ["   " + s.render() for s in stmts]
+            if title == HEADINGS[6] and a.explainability is not None:  # W8e block under "Why this recommendation"
+                ex = a.explainability
+                lines.append("  > Why, in short:")
+                lines += ["     " + s.render() for s in ex.why]
+                lines.append("  > Why not the next recommendation:")
+                lines += [f"     {s.render()}" for _, s in ex.why_not]
+                lines.append("  > What would change it:")
+                lines += ["     " + s.render() for s in ex.what_would_change]
     return "\n".join(lines) + "\n"
 
 
@@ -1196,6 +1308,14 @@ def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, r
         # situation recommendation (override direction is measured against this, R14.14).
         "recovery_checks": a.recovery_checklist.to_dict() if a.recovery_checklist is not None else None,
         "situation_rule": a.situation_rule or None,
+        # Additive (W8e): previously derived in workflow._snapshot (same names and meaning).
+        "max_severity": max((x.severity for g in groups if not _is_recovery(g) for x in g.alerts),
+                            default=None).name if any(not _is_recovery(g) for g in groups) else None,
+        "effective_criticality": ti.effective_criticality if ti is not None else None,
+        # Application IDs (direct and dependant), the form followup._t6 compares; details alongside.
+        "affected_applications": [r["application_id"] for r in a.affected_application_details],
+        "affected_application_details": [{**dict(r), "resource_ids": list(r["resource_ids"])}
+                                         for r in a.affected_application_details],
     }
 
 
@@ -1256,6 +1376,7 @@ def report_to_dict(report: CountryReport) -> dict:
             "highlighted_alert_ids": list(a.highlighted_alert_ids),
             "customer_impact": a.customer_impact.to_dict(),
             "headings": [{"title": t, "statements": _stmts(s)} for t, s in headed_statements(a)],
+            "explainability": a.explainability.to_dict() if a.explainability is not None else None,
             "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
         })
     return out
