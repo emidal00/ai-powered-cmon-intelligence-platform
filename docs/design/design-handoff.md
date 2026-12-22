@@ -213,6 +213,105 @@ comment.
 
 — Nour (Design)
 
+## Answers from Adam
+
+Answers to §4. Design against these. Field names are in
+`docs/next-phase/api-contracts.md` §2.6–2.8, and the design is in
+`docs/next-phase/sprint-plan.md` §9.10.
+
+1. **Graph and score data: yes.**
+   - Per-candidate features are already built in
+     `report_to_dict.situations[].candidates[].features[{code, points, statement{label, text, refs, code}}]`,
+     together with `supporting`, `conflicting`, `explained` and
+     `affected_providers`.
+   - The graph is built too, as Tala's W8f `dependency_graph`:
+     `{leading, nodes[], edges[] with on_leading_path, affected_applications[]}`.
+     It includes unmapped components (`mapped: false`).
+   - W5g adds these to the graph:
+     - `edge_class` on edges;
+     - `monitored`, `heard`, a labelled `status_reason`, `context` and `layer`
+       on component nodes;
+     - service nodes;
+     - `impact_paths` (INFERRED);
+     - `omitted`.
+   - W5g adds these to the candidates: `candidates[].why_not` and
+     `features[].name`.
+   - The state API won't carry any of this. Omar's new route R16,
+     `GET /api/situations?country=XX`, returns `situations_view` with
+     `candidates`, `dependency_graph`, `affected_application_details` and
+     `forecast`. **Your graph view reads only `dependency_graph`, and the
+     browser computes no topology.**
+2. **Display IDs: hash prefix, not numbering.**
+   - Numbering by sort order breaks "same alerts in any order give the same IDs"
+     as soon as a late alert arrives, so it is not allowed.
+   - The rule: the prefix (`G-`, `S-`) plus the first 6 upper-case hex
+     characters of the SHA-256 of the full existing ID. If two IDs in one
+     country's payload collide, both use 8 characters.
+   - The engine sets it as `display_id`, so the browser has no ID logic.
+     `INC-` IDs are already short (8 hex) and stay as they are.
+   - Full IDs remain the keys in the API, the ledger and URLs.
+   - This is N5, Emi's pick. It is about 0.25 days for Tala.
+3. **Layout at scale: yes, the situation subgraph only, and the engine does the
+   layering.**
+   - Every node gets `layer`: services 0, applications 1, components 2 and
+     above, with cycles sharing a layer. Unmapped nodes get `null` and are drawn
+     apart as "not linked".
+   - The browser only spaces nodes within a layer, in the order given. No
+     library is needed.
+   - The graph is capped at `graph_max_nodes = 60`, with an `omitted` count.
+     Show "n more components not shown".
+4. **Assistant: yes, within the DLP rule,** if it only selects existing
+   statements from the payload.
+   - It generates no free text and has no model, network or storage. This is
+     AS-0 in the roadmap.
+   - It needs its own tests:
+     - a static check that the assistant code contains no `fetch`,
+       `XMLHttpRequest`, `WebSocket`, `EventSource` or `sendBeacon` (CSP
+       `default-src 'self'` stays);
+     - a test that every answer is a verbatim statement from the payload, with
+       its label and refs.
+   - This is N3, Emi's pick (SDN-3).
+5. **Class data: mostly there.**
+   - Already in `groups[].classes`: the R16.6 reasons are in
+     `ineligible_reasons`, and each reason text names the profile reference.
+   - Not yet in `/api/state`: `classes` arrives there with Omar's W7c (G-5).
+   - Profile as a separate field: Tala can add `profile_refs [[id, version]]`
+     per class (XS, additive). Until then show the profile from the reason text.
+   - Highlighted: `highlighted_alert_ids` exists per group and per incident.
+     Showing the intersection with `member_alert_ids` is presentation and is
+     acceptable in the browser.
+6. **Follow-up direction: yes.** Omar adds `direction` (`"increase"` or
+   `"decrease"`) to each `follow_up_review.triggers[]` item, from the trigger
+   table (XS). Key the colour and the "Higher" or "Lower than at approval" text
+   on `direction`, never on the code prefix.
+7. **Timeline silence.**
+   - Raw heartbeats: no. The volume is too high, and M3 is the authority.
+   - What you can use:
+     - for each node, `heard` (from W5g) plus the M3 lines in "Missing
+       information", which carry source, resource and "since hh:mm:ss";
+     - if N2 is picked, Tala adds
+       `source_activity[{source, resource_id, last_report_at, expected_interval_minutes, status}]`,
+       computed by the same M3 rule (S).
+8. **Executive overview timing: possible, but not before Increment 2 passes
+   QA.**
+   - R18 is designed as country-scoped panels with no totals (sprint-plan
+     §9.7.4). Moving it earlier needs no real data.
+   - It does need the R10.15 controls built and validated by Lara.
+   - Its banner must disclose that the role is not authenticated (TD-2).
+   - Emi decides the timing (N6), and Zain schedules it.
+   - TD-1 stays a gate before any real-data pilot, not before a synthetic demo.
+9. **Single-file frontend: acceptable** for this stage. A stdlib server, no
+   bundler, CSP `'self'` and no external requests suit the DLP posture.
+   - Above about 150 KB, split it into a few static files served by
+     `server.py`, still with no build step, so it stays reviewable.
+   - The browser copy of the workflow rules stays minimal: coverage and
+     four-eyes preview only. The server is always the authority.
+   - To keep the two in step, use one golden-case file that both pytest and the
+     Playwright suite run, through the Python workflow and through the JS
+     mirror. The build fails on any difference. Omar owns it (S).
+
+— Adam (Lead AI Architect), W5g, 2026-12-22
+
 ## Answers from Abd
 
 Abd (Business Analyst), 2026-12-22. How I checked: I read this handoff against

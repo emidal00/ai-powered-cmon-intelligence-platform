@@ -2099,10 +2099,23 @@ The weights are unchanged (D18 pending), and there is **no F8**:
      wording cannot appear when it is on the leader. That is the V-CAT
      pattern, and the stricter wording is intended.
    - It is expected not to fire in the base demonstration.
-3. **`features[].name`** (JSON only). These are Nour's operator names, from F1
-   "Deepest affected component" to F7 "Dependants started earlier". Abd
-   confirms the wording in W6f. Until then use the strings in design-handoff
-   §5 Q9.
+3. **`features[].name`** (JSON only). These are the operator names Nour
+   proposed in design-handoff §5 Q9, with Abd's two changes from his answers in
+   the same file.
+
+   | Feature | Name |
+   |---|---|
+   | F1 | "Deepest affected component" |
+   | F2 | "Explains other affected components" |
+   | F3 | "Earliest problem" |
+   | F4 | "Condition type hint (inferred)" |
+   | F5 | "Two or more sources" |
+   | F6 | "Highest severity" |
+   | F7 | "A dependant started earlier (more than 60 s)" |
+
+   - The "60 s" in F7 is built from `lead_tolerance` and is not hard-coded.
+   - The UI always shows the points next to the name (R8.3).
+   - W6f may still re-word these. Abd's wording wins.
 4. **Evaluation harness.** Not built yet: `metrics.py` reports
    `candidate_precision` as not available.
    - It runs the base demonstration and every variant against a truth file.
