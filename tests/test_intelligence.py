@@ -923,8 +923,8 @@ def test_w8e_2_no_action_why_not_monitor():
     rep = report([A("i1", 0, "c-app", "err", Severity.INFO)])
     ex = report_to_dict_situation(rep)
     assert ex["recommendation"] == "no_action"
-    [w] = ex["why_not"]
-    assert w["alternative"] == "monitor" and "Rule 3" in w["refs"]
+    w = next(x for x in ex["why_not"] if x["alternative"] == "monitor")
+    assert "Rule 3" in w["refs"]
 
 
 def test_w8e_2_text_report_shows_the_block_and_output_is_deterministic():
@@ -1223,3 +1223,9 @@ def test_w5g_feature_names_with_f7_from_lead_tolerance():
                      "F6": "Highest severity", "F7": "A dependant started earlier (more than 60 s)"}
     rep = report(cascade(crit=True), correlation=CorrelationConfig(lead_tolerance=timedelta(seconds=90)))
     assert _cands(rep)[0]["features"][-1]["name"] == "A dependant started earlier (more than 90 s)"
+
+
+def test_ex_1_no_action_why_not_lists_monitor_and_call():
+    ex = report_to_dict_situation(report([A("i1", 0, "c-app", "err", Severity.INFO)]))
+    assert ex["recommendation"] == "no_action"
+    assert sorted(w["alternative"] for w in ex["why_not"]) == ["call_administrator", "monitor"]

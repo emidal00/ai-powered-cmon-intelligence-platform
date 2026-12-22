@@ -826,6 +826,7 @@ def _explainability(ctx: _Ctx, problem: list[Any], rec: Any, driver: Any, explan
             f"Not NO ACTION: problem alert at {top.name}, at or above the MONITOR threshold "
             f"{cfg.monitor_min_severity.name} (Rule 3)", ("Rule 3", rule_set) + ids, "WHYNOT")))
     else:
+        why_not.append((Rec.CALL_ADMINISTRATOR.value, not_call))  # EX-1: every other level
         why_not.append((Rec.MONITOR.value, d(
             f"Not MONITOR: no problem alert at {cfg.monitor_min_severity.name} or higher (Rule 3)",
             ("Rule 3", "Rule 4", rule_set) + ids, "WHYNOT")))
@@ -1184,6 +1185,7 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
     decide = ctx.briefing_mod.decide_alerts
     if situation_rule == rchecks.RULE_1R:
         out.extend(checklist.statements())
+        out.extend(_recovery_limits(ctx))
         out.append(Statement(Label.DERIVED, "Any recovery check that stops passing makes this CALL ADMINISTRATOR "
                                             "again under Rule 1", (rchecks.RULE_1R, "Rule 1", rule_set), "ESC"))
     elif rec is Rec.CALL_ADMINISTRATOR:
@@ -1210,6 +1212,7 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
                                                     f"{_rec_label(rec)}", ids, "RECSTATE"))
         if checklist is not None:  # SD-3: the checklist is always shown (R14.13), then why CALL is kept (R14.12)
             out.extend(checklist.statements())
+            out.extend(_recovery_limits(ctx))
             out.extend(_retained(ctx, checklist, rule2, item, rule_set))
     elif rec is Rec.MONITOR:
         watched = ", ".join(sorted({g.resource_id for g in problem
@@ -1239,6 +1242,17 @@ def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[A
     if rec is Rec.CALL_ADMINISTRATOR:
         out.extend(_contacts(ctx, sit, driver))
     return tuple(out)
+
+
+def _recovery_limits(ctx: _Ctx) -> list[Statement]:
+    """R14.10 (W6e): the two stated limits, shown wherever the checklist appears."""
+    w = ctx.icfg.recurrence_window.total_seconds() / 3600
+    return [Statement(Label.DERIVED, "Limit: escalation policies held outside CMON are not checked; until policy "
+                                     "owners set mandatory_call: false (R7.2), K6 is UNKNOWN and Rule 1R cannot give "
+                                     "MONITOR", ("SD-3 recovery checks", "R7.2"), "RLIMIT"),
+            Statement(Label.DERIVED, f"Limit: transient_max ({rchecks._minutes(ctx.icfg.transient_max)}) and the "
+                                     f"{w:g} h K3 window are configurable defaults confirmed by policy owners (D8)",
+                      ("SD-3 recovery checks", "D8"), "RLIMIT")]
 
 
 def _retained(ctx: _Ctx, checklist: Any, rule2: tuple[Any, str] | None, item: Any,
