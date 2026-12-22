@@ -9,7 +9,7 @@ Label     Used for                                                    Cites (``r
 ========  ==========================================================  ===========================================
 OBSERVED  values read from alert or heartbeat fields                  alert IDs; heartbeat refs
 DERIVED   deterministic results from observed facts and lookups in    a rule ID ("Rule 1"), or a reference ID and
-          approved, versioned reference data                          version ("XA-CAT-1", "POL-GLOBAL v1")
+          approved, versioned reference data                          version ("CAT-EXAMPLE-1", "POL-EXAMPLE v1")
 INFERRED  statements that go beyond the data (may be affected,        the basis: feature codes, reference versions
           candidate ranking, suggested contact)
 UNKNOWN   missing evidence (M-items, customer impact without          optional; the text says what would resolve it
@@ -56,7 +56,7 @@ _MUST_CITE = (Label.OBSERVED, Label.DERIVED, Label.INFERRED)
 class Statement:
     """One labelled statement.
 
-    ``refs``: alert IDs, "Rule 1", "XA-CAT-1", "DICT-XA-MB v1", "POL-GLOBAL v1",
+    ``refs``: alert IDs, "Rule 1", "CAT-EXAMPLE-1", "DICT-EXAMPLE v1", "POL-EXAMPLE v1",
     heartbeat refs and so on, in the order given. ``code``: a short machine code
     such as "F1", "C4", "M3", "RULE1", "TIER" or "SENS".
     """
