@@ -53,4 +53,4 @@ Before Zain records any submitted decision:
 4. **Clarification.** When Owner clarifies a submission in chat, the stored `submission` is replaced with the clarified text, and the original stays in `history`.
 5. **Identity.** `submission.by` is a fixed label, not proof of who wrote it. The page is private to Owner's account, and this limit is accepted with the others above.
 6. **Unrecognised state.** At each checkpoint Zain lists every document and checks that its state is one of `pending`, `submitted` or `recorded`, not only those with `state == submitted`.
-7. **Verbatim** means the stored value, which is trimmed of leading and trailing spaces.
+7. **Verbatim** means the stored value exactly as typed, byte for byte, including any leading or trailing spaces (page v2). An all-whitespace Modified decision is refused by the page.
