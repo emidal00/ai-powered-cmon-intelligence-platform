@@ -38,7 +38,7 @@ Topology linking works only when every monitoring tool reports a resource under 
    - The following are load errors: an alias pointing into another country, a duplicate pair, a name equal to a catalogue ID, or a source without a name.
 2. **Resolution happens once, at the entry of the country analysis.**
    - It runs after the country partition and before grouping, over alerts and heartbeats.
-   - A resolved alert keeps its `alert_id` and every field except `resource_id`. The name the tool reported, and the alias version used, are kept on the alert as the reserved attributes `cmon.observed_resource_id` and `cmon.alias_ref`, and the operator sees them in the group line.
+   - A resolved alert keeps its `alert_id` and every field except `resource_id`. The name the tool reported, and the alias version used, are kept on the alert as the reserved attributes `cmon_observed_resource_id` and `cmon_alias_ref`, and the operator sees them in the group line. Underscores, because alert attribute names allow only `[a-z0-9_]`. An input alert that already carries a `cmon_` attribute is refused.
    - Downstream modules see one name by construction. No second lookup path exists that could drift.
    - A name that is not in the catalogue and not in the alias table stays unmapped. Matching is exact: no case folding, no fuzzy matching, no guessing.
 3. **C1: edge classes are labels only.**

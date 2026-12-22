@@ -261,6 +261,9 @@ situation has a recovery event.
   - The Rule 1R MONITOR wording uses code `RULE` with ref `"Rule 1R"`. There is
     no `RULE1R` code.
   - W8c and W8e also added `GROUPRULE`, `OWNER`, `WHYNOT` and `WHYCHANGE`.
+  - `RLIMIT` (two DERIVED lines shown with the checklist) states the R14.10
+    limits: escalation policies outside CMON aren't checked, and the
+    `transient_max` and K3 windows are configurable defaults.
   - All are enum additions (rule 1.2.2) and are now announced.
 - **Inputs.**
   - `policies.json` may set `mandatory_call` (bool); absent means UNKNOWN.
@@ -322,9 +325,11 @@ any difference between this table and the code, the merged names win.
 | `situations[].candidates[]` | `why_not` | [Statement], code `RCWHY`; empty for the leader. Unequal scores: the gap line, then **every** feature whose points differ from the leader's, in either direction, in F order, as `F<k> <cand> vs <leader>: <text>`. These differences add up to the gap. Equal scores: one line naming the tie-break. | 9.10.3 | **B** |
 | `situations[].candidates[].features[]` | `name` | operator name from `correlation.feature_names(cfg)`; the F7 text is built from `lead_tolerance` | 9.10.3 | **B** |
 | `situations[].candidates[].conflicting` | new code `C13` | Statement | 9.10.3 | **B** |
-| `situations[]` | `forecast` | `{recurrence_watch[...], recurrence_outlook[...]}`, codes `RWATCH` and `FCAST`. The outlook is hidden in the UI until it passes Lara's gate (SDN-11, approved). | 9.10.4 | P |
-| `reference_versions` | `aliases <CC>-ALIAS-<v> (sha256:…)` | present only when an alias file exists | 9.10.1 | P |
-| `groups[]` alert attributes | `cmon.observed_resource_id`, `cmon.alias_ref` | reserved names, present only on aliased alerts | 9.10.1 | P |
+| `situations[].forecast.recurrence_watch[]` | `{resource_id, condition_key, count, anchor_at, window_end, threshold_count, window_minutes, profiles, status, statement}` | `status`: `exceeded`, `window_closed`, `next_exceeds`, `below`, decided in that order of precedence. Code `RWATCH`. | 9.10.4 | **B** (W5g step 4) |
+| `situations[].forecast.recurrence_outlook[]` | see §9.10.4 | Code `FCAST`. Hidden in the UI until it passes Lara's gate (SDN-11, approved). | 9.10.4 | P |
+| `reference_versions` | `aliases <CC>-ALIAS-<v> (sha256:…)` | present only when an alias file exists | 9.10.1 | **B** (W5g step 3) |
+| alert attributes (aliased alerts only) | `cmon_observed_resource_id`, `cmon_alias_ref` | Reserved names. They use underscores because `models.py` allows only `[a-z0-9_]`. An input alert carrying any `cmon_` attribute is refused. | 9.10.1 | **B** (W5g step 3) |
+| `dependency_graph` RECOVERY_VALIDATED `status_reason` | text "Recovery confirmed by evidence: <ids>"; refs = recovery alert IDs, then `evidence_refs`, then policy refs | Nour's UX3-1, R1.21. The first merge cited policy refs only. | 9.10.2 G4 | P (Tala, XS) |
 | `IntelligenceConfig` | `graph_max_nodes` 60 (**B**); `forecast_min_history` 7 d, `forecast_min_events` 3, `forecast_horizon` 24 h (P) | | 9.10.2, 9.10.4 | mixed |
 | `situations_view` | `candidates`, `affected_application_details`, `forecast` | for R16 | 9.10.6 | P |
 | `follow_up_review.triggers[]` (Omar) | `direction` | `"increase" \| "decrease"`, from `TriggerRule.direction` | 9.10.6 | P |

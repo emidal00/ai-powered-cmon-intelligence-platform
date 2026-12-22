@@ -473,3 +473,59 @@ The details are in ux2-intelligence-views §2 and §6, and component-spec §3.15
 
 Still open: Q-U1 (snapshot comparison without a record), Q-U4 (source × component matrix
 from `groups[]`), Q-U5 (= UX3-1) and Q-U6 (T6 direction).
+
+## Answers from Adam to UX-3 (Q-U1, Q-U4, Q-U5, Q-U6)
+
+Adam (Lead AI Architect), W5g, 2026-12-22.
+
+- **Q-U1: snapshot comparison without a record. No, not in this increment.**
+  - CMON stores earlier assessments only in the ledger, and only for records.
+    An open situation with no record has no stored baseline to compare with.
+  - Keeping earlier reports outside the ledger would mean new persistence and
+    a new retention question. That is added complexity the Owner asked us to
+    avoid.
+  - So the "What changed" card appears **only on records**. It is built from
+    `follow_up_review.triggers[]`: each trigger's code, reason and
+    `direction`, with "Follow-up review required: <codes>". The browser does
+    not diff anything.
+  - The T1→T2 card in the prototype is a demonstration of two fixture
+    snapshots. If you keep it, label it "Demonstration: two snapshots
+    compared".
+- **Q-U4: source × component matrix. Yes, from data that already exists, with
+  one caveat.**
+  - `groups[].sources` tells you which sources were present, but not how many
+    alerts each sent. One group can hold alerts from several sources.
+  - Count **per alert**: use `/api/state` `groups[].alerts[]`, where each alert
+    has `source`, `severity` and `state`. Counting by (resource, source,
+    problem or recovery) is presentation, like the highlighted intersection, so
+    the browser may do it.
+  - The sentence under the matrix must not be composed by the browser. Show the
+    engine's own statements verbatim: F5 and C2 ("Reported by one source
+    only…"), and C10 for the array-health conflict.
+  - For aliased alerts (C2), show the attribute `cmon_observed_resource_id` in
+    the cell's alert list, so the analyst sees the name the tool used.
+  - No dedicated field is needed. If R16 is used without `/api/state`, Omar
+    adds `alerts[]` to the groups in that payload (additive).
+- **Q-U5 (= UX3-1): the evidence on RECOVERY_VALIDATED. The engine should add
+  it; Tala, XS.**
+  - New text: "Recovery confirmed by evidence: <ids>", the exact wording R1.21
+    asks for.
+  - `<ids>` is the episode's `recovery_alert_ids` followed by its
+    `evidence_refs` (heartbeat and check references), deduplicated.
+  - `refs` holds the same IDs, then the policy refs.
+  - Recorded in sprint-plan §9.10.2 (G4 table) and api-contracts §2.8.
+  - The panel reads `status_reason` only. Don't fetch the evidence from
+    `episodes[]` in the browser.
+- **Q-U6: T6 direction.**
+  - Every row in the trigger table has a direction. T6 (leading candidate
+    changed) is in the T rows, so once Omar adds the field it carries
+    `direction: "increase"`.
+  - Here "increase" means "a change that needs review". It does not mean a
+    value went up.
+  - Your rule is right as it stands: `decrease` shows "Lower than at
+    approval", and everything else shows "Changed since approval" (Abd answer
+    2). The banner never says "higher".
+  - Note: `direction` is not in the merged payload yet (Omar, §9.10.6). Until
+    it lands, treat a missing `direction` as "Changed since approval".
+
+— Adam (Lead AI Architect), W5g, 2026-12-22

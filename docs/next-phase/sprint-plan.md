@@ -1956,13 +1956,15 @@ Omar's part is one route and one key (9.10.6).
 4. **Where it applies.** Once, in `intelligence._analyse_country`, after the
    country partition and before grouping, over alerts **and** heartbeats.
    - A resolved alert is
-     `replace(a, resource_id=<component>, attributes=a.attributes + (("cmon.observed_resource_id", <name>), ("cmon.alias_ref", <ref>)))`.
+     `replace(a, resource_id=<component>, attributes=a.attributes + (("cmon_observed_resource_id", <name>), ("cmon_alias_ref", <ref>)))`.
      `alert_id`, `timestamp` and every other field are unchanged.
+     The key names use underscores because `models.py` allows only
+     `[a-z0-9_]` in attribute names; W5g step 3 was merged with them.
    - Everything downstream then sees one name by construction: grouping,
      lifecycle, M-codes, applications, impact, profiles, ranking and the graph.
      There is no second lookup path to drift out of step.
-   - An input alert that already carries a `cmon.`-prefixed attribute raises
-     `ValueError`.
+   - An input alert that already carries any `cmon_`-prefixed attribute is
+     refused.
    - The helper goes in `reference.py` as
      `resolve_aliases(alerts, heartbeats, reference)`, so the workflow can call
      the same function if it needs to (check O-1).
@@ -2052,7 +2054,7 @@ meanings.
 |---|---|---|
 | `DETECTED`, `ONGOING` | OBSERVED | "Problem open since hh:mm:ss"; refs: the first problem alert |
 | `RECOVERY_DETECTED` | OBSERVED | "Recovery reported, not yet confirmed: <first blocker>"; refs: the recovery alert |
-| `RECOVERY_VALIDATED` | DERIVED | "Recovery confirmed by evidence"; refs: the policy refs |
+| `RECOVERY_VALIDATED` | DERIVED | **Corrected in W5g (Nour's UX3-1, R1.21):** "Recovery confirmed by evidence: <ids>". `<ids>` is the episode's `recovery_alert_ids` followed by its `evidence_refs` (the heartbeat or check references used in validation), deduplicated, in that order. The refs are the same IDs followed by the policy refs. As first merged, only the policy refs were cited; Tala fixes it (XS). |
 | `RECOVERY_ONLY` | UNKNOWN | "Recovery with no matching problem (M11)" |
 | `NO_ALERT` when `monitored` and `heard` | DERIVED | "No problem evidence (not a health statement)" |
 | `NO_ALERT` otherwise | UNKNOWN | The M2 wording: "not monitored", or "no alert or heartbeat since hh:mm:ss" |
@@ -2154,6 +2156,13 @@ CMON has.
   - `status` is one of: `below`, `next_exceeds` (count equals the threshold),
     `exceeded` (count above it), or `window_closed` (`as_of` after
     `window_end`).
+  - **Precedence** (as merged in W5g step 4, and confirmed):
+    1. `exceeded`. If the window is closed but went over the threshold, that
+       still matters.
+    2. `window_closed`. A closed window at the threshold is **not**
+       `next_exceeds`, because the next alert would start a new window.
+    3. `next_exceeds`.
+    4. `below`.
   - The statement is DERIVED, code `RWATCH`: "<rid> <key>: <n> alerts since
     <anchor> (window to <end>); more than <count> in <window> min is a material
     recurrence after an approval (<profile>); <k> more would exceed it. This
