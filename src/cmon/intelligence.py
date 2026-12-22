@@ -94,8 +94,14 @@ class IntelligenceConfig:
             raise ValueError("forecast_horizon must be a positive timedelta")
 
     def describe(self) -> str:
-        return (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
+        text = (f"ownership max age {self.ownership_max_age.days} days, transient_max {_dur(self.transient_max)}, "
                 f"recurrence_window {_dur(self.recurrence_window)}")
+        # PI-2 parameters only when one differs from its default, so default output stays byte-identical.
+        if (self.forecast_min_history, self.forecast_min_events, self.forecast_horizon) != \
+                (timedelta(days=7), 3, timedelta(hours=24)):
+            text += (f", forecast_min_history {_span(self.forecast_min_history)}, forecast_min_events "
+                     f"{self.forecast_min_events}, forecast_horizon {_hours(self.forecast_horizon)}")
+        return text
 
 
 # --------------------------------------------------------------------------------------
@@ -482,6 +488,12 @@ _FCAST_TAIL = "It changes no recommendation, tier or trigger."
 def _hm(td: timedelta) -> str:
     m = max(int(td.total_seconds()) // 60, 0)
     return f"{m // 60} h {m % 60} min"
+
+
+def _hours(td: timedelta) -> str:
+    """A horizon in hours, as 9.10.4 states it ("24 h"); "h min" when not whole hours."""
+    s = int(td.total_seconds())
+    return f"{s // 3600} h" if s % 3600 == 0 else _hm(td)
 
 
 def _span(td: timedelta) -> str:
