@@ -1,4 +1,4 @@
-# CMON API contracts (W5f)
+# CMON API contracts (W5f; updated W5g to match the merged code)
 
 Owner: Adam (Lead AI Architect). Status: **binding for the current delivery
 (Increment 2)** for items marked *built*. Items marked *planned* are designed
@@ -169,13 +169,13 @@ The payload of `system_recommended` and `candidates_snapshot` ledger entries
 | Key | Type | Added by | Status |
 |---|---|---|---|
 | `situation_key`, `situation_id` | str | I-12 | B |
-| `as_of` | ISO str or null | I-12 | B; **null when written by the workflow, see G-1** |
+| `as_of` | ISO str or null | I-12 | B; filled by the workflow since W7b-1 (G-1 closed). Older ledger entries may still hold null. |
 | `recommendation` | recommendation | I-12 | B |
 | `group_ids` | [str] | I-12 | B |
 | `groups[]` | `{group_id, recommendation, evidence_alert_ids}` | I-12 | B |
 | `explanation` | [Statement] | I-12 | B |
-| `rule_set_version` | str | I-12 | B; **"" when written by the workflow (G-1)** |
-| `reference_versions` | [str] | I-12 | B; **[] when written by the workflow (G-1)** |
+| `rule_set_version` | str | I-12 | B; filled since W7b-1 (G-1 closed). Older entries may hold "". |
+| `reference_versions` | [str] | I-12 | B; filled since W7b-1 (G-1 closed). Older entries may hold []. |
 | `tier`, `tier_reasons` | tier, [Statement] | I-12 | B |
 | `candidates[]` | `{resource_id, rank, score, role}` | I-12 | B |
 | `missing_codes` | [str], sorted | I-12 | B |
@@ -306,24 +306,28 @@ A read-only, precomputed payload for the Situations block. It contains no logic.
 `affected_application_details` and `forecast` (**P**, 2.8). R16 serves this
 payload.
 
-### 2.8 W5g additions (**P**, Tala; design in sprint-plan §9.10)
+### 2.8 W5g additions (Tala, plus one Omar key; design in sprint-plan §9.10)
 
-All of these are additive. Built keys keep their names and meanings.
+All of these are additive, and built keys keep their names and meanings.
+Status is taken from the merged code (Tala's W5g steps 1–2, 955 passed). For
+any difference between this table and the code, the merged names win.
 
-| Where | Key | Shape | §9.10 |
-|---|---|---|---|
-| `situations[].dependency_graph` (built: `{leading, nodes[], edges[{kind, from, to, type, on_leading_path}], affected_applications[]}`) | top level `graph_version`, `catalogue_ref`, `edge_classes`, `impact_paths[{from, to, nodes[], statement}]`, `omitted{nodes, reason}` | see G1, G9 and G10 | 9.10.2 |
-| same, `edges[]` | `edge_class` | `runtime \| data \| hosting \| storage \| network \| auth \| null` | G2 |
-| same, component nodes | `monitored`, `heard`, `status_reason` (Statement, `GSTATUS`), `context` (`in_situation \| neighbour \| impact_path \| concurrent_unmapped`), `observed_names[{source, name, alias_ref}]`, `layer` | see G3–G7 | 9.10.2 |
-| same | service nodes `{id, kind:"service", name, country, customer_facing, layer}` and `serves` edges | `kind` gains the values `service` and `serves` (**enum addition, announce**) | G8 |
-| `situations[].candidates[]` | `why_not` | [Statement], code `RCWHY`; empty for the leader | 9.10.3 |
-| `situations[].candidates[].features[]` | `name` | operator feature name (wording from Abd, W6f) | 9.10.3 |
-| `situations[].candidates[].conflicting` | new code `C13` | Statement | 9.10.3 |
-| `situations[]` | `forecast` | `{recurrence_watch[...], recurrence_outlook[...]}`, codes `RWATCH` and `FCAST` | 9.10.4 |
-| `reference_versions` | `aliases <CC>-ALIAS-<v> (sha256:…)` | present only when an alias file exists | 9.10.1 |
-| `groups[]` alert attributes | `cmon.observed_resource_id`, `cmon.alias_ref` | reserved names; present only on aliased alerts | 9.10.1 |
-| `IntelligenceConfig` | `graph_max_nodes` 60, `forecast_min_history` 7 d, `forecast_min_events` 3, `forecast_horizon` 24 h | | 9.10.2, 9.10.4 |
-| `follow_up_review.triggers[]` (Omar) | `direction` | `"increase" \| "decrease"`, from `TriggerRule.direction` | 9.10.6 |
+| Where | Key | Shape | §9.10 | Status |
+|---|---|---|---|---|
+| `situations[].dependency_graph`, top level | `graph_version` (`"1"`), `catalogue_ref`, `edge_classes`, `impact_paths[{from, to, nodes[], statement}]` | G1, G9 | 9.10.2 | **B** |
+| same, top level | `omitted: {nodes: [resource_id], reason: str \| null}` | **As merged, `nodes` is the sorted list of omitted IDs, not a count.** The UI shows its length. | G10 | **B** |
+| same, `edges[]` | `edge_class` | `runtime \| data \| hosting \| storage \| network \| auth \| null` | G2 | **B** |
+| same, component nodes | `monitored`, `heard`, `status_reason` (Statement, `GSTATUS`), `context` (`in_situation \| neighbour \| impact_path \| concurrent_unmapped`), `observed_names[{source, name, alias_ref}]`, `layer` | G3–G7 | 9.10.2 | **B** (`observed_names` stays empty until C2) |
+| same | service nodes `{id, kind:"service", name, country, customer_facing, layer: 0}` and edges `{kind:"serves", type:"serves"}` | `kind` gains the values `service` and `serves` (enum addition, announced). Node order as merged: components by ID, then applications, then services. Edges by `(kind, from, to, type)`. | G8 | **B** |
+| `situations[].candidates[]` | `why_not` | [Statement], code `RCWHY`; empty for the leader. Unequal scores: the gap line, then **every** feature whose points differ from the leader's, in either direction, in F order, as `F<k> <cand> vs <leader>: <text>`. These differences add up to the gap. Equal scores: one line naming the tie-break. | 9.10.3 | **B** |
+| `situations[].candidates[].features[]` | `name` | operator name from `correlation.feature_names(cfg)`; the F7 text is built from `lead_tolerance` | 9.10.3 | **B** |
+| `situations[].candidates[].conflicting` | new code `C13` | Statement | 9.10.3 | **B** |
+| `situations[]` | `forecast` | `{recurrence_watch[...], recurrence_outlook[...]}`, codes `RWATCH` and `FCAST`. The outlook is hidden in the UI until it passes Lara's gate (SDN-11, approved). | 9.10.4 | P |
+| `reference_versions` | `aliases <CC>-ALIAS-<v> (sha256:…)` | present only when an alias file exists | 9.10.1 | P |
+| `groups[]` alert attributes | `cmon.observed_resource_id`, `cmon.alias_ref` | reserved names, present only on aliased alerts | 9.10.1 | P |
+| `IntelligenceConfig` | `graph_max_nodes` 60 (**B**); `forecast_min_history` 7 d, `forecast_min_events` 3, `forecast_horizon` 24 h (P) | | 9.10.2, 9.10.4 | mixed |
+| `situations_view` | `candidates`, `affected_application_details`, `forecast` | for R16 | 9.10.6 | P |
+| `follow_up_review.triggers[]` (Omar) | `direction` | `"increase" \| "decrease"`, from `TriggerRule.direction` | 9.10.6 | P |
 
 New statement codes, all enum additions to announce: `GSTATUS`, `GPATH`,
 `RCWHY`, `C13`, `RWATCH`, `FCAST`. Nothing in 2.8 is written to the ledger
@@ -370,7 +374,7 @@ embedded as `<script id="cmon-boot">` (`server.py:124-129`).
 | R11 | `POST /api/incidents/{id}/follow-up` | `{analyst, external_ref}`. This records the **external** follow-up reference (ledger `follow_up_complete`). The UI text is "Record external follow-up reference" (9.6.6 Q10). | 200 Incident | 400 | **B** `server.py:254-255` |
 | R12 | any `PUT/PATCH/DELETE /api/incidents/{id}…`, `POST …/ledger[/seq]` | — | — | 405 (logged) | **B** |
 | R13 | `POST /api/incidents/{id}/review-class` | `{analyst, group_id, class_key, chunk_index, shown_alert_ids:[str]}` | 200 Incident | 400 for an ineligible class, a stale class key, or "Mark group reviewed" on a multi-class group (shown to the user, **not logged**, 9.7.5 Q2) | **P** W7c |
-| R14 | `POST /api/incidents/{id}/remove-groups` | `{analyst, group_ids:[str], reason}`; DRAFT or RETURNED only; reason is mandatory; logged as `correlation_rejected` | 200 Incident | 400 | **P** W7b-1 (9.6.6 Q5). The path name is fixed here. |
+| R14 | `POST /api/incidents/{id}/remove-groups` | `{analyst, group_ids:[str], reason}`; DRAFT or RETURNED only; reason is mandatory; logged as `correlation_rejected` | 200 Incident | 400 | **B** W7b-1 (9.6.6 Q5; `server.py` action `remove-groups`) |
 | R15 | `POST /api/incidents/{id}/add-groups` | `{analyst, group_ids:[str]}`; logged as `correlation_accepted` | 200 Incident | 400 | **P** (W5b-2, applies to follow-ups). Not found in `src/`. |
 | R16 | `GET /api/situations?country=XX` | — | 200 `situations_view` payload (2.7, with the 2.8 keys) | 400, 404 as R2 | **P** (G-7), Omar, scheduled by sprint-plan §9.10.6. Nour's redesigned views read situations from here. |
 | R17 | `GET /api/ledger/out-of-scope?country=XX` | serving country only | 200 Ledger for pseudo-record `out-of-scope` (hashed foreign IDs only) | 400, 404 as R2 | **P** W7b-1 (A-4, 9.7.5 Q17). The path name is fixed here (G-8). |
@@ -394,19 +398,21 @@ unknown-ID response and are logged.
 
 `incident_id, country, group_ids, alert_ids, status ("draft"|"pending_approval"|"approved"|"returned"), status_label, created_by, created_at, reviewed_alert_ids, system_recommendation, system_at_submission, recommendation, justification, analyst_note, submitted_by, decided_by, decision_comment, customer_impact, customer_impact_basis, events[ledger entry + detail], chain{ok, entries, first_bad_seq}, integrity_error, read_only_reason, tier, tier_reasons[], highlighted_alert_ids, group_covered_alert_ids, review_needed, override_direction ("none"|"up"|"down"), calls[], follow_up, situation_key, rejected_group_ids, submitters, not_yet_reviewed, new_since_submission, after_approval_alert_ids, new_related_groups, briefing_text`.
 
-Planned additive keys (**P**). They take the namespace `follow_up_review`
-because `follow_up` already means the external reference (G-6):
+Follow-up review keys. They use the namespace `follow_up_review` because
+`follow_up` already means the external reference (G-6). Status updated in W5g
+from the merged code (65d8bfe, `workflow.py` `incident_to_dict`); **merged
+names win**.
 
-| Key | Shape | Item |
-|---|---|---|
-| `follow_up_of` | incident ID or null | W7b-1 |
-| `follow_up_review` | `{required: bool, record_id, triggers[{code, situation_key, reason, threshold_source}], not_comparable[code], reference_explained[{code, reason, file, old, new}], reassessment: "done"\|"not_possible_older_snapshot"\|null}` | W7b-1, W7b-2 |
-| `carried_reviewed_ids` / `carried_counts` | [str] / `{alert_id: bool}` (derived at read, never stored) | W7b-1 (9.7.5 Q6) |
-| `approval_history` | `[{incident_id, submitters[], returners[{name, comment, at}], approver, approved_at}]`, oldest first (element 15) | W7b-1 |
-| `escalation_banner` | str or null ("Administrator call recommended now; no approval is needed to call. CMON sends nothing.") | W7b-2 |
-| `classes_reviewed` | `[{group_id, class_key, chunk_index, by, at, stale: bool}]` | W7c |
-| `override_direction` | now measured against the situation recommendation, including Rule 1R | W7c (same key, refined meaning, so announce it) |
-| `recovery_checks`, `contacts` | copied from the situation (2.6) | after W8c |
+| Key | Shape | Item | Status |
+|---|---|---|---|
+| `follow_up_of` | incident ID or null | W7b-1 | **B** |
+| `follow_up_review` | `{required: bool, record_id, triggers[{code, situation_key, reason, threshold_source}], not_comparable[code], reference_explained[{code, reason, file, old, new}], reassessment: "done"\|"not_possible_older_snapshot"\|null}` | W7b-1, W7b-2 | **B**. As merged, `threshold_source` is always `null`, and `file`, `old` and `new` in `reference_explained` are always `null`. Consumers show them only when they are not null. W5g adds `direction` to each trigger (**P**, Omar, 2.8). |
+| `carried_reviewed_ids` / `carried_counts` | [str] / `{alert_id: counts}`, where `counts` is the value from `carried_status` (derived at read, never stored) | W7b-1 (9.7.5 Q6) | **B** |
+| `approval_history` | `[{incident_id, submitters[], returners[{name, comment, at}], approver, approved_at}]`, oldest first (element 15) | W7b-1 | **B** |
+| `escalation_banner` | str or null (R12.30). It is set when a T1 in the chain raised the recommendation to CALL, or the current snapshot has `mandatory_call` | W7b-2 | **B** |
+| `classes_reviewed` | `[{group_id, class_key, chunk_index, by, at, stale: bool}]` | W7c | P |
+| `override_direction` | measured against the situation recommendation, including Rule 1R (R14.14) | W7c (same key, refined meaning) | **B** (announced) |
+| `recovery_checks`, `contacts` | copied from the situation (2.6) | after W8c | P |
 
 ### 3.5 Ledger (**B**, `workflow.py:1087-1097`, `ledger.py:112-131`)
 
@@ -414,9 +420,10 @@ because `follow_up` already means the external reference (G-6):
 
 - `actor_role` ∈ `system | analyst | approver | unknown` (`ledger.py:41`).
 - `action` ∈ the closed set `ledger.py:42-52`.
-- **P:** `follow_up_required`, `follow_up_trigger`, `management_viewed` and the
-  side log (9.8 Q7) must be added to `ACTIONS` by Omar. Each is an enum
-  addition, so announce it (Lara, Abd R2.7).
+- `follow_up_required` and `follow_up_trigger` are in `ACTIONS` (**B**,
+  W7b-1, announced).
+- `management_viewed` (Increment 3) and the side log (9.8 Q7) are still
+  **P**. Each is an enum addition, so announce it (Lara, Abd R2.7).
 - `group_reviewed` payload (**P** W7c): `{basis: "equivalent_evidence"|"whole_group"(legacy, read only), class_key, chunk_index, representative_alert_id, covered_alert_ids, tier, shown_alert_ids}`.
 
 ---
@@ -425,7 +432,7 @@ because `follow_up` already means the external reference (G-6):
 
 | # | Gap | Effect | Owner | Status |
 |---|---|---|---|---|
-| **G-1** | The workflow writes snapshots with `assessment_snapshot(a)` and no context (`workflow.py:1322-1325`, used by `_situation_snapshot` at `:690-694` and `to_state` at `:1182`). So the **ledger baseline has `as_of = null`, `rule_set_version = ""` and `reference_versions = []`**. `report_to_dict` passes all three (`intelligence.py:1120`). | **Blocks W7b-2:** B′ re-assessment needs the baseline `as_of`, and the reference-change test needs `reference_versions`. Without a fix every baseline looks "older snapshot" and falls back to the Q3 gate. | Omar: pass `report.as_of`, `briefing.rule_set_version` and `report.reference_versions` (the signature already accepts them). An A-2 hash change writes one new `system_recommended` entry per open record, which is expected. | Fix in W7b-1, before integration |
+| **G-1** | The workflow writes snapshots with `assessment_snapshot(a)` and no context (`workflow.py:1322-1325`, used by `_situation_snapshot` at `:690-694` and `to_state` at `:1182`). So the **ledger baseline has `as_of = null`, `rule_set_version = ""` and `reference_versions = []`**. `report_to_dict` passes all three (`intelligence.py:1120`). | **Blocks W7b-2:** B′ re-assessment needs the baseline `as_of`, and the reference-change test needs `reference_versions`. Without a fix every baseline looks "older snapshot" and falls back to the Q3 gate. | Omar: pass `report.as_of`, `briefing.rule_set_version` and `report.reference_versions` (the signature already accepts them). An A-2 hash change writes one new `system_recommended` entry per open record, which is expected. | **Closed (W7b-1):** `workflow.py` now fills all three when it writes the baseline (see the comment that cites G-1) |
 | G-2 | No version field in any payload | Consumers cannot detect shape changes | Tala (engine payloads), Omar (HTTP payloads) | **X**, ADR-014 (XS each) |
 | G-3 | Severity case differs: `groups[].max_severity` is lower case (`grouping.py:162`), while `episodes[].max_severity` (`intelligence.py:1005`) and the class `signature` severity part (`acknowledgement.py:190`) use upper case | UI and comparator bugs | Consumers compare case-insensitively. Producers keep the current values (additive rule). Proposed: add `max_severity_name` (upper case) to groups. | X |
 | G-4 | An unknown or foreign incident gives **400** on POST actions (`workflow.py:637-640` raises `WorkflowError`) but **404** on the ledger GET | Segregation still holds, because foreign and unknown give the same response, but the UI must handle both | Nour and Omar: treat 400 "unknown incident" and 404 alike. No change. | frozen as is |

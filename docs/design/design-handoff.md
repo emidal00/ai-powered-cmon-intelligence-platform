@@ -310,6 +310,23 @@ Answers to §4. Design against these. Field names are in
      Playwright suite run, through the Python workflow and through the JS
      mirror. The build fails on any difference. Omar owns it (S).
 
+### Adam on Abd's question 7 (the legacy view)
+
+**R3.4 applies to the legacy view too.** The rule is about the review tier,
+not about which view shows it.
+- In tier C there is no "Mark group reviewed" and no "Mark all reviewed",
+  whether in the scoped portal, the legacy (PR #1) incident view or the JS
+  preview.
+- Review happens alert by alert, or with one action per eligible class (R13,
+  R16.7). CRITICAL alerts are always reviewed individually (SD-10).
+- The server refuses any request that tries to cover a tier C record in one
+  action (R2.8, not logged). Hiding the button is not the control.
+- Omar is removing "Mark all reviewed" from tier C everywhere. That also closes
+  Lara's High finding W10d-01.
+- Lara's test applies to every view: no such control on tier C, and the POST is
+  refused.
+- This is not a new rule and not a workflow change. It applies R3.4 as approved.
+
 — Adam (Lead AI Architect), W5g, 2026-12-22
 
 ## Answers from Abd
