@@ -23,3 +23,17 @@ def make_alert():
             title=title,
         )
     return _make
+
+
+@pytest.fixture(scope="module")
+def standin_pipeline():
+    """Install the test-only stand-ins for missing Dev-1 modules for one module, then remove them."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import standins
+
+    installed = standins.install()
+    yield installed
+    standins.uninstall()
