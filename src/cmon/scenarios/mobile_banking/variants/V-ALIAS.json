@@ -1,0 +1,39 @@
+{
+  "variant": "V-ALIAS",
+  "description": "C2 cross-tool alias: a second database tool (db-perf) names mb-db-01 as MBDB01; an approved alias file maps it",
+  "evaluate_at": "T1",
+  "sources": {
+    "XA": "XA-sources-alias.json"
+  },
+  "aliases": {
+    "XA": "XA-aliases.json"
+  },
+  "add_alerts": [
+    {
+      "alert_id": "MBA-1",
+      "timestamp": "2026-03-10T09:03:50Z",
+      "country": "XA",
+      "resource_id": "MBDB01",
+      "source": "db-perf",
+      "category": "database",
+      "severity": "major",
+      "title": "Connection wait time high",
+      "description": "",
+      "location": null,
+      "state": "PROBLEM"
+    },
+    {
+      "alert_id": "MBA-2",
+      "timestamp": "2026-03-10T09:04:50Z",
+      "country": "XA",
+      "resource_id": "MBDB01",
+      "source": "db-perf",
+      "category": "database",
+      "severity": "major",
+      "title": "Connection wait time high",
+      "description": "",
+      "location": null,
+      "state": "PROBLEM"
+    }
+  ]
+}

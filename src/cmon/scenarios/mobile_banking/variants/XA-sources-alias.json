@@ -1,0 +1,60 @@
+{
+  "schema": "cmon.sources/1",
+  "country": "XA",
+  "version": 2,
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Variant V-ALIAS: adds the second database tool db-perf"
+  },
+  "sources": [
+    {
+      "source_id": "apm-agent",
+      "expected_reporting_interval_minutes": 5,
+      "stateless": false
+    },
+    {
+      "source_id": "array-health",
+      "expected_reporting_interval_minutes": 5,
+      "stateless": false
+    },
+    {
+      "source_id": "db-mon",
+      "expected_reporting_interval_minutes": 1,
+      "stateless": false
+    },
+    {
+      "source_id": "db-perf",
+      "expected_reporting_interval_minutes": 5,
+      "stateless": false
+    },
+    {
+      "source_id": "gw-mon",
+      "expected_reporting_interval_minutes": 1,
+      "stateless": false
+    },
+    {
+      "source_id": "net-mon",
+      "expected_reporting_interval_minutes": 5,
+      "stateless": false
+    },
+    {
+      "source_id": "os-agent",
+      "expected_reporting_interval_minutes": 1,
+      "stateless": false
+    },
+    {
+      "source_id": "stor-mon",
+      "expected_reporting_interval_minutes": 1,
+      "stateless": false
+    },
+    {
+      "source_id": "svc-mon",
+      "expected_reporting_interval_minutes": 10,
+      "stateless": false
+    }
+  ]
+}

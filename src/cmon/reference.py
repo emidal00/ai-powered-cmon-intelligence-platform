@@ -1240,7 +1240,7 @@ class ReferenceData:
     def __init__(self, country: str, catalogue: Catalogue | None, dictionaries: Mapping[str, Dictionary],
                  sources: SourceRegistry | None, policies: Iterable[Policy], global_policy: Policy,
                  global_policy_hash: str | None = None, warnings: Iterable[str] = (),
-                 review_profiles: ReviewProfiles | None = None) -> None:
+                 review_profiles: ReviewProfiles | None = None, aliases: "AliasTable | None" = None) -> None:
         if not _COUNTRY.match(country):
             raise ReferenceDataError(f"country {country!r} must be two upper-case letters")
         if catalogue is not None and catalogue.country != country:
@@ -1254,6 +1254,7 @@ class ReferenceData:
         self.policies = tuple(sorted(policies, key=lambda p: p.policy_id))
         self.warnings = tuple(warnings)
         self.review_profiles = review_profiles or ReviewProfiles(DEFAULT_GLOBAL_PROFILE, MappingProxyType({}))
+        self.aliases = aliases
         self._app_policy: dict[str, Policy] = {}
         self._cond_policy: dict[tuple[str, str], Policy] = {}
         apps = {a.application_id for a in catalogue.applications()} if catalogue else set()
@@ -1419,6 +1420,8 @@ class ReferenceData:
             out.append(f"review_profiles {rp.global_version_line}")
         if rp.country_version_line:
             out.append(f"review_profiles {rp.country_version_line}")
+        if self.aliases is not None:
+            out.append(f"aliases {self.aliases.version_line}")
         out.append(f"vocabulary {BASE_VOCABULARY.provenance[0]}")
         return tuple(out)
 
@@ -1437,7 +1440,8 @@ def reference_from_documents(country: str, *, catalogue: Mapping | None = None,
                              policies: Mapping | None = None, global_policies: Mapping | None = None,
                              allow_draft: bool = False, names: Mapping[str, str] | None = None,
                              review_profiles: Mapping | None = None,
-                             global_review_profiles: Mapping | None = None) -> ReferenceData:
+                             global_review_profiles: Mapping | None = None,
+                             aliases: Mapping | None = None) -> ReferenceData:
     """Build one country's :class:`ReferenceData` from parsed JSON documents.
 
     ``names`` gives display file names for error messages (keys: ``catalogue``,
@@ -1485,7 +1489,105 @@ def reference_from_documents(country: str, *, catalogue: Mapping | None = None,
         by_app = {pr.application: pr for pr in profs}
         cline = f"{country} v{review_profiles['version']} ({short_hash(canonical_hash(review_profiles))})"
     rps = ReviewProfiles(gprof, MappingProxyType(by_app), gline, cline)
-    return ReferenceData(country, cat, dicts, src, pols, g, ghash, warnings, rps)
+    al = parse_aliases(aliases, names.get("aliases", f"{country}/aliases.json"), country, cat,
+                       allow_draft=allow_draft) if aliases is not None else None
+    return ReferenceData(country, cat, dicts, src, pols, g, ghash, warnings, rps, al)
+
+
+# --------------------------------------------------------------------------------------
+# C2 cross-tool resource aliases (sprint-plan 9.10.1): exact (source, name) -> component
+# --------------------------------------------------------------------------------------
+
+ALIAS_ATTR_NAME = "cmon_observed_resource_id"  # alert attribute keys allow [a-z0-9_] only (models.py)
+ALIAS_ATTR_REF = "cmon_alias_ref"
+RESERVED_ATTR_PREFIX = "cmon_"
+
+
+@dataclass(frozen=True)
+class AliasTable:
+    country: str
+    version: int
+    content_hash: str
+    entries: Mapping[tuple[str, str], str]  # (source, name) -> resource_id
+
+    @property
+    def ref(self) -> str:
+        return f"{self.country}-ALIAS-{self.version}"
+
+    @property
+    def version_line(self) -> str:
+        return f"{self.ref} ({short_hash(self.content_hash)})"
+
+
+def parse_aliases(doc: Any, file: str, country: str, catalogue: "Catalogue | None", *,
+                  allow_draft: bool = False) -> AliasTable:
+    """``cmon.aliases/1``: approved per-country table; each failure names the file and the field."""
+    c = _Checker(file)
+    c.obj(doc, "", ("schema", "country", "version", "approval", "aliases"))
+    if doc["schema"] != "cmon.aliases/1":
+        raise c.fail("schema", "must be 'cmon.aliases/1'")
+    if c.string(doc["country"], "country", _COUNTRY) != country:
+        raise c.fail("country", f"{doc['country']!r} does not match {country!r}")
+    version = c.integer(doc["version"], "version", 1)
+    c.approval(doc["approval"])
+    _check_status(c, doc, allow_draft)
+    ids = {k.resource_id for k in catalogue.components()} if catalogue is not None else set()
+    entries: dict[tuple[str, str], str] = {}
+    for i, a in enumerate(c.array(doc["aliases"], "aliases")):
+        p = f"aliases[{i}]"
+        c.obj(a, p, ("source", "name", "resource_id"), ("note",))
+        src = c.string(a["source"], f"{p}.source", max_len=120)
+        if any(ch in src for ch in "*?"):
+            raise c.fail(f"{p}.source", "no wildcard allowed")
+        name = c.string(a["name"], f"{p}.name", max_len=120)
+        c.no_personal_data(name, f"{p}.name")
+        rid = c.string(a["resource_id"], f"{p}.resource_id")
+        if rid not in ids:
+            raise c.fail(f"{p}.resource_id", f"{rid!r} is not a component of the {country} catalogue")
+        if name in ids:
+            raise c.fail(f"{p}.name", f"{name!r} is a catalogue resource ID; the catalogue name always wins")
+        if (src, name) in entries:
+            raise c.fail(f"{p}.name", f"duplicate (source, name) ({src!r}, {name!r})")
+        if a.get("note") is not None:
+            c.string(a["note"], f"{p}.note", max_len=200)
+        entries[(src, name)] = rid
+    return AliasTable(country, version, canonical_hash(doc), MappingProxyType(entries))
+
+
+def resolve_resource(reference: "ReferenceData", source: str, name: str) -> tuple[str, str | None]:
+    """A catalogue component resolves to itself; otherwise an exact (source, name) alias; otherwise the
+    name stays as given (unmapped). No case folding, no fuzzy matching."""
+    cat = reference.catalogue
+    if cat is not None and cat.component(name) is not None:
+        return name, None
+    al = reference.aliases
+    if al is not None and (source, name) in al.entries:
+        return al.entries[(source, name)], al.ref
+    return name, None
+
+
+def resolve_aliases(alerts: Iterable[Any], heartbeats: Iterable[Any], reference: "ReferenceData"
+                    ) -> tuple[list[Any], list[Any]]:
+    """C2: rewrite aliased resource names to their component, once, before grouping. A resolved alert keeps
+    every field and gains the observed name and alias reference as attributes. Raises ``ValueError`` for an
+    input alert that already carries a reserved ``cmon_`` attribute."""
+    from dataclasses import replace
+
+    out_a = []
+    for a in alerts:
+        if any(k.startswith(RESERVED_ATTR_PREFIX) for k, _ in a.attributes):
+            raise ValueError(f"alert {a.alert_id}: attribute names starting with {RESERVED_ATTR_PREFIX!r} are "
+                             f"reserved for CMON")
+        rid, ref = resolve_resource(reference, a.source, a.resource_id)
+        if ref is not None:
+            a = replace(a, resource_id=rid, attributes=tuple(a.attributes) + ((ALIAS_ATTR_NAME, a.resource_id),
+                                                                              (ALIAS_ATTR_REF, ref)))
+        out_a.append(a)
+    out_h = []
+    for h in heartbeats:
+        rid, ref = resolve_resource(reference, h.source, h.resource_id)
+        out_h.append(replace(h, resource_id=rid) if ref is not None else h)
+    return out_a, out_h
 
 
 def _read_json(path: Path) -> Any:
@@ -1496,12 +1598,14 @@ def _read_json(path: Path) -> Any:
 
 
 def load_country_reference(root: Path, country: str, *, allow_draft: bool = False,
-                           catalogue_path: Path | None = None, policies_path: Path | None = None) -> ReferenceData:
+                           catalogue_path: Path | None = None, policies_path: Path | None = None,
+                           sources_path: Path | None = None, aliases_path: Path | None = None) -> ReferenceData:
     """Load ``root/<country>`` plus ``root/GLOBAL/policies.json``.
 
     ``catalogue_path`` replaces the country's catalogue file (used for catalogue
-    variants such as a second catalogue version); ``policies_path`` likewise
-    replaces the country's policies file.
+    variants such as a second catalogue version); ``policies_path``, ``sources_path``
+    and ``aliases_path`` likewise replace the country's policies, sources and
+    aliases files. ``aliases.json`` is optional (C2, sprint-plan 9.10.1).
     """
     root = Path(root)
     cdir = root / country
@@ -1516,12 +1620,19 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
             doc = _read_json(f)
             names[doc.get("dictionary_id", f.stem) if isinstance(doc, dict) else f.stem] = str(f.relative_to(root))
             dict_docs.append(doc)
-    src_file = cdir / "sources.json"
+    src_file = sources_path or (cdir / "sources.json")
+    al_file = aliases_path or (cdir / "aliases.json")
     pol_file = policies_path or (cdir / "policies.json")
     glob_file = root / "GLOBAL" / "policies.json"
     rp_file = cdir / "review_profiles.json"
     grp_file = root / "GLOBAL" / "review_profiles.json"
-    names.update(sources=f"{country}/sources.json",
+    def _name(f: Path, default: str, override: Path | None) -> str:
+        if override is None:
+            return default
+        return str(f.relative_to(root)) if f.is_relative_to(root) else f.name
+
+    names.update(sources=_name(src_file, f"{country}/sources.json", sources_path),
+                 aliases=_name(al_file, f"{country}/aliases.json", aliases_path),
                  policies=(f"{country}/policies.json" if policies_path is None else
                            str(pol_file.relative_to(root)) if pol_file.is_relative_to(root) else pol_file.name),
                  **{"global": "GLOBAL/policies.json"})
@@ -1532,7 +1643,8 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
         global_policies=_read_json(glob_file) if glob_file.exists() else None,
         allow_draft=allow_draft, names=names,
         review_profiles=_read_json(rp_file) if rp_file.exists() else None,
-        global_review_profiles=_read_json(grp_file) if grp_file.exists() else None)
+        global_review_profiles=_read_json(grp_file) if grp_file.exists() else None,
+        aliases=_read_json(al_file) if al_file.exists() else None)
 
 
 def load_reference_dir(root: Path, *, allow_draft: bool = False) -> dict[str, ReferenceData]:
