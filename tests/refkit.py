@@ -71,3 +71,26 @@ def global_policies(quiet: int = 15, min_sev: str = "critical") -> dict:
 
 def policies(country: str, rows: Iterable[dict]) -> dict:
     return {"schema": "cmon.policies/1", "scope": country, "approval": copy.deepcopy(APPROVAL), "policies": list(rows)}
+
+
+def ack(enabled: bool = True, max_severity: str = "MAJOR", **kw) -> dict:
+    return {"enabled": enabled, "max_severity": max_severity, **kw}
+
+
+def profile(pid: str, application: str, acknowledgement: dict | None = None, follow_up: dict | None = None) -> dict:
+    d = {"profile_id": pid, "application": application, "acknowledgement": acknowledgement or ack()}
+    if follow_up is not None:
+        d["follow_up"] = follow_up
+    return d
+
+
+def review_profiles(country: str | None, rows: Iterable[dict], version: int = 1) -> dict:
+    d = {"schema": "cmon.review_profiles/1", "file": "review_profiles", "version": version,
+         "approved_by_role": "Service owner (synthetic)", "approval": copy.deepcopy(APPROVAL), "profiles": list(rows)}
+    if country is not None:
+        d["country"] = country
+    return d
+
+
+def global_profiles(max_severity: str = "WARNING", **ack_kw) -> dict:
+    return review_profiles(None, [profile("RP-GLOBAL", "*", ack(True, max_severity, **ack_kw))])
