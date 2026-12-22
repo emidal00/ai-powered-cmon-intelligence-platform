@@ -702,7 +702,8 @@ class LocalEngine {
     if (inc.highlighted_alert_ids.length && tier !== 'C') L.push(`Highlighted alerts: ${inc.highlighted_alert_ids.join(', ')}`);
     for (const e of inc.events) if (e.action === 'group_reviewed')
       L.push(`Group review by ${oneLine(e.actor)} at ${histTime(e.at)} UTC: ${e.payload.group_id} covers ${e.payload.covered_alert_ids.join(', ') || 'no further alerts'}`);
-    if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`);
+    if (inc.situation_key) L.push(`Situation ${inc.situation_key}: accepted ${inc.group_ids.join(', ')}; rejected ${inc.rejected_group_ids.join(', ') || 'none'}`,
+      `${inc.group_ids.length} of ${inc.group_ids.length + inc.rejected_group_ids.length} groups of this situation are in this record`);  // O-3
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
       + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);

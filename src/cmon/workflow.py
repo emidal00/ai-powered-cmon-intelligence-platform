@@ -1211,6 +1211,8 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
     if inc.situation_key:
         lines.append(f"Situation {inc.situation_key}: accepted {', '.join(inc.group_ids)}; "
                      f"rejected {', '.join(inc.rejected_group_ids) or 'none'}")
+        k = len(inc.group_ids)
+        lines.append(f"{k} of {k + len(inc.rejected_group_ids)} groups of this situation are in this record")  # O-3
     for c in inc.calls:
         lines.append(f"Call already placed at {_history_time(c['at'])[11:16]} by {one_line(c['actor'])}"
                      + (f" ({one_line(c['note'])})" if c["note"] else "")

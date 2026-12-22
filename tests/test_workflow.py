@@ -581,3 +581,15 @@ def test_r3_18_record_wording_has_no_unqualified_banned_terms(snap):
     assert "recovery confirmed by evidence" in text and "quick review" in text
     for banned in ("acknowledge", "suppress", "validated", "closed", "root cause confirmed"):
         assert banned not in text, banned
+
+
+def test_o_3_record_view_says_k_of_n_groups_of_the_situation_are_in_this_record(snap):
+    s = p2_store("A")
+    g = g_of(s, "xa-app01")
+    inc = s.open_from_situation("S1", [g], "Ana")
+    text = render_incident(s, inc)
+    assert "1 of 2 groups of this situation are in this record" in text
+    s2 = p2_store("A")
+    both = [g_of(s2, "xa-app01"), g_of(s2, "xa-db01")]
+    assert "2 of 2 groups of this situation are in this record" in render_incident(
+        s2, s2.open_from_situation("S1", both, "Ana"))
