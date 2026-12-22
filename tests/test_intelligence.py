@@ -1,0 +1,464 @@
+"""Per-country report: assembly, labels, explanation, missing information (I-11), Tala (Dev-2).
+
+Generic synthetic topology (``ZZ``/``ZY``), no scenario names. Dev-1's
+grouping/lifecycle/briefing/review come from the branch, or from the test-only
+stand-ins while they are missing.
+
+Criteria: R9.1-R9.4, R9.6, R9.8-R9.12, R3.6, R4.4, R4.6, R10.1, R10.6, R10.7, R3.7 (no
+network), R8.2 / sprint-plan section 7 determinism, R8.4 forbidden phrases.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import socket
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import refkit as K
+from cmon.intelligence import (
+    HEADINGS, NO_GAPS, all_statements, analyse, assessment_snapshot, forbidden_phrases_in, headed_statements,
+    parse_impact_value, render_report_text, report_to_dict, situations_view,
+)
+from cmon.labels import label_rule_problems
+from cmon.models import Alert, Heartbeat, Severity, SourceState
+from cmon.reference import reference_from_documents
+
+pytestmark = pytest.mark.usefixtures("standin_pipeline")
+
+T0 = datetime(2026, 5, 4, 10, 0, tzinfo=timezone.utc)
+TITLE = {"disk": "Disk wait high", "read": "Read latency high", "err": "Error rate high",
+         "pool": "Connection pool exhausted", "misc": "Widget anomaly"}
+CAT = {"c-app": "application", "c-svc": "application", "c-db": "database", "c-host": "server",
+       "c-stor": "storage", "c-cache": "application", "c-rpt": "server", "lab-1": "server"}
+IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent", "threshold": 5, "comparison": "gt"}
+
+
+def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=()):
+    apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
+                  fields=[IMPACT] if impact else []),
+            K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
+    mb = f"APP-{country}-MB"
+    comps = [K.comp(r, [mb], category=CAT[r], monitored_by=["mon-a", "mon-b"]) for r in ("c-app", "c-svc", "c-db",
+                                                                                         "c-host", "c-stor")]
+    comps.append(K.comp("c-cache", [mb], category="application", monitored_by=["mon-a"] if cache_monitored else []))
+    comps.append(K.comp("c-rpt", [f"APP-{country}-RP"], category="server"))
+    if not owners:
+        comps[2]["owner_team"] = None
+        comps[2]["oncall_ref"] = None
+    edges = [("c-app", "c-svc", "calls"), ("c-svc", "c-db", "stores_in"), ("c-svc", "c-cache", "calls"),
+             ("c-db", "c-host", "runs_on"), ("c-host", "c-stor", "uses_storage")] + list(edges_extra)
+    dicts = [K.dictionary(f"DICT-{country}-MB", country, [
+        K.cond("disk_wait", "resource_saturation", [["filesystem", "wait"]]),
+        K.cond("read_latency", "latency", [["read", "latency"]]),
+        K.cond("err_rate", "error_rate", [["error", "rate"]]),
+        K.cond("pool", "resource_exhaustion", [["connection", "pool"]])])]
+    if rpt_dict:
+        dicts.append(K.dictionary(f"DICT-{country}-RP", country, [K.cond("fs_usage", "capacity",
+                                                                         [["filesystem", "usage"]])]))
+    return reference_from_documents(
+        country, catalogue=K.catalogue(country, apps, comps, edges), dictionaries=dicts,
+        sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies())
+
+
+def A(aid, minute, rid, kind, sev=Severity.MAJOR, source="mon-a", state=None, country="ZZ", attrs=()):
+    return Alert(alert_id=aid, timestamp=T0 + timedelta(minutes=minute), country=country, resource_id=rid,
+                 source=source, category=CAT.get(rid, "application"), severity=sev, title=TITLE.get(kind, kind),
+                 state=state, attributes=attrs)
+
+
+def beats(country="ZZ", until=60, resources=("c-app", "c-svc", "c-db", "c-host", "c-stor", "c-rpt"),
+          sources=("mon-a",)):
+    return [Heartbeat(country, r, s, T0 + timedelta(minutes=m)) for r in resources for s in sources
+            for m in range(-5, until + 1)]
+
+
+def cascade(country="ZZ", crit=False):
+    return [A("a1", 0, "c-stor", "read", country=country), A("a2", 1, "c-host", "disk", country=country),
+            A("a3", 2, "c-db", "pool", Severity.CRITICAL if crit else Severity.MAJOR, country=country),
+            A("a4", 3, "c-svc", "err", country=country), A("a5", 4, "c-app", "err", country=country)]
+
+
+def report(alerts, ref=None, hb=None, as_of=None, **kw):
+    ref = ref or make_ref()
+    hb = beats() if hb is None else hb
+    return analyse(alerts, hb, {ref.country: ref}, as_of, **kw)[ref.country]
+
+
+def main(rep):
+    return max(rep.assessments, key=lambda a: len(a.situation.episode_ids))
+
+
+def codes(stmts):
+    return [s.code for s in stmts]
+
+
+# --- R9.11, R4.6, R3.6: headings and labels -----------------------------------------------
+
+
+def test_r9_11_r4_6_every_situation_has_the_nine_headings_in_order_never_empty():
+    rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
+    for a in rep.assessments:
+        headed = headed_statements(a)
+        assert [t for t, _ in headed] == list(HEADINGS)
+        assert all(stmts for _, stmts in headed)
+    text = render_report_text(rep)
+    assert text.count("-- Probable root cause candidates (INFERRED, not a verified cause)") == len(rep.assessments)
+
+
+def test_r3_6_every_line_has_one_label_and_cites_per_the_label_rule():
+    rep = report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")])
+    stmts = all_statements(rep)
+    assert stmts and label_rule_problems(stmts) == []
+    for line in render_report_text(rep).splitlines():
+        if line.startswith("   "):
+            assert line.strip().split("]")[0] in ("[OBSERVED", "[DERIVED", "[INFERRED", "[UNKNOWN")
+
+
+def test_r8_4_no_forbidden_phrase_in_any_output():
+    rep = report(cascade(crit=True))
+    assert forbidden_phrases_in(render_report_text(rep)) == []
+    assert forbidden_phrases_in(json.dumps(report_to_dict(rep))) == []
+
+
+# --- R9.6: header ---------------------------------------------------------------------------
+
+
+def test_r9_6_header_shows_as_of_config_versions_environment_ignored_heartbeats_and_tag():
+    hb = beats(until=90)
+    rep = report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(minutes=30)})
+    text = render_report_text(rep)
+    assert "as_of 2026-05-04T10:30:00+00:00" in text and "environment synthetic" in text
+    assert "catalogue ZZ-CAT-1 (sha256:" in text and "policy POL-GLOBAL v1 (sha256:" in text
+    assert "Config correlation: window 10 min" in text and "pending D18" in text
+    ignored = sum(1 for h in hb if h.timestamp > T0 + timedelta(minutes=30))
+    assert rep.ignored_heartbeats == ignored > 0 and f"Heartbeats after as_of ignored: {ignored}" in text
+    assert "Totals (synthetic test result, ZZ only)" in text
+
+
+# --- R10.1, R10.6, R10.7: per-country --------------------------------------------------------
+
+
+def test_r10_1_r10_7_one_report_per_country_with_its_own_totals():
+    zz, zy = make_ref("ZZ"), make_ref("ZY")
+    alerts = cascade("ZZ") + cascade("ZY")[:2]
+    alerts = [a if a.country == "ZZ" else Alert(**{**a.__dict__, "alert_id": "y" + a.alert_id}) for a in alerts]
+    reps = analyse(alerts, beats("ZZ") + beats("ZY"), {"ZZ": zz, "ZY": zy})
+    assert sorted(reps) == ["ZY", "ZZ"]
+    assert reps["ZZ"].totals["alerts"] == 5 and reps["ZY"].totals["alerts"] == 2
+    for c, r in reps.items():
+        d = json.dumps(report_to_dict(r))
+        other = "ZY" if c == "ZZ" else "ZZ"
+        assert f'"{other}' not in d and f"APP-{other}" not in d
+
+
+def test_r10_6_adding_an_alert_in_another_country_never_changes_this_countrys_output():
+    zz, zy = make_ref("ZZ"), make_ref("ZY")
+    base = analyse(cascade("ZZ"), beats("ZZ"), {"ZZ": zz, "ZY": zy})["ZZ"]
+    more = analyse(cascade("ZZ") + [A("y1", 3, "c-db", "pool", Severity.CRITICAL, country="ZY")],
+                   beats("ZZ") + beats("ZY"), {"ZZ": zz, "ZY": zy})["ZZ"]
+    assert render_report_text(base) == render_report_text(more)
+
+
+def test_r10_6_as_of_earlier_than_the_latest_alert_is_rejected():
+    with pytest.raises(ValueError, match="earlier than its latest alert"):
+        report(cascade(), as_of={"ZZ": T0 + timedelta(minutes=3)})
+
+
+def test_unknown_configuration_is_rejected_and_duplicate_ids_too():
+    with pytest.raises(TypeError):
+        analyse(cascade(), (), None, None, colour="red")
+    with pytest.raises(ValueError, match="duplicate"):
+        analyse(cascade() + [cascade()[0]])
+
+
+# --- R9.1, R9.2, R9.8: recommendation and explanation ---------------------------------------
+
+
+def test_r9_2_situation_takes_the_strongest_group_and_explains_rule_group_and_alerts():
+    rep = report(cascade(crit=True))
+    a = main(rep)
+    assert a.recommendation.value == "call_administrator"
+    rule = a.recommendation_explanation[0]
+    assert rule.code == "RULE" and "Rule 1" in rule.refs and "a3" in rule.refs
+    assert any(s.code == "LOWER" for s in a.recommendation_explanation)
+    assert any(s.code == "OTHERS" and "MONITOR" in s.text for s in a.recommendation_explanation)
+
+
+def test_r9_8_counterfactual_for_call_names_the_decisive_threshold():
+    a = main(report(cascade(crit=True)))
+    cf = next(s for s in a.recommendation_explanation if s.code == "CF")
+    assert cf.text.startswith("Without a CRITICAL alert this situation would be MONITOR")
+    # Variant: a second source at MAJOR on one group keeps it CALL even without the CRITICAL.
+    alerts = cascade(crit=True) + [A("b1", 0.5, "c-stor", "read", source="mon-b")]
+    cf = next(s for s in main(report(alerts)).recommendation_explanation if s.code == "CF")
+    assert "would be CALL ADMINISTRATOR" in cf.text
+
+
+def test_r9_8_monitor_states_what_is_watched_and_what_would_escalate():
+    a = main(report(cascade()))
+    assert a.recommendation.value == "monitor"
+    esc = next(s for s in a.recommendation_explanation if s.code == "ESC")
+    assert esc.text.startswith("Watching ") and "second source" in esc.text and "CRITICAL" in esc.text
+
+
+def test_r9_8_no_action_states_what_would_make_it_monitor_or_call():
+    a = report([A("i1", 0, "c-rpt", "Filesystem usage 50%", Severity.INFO)]).assessments[0]
+    assert a.recommendation.value == "no_action"
+    esc = next(s for s in a.recommendation_explanation if s.code == "ESC")
+    assert "MONITOR" in esc.text and "CALL ADMINISTRATOR" in esc.text
+
+
+def test_r9_8_call_with_a_recovered_driving_episode_shows_recovery_state_and_stays_call():
+    alerts = cascade(crit=True) + [A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK)]
+    a = main(report(alerts, as_of={"ZZ": T0 + timedelta(minutes=40)}))
+    assert a.recommendation.value == "call_administrator"
+    line = next(s for s in a.recommendation_explanation if s.code == "RECSTATE")
+    assert "r3" in line.refs and "stays CALL ADMINISTRATOR" in line.text
+
+
+def test_mb_7_2_explains_why_the_leading_candidates_own_group_is_lower():
+    a = main(report(cascade(crit=True)))
+    lead = a.situation.candidates[0].resource_id
+    assert any(s.code == "CANDREC" and s.text.startswith(lead) and "only MONITOR" in s.text
+               for s in a.recommendation_explanation)
+
+
+def test_r9_1_recovery_only_situation_is_no_action():
+    alerts = [A("ok1", 0, "c-rpt", "Filesystem usage normal", Severity.INFO, state=SourceState.OK)]
+    a = report(alerts).assessments[0]
+    assert a.recommendation.value == "no_action" and "recovery only" in a.recommendation_explanation[0].text
+
+
+# --- R9.3: contacts ----------------------------------------------------------------------------
+
+
+def test_r9_3_contacts_for_call_leading_then_alternatives_inferred_and_nothing_sent():
+    a = main(report(cascade(crit=True)))
+    contacts = [s for s in a.recommendation_explanation if s.code == "CONTACT"]
+    ranked = [c.resource_id for c in a.situation.candidates if c.role == "leading"] + \
+             [c.resource_id for c in a.situation.candidates if c.role == "alternative"]
+    assert [s.text.split(" for ")[1].split(" (")[0] for s in contacts] == ranked
+    assert contacts[0].text.startswith("Suggested first contact")
+    assert all("pending D17" in s.text and "CMON sends nothing" in s.text for s in contacts)
+    assert all(s.label.value in ("INFERRED", "UNKNOWN") for s in contacts)
+
+
+def test_r9_3_missing_owner_shows_contact_unknown_and_m9():
+    ref = make_ref(owners=False)
+    alerts = [A("d1", 0, "c-db", "pool", Severity.CRITICAL)]
+    a = report(alerts, ref=ref).assessments[0]
+    contact = next(s for s in a.recommendation_explanation if s.code == "CONTACT")
+    assert "contact UNKNOWN" in contact.text and contact.label.value == "UNKNOWN"
+    assert "M9" in codes(a.missing_information)
+
+
+def test_no_contacts_unless_call():
+    a = main(report(cascade()))
+    assert not [s for s in a.recommendation_explanation if s.code == "CONTACT"]
+
+
+# --- R9.9, R4.4: customer impact ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value,label,phrase", [
+    ("12", "OBSERVED", "Customer-impact evidence present"),
+    ("5", "UNKNOWN", "No impact observed in txn_fail_pct"),
+    ("0.5", "UNKNOWN", "No impact observed in txn_fail_pct"),
+    ("n/a", "UNKNOWN", "value not numeric"),
+    ("NaN", "UNKNOWN", "value not numeric"),
+])
+def test_r9_9_impact_only_above_threshold(value, label, phrase):
+    alerts = cascade()
+    alerts[4] = A("a5", 4, "c-app", "err", attrs={"txn_fail_pct": value})
+    a = main(report(alerts))
+    assert a.customer_impact.label.value == label and phrase in a.customer_impact.text
+    if label == "OBSERVED":
+        assert a.customer_impact.refs == ("a5",) and "threshold > 5" in a.customer_impact.text
+        assert "M4" not in codes(a.missing_information)
+    else:
+        assert "M4" in codes(a.missing_information)
+
+
+def test_r9_9_no_field_on_alerts_and_no_field_configured():
+    a = main(report(cascade()))
+    assert a.customer_impact.label.value == "UNKNOWN" and "no txn_fail_pct field" in a.customer_impact.text
+    a = main(report(cascade(), ref=make_ref(impact=False)))
+    assert a.customer_impact.text.startswith("UNKNOWN: no customer-impact field configured for")
+    assert any(s.code == "M4" and "No customer-impact field configured" in s.text for s in a.missing_information)
+
+
+def test_r9_9_recovery_alerts_and_unmapped_components_never_set_impact():
+    alerts = cascade() + [A("r5", 6, "c-app", "err", Severity.INFO, state=SourceState.OK,
+                            attrs={"txn_fail_pct": "90"}),
+                          A("u1", 2, "lab-1", "misc", attrs={"txn_fail_pct": "90"})]
+    rep = report(alerts)
+    assert all(a.customer_impact.label.value == "UNKNOWN" for a in rep.assessments)
+
+
+def test_r4_4_customer_facing_note_is_inferred_and_never_changes_impact():
+    a = main(report(cascade()))
+    note = next(s for s in a.affected_applications if s.code == "FACING")
+    assert note.label.value == "INFERRED" and a.customer_impact.label.value == "UNKNOWN"
+
+
+def test_impact_values_parse_with_decimal():
+    assert str(parse_impact_value(" 5.10 ")) == "5.10"
+    assert parse_impact_value("abc") is None and parse_impact_value("inf") is None and parse_impact_value(None) is None
+
+
+# --- R9.4, R9.10, R9.12: missing information ---------------------------------------------------
+
+
+def test_m1_concurrent_unmapped_group_in_a_situation_with_two_mapped_components():
+    a = main(report(cascade() + [A("u1", 2, "lab-1", "misc")]))
+    assert any(s.code == "M1" and "u1" in s.refs for s in a.missing_information)
+    a = main(report(cascade() + [A("u1", 40, "lab-1", "misc")], as_of={"ZZ": T0 + timedelta(minutes=40)}))
+    assert "M1" not in codes(a.missing_information)
+
+
+def test_m1s_and_r9_12a_unmapped_single_group_situation():
+    rep = report(cascade() + [A("u1", 2, "lab-1", "misc")])
+    lab = next(a for a in rep.assessments if not a.situation.mapped)
+    got = set(codes(lab.missing_information))
+    assert "M1s" in got
+    assert not got & {"M1", "M2", "M4", "M7", "M8", "M9", "M10"}
+
+
+def test_m2_unmonitored_or_silent_direct_provider():
+    a = main(report(cascade()))
+    assert any(s.code == "M2" and s.text.startswith("c-cache") and "not monitored" in s.text
+               for s in a.missing_information)
+    a = main(report(cascade(), ref=make_ref(cache_monitored=True)))
+    assert any(s.code == "M2" and "has no alert or heartbeat" in s.text for s in a.missing_information)
+    hb = beats() + beats(resources=("c-cache",))
+    a = main(report(cascade(), ref=make_ref(cache_monitored=True), hb=hb))
+    assert "M2" not in codes(a.missing_information)
+
+
+def test_m3_source_not_reporting_and_unknown_interval():
+    hb = [h for h in beats() if not (h.resource_id == "c-stor" and h.timestamp > T0 + timedelta(minutes=1))]
+    a = main(report(cascade(), hb=hb, as_of={"ZZ": T0 + timedelta(minutes=10)}))
+    assert any(s.code == "M3" and s.text.startswith("mon-a not reporting on c-stor since 10:01:00") for s in
+               a.missing_information)
+    alerts = cascade() + [A("x9", 1, "c-stor", "read", source="mon-unregistered")]
+    a = main(report(alerts))
+    assert any(s.code == "M3" and "Monitoring availability UNKNOWN for mon-unregistered" in s.text
+               for s in a.missing_information)
+
+
+def test_m5_no_recovery_after_the_quiet_period():
+    a = main(report(cascade(), as_of={"ZZ": T0 + timedelta(minutes=30)}))
+    assert "M5" in codes(a.missing_information)
+    a = main(report(cascade(), as_of={"ZZ": T0 + timedelta(minutes=10)}))
+    assert "M5" not in codes(a.missing_information)
+
+
+def test_m6_one_item_per_blocker_of_a_recovery_detected_episode():
+    alerts = cascade(crit=True) + [A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK)]
+    a = main(report(alerts, as_of={"ZZ": T0 + timedelta(minutes=10)}))
+    m6 = [s for s in a.missing_information if s.code == "M6"]
+    ep = next(e for e in a.tier_input.episodes if e.recovery_at is not None)
+    assert len(m6) == len(ep.blockers) >= 1
+
+
+def test_m7_and_m8_condition_not_matched_or_no_dictionary():
+    a = report([A("q1", 0, "c-db", "Something odd")]).assessments[0]
+    assert "M7" in codes(a.missing_information)
+    a = report([A("q1", 0, "c-rpt", "Something odd")], ref=make_ref(rpt_dict=False)).assessments[0]
+    got = codes(a.missing_information)
+    assert "M8" in got and "M7" not in got
+
+
+def test_m10_cycle_between_affected_components():
+    ref = make_ref(edges_extra=[("c-db", "c-svc", "calls")])
+    a = main(report(cascade(), ref=ref))
+    assert "M10" in codes(a.missing_information)
+    assert "M10" not in codes(main(report(cascade())).missing_information)
+
+
+def test_m11_and_r9_12d_unlinked_recovery_alone():
+    alerts = [A("ok1", 0, "c-rpt", "Filesystem usage normal", Severity.INFO, state=SourceState.OK)]
+    a = report(alerts).assessments[0]
+    assert codes(a.missing_information) == ["M11"]
+
+
+def test_r9_10_no_gaps_line_when_nothing_applies():
+    ref = make_ref(impact=False)
+    ref_doc_free = ref
+    alerts = [A("w1", 0, "c-rpt", "Filesystem usage 85%", Severity.WARNING)]
+    a = report(alerts, ref=ref_doc_free).assessments[0]
+    assert a.missing_information == ()
+    missing = dict(headed_statements(a))["Missing information"]
+    assert [s.text for s in missing] == [NO_GAPS]
+
+
+# --- tier input (I-10 built by Dev-2) ------------------------------------------------------------
+
+
+def test_tier_input_is_built_from_the_situation():
+    rep = report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")])
+    a = main(rep)
+    ti = a.tier_input
+    assert ti.country == "ZZ" and ti.situation_key == a.situation.situation_key
+    assert ti.mapped and not ti.single_episode and ti.effective_criticality == "TIER1"
+    assert ti.all_conditions_matched and "M1" in ti.missing_codes
+    assert set(ti.group_recommendations) == set(a.situation.group_ids)
+    assert a.review_tier.value == "C"
+    lab = next(x for x in rep.assessments if not x.situation.mapped)
+    assert lab.tier_input.effective_criticality == "UNKNOWN" and not lab.tier_input.mapped
+
+
+# --- no network, determinism, snapshot, view -----------------------------------------------------
+
+
+def test_r3_7_analyse_and_render_open_no_socket(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("network used")
+    monkeypatch.setattr(socket, "socket", boom)
+    monkeypatch.setattr(socket, "create_connection", boom)
+    rep = report(cascade(crit=True))
+    render_report_text(rep)
+    report_to_dict(rep)
+
+
+def test_determinism_20_shuffles_byte_identical_text_and_dict():
+    alerts = cascade(crit=True) + [A("u1", 2, "lab-1", "misc"),
+                                   A("r3", 6, "c-db", "pool", Severity.INFO, state=SourceState.OK)]
+    hb = beats()
+    want = report(alerts, hb=hb)
+    want_text, want_dict = render_report_text(want), json.dumps(report_to_dict(want), sort_keys=True)
+    for seed in range(20):
+        a2, h2 = alerts[:], hb[:]
+        random.Random(seed).shuffle(a2)
+        random.Random(seed + 100).shuffle(h2)
+        got = report(a2, hb=h2)
+        assert render_report_text(got) == want_text
+        assert json.dumps(report_to_dict(got), sort_keys=True) == want_dict
+
+
+def test_assessment_snapshot_payload_for_the_ledger():
+    rep = report(cascade(crit=True))
+    snap = assessment_snapshot(main(rep), rep.as_of, "rules", rep.reference_versions)
+    assert {"situation_key", "situation_id", "as_of", "recommendation", "groups", "rule_set_version",
+            "reference_versions", "tier", "tier_reasons", "candidates", "missing_codes", "group_ids"} <= set(snap)
+    assert snap["candidates"][0]["rank"] == 1
+    json.dumps(snap)
+
+
+def test_w5b_2_situation_lookup_by_key_exposes_current_group_ids():
+    r1 = report(cascade())
+    key = main(r1).situation.situation_key
+    r2 = report(cascade() + [A("a6", 12, "c-app", "err")])  # a new group, same episode
+    assert r2.situation(key) is not None
+    assert set(r2.situation(key).situation.group_ids) >= set(r1.situation(key).situation.group_ids)
+
+
+def test_situations_view_payload_is_precomputed_and_json():
+    rep = report(cascade(crit=True))
+    v = situations_view(rep)
+    json.dumps(v)
+    assert v["country"] == "ZZ" and v["situations"][0]["headings"][0]["title"] == "What happened"
+    assert all(len(s["headings"]) == 9 for s in v["situations"])

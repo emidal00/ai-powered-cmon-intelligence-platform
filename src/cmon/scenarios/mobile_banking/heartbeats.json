@@ -1,0 +1,4354 @@
+[
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "bk-stor-02",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-app-mobile",
+  "source": "apm-agent",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-dbhost-01",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-gw-01",
+  "source": "gw-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-net-sw01",
+  "source": "net-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "array-health",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-svc-accounts",
+  "source": "svc-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-svc-accounts",
+  "source": "svc-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-svc-payments",
+  "source": "svc-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "mb-svc-payments",
+  "source": "svc-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "rp-batch-07",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XA",
+  "resource_id": "xa-lab-srv99",
+  "source": "os-agent",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-db-01",
+  "source": "db-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:50:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:51:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:52:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:53:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:54:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:55:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:56:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:57:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:58:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T08:59:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:00:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:01:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:02:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:03:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:04:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:05:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:06:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:07:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:08:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:09:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:10:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:11:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:12:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:13:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:14:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:15:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:16:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:17:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:18:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:19:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:20:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:21:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:22:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:23:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:24:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:25:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:26:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:27:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:28:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:29:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:30:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:31:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:32:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:33:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:34:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:35:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:36:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:37:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:38:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:39:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:40:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:41:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:42:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:43:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:44:00Z",
+  "healthy": null,
+  "condition_id": null
+ },
+ {
+  "country": "XB",
+  "resource_id": "mb-stor-01",
+  "source": "stor-mon",
+  "timestamp": "2026-03-10T09:45:00Z",
+  "healthy": null,
+  "condition_id": null
+ }
+]

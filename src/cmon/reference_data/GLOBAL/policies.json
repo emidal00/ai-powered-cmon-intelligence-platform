@@ -1,0 +1,23 @@
+{
+  "schema": "cmon.policies/1",
+  "scope": "GLOBAL",
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Global recovery policy"
+  },
+  "policies": [
+    {
+      "policy_id": "POL-GLOBAL",
+      "version": 1,
+      "level": "global",
+      "quiet_period_minutes": 15,
+      "confirmation_required": false,
+      "confirmation_min_severity": "critical",
+      "generic_check_confirms": false
+    }
+  ]
+}

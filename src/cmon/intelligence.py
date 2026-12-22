@@ -1,0 +1,1013 @@
+"""Per-country intelligence report: assembly, labels, explanation (interface I-11).
+
+``analyse`` partitions alerts, heartbeats and ``as_of`` by country first, then,
+for each country and with that country's reference data only, runs:
+
+classification and grouping (``cmon.grouping``) -> briefing rules (``cmon.briefing``)
+-> episode lifecycle (``cmon.lifecycle``) -> situations and ranking
+(``cmon.correlation``) -> a labelled assessment per situation, missing
+information, tier inputs and the review tier (``cmon.review``).
+
+The report answers the nine sponsor demonstration points under nine fixed
+headings (R9.11). Every line carries one label (correlation-strategy.md
+section 8). Customer impact stays UNKNOWN unless a configured impact field on a
+problem alert exceeds its threshold (R9.9). Suggested contacts are INFERRED and
+CMON sends nothing. No network, no model, no clock: the same inputs and
+``as_of`` give byte-identical output.
+"""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from types import MappingProxyType
+from typing import Any, Iterable, Mapping, Sequence
+
+from cmon.correlation import (
+    FORBIDDEN_PHRASES, NO_ALTERNATIVE, ROLE_ALTERNATIVE, ROLE_LEADING, ROLE_TEXT, ROOT_CAUSE_HEADING,
+    CorrelationConfig, Situation, activity, build_situations, concurrent_unmapped_groups, render_link,
+)
+from cmon.labels import Label, Statement
+from cmon.models import Alert, Heartbeat, Severity
+from cmon.reference import UNKNOWN, ReferenceData, criticality_rank, empty_reference
+
+ENVIRONMENT = "synthetic"
+SYNTHETIC_TAG = "synthetic test result"
+CMON_SENDS_NOTHING = "CMON sends nothing"
+
+HEADINGS = (
+    "What happened",
+    "Related events",
+    "Affected applications",
+    ROOT_CAUSE_HEADING,
+    "Supporting and conflicting evidence",
+    "Recommendation",
+    "Why this recommendation",
+    "Missing information",
+    "Recovery",
+)
+
+STATE_TEXT = {
+    "DETECTED": "Problem detected",
+    "ONGOING": "Problem ongoing",
+    "RECOVERY_DETECTED": "Recovery reported, not yet confirmed",
+    "RECOVERY_VALIDATED": "Recovery confirmed by evidence",
+}
+
+NO_GAPS = "No gaps detected against the configured checks."
+M_ORDER = ("M1", "M1s", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11")
+M3_FACTOR = 2
+
+_CONFIG_NAMES = ("grouping", "briefing", "lifecycle", "correlation", "review")
+
+
+# --------------------------------------------------------------------------------------
+# Data classes
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SituationAssessment:
+    situation: Situation
+    recommendation: Any  # cmon.briefing.Recommendation
+    what_happened: tuple[Statement, ...]
+    affected_applications: tuple[Statement, ...]
+    root_cause: tuple[Statement, ...]
+    supporting: tuple[Statement, ...]
+    conflicting: tuple[Statement, ...]
+    recovery: tuple[Statement, ...]
+    customer_impact: Statement
+    recommendation_explanation: tuple[Statement, ...]
+    missing_information: tuple[Statement, ...]
+    review_tier: Any  # cmon.review.ReviewTier
+    tier_reasons: tuple[Statement, ...]
+    highlighted_alert_ids: tuple[str, ...]
+    # Additive (not in I-11): the "Related events" lines and the tier input used.
+    related_events: tuple[Statement, ...] = ()
+    tier_input: Any = None
+
+
+@dataclass(frozen=True)
+class CountryReport:
+    country: str
+    as_of: datetime
+    environment: str
+    reference_versions: tuple[str, ...]
+    configs: Mapping[str, str]
+    ignored_heartbeats: int
+    groups: tuple[Any, ...]
+    briefing: Any
+    episodes: tuple[Any, ...]
+    assessments: tuple[SituationAssessment, ...]
+    totals: Mapping[str, int]
+
+    def situation(self, situation_key: str) -> SituationAssessment | None:
+        """Look up a situation by its stable key (W5b-2: compare a record's groups with ``group_ids``)."""
+        for a in self.assessments:
+            if a.situation.situation_key == situation_key:
+                return a
+        return None
+
+
+# --------------------------------------------------------------------------------------
+# Small helpers
+# --------------------------------------------------------------------------------------
+
+
+def _hms(dt: datetime) -> str:
+    return dt.strftime("%H:%M:%S")
+
+
+def _dur(td: timedelta) -> str:
+    s = int(td.total_seconds())
+    if s % 60 == 0:
+        return f"{s // 60} min"
+    return f"{s // 60} min {s % 60} s" if s >= 60 else f"{s} s"
+
+
+def _is_recovery(g: Any) -> bool:
+    return getattr(g, "kind", "problem") == "recovery"
+
+
+def _first(g: Any) -> datetime:
+    return min(a.timestamp for a in g.alerts)
+
+
+def _sorted_alerts(g: Any) -> list[Alert]:
+    return sorted(g.alerts, key=lambda a: (a.timestamp, a.alert_id))
+
+
+def _state_name(state: Any) -> str:
+    name = getattr(state, "name", None) or str(getattr(state, "value", state))
+    return str(name).upper()
+
+
+def _rec_label(rec: Any) -> str:
+    return getattr(rec, "label", str(rec))
+
+
+def _tier_value(tier: Any) -> str:
+    return str(getattr(tier, "value", tier))
+
+
+def parse_impact_value(text: str | None) -> Decimal | None:
+    """Decimal value of an impact attribute, or ``None`` if absent or not a finite number (W5b, 9.2)."""
+    if text is None:
+        return None
+    try:
+        v = Decimal(text.strip())
+    except (InvalidOperation, AttributeError):
+        return None
+    return v if v.is_finite() else None
+
+
+def _exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
+    t = Decimal(str(threshold))
+    return {"gt": value > t, "ge": value >= t, "lt": value < t, "le": value <= t}[comparison]
+
+
+# --------------------------------------------------------------------------------------
+# analyse
+# --------------------------------------------------------------------------------------
+
+
+def analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
+            reference: Mapping[str, ReferenceData] | None = None, as_of: Mapping[str, datetime] | None = None,
+            **configs: Any) -> dict[str, CountryReport]:
+    """One :class:`CountryReport` per country with alerts, in sorted country order.
+
+    ``configs`` may name ``grouping``, ``briefing``, ``lifecycle``, ``correlation``
+    and ``review`` configuration objects. ``as_of`` is per country; when absent,
+    the country's latest alert time is used. The clock is never read.
+    """
+    unknown = set(configs) - set(_CONFIG_NAMES)
+    if unknown:
+        raise TypeError(f"unknown configuration(s): {', '.join(sorted(unknown))}")
+    alerts = list(alerts)
+    heartbeats = list(heartbeats)
+    seen: set[str] = set()
+    for a in alerts:
+        if a.alert_id in seen:
+            raise ValueError(f"duplicate alert_id in input: {a.alert_id!r}")
+        seen.add(a.alert_id)
+    by_country: dict[str, list[Alert]] = {}
+    for a in alerts:  # E0: partition first
+        by_country.setdefault(a.country, []).append(a)
+    hb_by_country: dict[str, list[Heartbeat]] = {}
+    for h in heartbeats:
+        hb_by_country.setdefault(h.country, []).append(h)
+    as_of = dict(as_of or {})
+    for country in as_of:
+        if country not in by_country:
+            raise ValueError(f"as_of given for {country}, which has no alerts")
+    return {country: _analyse_country(country, by_country[country], hb_by_country.get(country, []), reference,
+                                      as_of.get(country), configs)
+            for country in sorted(by_country)}
+
+
+def _analyse_country(country: str, alerts: list[Alert], heartbeats: list[Heartbeat],
+                     reference: Mapping[str, ReferenceData] | None, as_of: datetime | None,
+                     configs: Mapping[str, Any]) -> CountryReport:
+    grouping = importlib.import_module("cmon.grouping")
+    briefing_mod = importlib.import_module("cmon.briefing")
+    lifecycle = importlib.import_module("cmon.lifecycle")
+    review = importlib.import_module("cmon.review")
+
+    alerts = sorted(alerts, key=lambda a: (a.timestamp, a.alert_id))
+    if any(a.country != country for a in alerts) or any(h.country != country for h in heartbeats):
+        raise ValueError(f"inputs from more than one country passed to the {country} analysis")
+    latest = alerts[-1].timestamp
+    if as_of is None:
+        as_of = latest
+    elif as_of < latest:
+        raise ValueError(f"as_of {as_of.isoformat()} for {country} is earlier than its latest alert "
+                         f"({alerts[-1].alert_id} at {latest.isoformat()})")
+    used_hb = sorted((h for h in heartbeats if h.timestamp <= as_of),
+                     key=lambda h: (h.country, h.resource_id, h.source, h.timestamp))
+    ignored = sum(1 for h in heartbeats if h.timestamp > as_of)
+    ref = (reference or {}).get(country) or empty_reference(country)
+    if ref.country != country:
+        raise ValueError(f"reference data for {ref.country} passed as {country}")
+
+    gcfg = configs.get("grouping") or grouping.GroupingConfig()
+    bcfg = configs.get("briefing") or briefing_mod.BriefingConfig()
+    lcfg = configs.get("lifecycle")
+    ccfg = configs.get("correlation") or CorrelationConfig()
+    rcfg = configs.get("review")
+
+    refmap = {country: ref} if reference is not None else None
+    groups = list(grouping.group_alerts(alerts, gcfg, reference=refmap))
+    if any(g.country != country for g in groups):
+        raise ValueError("grouping returned a group from another country")
+    brief = briefing_mod.build_briefing(groups, bcfg)
+    episodes = list(lifecycle.build_episodes(groups, used_hb, ref, as_of, lcfg))
+    situations = build_situations(groups, episodes, ref, as_of, ccfg, heartbeats=used_hb)
+
+    items = {i.group.group_id: i for i in brief.items}
+    gmap = {g.group_id: g for g in groups}
+    emap = {e.episode_id: e for e in episodes}
+    ctx = _Ctx(country, ref, as_of, groups, gmap, episodes, used_hb, items, bcfg, ccfg, briefing_mod, review, rcfg)
+    assessments = tuple(_assess(ctx, s, [gmap[g] for g in s.group_ids], [emap[e] for e in s.episode_ids])
+                        for s in situations)
+
+    problem_groups = [g for g in groups if not _is_recovery(g)]
+    rec_groups = [g for g in groups if _is_recovery(g)]
+    n_problem_alerts = sum(len(g.alerts) for g in problem_groups)
+    totals = {
+        "alerts": len(alerts),
+        "problem_alerts": n_problem_alerts,
+        "recovery_alerts": sum(len(g.alerts) for g in rec_groups),
+        "groups": len(groups),
+        "problem_groups": len(problem_groups),
+        "recovery_groups": len(rec_groups),
+        "duplicates": n_problem_alerts - len(problem_groups),
+        "situations": len(situations),
+        "correlated_situations": sum(1 for s in situations if len(s.episode_ids) > 1),
+    }
+    for rec in briefing_mod.Recommendation:
+        totals[f"groups_{rec.value}"] = sum(1 for g in problem_groups if items[g.group_id].recommendation is rec)
+        totals[f"situations_{rec.value}"] = sum(1 for a in assessments if a.recommendation is rec)
+    cfgs = {
+        "grouping": f"window {_dur(gcfg.window)}, similarity_threshold {gcfg.similarity_threshold}",
+        "briefing": f"{briefing_mod.rule_set_version(bcfg)}: CALL at {bcfg.call_min_severity.name}, or "
+                    f"{bcfg.corroborated_min_severity.name} from {bcfg.corroboration_min_sources} sources; MONITOR at "
+                    f"{bcfg.monitor_min_severity.name}",
+        "lifecycle": _describe(lcfg) if lcfg is not None else "defaults",
+        "correlation": ccfg.describe(),
+        "review": _describe(rcfg) if rcfg is not None else "defaults (tier A rules pending D3 confirmation)",
+    }
+    return CountryReport(country, as_of, ENVIRONMENT, ref.versions(), MappingProxyType(cfgs), ignored,
+                         tuple(groups), brief, tuple(episodes), assessments, MappingProxyType(totals))
+
+
+def _describe(cfg: Any) -> str:
+    parts = []
+    for k, v in sorted(vars(cfg).items()):
+        if isinstance(v, timedelta):
+            v = _dur(v)
+        elif hasattr(v, "name"):
+            v = v.name
+        parts.append(f"{k} {v}")
+    return ", ".join(parts)
+
+
+@dataclass
+class _Ctx:
+    country: str
+    ref: ReferenceData
+    as_of: datetime
+    groups: list[Any]
+    gmap: dict[str, Any]
+    episodes: list[Any]
+    heartbeats: list[Heartbeat]
+    items: dict[str, Any]
+    bcfg: Any
+    ccfg: CorrelationConfig
+    briefing_mod: Any
+    review: Any
+    rcfg: Any
+
+
+# --------------------------------------------------------------------------------------
+# One situation
+# --------------------------------------------------------------------------------------
+
+
+def _assess(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -> SituationAssessment:
+    groups = sorted(groups, key=lambda g: (_first(g), g.group_id))
+    problem = [g for g in groups if not _is_recovery(g)]
+    episodes = sorted(episodes, key=lambda e: (e.first_problem_at, e.episode_id))
+    rec, driver = _situation_recommendation(ctx, problem)
+    impact, impact_observed, impact_gaps = _customer_impact(ctx, problem)
+    missing = _missing_information(ctx, groups, problem, episodes, impact_gaps)
+    supporting, conflicting = _evidence(sit)
+    tier_input = _tier_input(ctx, sit, groups, episodes, rec, missing, impact_observed)
+    tier, reasons = ctx.review.compute_tier(tier_input, ctx.rcfg)
+    return SituationAssessment(
+        situation=sit, recommendation=rec, what_happened=_what_happened(groups),
+        affected_applications=_affected_applications(ctx, groups), root_cause=_root_cause(sit),
+        supporting=supporting, conflicting=conflicting, recovery=_recovery(ctx, groups, episodes),
+        customer_impact=impact, recommendation_explanation=_explanation(ctx, sit, problem, episodes, rec, driver),
+        missing_information=missing, review_tier=tier, tier_reasons=tuple(reasons),
+        highlighted_alert_ids=tuple(ctx.review.highlighted_alert_ids(groups)),
+        related_events=_related_events(sit, episodes), tier_input=tier_input)
+
+
+def _situation_recommendation(ctx: _Ctx, problem: list[Any]):
+    Rec = ctx.briefing_mod.Recommendation
+    if not problem:
+        return Rec.NO_ACTION, None
+    best = min(problem, key=lambda g: (ctx.items[g.group_id].recommendation.priority, ctx.items[g.group_id].rule,
+                                       _first(g), g.group_id))
+    return ctx.items[best.group_id].recommendation, best
+
+
+def _evidence_ids(g: Any) -> tuple[str, ...]:
+    top = max(a.severity for a in g.alerts)
+    return tuple(a.alert_id for a in _sorted_alerts(g) if a.severity == top)
+
+
+# --- point 1: what happened ----------------------------------------------------------
+
+
+def _what_happened(groups: list[Any]) -> tuple[Statement, ...]:
+    problem = [g for g in groups if not _is_recovery(g)]
+    rec = [g for g in groups if _is_recovery(g)]
+    n_p = sum(len(g.alerts) for g in problem)
+    n_r = sum(len(g.alerts) for g in rec)
+    out = [Statement(Label.DERIVED, f"{len(groups)} group(s): {len(problem)} problem group(s) with {n_p} problem "
+                                    f"alert(s) ({n_p - len(problem)} duplicate(s)), {len(rec)} recovery group(s) "
+                                    f"with {n_r} recovery alert(s)", ("grouping rules",), "GROUPS")]
+    for g in groups:
+        alerts = _sorted_alerts(g)
+        ids = tuple(a.alert_id for a in alerts)
+        span = (_hms(alerts[0].timestamp) if len(alerts) == 1
+                else f"{_hms(alerts[0].timestamp)}-{_hms(alerts[-1].timestamp)}")
+        srcs = ", ".join(sorted({a.source for a in alerts}))
+        if _is_recovery(g):
+            linked = getattr(g, "linked_group_id", None)
+            tail = f"recovers problem group {linked}" if linked else "Recovery without a matching problem in this input"
+            out.append(Statement(Label.OBSERVED, f"{g.resource_id} ({g.category.value}), group {g.group_id}: "
+                                                 f"{len(alerts)} recovery alert(s) from {srcs} at {span}, "
+                                                 f"{g.lead_alert.title!r}; {tail}", ids, "GROUP"))
+            continue
+        out.append(Statement(Label.OBSERVED, f"{g.resource_id} ({g.category.value}), group {g.group_id}: {len(alerts)} "
+                                             f"problem alert(s) from {srcs}, {span}, max {g.max_severity.name}; lead "
+                                             f"{g.lead_alert.alert_id} {g.lead_alert.title!r}", ids, "GROUP"))
+        unclassified = [c.alert_id for c in getattr(g, "classifications", ())
+                        if str(getattr(c.event_type, "value", c.event_type)) == "unclassified"]
+        if unclassified:
+            out.append(Statement(Label.DERIVED, f"{g.resource_id}: {', '.join(unclassified)} matched recovery wording "
+                                                f"but is treated as a problem (UNCLASSIFIED, flagged)",
+                                 tuple(unclassified), "UNCL"))
+    return tuple(out)
+
+
+# --- point 2: related events ---------------------------------------------------------
+
+
+def _related_events(sit: Situation, episodes: list[Any]) -> tuple[Statement, ...]:
+    if not sit.links:
+        return (Statement(Label.DERIVED, "No related events: no other episode is linked to this one under rules L1-L3",
+                          ("correlation rules L1-L3",), "LINK"),)
+    emap = {e.episode_id: e for e in episodes}
+    out = []
+    for link in sit.links:
+        a, b = emap[link.episode_a], emap[link.episode_b]
+        offset = b.first_problem_at - a.first_problem_at
+        out.append(Statement(Label.DERIVED, f"{a.resource_id} and {b.resource_id}: {render_link(link)}; first problems "
+                                            f"{_hms(a.first_problem_at)} and {_hms(b.first_problem_at)} "
+                                            f"({_dur(abs(offset))} apart)", (link.catalogue_ref,), "LINK"))
+    out.append(Statement(Label.INFERRED, f"These {len(episodes)} episodes on "
+                                         f"{len({e.resource_id for e in episodes})} components may be one operational "
+                                         f"problem", (sit.links[0].catalogue_ref, "L1-L3"), "LINKED"))
+    return tuple(out)
+
+
+# --- point 3: affected applications and customer impact -------------------------------
+
+
+def _affected_applications(ctx: _Ctx, groups: list[Any]) -> tuple[Statement, ...]:
+    ref = ctx.ref
+    cat = ref.catalogue
+    out = []
+    resources = sorted({g.resource_id for g in groups})
+    affected_apps: dict[str, Any] = {}
+    for rid in resources:
+        if not ref.is_mapped(rid):
+            version = cat.version_line if cat else f"none for {ctx.country}"
+            out.append(Statement(Label.UNKNOWN, f"{rid}: not in catalogue {version}; application UNKNOWN, criticality "
+                                                f"UNKNOWN", (), "MAP"))
+            continue
+        apps = cat.applications_of(rid)
+        for a in apps:
+            affected_apps[a.application_id] = a
+        names = ", ".join(f"{a.name} ({a.application_id})" for a in apps) or "no application"
+        out.append(Statement(Label.DERIVED, f"{rid} -> {names}; criticality {cat.criticality_of(rid)}, effective "
+                                            f"{ref.effective_criticality(rid)} including dependants", (cat.ref,), "MAP"))
+    if cat is None or not affected_apps and not any(ref.is_mapped(r) for r in resources):
+        return tuple(out)
+    maybe: dict[str, Any] = dict(affected_apps)
+    for rid in resources:
+        if ref.is_mapped(rid):
+            for d in sorted(cat.transitive_dependants(rid)):
+                for a in cat.applications_of(d):
+                    maybe.setdefault(a.application_id, a)
+    for aid in sorted(maybe):
+        a = maybe[aid]
+        facing = "customer-facing" if a.customer_facing else "not customer-facing"
+        out.append(Statement(Label.INFERRED, f"{a.name}, {a.criticality}, {facing}, may be affected", (cat.ref,), "APP"))
+    for s in cat.services():
+        if set(s.application_ids) & set(maybe):
+            out.append(Statement(Label.INFERRED, f"Business service {s.name} ({s.service_id}) may be affected",
+                                 (cat.ref,), "SVC"))
+    facing = [maybe[a] for a in sorted(maybe) if maybe[a].customer_facing]
+    if facing:
+        out.append(Statement(Label.INFERRED, f"Customer-facing application {', '.join(a.name for a in facing)} depends "
+                                             f"on affected components; this note never changes customer impact",
+                             (cat.ref,), "FACING"))
+    return tuple(out)
+
+
+def _customer_impact(ctx: _Ctx, problem: list[Any]) -> tuple[Statement, bool, dict[str, str]]:
+    """R9.9. Returns (statement, observed, {customer-facing application without observed impact: reason})."""
+    ref = ctx.ref
+    cat = ref.catalogue
+    mapped = [g for g in problem if ref.is_mapped(g.resource_id)]
+    if cat is None or not mapped:
+        return (Statement(Label.UNKNOWN, "Customer impact UNKNOWN: no problem alert on a catalogued component, so no "
+                                         "customer-impact field applies", (), "IMPACT"), False, {})
+    apps: dict[str, Any] = {}
+    for g in mapped:
+        for a in cat.applications_of(g.resource_id):
+            apps.setdefault(a.application_id, a)
+    observed, low, not_numeric, unconfigured, configured = [], [], [], [], []
+    gaps: dict[str, str] = {}
+    for aid in sorted(apps):
+        app = apps[aid]
+        alerts = sorted((a for g in mapped if aid in {x.application_id for x in cat.applications_of(g.resource_id)}
+                         for a in g.alerts), key=lambda a: (a.timestamp, a.alert_id))
+        if not app.customer_impact_evidence_fields:
+            unconfigured.append(app)
+            if app.customer_facing:
+                gaps[aid] = "none"
+            continue
+        app_obs = False
+        for f in app.customer_impact_evidence_fields:
+            configured.append((app, f))
+            for a in alerts:
+                raw = a.attribute(f.field)
+                if raw is None:
+                    continue
+                v = parse_impact_value(raw)
+                if v is None:
+                    not_numeric.append((app, f, a, raw))
+                elif _exceeds(v, f.threshold, f.comparison):
+                    observed.append((app, f, a, v))
+                    app_obs = True
+                else:
+                    low.append((app, f, a, v))
+        if app.customer_facing and not app_obs:
+            gaps[aid] = "configured"
+    if observed:
+        app, f, a, v = observed[0]
+        return (Statement(Label.OBSERVED, f"Customer-impact evidence present for {app.name}: {f.field} = {v} on "
+                                          f"{a.alert_id} (threshold {f.threshold_text})", (a.alert_id,), "IMPACT"),
+                True, gaps)
+    if low:
+        app, f, a, v = low[0]
+        return (Statement(Label.UNKNOWN, f"No impact observed in {f.field} ({a.alert_id}: {v}, threshold "
+                                         f"{f.threshold_text}); overall customer impact UNKNOWN", (a.alert_id,),
+                          "IMPACT"), False, gaps)
+    if not_numeric:
+        app, f, a, raw = not_numeric[0]
+        return (Statement(Label.UNKNOWN, f"{f.field} on {a.alert_id}: value not numeric ({raw!r}); overall customer "
+                                         f"impact UNKNOWN", (a.alert_id,), "IMPACT"), False, gaps)
+    if configured:
+        fields_ = ", ".join(sorted({f.field for _, f in configured}))
+        return (Statement(Label.UNKNOWN, f"Customer impact UNKNOWN: no {fields_} field on any problem alert in this "
+                                         f"situation", (), "IMPACT"), False, gaps)
+    names = ", ".join(a.name for a in unconfigured)
+    return (Statement(Label.UNKNOWN, f"UNKNOWN: no customer-impact field configured for {names}", (), "IMPACT"),
+            False, gaps)
+
+
+# --- points 4 and 5 ------------------------------------------------------------------
+
+
+def _root_cause(sit: Situation) -> tuple[Statement, ...]:
+    out = [sit.confidence]
+    for c in sit.candidates:
+        if len(sit.candidates) == 1:
+            out.append(Statement(Label.INFERRED, f"{c.resource_id}: single affected component (not scored)",
+                                 sit.confidence.refs, "CAND"))
+            continue
+        feats = ", ".join(f"{f.code} {f.points:+d}" for f in c.features)
+        out.append(Statement(Label.INFERRED, f"{c.rank}. {c.resource_id}: {ROLE_TEXT[c.role]}, probable-cause score "
+                                             f"{c.score} ({feats})", sit.confidence.refs, "CAND"))
+        out.extend(s for s in c.supporting if s.code == "ROLE")
+    if len(sit.candidates) > 1 and not any(c.role == ROLE_ALTERNATIVE for c in sit.candidates):
+        out.append(Statement(Label.INFERRED, NO_ALTERNATIVE, sit.confidence.refs, "NOALT"))
+    if sit.sensitivity is not None:
+        out.append(sit.sensitivity)
+    if sit.shared_infrastructure is not None:
+        out.append(sit.shared_infrastructure)
+    if sit.long_running:
+        out.append(Statement(Label.DERIVED, "Long-running situation (span above the configured maximum); not split "
+                                            "automatically", ("max_situation_span",), "LONG"))
+    return tuple(out)
+
+
+def _evidence(sit: Situation) -> tuple[tuple[Statement, ...], tuple[Statement, ...]]:
+    sup, con = [], []
+    for c in sit.candidates:
+        if c.role not in (ROLE_LEADING, ROLE_ALTERNATIVE):
+            continue
+        sup.extend(s for s in c.supporting if s.code != "ROLE")
+        con.extend(c.conflicting)
+    return tuple(sup), tuple(con)
+
+
+# --- points 6 and 7 ------------------------------------------------------------------
+
+
+def _explanation(ctx: _Ctx, sit: Situation, problem: list[Any], episodes: list[Any], rec: Any,
+                 driver: Any) -> tuple[Statement, ...]:
+    Rec = ctx.briefing_mod.Recommendation
+    cfg = ctx.bcfg
+    rule_set = ctx.briefing_mod.rule_set_version(cfg)
+    if driver is None:
+        return (Statement(Label.DERIVED, "NO ACTION: no problem alerts in this situation (recovery only)",
+                          ("Rule 4", rule_set), "RULE"),)
+    out: list[Statement] = []
+    item = ctx.items[driver.group_id]
+    out.append(Statement(Label.DERIVED, f"{_rec_label(rec)} from group {driver.group_id} on {driver.resource_id}: "
+                                        f"{item.reason}", (f"Rule {item.rule}", rule_set) + _evidence_ids(driver),
+                         "RULE"))
+    counts: dict[str, int] = {}
+    for g in problem:
+        if g.group_id != driver.group_id:
+            label = _rec_label(ctx.items[g.group_id].recommendation)
+            counts[label] = counts.get(label, 0) + 1
+    if counts:
+        parts = ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))
+        out.append(Statement(Label.DERIVED, f"Other groups in this situation: {parts}; the situation takes the "
+                                            f"strongest group recommendation", ("situation rule: strongest group",),
+                             "OTHERS"))
+    decide = ctx.briefing_mod.decide_alerts
+    if rec is Rec.CALL_ADMINISTRATOR:
+        if item.rule == 1:
+            cap = Severity(int(cfg.call_min_severity) - 1)
+            alt = min((decide(tuple(g.alerts), cfg, cap) for g in problem), key=lambda t: (t[0].priority, t[1]))
+            why = (f"no group has {cfg.corroborated_min_severity.name} or higher from "
+                   f"{cfg.corroboration_min_sources} sources" if alt[0] is not Rec.CALL_ADMINISTRATOR else alt[2])
+            out.append(Statement(Label.DERIVED, f"Without a {cfg.call_min_severity.name} alert this situation would be "
+                                                f"{_rec_label(alt[0])}: {why}", (f"Rule {alt[1]}", rule_set), "CF"))
+        else:
+            out.append(Statement(Label.DERIVED, f"With one source fewer reporting {cfg.corroborated_min_severity.name} "
+                                                f"or higher, group {driver.group_id} would be MONITOR",
+                                 ("Rule 3", rule_set), "CF"))
+        out.append(Statement(Label.DERIVED, "A lower recommendation does not apply: Rules 3 and 4 are checked only "
+                                            "when Rules 1 and 2 do not fire", (f"Rule {item.rule}", rule_set), "LOWER"))
+        driving = [e for e in episodes if driver.group_id in e.problem_group_ids]
+        for e in driving:  # R9.8: recovery state next to a CALL, which stays CALL
+            state = _state_name(e.state)
+            if state in ("RECOVERY_DETECTED", "RECOVERY_VALIDATED") and e.recovery_at is not None:
+                ids = tuple(e.recovery_alert_ids) or ("lifecycle rules",)
+                out.append(Statement(Label.DERIVED, f"The episode that drove this CALL is {STATE_TEXT[state]} (recovery "
+                                                    f"at {_hms(e.recovery_at)}); the recommendation stays "
+                                                    f"{_rec_label(rec)}", ids, "RECSTATE"))
+    elif rec is Rec.MONITOR:
+        watched = ", ".join(sorted({g.resource_id for g in problem
+                                    if ctx.items[g.group_id].recommendation is Rec.MONITOR}))
+        out.append(Statement(Label.DERIVED, f"Watching {watched}. It would become CALL ADMINISTRATOR with "
+                                            f"{cfg.corroborated_min_severity.name} or higher from a second source on one "
+                                            f"group, or any {cfg.call_min_severity.name} alert",
+                             ("Rule 1", "Rule 2", rule_set), "ESC"))
+        out.append(Statement(Label.DERIVED, f"Without an alert at {cfg.monitor_min_severity.name} or higher this "
+                                            f"situation would be NO ACTION", ("Rule 4", rule_set), "CF"))
+    else:
+        out.append(Statement(Label.DERIVED, f"Nothing needs watching yet. Any problem alert at "
+                                            f"{cfg.monitor_min_severity.name} or higher would make it MONITOR; "
+                                            f"{cfg.corroborated_min_severity.name} or higher from "
+                                            f"{cfg.corroboration_min_sources} sources, or any "
+                                            f"{cfg.call_min_severity.name}, would make it CALL ADMINISTRATOR",
+                             ("Rule 3", "Rule 1", "Rule 2", rule_set), "ESC"))
+    for c in sit.candidates:  # why a ranked candidate's own group is lower (MB-7.2)
+        if c.role not in (ROLE_LEADING, ROLE_ALTERNATIVE) or len(sit.candidates) == 1:
+            continue
+        for g in problem:
+            it = ctx.items[g.group_id]
+            if g.resource_id == c.resource_id and it.recommendation.priority > rec.priority:
+                out.append(Statement(Label.DERIVED, f"{c.resource_id} ({ROLE_TEXT[c.role]}), group {g.group_id}, is "
+                                                    f"only {_rec_label(it.recommendation)}: {it.reason}",
+                                     (f"Rule {it.rule}", rule_set), "CANDREC"))
+    if rec is Rec.CALL_ADMINISTRATOR:
+        out.extend(_contacts(ctx, sit, driver))
+    return tuple(out)
+
+
+def _contacts(ctx: _Ctx, sit: Situation, driver: Any) -> list[Statement]:
+    """R9.3: component owner and on-call reference of the leading candidate, then the alternatives."""
+    cat = ctx.ref.catalogue
+    ranked = [c for c in sit.candidates if c.role == ROLE_LEADING] + \
+             [c for c in sit.candidates if c.role == ROLE_ALTERNATIVE]
+    targets = [(c.resource_id, ROLE_TEXT[c.role]) for c in ranked] or [(driver.resource_id, "the CALL group")]
+    out = []
+    for n, (rid, role) in enumerate(targets):
+        comp = cat.component(rid) if cat else None
+        first = "first " if n == 0 else ""
+        if comp is None or not comp.owner_team or not comp.oncall_ref:
+            why = "not in the catalogue" if comp is None else "owner_team or oncall_ref missing (M9)"
+            out.append(Statement(Label.UNKNOWN, f"Suggested {first}contact for {rid} ({role}): contact UNKNOWN, {why} "
+                                                f"(pending D17; {CMON_SENDS_NOTHING})", (), "CONTACT"))
+            continue
+        out.append(Statement(Label.INFERRED, f"Suggested {first}contact for {rid} ({role}): {comp.owner_team}, "
+                                             f"{comp.oncall_ref} (pending D17; {CMON_SENDS_NOTHING})",
+                             (cat.ref,), "CONTACT"))
+    return out
+
+
+# --- point 8: missing information ----------------------------------------------------
+
+
+def _reports(ctx: _Ctx, source: str, resource: str) -> list[datetime]:
+    pts = [h.timestamp for h in ctx.heartbeats
+           if h.source == source and h.resource_id == resource and h.healthy is not False]
+    pts += [a.timestamp for g in ctx.groups for a in g.alerts
+            if a.source == source and a.resource_id == resource and a.timestamp <= ctx.as_of]
+    return sorted(pts)
+
+
+def _missing_information(ctx: _Ctx, groups: list[Any], problem: list[Any], episodes: list[Any],
+                         impact_gaps: Mapping[str, str]) -> tuple[Statement, ...]:
+    ref, cat, cfg = ctx.ref, ctx.ref.catalogue, ctx.ccfg
+    out: list[Statement] = []
+    mapped_res = sorted({e.resource_id for e in episodes if ref.is_mapped(e.resource_id)})
+    if len(mapped_res) >= 2:  # M1
+        for g in concurrent_unmapped_groups(activity(episodes), ctx.groups, ref, cfg):
+            aid = _sorted_alerts(g)[0].alert_id
+            out.append(Statement(Label.UNKNOWN, f"{aid} on {g.resource_id} (not in the catalogue) could be relevant; it "
+                                                f"can be neither linked nor ruled out; a catalogue entry would resolve "
+                                                f"this", (aid,), "M1"))
+    for rid in sorted({g.resource_id for g in groups if not ref.is_mapped(g.resource_id)}):  # M1s
+        version = cat.version_line if cat else f"none for {ctx.country}"
+        out.append(Statement(Label.UNKNOWN, f"{rid} is not in catalogue {version}; application and criticality "
+                                            f"UNKNOWN; not correlated; a catalogue entry would resolve this", (), "M1s"))
+    if cat is not None and mapped_res:  # M2
+        start = min(e.first_problem_at for e in episodes) - cfg.correlation_window
+        affected = set(mapped_res)
+        seen_p: set[str] = set()
+        for rid in mapped_res:
+            for d in cat.providers(rid):
+                p = d.to_id
+                if p in affected or p in seen_p:
+                    continue
+                seen_p.add(p)
+                if not cat.component(p).monitored_by:
+                    out.append(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, is not monitored "
+                                                        f"(monitored_by is empty in {cat.ref}); its state is UNKNOWN",
+                                         (), "M2"))
+                    continue
+                heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == p) or \
+                    any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == p)
+                if not heard:
+                    out.append(Statement(Label.UNKNOWN, f"{p}, a direct provider of {rid}, has no alert or heartbeat "
+                                                        f"since {_hms(start)}; its state is UNKNOWN", (), "M2"))
+    for src, rid in sorted({(a.source, a.resource_id) for g in problem for a in g.alerts}):  # M3
+        info = ref.source(src)
+        if info is None or info.expected_reporting_interval is None:
+            out.append(Statement(Label.UNKNOWN, f"Monitoring availability UNKNOWN for {src} (no expected reporting "
+                                                f"interval in the source registry)", (), "M3"))
+            continue
+        iv = info.expected_reporting_interval
+        pts = _reports(ctx, src, rid)
+        if not any(ctx.as_of - M3_FACTOR * iv <= t <= ctx.as_of for t in pts):
+            last = _hms(pts[-1]) if pts else "never"
+            out.append(Statement(Label.UNKNOWN, f"{src} not reporting on {rid} since {last} (expected every {_dur(iv)})",
+                                 (), "M3"))
+    for aid in sorted(impact_gaps):  # M4
+        app = cat.application(aid)
+        if impact_gaps[aid] == "none":
+            text = f"No customer-impact field configured for {app.name}"
+        else:
+            fields_ = ", ".join(f.field for f in app.customer_impact_evidence_fields)
+            text = (f"{app.name} is customer-facing and no problem alert on its components carries {fields_} above its "
+                    f"threshold; customer impact UNKNOWN")
+        out.append(Statement(Label.UNKNOWN, text, (), "M4"))
+    for e in episodes:
+        cond = f" {e.condition_id}" if e.condition_id else ""
+        if e.recovery_at is None and e.max_severity >= Severity.WARNING \
+                and ctx.as_of - e.last_problem_at >= e.policy.quiet_period:  # M5
+            out.append(Statement(Label.UNKNOWN, f"No recovery reported for {e.resource_id}{cond} since its last problem "
+                                                f"at {_hms(e.last_problem_at)} (quiet period "
+                                                f"{_dur(e.policy.quiet_period)})", (), "M5"))
+        if _state_name(e.state) == "RECOVERY_DETECTED":  # M6
+            for b in e.blockers:
+                out.append(Statement(Label.UNKNOWN, f"{e.resource_id}{cond}: {b.text}", b.refs, "M6"))
+    if cat is not None:
+        for e in episodes:
+            if not ref.is_mapped(e.resource_id):
+                continue
+            apps = cat.applications_of(e.resource_id)
+            no_dict = [a for a in apps if a.dictionary_id is None]
+            for a in no_dict:  # M8
+                out.append(Statement(Label.UNKNOWN, f"{a.name} ({a.application_id}) has no dictionary; the condition on "
+                                                    f"{e.resource_id} cannot be matched", (), "M8"))
+            if e.condition_id is None and apps and not no_dict:  # M7
+                vocab = ref.vocabulary_for(e.resource_id)
+                out.append(Statement(Label.UNKNOWN, f"The condition on {e.resource_id} matched no condition of "
+                                                    f"{', '.join(vocab.provenance[1:])}; class unknown, hint neutral; "
+                                                    f"a dictionary condition would resolve this", (), "M7"))
+        for rid in mapped_res:  # M9
+            comp = cat.component(rid)
+            if not comp.owner_team or not comp.oncall_ref:
+                gaps = " and ".join(n for n, v in (("owner_team", comp.owner_team), ("oncall_ref", comp.oncall_ref))
+                                    if not v)
+                out.append(Statement(Label.UNKNOWN, f"Who to contact for {rid} is UNKNOWN ({gaps} missing in "
+                                                    f"{cat.ref})", (), "M9"))
+        for cyc in cat.cycles():  # M10
+            joined = sorted(cyc & set(mapped_res))
+            if len(joined) >= 2:
+                out.append(Statement(Label.UNKNOWN, f"A dependency cycle joins affected components {', '.join(joined)}; "
+                                                    f"the topology cannot order them", (), "M10"))
+    for g in groups:  # M11
+        if _is_recovery(g) and getattr(g, "linked_group_id", None) is None:
+            a = _sorted_alerts(g)[0]
+            text = f"Recovery with no matching problem ({a.alert_id}, {g.resource_id}, {a.source})"
+            nxt = [e.first_problem_at for e in episodes if e.resource_id == g.resource_id
+                   and timedelta(0) < e.first_problem_at - a.timestamp <= cfg.lead_tolerance]
+            if nxt:
+                text += f"; it precedes a problem by {_dur(min(nxt) - a.timestamp)} (possible clock skew)"
+            out.append(Statement(Label.UNKNOWN, text, (a.alert_id,), "M11"))
+    out = list(dict.fromkeys(out))
+    out.sort(key=lambda s: (M_ORDER.index(s.code), s.text))
+    return tuple(out)
+
+
+# --- point 9: recovery ---------------------------------------------------------------
+
+
+def _recovery(ctx: _Ctx, groups: list[Any], episodes: list[Any]) -> tuple[Statement, ...]:
+    out = []
+    for e in episodes:
+        state = _state_name(e.state)
+        text = STATE_TEXT.get(state, state)
+        if getattr(e, "flapping", False):
+            text += " (flapping)"
+        cond = f" {e.condition_id}" if e.condition_id else ""
+        pol = e.policy
+        prov = "; ".join(f"{k.replace('_minutes', '')} from {v}" for k, v in pol.provenance
+                         if k in ("quiet_period_minutes", "confirmation_required"))
+        conf = "confirmation required" if pol.confirmation_required else "no confirmation required"
+        out.append(Statement(Label.DERIVED, f"{e.resource_id}{cond}: {text}; quiet period {_dur(pol.quiet_period)}, "
+                                            f"{conf} ({prov}); flap count {getattr(e, 'flap_count', 0)}",
+                             tuple(pol.policy_refs) or ("lifecycle rules",), "STATE"))
+        rec_alerts = [a for gid in e.recovery_group_ids if gid in ctx.gmap for a in ctx.gmap[gid].alerts]
+        for a in sorted(rec_alerts, key=lambda a: (a.timestamp, a.alert_id)):
+            out.append(Statement(Label.OBSERVED, f"Recovery: {a.alert_id} at {_hms(a.timestamp)} ({a.source}), linked to "
+                                                 f"the {e.resource_id}{cond} problem", (a.alert_id,), "RECLINK"))
+        if not rec_alerts:
+            out.append(Statement(Label.UNKNOWN, f"{e.resource_id}{cond}: No recovery reported; silence is never treated "
+                                                f"as recovery", (), "NOREC"))
+        if state == "RECOVERY_DETECTED":
+            for b in e.blockers:
+                out.append(Statement(Label.UNKNOWN, f"{e.resource_id}{cond}: not yet confirmed: {b.text}", b.refs,
+                                     "BLOCKER"))
+        out.extend(getattr(e, "unhealthy_checks", ()))
+    for g in groups:
+        if _is_recovery(g) and getattr(g, "linked_group_id", None) is None:
+            ids = tuple(a.alert_id for a in _sorted_alerts(g))
+            out.append(Statement(Label.DERIVED, f"{g.resource_id}: Recovery without a matching problem in this input "
+                                                f"({', '.join(ids)}); linked to no episode", ids, "UNLINKED"))
+    return tuple(out)
+
+
+# --- tier input ----------------------------------------------------------------------
+
+
+def _tier_input(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any], rec: Any,
+                missing: tuple[Statement, ...], impact_observed: bool) -> Any:
+    ref = ctx.ref
+    cat = ref.catalogue
+    resources = sorted({g.resource_id for g in groups})
+    mapped = all(ref.is_mapped(r) for r in resources)
+    if not mapped:
+        crit = UNKNOWN
+    else:
+        crits = [ref.effective_criticality(r) for r in resources]
+        crit = UNKNOWN if UNKNOWN in crits else max(crits, key=criticality_rank)
+    mixed = []
+    if cat is not None:
+        for r in resources:
+            own = [g for g in groups if g.resource_id == r and not _is_recovery(g)]
+            if own and max(g.max_severity for g in own) >= Severity.MAJOR \
+                    and len({a.criticality for a in cat.applications_of(r)}) >= 2:
+                mixed.append(r)
+    return ctx.review.TierInput(
+        country=ctx.country, situation_key=sit.situation_key, groups=tuple(groups), episodes=tuple(episodes),
+        recommendation=rec,
+        group_recommendations=MappingProxyType({g.group_id: ctx.items[g.group_id].recommendation for g in groups}),
+        effective_criticality=crit, mapped=mapped, single_episode=len(episodes) == 1,
+        all_conditions_matched=bool(episodes) and all(e.condition_id is not None for e in episodes),
+        mixed_criticality_components=tuple(mixed), missing_codes=frozenset(s.code for s in missing),
+        customer_impact_observed=impact_observed, long_running=sit.long_running,
+        shared_infrastructure=sit.shared_infrastructure is not None)
+
+
+# --------------------------------------------------------------------------------------
+# Rendering
+# --------------------------------------------------------------------------------------
+
+
+def headed_statements(a: SituationAssessment) -> list[tuple[str, list[Statement]]]:
+    """The nine headings (R9.11) in order, each with its labelled lines; never empty."""
+    sit = a.situation
+    evidence: list[Statement] = []
+    for c in sit.candidates:
+        if c.role not in (ROLE_LEADING, ROLE_ALTERNATIVE):
+            continue
+        sup = [s for s in c.supporting if s.code != "ROLE"]
+        evidence.append(Statement(Label.INFERRED, f"{c.resource_id} ({ROLE_TEXT[c.role]}): {len(sup)} supporting, "
+                                                  f"{len(c.conflicting)} conflicting", sit.confidence.refs, "EVID"))
+        evidence.extend(sup)
+        evidence.extend(c.conflicting or [Statement(Label.INFERRED, f"{c.resource_id}: no conflicting evidence found "
+                                                                     f"under rules C1-C12", ("C1-C12",), "NOCON")])
+    if not sit.candidates:
+        evidence.append(Statement(Label.UNKNOWN, "No candidate to weigh: no catalogued component with a problem "
+                                                 "episode in this situation", (), "EVID"))
+    rec_line = Statement(Label.DERIVED, f"{_rec_label(a.recommendation)}; review tier {_tier_value(a.review_tier)}",
+                         ("situation rule: strongest group",), "REC")
+    return [
+        (HEADINGS[0], list(a.what_happened)),
+        (HEADINGS[1], list(a.related_events)),
+        (HEADINGS[2], list(a.affected_applications) + [a.customer_impact]),
+        (HEADINGS[3], list(a.root_cause)),
+        (HEADINGS[4], evidence),
+        (HEADINGS[5], [rec_line] + list(a.tier_reasons)),
+        (HEADINGS[6], list(a.recommendation_explanation)),
+        (HEADINGS[7], list(a.missing_information) or [Statement(Label.DERIVED, NO_GAPS, ("M1-M11",), "NOGAPS")]),
+        (HEADINGS[8], list(a.recovery) or [Statement(Label.DERIVED, "No episodes or recovery events in this situation",
+                                                     ("lifecycle rules",), "STATE")]),
+    ]
+
+
+def render_report_text(report: CountryReport) -> str:
+    t = report.totals
+    lines = [f"CMON intelligence report: country {report.country}",
+             f"as_of {report.as_of.isoformat()} | environment {report.environment} | no network, no model",
+             "Reference data: " + "; ".join(report.reference_versions)]
+    lines += [f"Config {k}: {report.configs[k]}" for k in sorted(report.configs)]
+    lines.append(f"Heartbeats after as_of ignored: {report.ignored_heartbeats}")
+    lines.append(f"Totals ({SYNTHETIC_TAG}, {report.country} only): {t['alerts']} alerts ({t['problem_alerts']} problem, "
+                 f"{t['recovery_alerts']} recovery) -> {t['problem_groups']} problem groups, {t['recovery_groups']} "
+                 f"recovery groups, {t['duplicates']} duplicates; {t['situations']} situations "
+                 f"({t['correlated_situations']} correlated); problem groups CALL {t['groups_call_administrator']}, "
+                 f"MONITOR {t['groups_monitor']}, NO ACTION {t['groups_no_action']}")
+    for n, a in enumerate(report.assessments, start=1):
+        sit = a.situation
+        lines += ["", "=" * 78,
+                  f"Situation {n}: {sit.situation_key} ({sit.situation_id}) | {_rec_label(a.recommendation)} | "
+                  f"tier {_tier_value(a.review_tier)} | {len(sit.group_ids)} group(s)",
+                  f"Highlighted alerts: {', '.join(a.highlighted_alert_ids) or 'none'}"]
+        for title, stmts in headed_statements(a):
+            lines.append(f"-- {title}")
+            lines += ["   " + s.render() for s in stmts]
+    return "\n".join(lines) + "\n"
+
+
+def _stmts(xs: Iterable[Statement]) -> list[dict]:
+    return [s.to_dict() for s in xs]
+
+
+def _episode_dict(e: Any) -> dict:
+    state = _state_name(e.state)
+    return {
+        "episode_id": e.episode_id, "resource_id": e.resource_id, "category": e.category.value,
+        "condition_id": e.condition_id, "state": state, "state_text": STATE_TEXT.get(state, state),
+        "problem_group_ids": list(e.problem_group_ids), "recovery_group_ids": list(e.recovery_group_ids),
+        "first_problem_at": e.first_problem_at.isoformat(), "last_problem_at": e.last_problem_at.isoformat(),
+        "max_severity": e.max_severity.name, "recovery_at": e.recovery_at.isoformat() if e.recovery_at else None,
+        "flap_count": getattr(e, "flap_count", 0), "flapping": getattr(e, "flapping", False),
+        "policy_refs": list(e.policy.policy_refs),
+        "quiet_period_minutes": int(e.policy.quiet_period.total_seconds() // 60),
+        "blockers": _stmts(e.blockers),
+    }
+
+
+def _group_dict(g: Any, items: Mapping[str, Any]) -> dict:
+    d = g.to_dict()
+    d["kind"] = getattr(g, "kind", "problem")
+    d["linked_group_id"] = getattr(g, "linked_group_id", None)
+    it = items.get(g.group_id)
+    if it is not None:
+        d.update(recommendation=it.recommendation.value, rule=it.rule, reason=it.reason)
+    return d
+
+
+def assessment_snapshot(a: SituationAssessment, as_of: datetime | None = None, rule_set_version: str = "",
+                        reference_versions: Sequence[str] = ()) -> dict:
+    """JSON payload for the ledger's ``system_recommended`` / ``candidates_snapshot`` entries (I-12)."""
+    sit = a.situation
+    ti = a.tier_input
+    groups = ti.groups if ti is not None else ()
+    recs = ti.group_recommendations if ti is not None else {}
+    return {
+        "situation_key": sit.situation_key, "situation_id": sit.situation_id,
+        "as_of": as_of.isoformat() if as_of else None,
+        "recommendation": a.recommendation.value,
+        "group_ids": list(sit.group_ids),
+        "groups": [{"group_id": g.group_id, "recommendation": recs[g.group_id].value if g.group_id in recs else None,
+                    "evidence_alert_ids": list(_evidence_ids(g))} for g in groups],
+        "explanation": _stmts(a.recommendation_explanation),
+        "rule_set_version": rule_set_version,
+        "reference_versions": list(reference_versions),
+        "tier": _tier_value(a.review_tier), "tier_reasons": _stmts(a.tier_reasons),
+        "candidates": [{"resource_id": c.resource_id, "rank": c.rank, "score": c.score, "role": c.role}
+                       for c in sit.candidates],
+        "missing_codes": sorted({s.code for s in a.missing_information}),
+    }
+
+
+def report_to_dict(report: CountryReport) -> dict:
+    items = {i.group.group_id: i for i in report.briefing.items}
+    rule_set = getattr(report.briefing, "rule_set_version", "")
+    out = {
+        "country": report.country, "as_of": report.as_of.isoformat(), "environment": report.environment,
+        "reference_versions": list(report.reference_versions), "configs": dict(sorted(report.configs.items())),
+        "ignored_heartbeats": report.ignored_heartbeats,
+        "totals": {**dict(sorted(report.totals.items())), "tag": SYNTHETIC_TAG},
+        "groups": [_group_dict(g, items) for g in report.groups],
+        "episodes": [_episode_dict(e) for e in sorted(report.episodes, key=lambda e: e.episode_id)],
+        "situations": [],
+    }
+    for a in report.assessments:
+        sit = a.situation
+        out["situations"].append({
+            "situation_id": sit.situation_id, "situation_key": sit.situation_key,
+            "group_ids": list(sit.group_ids), "episode_ids": list(sit.episode_ids),
+            "links": [{"episode_a": l.episode_a, "episode_b": l.episode_b, "path": render_link(l),
+                       "catalogue_ref": l.catalogue_ref} for l in sit.links],
+            "mapped": sit.mapped, "long_running": sit.long_running,
+            "candidates": [{"resource_id": c.resource_id, "rank": c.rank, "score": c.score, "role": c.role,
+                            "features": [{"code": f.code, "points": f.points, "statement": f.statement.to_dict()}
+                                         for f in c.features],
+                            "explained": list(c.explained), "affected_providers": list(c.affected_providers),
+                            "supporting": _stmts(c.supporting), "conflicting": _stmts(c.conflicting)}
+                           for c in sit.candidates],
+            "recommendation": a.recommendation.value, "review_tier": _tier_value(a.review_tier),
+            "highlighted_alert_ids": list(a.highlighted_alert_ids),
+            "customer_impact": a.customer_impact.to_dict(),
+            "headings": [{"title": t, "statements": _stmts(s)} for t, s in headed_statements(a)],
+            "snapshot": assessment_snapshot(a, report.as_of, rule_set, report.reference_versions),
+        })
+    return out
+
+
+def situations_view(report: CountryReport) -> dict:
+    """Precomputed payload for the read-only Situations view (index.html renders it, no logic in the browser)."""
+    d = report_to_dict(report)
+    return {
+        "country": d["country"], "as_of": d["as_of"], "environment": d["environment"],
+        "reference_versions": d["reference_versions"], "totals": d["totals"],
+        "situations": [{
+            "situation_key": s["situation_key"], "situation_id": s["situation_id"],
+            "recommendation": s["recommendation"], "review_tier": s["review_tier"], "groups": len(s["group_ids"]),
+            "group_ids": s["group_ids"],
+            "leading": next((c["resource_id"] for c in s["candidates"] if c["role"] == ROLE_LEADING), None)
+            if len(s["candidates"]) > 1 else None,
+            "headings": s["headings"],
+        } for s in d["situations"]],
+    }
+
+
+def all_statements(report: CountryReport) -> list[Statement]:
+    """Every labelled line of the report (for the label-rule check, sprint-plan 9.2)."""
+    return [s for a in report.assessments for _, stmts in headed_statements(a) for s in stmts]
+
+
+def forbidden_phrases_in(text: str) -> list[str]:
+    low = text.lower()
+    return [p for p in FORBIDDEN_PHRASES if p in low]

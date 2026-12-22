@@ -297,6 +297,47 @@ situation reports and the mobile-banking scenario are built in parallel
 (`cmon.reference`, `cmon.correlation`, `cmon.intelligence`,
 `cmon.mobile_scenario`).
 
+## Intelligence layer and the mobile banking demonstration (Dev-2 package)
+
+Rule-based, no model and no network. All data is synthetic (countries `XA` and `XB` are
+ISO user-assigned codes).
+
+| Module | What it does |
+|---|---|
+| `cmon/vocabulary.py`, `cmon/similarity.py` | `Vocabulary`, `BASE_VOCABULARY` (BASE v1), state-stripped tokens, canonical conditions |
+| `cmon/reference.py` | Loads and validates the catalogue, dictionaries, source registry and policies per country (`reference_data/`); policy resolution; effective criticality; versions with SHA-256 |
+| `cmon/correlation.py` | Situations (links L1-L3), probable-cause candidates (F1-F7), roles, confidence, sensitivity line, evidence C1-C12 |
+| `cmon/intelligence.py` | `analyse()` gives one `CountryReport` per country, with the nine headings, labelled lines, customer impact by threshold, missing information M1-M11, tier input |
+| `cmon/mobile_scenario.py` | `load_bundle(snapshot, variant)`: alerts, heartbeats, reference data and per-country `as_of` |
+| `cmon/mobile_demo.py` | The demonstration CLI |
+
+```bash
+python -m cmon.mobile_demo --snapshot T1 --country XA            # text report, one country
+python -m cmon.mobile_demo --snapshot T2 --country XB --json     # JSON
+python -m cmon.mobile_demo --snapshot T1 --country XA --variant V-NET
+```
+
+The report starts with a header (as_of, configuration, reference versions and hashes,
+environment `synthetic`, ignored heartbeats, totals tagged "synthetic test result").
+Each situation then has these nine headings, in order: What happened; Related events;
+Affected applications; Probable root cause candidates (INFERRED, not a verified cause);
+Supporting and conflicting evidence; Recommendation; Why this recommendation; Missing
+information; Recovery. Every line starts with one label: `[OBSERVED]`, `[DERIVED]`,
+`[INFERRED]` or `[UNKNOWN]`.
+
+The expected values for the demonstration are kept in the QA-only oracle, not here.
+The code holds no scenario names. The tests prove that the conclusions come from the
+data: they rename, shuffle, re-identify, time-shift and country-swap the inputs, and
+check that the variants that change the facts change the leading candidate.
+
+Until Dev-1's `classify`, `lifecycle`, `review` and the extended `grouping`/`briefing`
+are on the branch, run the demonstration with the test-only stand-ins:
+`PYTHONPATH=src python tests/standin_demo.py --snapshot T1 --country XA`.
+
+The read-only **Situations** view in `web/index.html` (between the `SITUATIONS` markers)
+renders `intelligence.situations_view(report)` from the page's boot data. It holds no
+decision logic.
+
 ## Analyst web app
 
 ```bash
