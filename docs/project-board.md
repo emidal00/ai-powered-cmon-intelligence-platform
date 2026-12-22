@@ -39,8 +39,8 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W7b | SD-4b follow-up review (sprint-plan §9.5): material-change comparator for triggers T1–T7; automatic DRAFT follow-up record opened by `cmon-system`, linked by `follow_up_of`; nothing is approved or closed automatically | Omar (Dev-1) | Queued after W7a-fix2 (size M) | W7a-fix2, W8-fix3, W6c |
 | W7c | SD-2 class review (one action per equivalence class; every alert ID kept in the ledger) and the SD-3 override direction (§9.6.1) | Omar (Dev-1) | Queued after W7b (size M) | W7b, W6d |
 | W8c | SD-3 recovered-CRITICAL checks K0–K6 and Rule 1R; SD-5 verified versus not-verified ownership; variants V-SD3 and V-OWNER (§9.6.2–3) | Tala (Dev-2) | Queued until Abd's W6d criteria land | W6d |
-| W5d | Design for SD-7 (application-specific group acknowledgement), SD-8 (material-change triggers, per-application thresholds), SD-9 (independence exclusion); conflict check (§9.7) | Adam | **In progress** | SD-7/8/9 |
-| W8d | SD-7 group acknowledgement logic, per Emi's direction | Tala (Dev-2) | Queued after §9.7 and W6d | W5d, W6d |
+| W5d | Design for SD-7 (application-specific group acknowledgement), SD-8 (material-change triggers, per-application thresholds), SD-9 (independence exclusion); conflict check (§9.7) | Adam | **Done**: §9.7, nothing escalated | SD-7/8/9 |
+| W8d | SD-7 unified group acknowledgement: `acknowledgement.py` plus the `review_profiles` loader (§9.7.1); critical path | Tala (Dev-2) | Next for Tala | W5d, W6d |
 | W10b | Re-test of W7a-fix2/fix3; SD-7 false-grouping risk and workload reduction | Lara | Queued | W7a-fix3, W8d |
 | W8-fix4 | Snapshot key `alert_ids` (precondition E, §9.6.6 Q1) | Tala (Dev-2) | **Done**: integrated (642 passed) | §9.6 |
 | W6d | Criteria for SD-2, SD-3 and SD-5; R12 updates for §9.6.6; mark the "depends on SD-n" rows as decided; rename the R3.16 button | Abd | **In progress** | §9.6 |
@@ -112,6 +112,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Adam's §9.7 (W5d): SD-7 tier A and SD-2 class review merged into one mechanism with per-application `review_profiles`; SD-8 decrease triggers D1–D7 and recurrence trigger T8, and the reference-data gate replaced by re-assessing the baseline (Abd's M-7); SD-9 'prepared' defined and applied to all records; SD-6 central view (side by side, no totals, Increment 3). Nothing escalated. Next: Omar W7b-1, Tala W8d (critical path), Abd re-derives A11/A12 and the pending §9.7 rows.
 - 2026-12-22: Omar's W7a-fix2 and W7a-fix3 merged (fc41bae). Zain re-ran: 696 passed; demo 3/1/1; mobile_demo exit 0. The d4b repro now refuses approval on a broken chain. e2e situation_flow on the XA V-IMPACT-HI server: PASS (record opened from the situation; customer impact OBSERVED, MB-014 = 12). analyst_flow on the unscoped server: PASS. W10-03 is covered by O-5. W10-04, W10-05 and W10-08 are in Tala's code; W10-06 and W10-07 wait for Abd. Lara re-tests (W10b).
 - 2026-12-22: SD-6 decided (approved with conditions), recorded on the same record with no duplicate. TD-1 opened. Decision Center defect DC-1 assigned to Omar (investigation and fix) and Lara (validation), run separately so CMON work isn't interrupted. **All of SD-1 to SD-9 are now decided**, and the Decision Center counter reads 0.
 - 2026-12-22: Emi decided SD-7, SD-8 and SD-9, approved with modifications (cc9b793). Relayed to Adam (W5d design and conflict check), Abd (W6d) and Omar (W7b triggers on hold for §9.7). Tala and Lara receive them with their next assignment. SD-6 is still pending: the submitted text was unreadable and Emi has been asked to restate it.
