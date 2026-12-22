@@ -43,6 +43,10 @@ Each person except Emi and Zain is a separate Claude Code project agent with its
 | W7b | SD-4b follow-up review (sprint-plan §9.5): material-change comparator for triggers T1–T7; automatic DRAFT follow-up record opened by `cmon-system`, linked by `follow_up_of`; nothing is approved or closed automatically | Omar (Dev-1) | **Done (W7b-1)**: integrated, 813 tests; W7b-2 (new triggers) next | W7a-fix2, W8-fix3, W6c |
 | W7c | SD-2 class review (one action per equivalence class; every alert ID kept in the ledger) and the SD-3 override direction (§9.6.1) | Omar (Dev-1) | Queued after W7b (size M) | W7b, W6d |
 | W8c | SD-3 recovered-CRITICAL checks K0–K6 and Rule 1R; SD-5 verified versus not-verified ownership; variants V-SD3 and V-OWNER (§9.6.2–3) | Tala (Dev-2) | **Done**: integrated, 874 tests | W6d |
+| W8e | Snapshot gaps (max_severity, effective_criticality, affected_applications, impact value and threshold) and an explainability block (why / why not / what would change it), using existing rules only | Tala (Dev-2) | **Done**: integrated, 882 tests | — |
+| W5g | Detailed design for the prioritized core intelligence: cross-source correlation, application dependency mapping, probable root cause ranking, predictive intelligence (deterministic, no LLM) | Adam | **In progress** | Emi's priority |
+| W8f | Dependency graph output for the UI and a correlation and root-cause evaluation harness on synthetic data; then build to W5g | Tala (Dev-2) | **In progress** | W5g |
+| FC-1 | Controlled grouping of CRITICAL alerts: **future candidate only**, needs evidence of actual operational need (Emi) | — | Not started | — |
 | W5d | Design for SD-7 (application-specific group acknowledgement), SD-8 (material-change triggers, per-application thresholds), SD-9 (independence exclusion); conflict check (§9.7) | Adam | **Done**: §9.7, nothing escalated | SD-7/8/9 |
 | W8d | SD-7 unified group acknowledgement: `acknowledgement.py` plus the `review_profiles` loader (§9.7.1); critical path | Tala (Dev-2) | **Done**: integrated (760 passed); Lara validates in W10d | W5d, W6d |
 | W10b | Re-test of W7a-fix2/fix3; SD-7 false-grouping risk and workload reduction | Lara | Queued | W7a-fix3, W8d |
@@ -116,6 +120,7 @@ After W6, Abd concedes D-1, D-5 and D-6, holds D-3 (Adam already adopted his rul
 
 ## Log
 
+- 2026-12-22: Tala's W8e merged (882 passed; demo 3/1/1). Emi: no CRITICAL grouping study (FC-1, future candidate only). Core intelligence prioritized: Adam W5g design, Tala W8f, Abd's criteria in W6f. DC-1 stays open until Lara's QA passes.
 - 2026-12-22: Adam's W5f: API contracts (engine to backend, HTTP to UI, module ownership, additive change rule; gaps G-1 to G-9) and the intelligence roadmap (correlation C1–C5, application intelligence, on-premise SLM/RAG design only, predictive; proposals for Emi). §9.9 corrects the K3 data-start text, the V-RECUR code (T4) and the V-IMPACT-HI count (0).
 - 2026-12-22: DC-1 recurred: Emi's SD-10 page submission (14:40) had page text interleaved with her own lines. This rules out a pure form-parsing cause: her real typing is present between copies of the page's on-screen text. Omar's guarded version (confirm step, read-back, typed-text and page-text guards) made live at 14:44, ahead of Lara's validation because the live page was failing. Lara's validation continues.
 - 2026-12-22: SD-10 decided: global limits approved (CRITICAL always individual; WARNING default; application profiles may allow MINOR and MAJOR classes; escalation never delayed). Matches what is built; no change. Decision Center counter 0.
