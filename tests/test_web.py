@@ -709,3 +709,64 @@ def test_w10b2_07_customer_impact_status_is_not_repeated():
         inc = store.open_from_situation(s["situation_key"], s["group_ids"], "Ana")
         text = store.incident_to_dict(inc)["briefing_text"]
         assert "UNKNOWN - Customer impact UNKNOWN" not in text and "UNKNOWN - UNKNOWN" not in text
+
+
+# --- W7b-1: the browser mirror follows SD-9, remove_groups and the cmon-system rule, and never
+# creates a follow-up (R12.17, R12.13 d, R12.18, R12.20) ---------------------------------------
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_w7b1_js_mirror_matches_python_on_sd9_remove_groups_and_system_actor(monkeypatch, tmp_path):
+    import cmon.workflow as wf
+    from cmon.labels import Label, Statement
+    from dev1_stubs import alert, at, report_from
+    monkeypatch.setattr(wf, "_snapshot", lambda a: {"situation_key": a.situation.situation_key,
+                                                    "candidates": [{"resource_id": "xa-app01", "rank": 1}]})
+    r = Statement(Label.DERIVED, "stub reason C", ("Review tier rules v2.1",), "TIER")
+    alerts = [alert("A1", 0, "Response time high", "MAJOR"), alert("A2", 1, "Response time high", "MAJOR"),
+              alert("D1", 0, "Disk usage high", "WARNING", resource="xa-db01")]
+    rep = report_from(alerts, {"XA-S1": ["xa-app01", "xa-db01"]}, {"XA-S1": ("C", (r,))}, as_of=at(30))
+    now = datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc)
+    store = wf.IncidentStore.from_report(rep, clock=lambda: now)
+    state = store.to_state()
+    gids = sorted(g.group_id for g in rep.groups)
+    db = next(g.group_id for g in rep.groups if g.resource_id == "xa-db01")
+    iid = wf.incident_id_for(tuple(gids))
+    rec = lambda: store.system_recommendation(store.get(iid)).value
+    sub = lambda who: {"analyst": who, "recommendation": rec(), "justification": "", "note": ""}
+    plan = [
+        (("open_from_situation", ("XA-S1", gids, "Ana")), lambda: ("openSituation", "XA-S1", gids, "Ana")),
+        (("remove_groups", (iid, [db], "Rev", " ")), lambda: ("removeGroups", iid, [db], "Rev", " ")),
+        (("remove_groups", (iid, [db], "Rev", "different service")),
+         lambda: ("removeGroups", iid, [db], "Rev", "different service")),
+        (("review", (iid, ["A1", "A2"], "Ana")), lambda: ("review", iid, ["A1", "A2"], "Ana", True)),
+        (("submit", (iid, "CMON-System", "monitor")), lambda: ("submit", iid, {**sub("CMON-System")})),
+        (("submit", None), lambda: ("submit", iid, sub("Ana"))),
+        (("decide", (iid, " rev ", True, "")), lambda: ("decide", iid, {"approver": " rev ", "approve": True})),
+        (("decide", (iid, "Bo", True, "ok")), lambda: ("decide", iid, {"approver": "Bo", "approve": True, "comment": "ok"})),
+    ]
+    results, js_ops = [], []
+    for (name, args), js in plan:
+        js_ops.append(list(js()))
+        try:
+            if name == "submit" and args is None:
+                store.submit(iid, "Ana", rec())
+            else:
+                getattr(store, name)(*args)
+            results.append("ok")
+        except wf.WorkflowError as e:
+            results.append(f"error: {e}")
+    assert results[1].startswith("error: a reason is required") and results[4].startswith("error: 'cmon-system'")
+    assert "this approver prepared it" in results[6] and results[7] == "ok"
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": now.isoformat(), "ops": js_ops}))
+    html = Path(srv.__file__).with_name("index.html")
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(html), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert js["results"] == results
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["briefings"][iid] == wf_render(store, iid)
+    entries = [json.loads(body) for chain in js["chains"].values() for body, _ in chain]
+    assert not [e for e in entries if e["actor"] == "cmon-system" or e["action"].startswith("follow_up_")]
+    assert any("report_as_of" in e["payload"] for e in entries if e["action"] == "approved")

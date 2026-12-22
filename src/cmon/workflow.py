@@ -37,8 +37,10 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 
 from cmon.briefing import Briefing, CUSTOMER_IMPACT_UNKNOWN, GroupBriefing, IMPACT_BASIS, Recommendation
+from cmon.followup import (DEFAULT_THRESHOLDS, SYSTEM_ACTOR, TRIGGER_TABLE, RecordComparison, Trigger, compare,
+                           new_alert_ids_for, reference_changes, thresholds_from_snapshot)
 from cmon.labels import Label, Statement
-from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError
+from cmon.ledger import TAMPER_NOTE, Ledger, LedgerEntry, LedgerImmutableError, canonical_json, sha256_hex
 from cmon.lifecycle import STATE_TEXT, EpisodeState
 from cmon.review import TIER_RULES_REF, TIER_TEXT, ReviewTier, highest_tier, highlighted_alert_ids, override_direction
 
@@ -110,6 +112,30 @@ class Incident:
     # Every analyst who submitted any version (R2.9) and the alerts the latest submission covered (R3.17).
     submitters: tuple[str, ...] = ()
     submitted_alert_ids: tuple[str, ...] = ()
+    # Independence (R2.9 as decided in SD-9, sprint-plan 9.7.3): the human who initiated the
+    # record (None when cmon-system opened it) and every (actor, action) that prepared it.
+    initiator: str | None = None
+    preparers: tuple[tuple[str, str], ...] = ()
+    # Linked follow-up review (SD-4b, SD-8; sprint-plan 9.5.2, 9.6.6).
+    follow_up_of: str | None = None
+    carried_reviewed_ids: tuple[str, ...] = ()
+    related_not_included: tuple[dict[str, Any], ...] = ()
+    follow_ups_required: tuple[dict[str, Any], ...] = ()   # follow_up_required entries on this record
+    follow_up_triggers: tuple[dict[str, Any], ...] = ()    # follow_up_trigger entries on this record
+    last_submitted_seq: int = 0
+
+
+# Human entries that do not "prepare" a record (sprint-plan 9.7.3): a returner acts as an
+# approver, a call never disqualifies anyone (SD-1), and follow_up_complete comes after approval.
+# "opened" is "initiated" and "submitted" is "submitted"; every other human entry prepares.
+NOT_PREPARING = frozenset({"opened", "submitted", "returned", "approved", "administrator_called",
+                           "follow_up_complete", "access_denied"})
+
+
+def follow_up_id_for(parent_id: str, group_ids: tuple[str, ...]) -> str:
+    """Deterministic ID of a system-opened follow-up: never equal to the parent's ID, even with
+    the same groups, because the parent ID is part of the hashed key."""
+    return incident_id_for((f"follow-up-of:{parent_id}", *group_ids))
 
 
 def incident_id_for(group_ids: tuple[str, ...]) -> str:
@@ -212,7 +238,12 @@ def entry_detail(action: str, payload: Any) -> str:
     """One-line description of a ledger entry (mirrored in the browser preview)."""
     rec = lambda v: Recommendation(v).label
     if action == "opened":
-        return f"{len(payload['group_ids'])} group(s), {len(payload['alert_ids'])} alert(s)"
+        return (f"{len(payload['group_ids'])} group(s), {len(payload['alert_ids'])} alert(s)"
+                + (f"; follow-up of {payload['follow_up_of']}" if payload.get("follow_up_of") else ""))
+    if action == "follow_up_required":
+        return f"{', '.join(payload['codes'])}; follow-up record {payload['follow_up_record_id']}"
+    if action == "follow_up_trigger":
+        return f"{', '.join(payload['codes'])} (follow-up of {payload['follow_up_of']})"
     if action == "system_recommended":
         return (f"{rec(payload['recommendation'])} (rule {payload['rule_id']}, {payload['rule_set_version']}); "
                 f"evidence {', '.join(payload['evidence_alert_ids'])}")
@@ -250,6 +281,8 @@ def entry_detail(action: str, payload: Any) -> str:
         st = lambda v: STATE_TEXT[EpisodeState(v)] if v else "new"
         return (f"{payload['episode_id']} {st(payload['from_state'])} -> {st(payload['to_state'])} at "
                 f"{_history_time(payload['at'])} UTC ({one_line(payload['cause'])}; {payload['alert_id']})")
+    if action == "correlation_rejected" and payload.get("removed"):
+        return f"removed {', '.join(payload['group_ids'])}; reason: {one_line(payload['reason'])}"
     if action in ("correlation_accepted", "correlation_rejected"):
         return f"{payload['situation_key']}: {', '.join(payload['group_ids']) or 'none'}"
     if action == "candidates_snapshot":
@@ -279,8 +312,17 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
     inc = Incident(incident_id=opened.incident_id, country=opened.country,
                    group_ids=tuple(opened.payload["group_ids"]), created_by=opened.actor,
                    created_at=datetime.fromisoformat(opened.at))
+    op = opened.payload
+    inc.initiator = None if opened.actor_role == "system" else opened.actor
+    if op.get("follow_up_of"):
+        inc.follow_up_of = op["follow_up_of"]
+        inc.carried_reviewed_ids = tuple(op.get("carried_reviewed_ids", ()))
+        inc.related_not_included = tuple(dict(r) for r in op.get("related_not_included", ()))
+        inc.situation_key = op.get("situation_key")
     for e in entries:
         p = e.payload
+        if e.actor_role != "system" and e.action not in NOT_PREPARING:
+            inc.preparers += () if (e.actor, e.action) in inc.preparers else ((e.actor, e.action),)
         if e.action == "system_recommended":
             inc.system_recommendation = Recommendation(p["recommendation"])
             inc.group_ids = tuple(p["group_ids"])
@@ -306,6 +348,7 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
             inc.override_direction = p.get("override_direction", "none")
             inc.submitters += () if e.actor in inc.submitters else (e.actor,)
             inc.submitted_alert_ids = tuple(p.get("alert_ids", ()))
+            inc.last_submitted_seq = e.seq
             inc.status, inc.submitted_by = Status.PENDING_APPROVAL, e.actor
             inc.decided_by, inc.decision_comment, inc.review_needed = None, "", ""
         elif e.action in ("returned", "approved"):
@@ -319,7 +362,14 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
         elif e.action == "correlation_accepted":
             inc.situation_key = p["situation_key"]
         elif e.action == "correlation_rejected":
-            inc.rejected_group_ids = tuple(p["group_ids"])
+            if p.get("removed"):  # remove_groups (9.6.6 Q5): added to the groups rejected at opening
+                inc.rejected_group_ids += tuple(g for g in p["group_ids"] if g not in inc.rejected_group_ids)
+            else:
+                inc.rejected_group_ids = tuple(p["group_ids"])
+        elif e.action == "follow_up_required":
+            inc.follow_ups_required += ({**e.to_dict()["payload"], "seq": e.seq, "at": e.at},)
+        elif e.action == "follow_up_trigger":
+            inc.follow_up_triggers += ({**e.to_dict()["payload"], "seq": e.seq, "at": e.at},)
     inc.events = [_event(e) for e in entries]
     inc.history = entries
     return inc
@@ -347,6 +397,9 @@ class IncidentStore:
         # Refused HTTP change attempts: incident_id -> (time of last logged one, attempts not logged since).
         self._refusals: dict[str, tuple[datetime, int]] = {}
         self._scope_refusals: dict[tuple[str, str], tuple[datetime, int]] = {}
+        self.follow_up_thresholds: Any = None
+        self._live_groups: dict[str, tuple[str, ...]] = {}
+        self.reassess: Callable[[tuple[str, ...], datetime | None], Any] | None = None
         for e in self.ledger.entries():
             if e.action == "opened" and e.incident_id not in self._incidents:
                 self._incidents[e.incident_id] = self._placeholder(e)
@@ -369,8 +422,14 @@ class IncidentStore:
     @classmethod
     def from_report(cls, report: "CountryReport", ledger: Ledger | None = None,
                     roles: Mapping[str, frozenset[str]] | None = None,
-                    clock: Callable[[], datetime] | None = None) -> "IncidentStore":
-        """A store for one country's report: groups, situations and their tiers (I-13)."""
+                    clock: Callable[[], datetime] | None = None, thresholds: Any = None,
+                    reassess: Callable[[tuple[str, ...], datetime | None], Any] | None = None) -> "IncidentStore":
+        """A store for one country's report: groups, situations and their tiers (I-13).
+
+        ``thresholds``: overrides the follow-up materiality thresholds (SD-8); by default they
+        come from each snapshot's ``follow_up_thresholds`` (Tala's resolver, W8d). ``reassess(alert_ids, as_of)``: returns this
+        country's report for those alerts under the current reference data, used for the
+        re-assessed baseline B' (sprint-plan 9.7.2); without it the fallback gate applies."""
         store = cls.__new__(cls)
         store.report = report
         store._assessments = {a.situation.situation_key: a for a in report.assessments}
@@ -383,6 +442,9 @@ class IncidentStore:
         store.ledger = ledger if ledger is not None else Ledger()
         store._clock = clock or (lambda: datetime.now(timezone.utc))
         store._incidents, store._refusals, store._scope_refusals = {}, {}, {}
+        store.follow_up_thresholds = thresholds
+        store._live_groups = {}
+        store.reassess = reassess
         for e in store.ledger.entries(country=report.country):
             if e.action == "opened" and e.incident_id not in store._incidents:
                 store._incidents[e.incident_id] = store._placeholder(e)
@@ -421,9 +483,9 @@ class IncidentStore:
     def review_gaps(self, inc: Incident) -> tuple[list[str], list[str]]:
         """(alerts that must still be reviewed individually, alerts still not covered at all)."""
         alerts = self.alert_ids(inc)
-        indiv = inc.reviewed_alert_ids
-        covered = indiv | inc.group_covered_alert_ids
         tier = inc.tier or ReviewTier.C
+        indiv = inc.reviewed_alert_ids | self.carried_counted(inc, tier)
+        covered = indiv | inc.group_covered_alert_ids
         if tier is ReviewTier.C:
             must = alerts
         elif tier is ReviewTier.B:
@@ -440,6 +502,8 @@ class IncidentStore:
         if self.report is None:
             return 0
         inc = self._refresh(incident_id)
+        if inc.status is Status.APPROVED:
+            return 0  # R12.1: nothing is added to an approved record after approval
         seen = {(e.payload["episode_id"], e.payload["at"], e.payload["to_state"], e.payload["alert_id"])
                 for e in inc.history if e.action == "lifecycle_changed"}
         added = 0
@@ -473,8 +537,9 @@ class IncidentStore:
         self._assessments = {a.situation.situation_key: a for a in report.assessments}
         self._situation_of = {g: a.situation.situation_key for a in report.assessments for g in a.situation.group_ids}
         changed = self.update_briefing(report.briefing)
-        for iid in self._incidents:
+        for iid in list(self._incidents):
             self._record_lifecycle(iid)
+        self.evaluate_follow_ups()
         return changed
 
     def not_yet_reviewed(self, inc: Incident) -> list[str]:
@@ -498,7 +563,7 @@ class IncidentStore:
         a = self._assessments.get(inc.situation_key or "")
         if a is None:
             return []
-        known = set(inc.group_ids) | set(inc.rejected_group_ids)
+        known = set(inc.group_ids) | set(inc.rejected_group_ids) | {r["group_id"] for r in inc.related_not_included}
         system = self.system_recommendation(inc) if self.group_items(inc) else inc.system_recommendation
         out = []
         for gid in a.situation.group_ids:
@@ -611,6 +676,9 @@ class IncidentStore:
                                    + (f"failed verification at seq {v.first_bad_seq}" if not v.ok else "verifies"))
             return inc
         inc.__dict__.update(proj.__dict__)
+        live = getattr(self, "_live_groups", {}).get(incident_id)
+        if live is not None and inc.status is Status.APPROVED:
+            inc.group_ids = live
         return inc
 
     def _get_for_action(self, incident_id: str) -> Incident:
@@ -640,7 +708,9 @@ class IncidentStore:
         return self._refresh(incident_id)
 
     def incident_for_group(self, group_id: str) -> Incident | None:
-        return next((i for i in self._incidents.values() if group_id in i.group_ids), None)
+        """The record holding the group. A follow-up shares groups with the approved record it
+        follows (sprint-plan 9.5.2); the newest record of the chain is returned."""
+        return next((i for i in reversed(list(self._incidents.values())) if group_id in i.group_ids), None)
 
     def _items_for(self, group_ids: Iterable[str]) -> list[GroupBriefing]:
         # Same order as the briefing: strongest recommendation first.
@@ -691,7 +761,7 @@ class IncidentStore:
         keys = sorted({self._situation_of[g] for g in group_ids if g in self._situation_of})
         if not keys:
             return {}
-        return {"situations": [_snapshot(self._assessments[k]) for k in keys]}
+        return {"situations": [self._snap(self._assessments[k]) for k in keys]}
 
     def _record_system(self, incident_id: str, country: str, group_ids: Iterable[str],
                        last: LedgerEntry | None) -> bool:
@@ -782,6 +852,7 @@ class IncidentStore:
                                           "situation_key": situation.situation.situation_key if situation else None},
                                          always_count=True)
                 raise WorkflowError(reason)
+        self._refuse_system_actor(country, OPEN_ATTEMPT, analyst, "analyst", "open")
         self._record_system(incident_id, country, ids, None)
         if self.report is not None:
             self._record_tier(incident_id, country, self._tier_payload(ids), None)
@@ -813,6 +884,7 @@ class IncidentStore:
             raise WorkflowError("reviewed must be true or false")
         self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "review")
         self._check_scope(analyst, inc.country, incident_id, "review", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "review")
         self._require_intact_chain(inc, analyst, "analyst", "review")
         self._require_editable(inc)
         allowed = set(self.alert_ids(inc))
@@ -831,6 +903,7 @@ class IncidentStore:
         analyst = self._require_actor(analyst, "analyst")
         self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "submit")
         self._check_scope(analyst, inc.country, incident_id, "submit", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "submit")
         self._require_intact_chain(inc, analyst, "analyst", "submit")
         self._require_editable(inc)
         try:
@@ -843,7 +916,8 @@ class IncidentStore:
         direction = override_direction(system, rec)
         if direction == "down":
             # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13).
-            missing = [a for a in self.alert_ids(inc) if a not in inc.reviewed_alert_ids]
+            done = inc.reviewed_alert_ids | self.carried_counted(inc, ReviewTier.C)
+            missing = [a for a in self.alert_ids(inc) if a not in done]
             if missing:
                 raise WorkflowError(f"recommending {rec.label} instead of the system's {system.label} is a "
                                     f"downgrade and needs a full review (tier C); review every alert individually "
@@ -899,6 +973,7 @@ class IncidentStore:
         shown = _id_list(shown_alert_ids, "shown_alert_ids")
         self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "review group")
         self._check_scope(analyst, inc.country, incident_id, "review group", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "review group")
         self._require_intact_chain(inc, analyst, "analyst", "review group")
         self._require_editable(inc)
         if group_id not in inc.group_ids or group_id not in self.items:
@@ -931,6 +1006,7 @@ class IncidentStore:
         analyst = self._require_actor(analyst, "analyst")
         self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "record call")
         self._check_scope(analyst, inc.country, incident_id, "record call", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "record call")
         now = self._now()
         at = now if at is None else at
         if not isinstance(at, datetime) or at.tzinfo is None or at.utcoffset() is None:
@@ -952,6 +1028,7 @@ class IncidentStore:
         actor = self._require_actor(actor, "analyst")
         self._require_comparable_name(actor, "analyst", inc.country, incident_id, "follow-up complete")
         self._check_scope(actor, inc.country, incident_id, "follow-up complete", "analyst")
+        self._refuse_system_actor(inc.country, incident_id, actor, "analyst", "follow-up complete")
         self._require_intact_chain(inc, actor, "analyst", "follow-up complete")
         if inc.status is not Status.APPROVED:
             raise WorkflowError("follow-up can be marked complete only after the decision is approved")
@@ -969,13 +1046,15 @@ class IncidentStore:
         attempted = "approve" if approve else "return"
         self._require_comparable_name(approver, "approver", inc.country, incident_id, attempted)
         self._check_scope(approver, inc.country, incident_id, attempted, "approver")
+        self._refuse_system_actor(inc.country, incident_id, approver, "approver", attempted)
         if inc.status is not Status.PENDING_APPROVAL:
             raise WorkflowError(f"incident {inc.incident_id} is not waiting for approval")
-        # Four-eyes before the broken-chain check, so a self-approval on a broken chain is
-        # still logged as a four-eyes refusal (W10b2-04).
-        if same_person(approver, inc.created_by) or any(same_person(approver, s) for s in inc.submitters):
-            reason = ("the approver must be a different person from the analyst who opened it and from "
-                      "every analyst who submitted it")
+        # Independence before the broken-chain check, so a self-approval on a broken chain is
+        # still logged as a four-eyes refusal (W10b2-04). R2.9 as decided in SD-9 (9.7.3).
+        grounds = independence_grounds(inc, approver)
+        if grounds:
+            reason = ("the approver must be a different person from everyone who initiated, prepared or "
+                      f"submitted this record (this approver {', '.join(grounds)} it)")
             self._governance_refusal(inc.country, inc.incident_id, "four_eyes", approver, "approver", attempted,
                                      reason)
             raise WorkflowError(reason)
@@ -992,10 +1071,23 @@ class IncidentStore:
                                       extra={"new_alert_ids": new})
             self._refresh(incident_id)
             raise WorkflowError(reason)
+        fresh = self.triggers_since_submission(inc)
+        if approve and fresh:
+            # R12.15 (9.6.6 Q7): a follow-up trigger written while PENDING_APPROVAL blocks approval.
+            reasons = "; ".join(t["reason"] if t["reason"].startswith(t["code"]) else f"{t['code']} {t['reason']}"
+                                for e in fresh for t in e["triggers"])
+            reason = f"new follow-up trigger(s) since submission: {reasons}; return the record to the analyst"
+            self.ledger.record_denied(country=inc.country, incident_id=inc.incident_id, actor=approver,
+                                      actor_role="approver", attempted="approve", reason=reason, at=self._now(),
+                                      extra={"follow_up_trigger_seqs": [e["seq"] for e in fresh]})
+            self._refresh(incident_id)
+            raise WorkflowError(reason)
         payload: dict[str, Any] = {"comment": comment}
         if approve:
             sys_entry = self._recommendation_seen(inc)
             payload.update(system_recommended_seq=sys_entry.seq, system_recommended_hash=sys_entry.hash)
+            if self.report is not None:  # the baseline's as_of, for precondition E and B' (9.7.2)
+                payload["report_as_of"] = self.report.as_of.isoformat()
         self._append(inc.incident_id, inc.country, approver, "approver",
                      "approved" if approve else "returned", payload)
         return self._refresh(incident_id)
@@ -1019,15 +1111,22 @@ class IncidentStore:
                 raise WorkflowError(f"update would lose evidence of {iid}: {', '.join(lost)}")
             gids = tuple(sorted({where[a] for a in self.alert_ids(inc)}))
             for g in gids:
-                if g in owner:
+                if g in owner and self.chain_root(owner[g]) != self.chain_root(iid):
                     raise WorkflowError(f"group {g} would belong to both {owner[g]} and {iid}")
-                owner[g] = iid
+                owner.setdefault(g, iid)
             plan[iid] = gids
         old_alerts = {iid: set(self.alert_ids(self._incidents[iid])) for iid in plan}
         self._set_briefing(briefing)
         changed = []
         for iid, gids in plan.items():
             inc = self._incidents[iid]
+            if inc.status is Status.APPROVED:
+                # R12.1: an approved record is never changed. Its alerts are followed into their
+                # current groups in memory only (no ledger entry); later alerts show as "not
+                # covered by this decision", and material changes go to a follow-up (SD-4b).
+                self._live_groups[iid] = gids
+                self._refresh(iid)
+                continue
             last = next(e for e in reversed(inc.history) if e.action == "system_recommended")
             if self._record_system(iid, inc.country, gids, last):
                 changed.append(iid)
@@ -1050,6 +1149,333 @@ class IncidentStore:
                              {"alert_ids": new_alerts, "reason": "; ".join(parts)})
             self._refresh(iid)
         return changed
+
+    # -- independence and the reserved system actor (R2.9, R12.17, R12.18) ---------
+
+    def _refuse_system_actor(self, country: str, record_id: str, actor: str, role: str, attempted: str) -> None:
+        """A person typing the reserved system actor's name is refused and logged as
+        ``access_denied`` (R12.18, 9.6.6 Q8), rate-limited like other governance refusals."""
+        if person_key(actor) != person_key(SYSTEM_ACTOR):
+            return
+        reason = f"'{SYSTEM_ACTOR}' is the reserved system actor; a person cannot act under that name"
+        self._governance_refusal(country, record_id, "system_actor", actor, role, attempted, reason)
+        raise WorkflowError(reason)
+
+    # -- linked follow-up review (SD-4b, SD-8; sprint-plan 9.5.2, 9.6.6, 9.7.2) -----
+
+    def _snap(self, a: "SituationAssessment") -> dict[str, Any]:
+        """The situation snapshot recorded in the ledger, with the report's reference versions."""
+        snap = _snapshot(a)
+        versions = list(getattr(self.report, "reference_versions", ()) or ()) if self.report is not None else []
+        if versions and not snap.get("reference_versions"):
+            snap = {**snap, "reference_versions": versions}
+        return snap
+
+    def chain_root(self, incident_id: str) -> str:
+        seen = set()
+        while incident_id in self._incidents and incident_id not in seen:
+            seen.add(incident_id)
+            parent = self._incidents[incident_id].follow_up_of
+            if not parent:
+                break
+            incident_id = parent
+        return incident_id
+
+    def follow_ups_of(self, incident_id: str) -> list[Incident]:
+        return [i for i in self._incidents.values() if i.follow_up_of == incident_id]
+
+    def follow_up_chain(self, inc: Incident) -> list[Incident]:
+        """Every record of the ``follow_up_of`` chain, oldest first."""
+        root = self.chain_root(inc.incident_id)
+        chain, current = [], self._incidents.get(root)
+        while current is not None and current not in chain:
+            chain.append(self._refresh(current.incident_id))
+            nxt = self.follow_ups_of(current.incident_id)
+            current = nxt[0] if nxt else None
+        return chain
+
+    def approval_history(self, inc: Incident) -> list[dict[str, Any]]:
+        """Approval view element 15 (9.7.3): every submit, return and approval of every record in
+        the chain, oldest first, read from the ledger (never stored separately)."""
+        out = []
+        for rec in self.follow_up_chain(inc):
+            out.append({"incident_id": rec.incident_id, "follow_up_of": rec.follow_up_of,
+                        "status": rec.status.value,
+                        "entries": [{"action": e.action, "actor": e.actor, "at": e.at,
+                                     "comment": e.payload.get("comment", "")}
+                                    for e in rec.history if e.action in ("submitted", "returned", "approved")]})
+        return out
+
+    def carried_status(self, inc: Incident) -> list[dict[str, Any]]:
+        """How each carried alert was reviewed in the approved record, and whether that review
+        counts under this follow-up's tier (R12.14, 9.6.6 Q6, 9.7.5 Q6). Derived, never stored."""
+        if not inc.follow_up_of or inc.follow_up_of not in self._incidents:
+            return []
+        parent = self._refresh(inc.follow_up_of)
+        how: dict[str, tuple[str, str, str]] = {}
+        for e in parent.history:
+            if e.action == "reviewed":
+                for a in e.payload["alert_ids"]:
+                    if e.payload["reviewed"]:
+                        how[a] = ("individually", e.actor, e.at)
+                    elif how.get(a, ("",))[0] == "individually":
+                        del how[a]
+            elif e.action == "group_reviewed":
+                # An equivalence-class review (SD-2, W7c) will be a group_reviewed entry with a class key.
+                kind = "by an equivalence-class review" if e.payload.get("class_key") else "by a group review"
+                for a in e.payload["covered_alert_ids"]:
+                    if how.get(a, ("",))[0] != "individually":
+                        how[a] = (kind, e.actor, e.at)
+        tier = inc.tier or ReviewTier.C
+        mine = set(self.alert_ids(inc))
+        out = []
+        for a in inc.carried_reviewed_ids:
+            if a not in mine or a not in how:
+                continue
+            kind, actor, at = how[a]
+            counts = tier is not ReviewTier.C or kind != "by a group review"
+            out.append({"alert_id": a, "how": kind, "actor": actor, "at": at, "counts": counts,
+                        "reviewed_in": parent.incident_id})
+        return out
+
+    def carried_counted(self, inc: Incident, tier: ReviewTier | None = None) -> set[str]:
+        if not inc.carried_reviewed_ids:
+            return set()
+        tier = tier or inc.tier or ReviewTier.C
+        return {c["alert_id"] for c in self.carried_status(inc)
+                if tier is not ReviewTier.C or c["how"] != "by a group review"}
+
+    def triggers_since_submission(self, inc: Incident) -> list[dict[str, Any]]:
+        if inc.status is not Status.PENDING_APPROVAL:
+            return []
+        return [t for t in inc.follow_up_triggers if t["seq"] > inc.last_submitted_seq]
+
+    def _baseline(self, inc: Incident) -> tuple[LedgerEntry | None, LedgerEntry | None]:
+        """(the latest ``approved`` entry, the ``system_recommended`` entry it references)."""
+        approved = next((e for e in reversed(inc.history) if e.action == "approved"), None)
+        if approved is None:
+            return None, None
+        base = self.ledger.entry(inc.country, approved.payload.get("system_recommended_seq", -1))
+        if base is None or base.hash != approved.payload.get("system_recommended_hash") \
+                or base.incident_id != inc.incident_id:
+            return approved, None
+        return approved, base
+
+    def _situation_alert_times(self, a: "SituationAssessment") -> dict[str, datetime]:
+        return {x.alert_id: x.timestamp for g in a.situation.group_ids if g in self.items
+                for x in self.items[g].group.alerts}
+
+    def _reassessed(self, b: Mapping[str, Any], as_of: str | None) -> dict[str, Any] | None:
+        """B': the baseline's own alerts re-assessed under the current reference data (9.7.2)."""
+        if self.reassess is None or "alert_ids" not in b:
+            return None
+        rep = self.reassess(tuple(b["alert_ids"]), datetime.fromisoformat(as_of) if as_of else None)
+        if rep is None:
+            return None
+        ids = set(b["alert_ids"])
+        cands = sorted(rep.assessments, key=lambda x: (
+            x.situation.situation_key != b.get("situation_key"),
+            -len(ids & {al.alert_id for g in getattr(rep, "groups", ()) if g.group_id in x.situation.group_ids
+                        for al in g.alerts}), x.situation.situation_key))
+        if not cands:
+            return None
+        snap = _snapshot(cands[0])
+        versions = list(getattr(rep, "reference_versions", ()) or ())
+        return {**snap, "reference_versions": versions} if versions and not snap.get("reference_versions") else snap
+
+    def compare_record(self, inc: Incident) -> tuple[RecordComparison, dict[str, tuple[str, ...]]] | None:
+        """Compare an APPROVED record's baseline with the current assessment, per situation.
+        Returns the comparison and the new alert IDs per situation, or None without a baseline."""
+        if self.report is None or inc.status is not Status.APPROVED:
+            return None
+        approved, base = self._baseline(inc)
+        if base is None:
+            return None
+        sits = [dict(s) for s in base.to_dict()["payload"].get("situations", [])]
+        if not sits:
+            return None
+        as_of = approved.payload.get("report_as_of")
+        comparisons, notes, new_ids = [], [], {}
+        for b in sits:
+            key = b.get("situation_key")
+            a = self._assessments.get(key or "")
+            if a is None:
+                notes.append(f"Situation {key} is not in the current assessment; it was not compared")
+                continue
+            if not b.get("as_of") and as_of:
+                b["as_of"] = as_of
+            cur = self._snap(a)
+            ids, e_note = new_alert_ids_for(b, self._situation_alert_times(a))
+            if e_note:
+                notes.append(e_note)
+            reassessed, gate = None, False
+            if reference_changes(b.get("reference_versions") or (), cur.get("reference_versions") or ()):
+                reassessed = self._reassessed(b, b.get("as_of"))
+                if reassessed is None:
+                    gate = True
+                    notes.append("Re-assessment not possible ("
+                                 + ("older snapshot" if "alert_ids" not in b else "no re-assessment available")
+                                 + "); reference-change gate applied")
+            # Thresholds: explicit store setting, else the current snapshot's resolved profile
+            # (Tala's follow_up_thresholds, current versions, 9.7.2), else the RP-GLOBAL default.
+            thresholds = (self.follow_up_thresholds or thresholds_from_snapshot(cur.get("follow_up_thresholds"))
+                          or DEFAULT_THRESHOLDS)
+            comparisons.append(compare(b, cur, ids, thresholds, reassessed, gate))
+            new_ids[key] = ids
+        return RecordComparison(tuple(comparisons), tuple(notes)), new_ids
+
+    def follow_up_info(self, inc: Incident) -> list[str]:
+        """Informational lines of an approved record's comparison (reference change, fallback,
+        not comparable); they create nothing."""
+        got = self.compare_record(inc)
+        return got[0].info_lines() if got else []
+
+    def _recorded_keys(self, parent: Incident, child: Incident) -> set[tuple[str, str, str]]:
+        keys = {(t["code"], t["situation_key"], t["new_value"]) for r in parent.follow_ups_required
+                if r["follow_up_record_id"] == child.incident_id for t in r["triggers"]}
+        keys |= {(t["code"], t["situation_key"], t["new_value"]) for e in child.follow_up_triggers
+                 for t in e["triggers"]}
+        return keys
+
+    def evaluate_follow_ups(self) -> list[str]:
+        """Run the SD-4b/SD-8 comparison on every approved record that is the head of its chain.
+
+        An approved record is never changed: the only entry added to it is
+        ``follow_up_required`` (R12.1, R12.12). One open follow-up per approved record:
+        further triggers go to it as ``follow_up_trigger`` entries, only for reasons not
+        recorded yet (R12.15). Nothing is approved, returned or closed automatically
+        (R12.18). Returns the IDs of follow-up records created."""
+        if self.report is None:
+            return []
+        created = []
+        for iid in list(self._incidents):
+            inc = self._refresh(iid)
+            if inc.status is not Status.APPROVED or inc.integrity_error:
+                continue
+            children = [self._refresh(c.incident_id) for c in self.follow_ups_of(iid)]
+            if any(c.status is Status.APPROVED for c in children):
+                continue  # the approved follow-up is now the baseline (R12.16)
+            if not self.ledger.verify(inc.country).ok:
+                continue  # a broken chain is read-only (W10b D6)
+            got = self.compare_record(inc)
+            if got is None:
+                continue
+            cmp, new_ids = got
+            triggers = _ordered(cmp.triggers)
+            if not triggers:
+                continue
+            open_child = next((c for c in children if c.status is not Status.APPROVED), None)
+            if open_child is not None:
+                recorded = self._recorded_keys(inc, open_child)
+                fresh = [t for t in triggers if t.key not in recorded]
+                if fresh:
+                    self._append(open_child.incident_id, inc.country, SYSTEM_ACTOR, "system", "follow_up_trigger", {
+                        "follow_up_of": iid, "codes": _codes(fresh), "triggers": [t.to_dict() for t in fresh],
+                        "current_snapshot_sha256": self._current_hash(cmp)})
+                    self._refresh(open_child.incident_id)
+                continue
+            created.append(self._create_follow_up(inc, cmp, new_ids, triggers))
+        return created
+
+    def _current_hash(self, cmp: RecordComparison) -> str:
+        snaps = [self._snap(self._assessments[c.situation_key]) for c in cmp.comparisons]
+        return sha256_hex(canonical_json(snaps))
+
+    def _create_follow_up(self, parent: Incident, cmp: RecordComparison, new_ids: Mapping[str, tuple[str, ...]],
+                          triggers: list[Trigger]) -> str:
+        approved, base = self._baseline(parent)
+        # Group IDs change as alerts join, so groups are told apart by their alerts: alerts of the
+        # situations at approval that were not in the record belong to groups left out of it
+        # (rejected at opening, or in another record); a group of only new alerts joined later.
+        mine_then = set(base.payload.get("alert_ids", ()))
+        left_out = {a for s in base.payload.get("situations", ()) for a in s.get("alert_ids", ())} - mine_then
+        fresh = {a for ids in new_ids.values() for a in ids}
+        root = self.chain_root(parent.incident_id)
+        pulled: list[str] = []
+        related: list[dict[str, Any]] = []
+        keys = [c.situation_key for c in cmp.comparisons]
+        for key in keys:
+            for gid in self._assessments[key].situation.group_ids:
+                if gid not in self.items or gid in pulled:
+                    continue
+                alerts = set(self.items[gid].group.alert_ids)
+                own = gid in parent.group_ids
+                joined = not own and not alerts & (mine_then | left_out)
+                if not alerts & fresh:
+                    continue
+                other = next((i for i in self._incidents.values() if gid in i.group_ids
+                              and self.chain_root(i.incident_id) != root and i.status is not Status.APPROVED), None)
+                if not own and alerts & left_out and other is None:
+                    related.append({"group_id": gid, "reason": f"not in {parent.incident_id} when it was approved "
+                                                               "(rejected at opening)"})
+                elif other is not None:
+                    related.append({"group_id": gid, "reason": f"already in open record {other.incident_id}"})
+                elif own or joined:
+                    pulled.append(gid)
+        if not pulled:  # e.g. T5 with no new alert: the review covers the record's own groups
+            pulled = [g for g in parent.group_ids if g in self.items
+                      and any(g in self._assessments[k].situation.group_ids for k in keys)] or \
+                     [g for g in parent.group_ids if g in self.items]
+        gids = tuple(sorted(set(pulled)))
+        fid = follow_up_id_for(parent.incident_id, gids)
+        if fid in self._incidents:
+            raise WorkflowError(f"follow-up record {fid} already exists")
+        country = parent.country
+        carried = sorted(parent.reviewed_alert_ids | parent.group_covered_alert_ids)
+        self._append(fid, country, SYSTEM_ACTOR, "system", "opened", {
+            "group_ids": list(gids), "alert_ids": [a for i in self._items_for(gids) for a in i.group.alert_ids],
+            "follow_up_of": parent.incident_id, "carried_reviewed_ids": carried,
+            "situation_key": keys[0] if keys else None, "situation_keys": keys,
+            "related_not_included": related,
+            "baseline_seq": base.seq, "baseline_hash": base.hash})
+        self._record_system(fid, country, gids, None)
+        self._record_tier(fid, country, self._tier_payload(gids), None)
+        self._incidents[fid] = self._project(fid, country)
+        self._record_lifecycle(fid)
+        sys_entry = self._last(fid, country, "system_recommended")
+        explained = [{"code": t.code, "situation_key": t.situation_key, "reason": t.reason}
+                     for c in cmp.comparisons for t in c.explained]
+        self._append(parent.incident_id, country, SYSTEM_ACTOR, "system", "follow_up_required", {
+            "codes": _codes(triggers), "triggers": [t.to_dict() for t in triggers],
+            "baseline_seq": base.seq, "baseline_hash": base.hash,
+            "current_snapshot_sha256": self._current_hash(cmp),
+            "current_system_recommended_seq": sys_entry.seq, "current_system_recommended_hash": sys_entry.hash,
+            "follow_up_record_id": fid, "reference_explained": explained})
+        self._refresh(parent.incident_id)
+        self._refresh(fid)
+        return fid
+
+    def remove_groups(self, incident_id: str, group_ids: list[str], analyst: str, reason: str) -> Incident:
+        """Remove groups from a DRAFT or RETURNED record (9.6.6 Q5, R12.13 d). The reason is
+        mandatory; each removal writes one ``correlation_rejected`` entry. The removed alerts
+        stay visible: on the approved record as "not covered", or as a related group."""
+        inc = self._get_for_action(incident_id)
+        analyst = self._require_actor(analyst, "analyst")
+        ids = sorted(set(_id_list(group_ids, "group_ids")))
+        self._check_scope(analyst, inc.country, incident_id, "remove groups", "analyst")
+        self._require_comparable_name(analyst, "analyst", inc.country, incident_id, "remove groups")
+        self._refuse_system_actor(inc.country, incident_id, analyst, "analyst", "remove groups")
+        self._require_intact_chain(inc, analyst, "analyst", "remove groups")
+        self._require_editable(inc)
+        reason = _clean(reason, "reason")
+        if not reason:
+            raise WorkflowError("a reason is required to remove groups from a record")
+        if not ids:
+            raise WorkflowError("select at least one group to remove")
+        outside = [g for g in ids if g not in inc.group_ids]
+        if outside:
+            raise WorkflowError(f"group(s) not in incident {incident_id}: {', '.join(outside)}")
+        remaining = tuple(g for g in inc.group_ids if g not in ids)
+        if not remaining:
+            raise WorkflowError("a record keeps at least one group")
+        self._append(incident_id, inc.country, analyst, "analyst", "correlation_rejected",
+                     {"situation_key": inc.situation_key, "group_ids": ids, "reason": reason, "removed": True})
+        last = self._last(incident_id, inc.country, "system_recommended")
+        self._record_system(incident_id, inc.country, remaining, last)
+        if self.report is not None:
+            last_tier = self._last(incident_id, inc.country, "tier_assigned")
+            self._record_tier(incident_id, inc.country, self._tier_payload(remaining), last_tier)
+        return self._refresh(incident_id)
 
     def refuse_ledger_change(self, incident_id: str, attempted: str, target_seq: int | None = None) -> None:
         """Record a refused HTTP attempt to change or delete ledger entries, then raise.
@@ -1139,6 +1565,16 @@ class IncidentStore:
             "new_since_submission": self.new_since_submission(inc),
             "after_approval_alert_ids": self.after_approval_alert_ids(inc),
             "new_related_groups": self.new_related_groups(inc),
+            # Linked follow-up review (SD-4b, SD-8, SD-9).
+            "follow_up_of": inc.follow_up_of,
+            "follow_ups_required": [dict(r) for r in inc.follow_ups_required],
+            "follow_up_triggers": [dict(t) for t in inc.follow_up_triggers],
+            "triggers_since_submission": [dict(t) for t in self.triggers_since_submission(inc)],
+            "carried_reviewed_ids": list(inc.carried_reviewed_ids),
+            "carried": self.carried_status(inc),
+            "related_not_included": [dict(r) for r in inc.related_not_included],
+            "follow_up_info": self.follow_up_info(inc),
+            "approval_history": self.approval_history(inc),
             "briefing_text": render_incident_briefing(self, inc),
         }
 
@@ -1173,13 +1609,14 @@ class IncidentStore:
         }
         if self.report is not None:
             state["country"] = self.report.country
+            state["as_of"] = self.report.as_of.isoformat()
             state["situations"] = [{"situation_key": k, "situation_id": a.situation.situation_id,
                                     "group_ids": list(a.situation.group_ids),
                                     "tier": ReviewTier(a.review_tier).value,
                                     "tier_reasons": [st.to_dict() for st in a.tier_reasons],
                                     **({"customer_impact": a.customer_impact.to_dict()}
                                        if getattr(a, "customer_impact", None) is not None else {}),
-                                    "snapshot": _snapshot(a)}
+                                    "snapshot": self._snap(a)}
                                    for k, a in sorted(self._assessments.items())]
             state["episodes"] = [{"episode_id": ep.episode_id, "problem_group_ids": list(ep.problem_group_ids),
                                   "transitions": [{"at": t.at.isoformat(), "to_state": t.to_state.value,
@@ -1187,6 +1624,46 @@ class IncidentStore:
                                                   for t in ep.transitions]}
                                  for ep in sorted(self.report.episodes, key=lambda e: e.episode_id)]
         return state
+
+
+def follow_up_lines(store: IncidentStore, inc: Incident) -> list[str]:
+    """Briefing lines for the linked follow-up review (R12.12-R12.17, 9.7.3 element 15).
+
+    Lines read only from the ledger appear only for records with follow-up entries, so a
+    record without them reads exactly as before (and as the browser preview shows it)."""
+    out: list[str] = []
+    if inc.follow_up_of:
+        out.append(f"Follow-up of {inc.follow_up_of} (opened by {SYSTEM_ACTOR}; nothing is approved automatically)")
+    for r in inc.follow_ups_required:
+        out.append(f"Follow-up review required: {', '.join(r['codes'])} -> {r['follow_up_record_id']}")
+        out += [f"  - {one_line(t['reason'] if t['reason'].startswith(t['code']) else t['code'] + ' ' + t['reason'])}"
+                for t in r["triggers"]]
+    for t in store.triggers_since_submission(inc):
+        out.append(f"! Follow-up trigger since submission: {', '.join(t['codes'])} (approval is refused; return the "
+                   "record to the analyst)")
+    # The comparison's informational lines (reference change, fallbacks, "not comparable",
+    # R12.2, R12.11, R12.21) are recomputed live; they are in the record view
+    # (incident_to_dict "follow_up_info") and the text briefing of records in a chain only,
+    # because the browser preview cannot recompute them (R12.20).
+    if inc.status is Status.APPROVED and store.report is not None and inc.follow_ups_required:
+        out += store.follow_up_info(inc)
+    for c in store.carried_status(inc):
+        if c["counts"]:
+            out.append(f"Reviewed in {c['reviewed_in']}: {c['alert_id']} ({c['how']} by {one_line(c['actor'])} at "
+                       f"{_history_time(c['at'])} UTC)")
+        else:
+            out.append(f"Review again: group review only in {c['reviewed_in']}: {c['alert_id']}")
+    for r in inc.related_not_included:
+        out.append(f"Related, not in this record: {r['group_id']} ({one_line(r['reason'])})")
+    chain = store.approval_history(inc) if (inc.follow_up_of or store.follow_ups_of(inc.incident_id)) else []
+    if len(chain) > 1:
+        out.append("Approval history of this chain (oldest first):")
+        for rec in chain:
+            steps = "; ".join(f"{e['action']} by {one_line(e['actor'])} at {_history_time(e['at'])} UTC"
+                              + (f" ({one_line(e['comment'])})" if e["action"] == "returned" and e["comment"] else "")
+                              for e in rec["entries"]) or "no submission yet"
+            out.append(f"  {rec['incident_id']} [{rec['status'].replace('_', ' ')}]: {steps}")
+    return out
 
 
 def impact_basis_text(impact: str, basis: str) -> str:
@@ -1244,6 +1721,7 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
         if system and inc.system_at_submission and inc.system_at_submission is not system:
             lines.append(f"Note: the system recommendation changed from {inc.system_at_submission.label} "
                          f"to {system.label} after this was submitted.")
+    lines += follow_up_lines(store, inc)
     for g in store.new_related_groups(inc):
         lines.append(("! " if g["higher"] else "") + f"New related group, not in this record: {g['group_id']} "
                      f"({g['recommendation_label']}, first alert {g['first_seen'][11:19]} UTC)")
@@ -1320,6 +1798,40 @@ def _normalise_roles(roles: Mapping[str, Iterable[str]] | None) -> dict[str, fro
 
 
 def _snapshot(a: "SituationAssessment") -> dict[str, Any]:
-    """The assessment snapshot for the ledger (cmon.intelligence.assessment_snapshot)."""
+    """The assessment snapshot for the ledger (cmon.intelligence.assessment_snapshot), plus
+    the two follow-up keys the store can derive from the tier input when Dev-2's snapshot
+    does not carry them yet: ``max_severity`` (T7) and ``effective_criticality`` (T6)."""
     from cmon.intelligence import assessment_snapshot
-    return assessment_snapshot(a)
+    snap = assessment_snapshot(a)
+    ti = getattr(a, "tier_input", None)
+    if ti is not None:
+        if "max_severity" not in snap:
+            sev = [x.severity for g in ti.groups for x in g.problem_alerts]
+            snap["max_severity"] = max(sev).name if sev else None
+        if "effective_criticality" not in snap:
+            snap["effective_criticality"] = ti.effective_criticality
+    return snap
+
+
+def independence_grounds(inc: Incident, approver: str) -> list[str]:
+    """Why ``approver`` may not approve or return ``inc`` (R2.9 as decided in SD-9, 9.7.3):
+    "initiated", "prepared" and/or "submitted". Empty when independent. ``cmon-system``
+    initiates nothing; the approver of an earlier record in the chain is not excluded."""
+    grounds = []
+    if inc.initiator and same_person(approver, inc.initiator):
+        grounds.append("initiated")
+    if any(same_person(approver, a) for a, _ in inc.preparers):
+        grounds.append("prepared")
+    if any(same_person(approver, s) for s in inc.submitters):
+        grounds.append("submitted")
+    return grounds
+
+
+def _ordered(triggers: Iterable[Trigger]) -> list[Trigger]:
+    order = {r.code: n for n, r in enumerate(TRIGGER_TABLE)}
+    uniq = {t.key: t for t in triggers}
+    return sorted(uniq.values(), key=lambda t: (order.get(t.code, 99), t.situation_key, t.new_value))
+
+
+def _codes(triggers: Iterable[Trigger]) -> list[str]:
+    return list(dict.fromkeys(t.code for t in _ordered(triggers)))

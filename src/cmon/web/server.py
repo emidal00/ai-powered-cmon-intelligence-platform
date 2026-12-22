@@ -55,7 +55,7 @@ from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
 _INCIDENT_PATH = re.compile(
-    r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|submit|decision|call|follow-up)$")
+    r"^/api/incidents/(INC-[0-9A-F]{8})/(review|review-group|submit|decision|call|follow-up|remove-groups)$")
 # The key may arrive percent-encoded (the browser encodes ":" as %3A, W10-01); it is
 # decoded once and must then be a plain situation key.
 _SITUATION_PATH = re.compile(r"^/api/situations/([A-Za-z0-9_.:%-]{1,240})/open$")
@@ -273,6 +273,9 @@ class App:
                     if at is None:
                         raise WorkflowError("the call time must be an ISO 8601 time with a UTC offset")
                 inc = st.record_call(incident_id, body.get("analyst", ""), at, body.get("note", ""))
+            elif action == "remove-groups":
+                inc = st.remove_groups(incident_id, body.get("group_ids", []), body.get("analyst", ""),
+                                       body.get("reason", ""))
             elif action == "follow-up":
                 inc = st.follow_up_complete(incident_id, body.get("analyst", ""), body.get("external_ref", ""))
             else:

@@ -367,7 +367,10 @@ class LocalLedger {
   }
 }
 function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
-  if (action === 'opened') return `${p.group_ids.length} group(s), ${p.alert_ids.length} alert(s)`;
+  if (action === 'opened') return `${p.group_ids.length} group(s), ${p.alert_ids.length} alert(s)` + (p.follow_up_of ? `; follow-up of ${p.follow_up_of}` : '');
+  if (action === 'follow_up_required') return `${p.codes.join(', ')}; follow-up record ${p.follow_up_record_id}`;
+  if (action === 'follow_up_trigger') return `${p.codes.join(', ')} (follow-up of ${p.follow_up_of})`;
+  if (action === 'correlation_rejected' && p.removed) return `removed ${p.group_ids.join(', ')}; reason: ${oneLine(p.reason)}`;
   if (action === 'system_recommended') return `${REC[p.recommendation]} (rule ${p.rule_id}, ${p.rule_set_version}); evidence ${p.evidence_alert_ids.join(', ')}`;
   if (action === 'reviewed') return p.reviewed ? p.alert_ids.join(', ') : `unmarked ${p.alert_ids.join(', ')}`;
   if (action === 'submitted') return REC[p.recommendation] + (p.overrides_system ? ` (overrides system) instead of ${REC[p.system_recommendation]}` : '')
@@ -390,16 +393,31 @@ function entryDetail(action, p){  // same text as cmon.workflow.entry_detail
   return '';
 }
 const EMPTY_REVIEW = () => ({tier: null, tier_reasons: [], highlighted_alert_ids: [], group_covered_alert_ids: [], review_needed: '', override_direction: 'none',
-  calls: [], follow_up: null, situation_key: null, rejected_group_ids: [], submitters: [], submitted_alert_ids: []});
+  calls: [], follow_up: null, situation_key: null, rejected_group_ids: [], submitters: [], submitted_alert_ids: [],
+  initiator: null, preparers: [], follow_up_of: null, carried_reviewed_ids: [], related_not_included: [], follow_ups_required: [], follow_up_triggers: [], last_submitted_seq: 0});
+// Human entries that do not "prepare" a record (R2.9 as decided in SD-9, 9.7.3); same as cmon.workflow.NOT_PREPARING.
+const NOT_PREPARING = new Set(['opened', 'submitted', 'returned', 'approved', 'administrator_called', 'follow_up_complete', 'access_denied']);
+const SYSTEM_ACTOR = 'cmon-system';
+function independenceGrounds(inc, approver){  // same as cmon.workflow.independence_grounds
+  const g = [];
+  if (inc.initiator && samePerson(approver, inc.initiator)) g.push('initiated');
+  if (inc.preparers.some(([a]) => samePerson(approver, a))) g.push('prepared');
+  if (inc.submitters.some(s => samePerson(approver, s))) g.push('submitted');
+  return g;
+}
 function projectIncident(entries){  // same rules as cmon.workflow.project_incident
   const o = entries.find(e => e.action === 'opened');
   if (!o) throw new WorkflowError("no 'opened' entry in the ledger for this incident");
   const inc = {incident_id: o.incident_id, country: o.country, group_ids: [...o.payload.group_ids], created_by: o.actor, created_at: o.at, status: 'draft',
                reviewed_alert_ids: [], recommendation: null, justification: '', analyst_note: '', submitted_by: null, decided_by: null, decision_comment: '',
                system_recommendation: null, system_at_submission: null, ...EMPTY_REVIEW()};
+  inc.initiator = o.actor_role === 'system' ? null : o.actor;
+  if (o.payload.follow_up_of) Object.assign(inc, {follow_up_of: o.payload.follow_up_of, carried_reviewed_ids: [...(o.payload.carried_reviewed_ids || [])],
+    related_not_included: (o.payload.related_not_included || []).map(r => ({...r})), situation_key: o.payload.situation_key ?? null});
   const rev = new Set(), cov = new Set();
   for (const e of entries) {
     const p = e.payload;
+    if (e.actor_role !== 'system' && !NOT_PREPARING.has(e.action) && !inc.preparers.some(([a, x]) => a === e.actor && x === e.action)) inc.preparers.push([e.actor, e.action]);
     if (e.action === 'system_recommended') { inc.system_recommendation = p.recommendation; inc.group_ids = [...p.group_ids]; }
     else if (e.action === 'reviewed') p.alert_ids.forEach(a => p.reviewed ? rev.add(a) : rev.delete(a));
     else if (e.action === 'group_reviewed') p.covered_alert_ids.forEach(a => cov.add(a));
@@ -409,12 +427,15 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
     else if (e.action === 'submitted') { Object.assign(inc, {recommendation: p.recommendation, justification: p.justification, analyst_note: p.note,
       system_at_submission: p.system_recommendation, override_direction: p.override_direction || 'none', status: 'pending_approval', submitted_by: e.actor,
       decided_by: null, decision_comment: '', review_needed: '', submitted_alert_ids: [...(p.alert_ids || [])]});
+      inc.last_submitted_seq = e.seq;
       if (!inc.submitters.includes(e.actor)) inc.submitters.push(e.actor); }
     else if (e.action === 'returned' || e.action === 'approved') Object.assign(inc, {status: e.action, decided_by: e.actor, decision_comment: p.comment});
     else if (e.action === 'administrator_called') inc.calls.push({actor: e.actor, at: p.at, note: p.note, recorded_at: e.at, chain_broken_at: p.chain_broken_at ?? null});
     else if (e.action === 'follow_up_complete') inc.follow_up = {actor: e.actor, external_ref: p.external_ref, at: e.at};
     else if (e.action === 'correlation_accepted') inc.situation_key = p.situation_key;
-    else if (e.action === 'correlation_rejected') inc.rejected_group_ids = [...p.group_ids];
+    else if (e.action === 'correlation_rejected') inc.rejected_group_ids = p.removed ? [...inc.rejected_group_ids, ...p.group_ids.filter(g => !inc.rejected_group_ids.includes(g))] : [...p.group_ids];
+    else if (e.action === 'follow_up_required') inc.follow_ups_required.push({...p, seq: e.seq, at: e.at});
+    else if (e.action === 'follow_up_trigger') inc.follow_up_triggers.push({...p, seq: e.seq, at: e.at});
   }
   inc.reviewed_alert_ids = [...rev].sort(cmp);
   inc.group_covered_alert_ids = [...cov].sort(cmp);
@@ -536,6 +557,12 @@ class LocalEngine {
     this.governanceRefusal(country, id, 'blank_name', name, role, attempted, reason);
     throw new WorkflowError(reason);
   }
+  refuseSystemActor(country, id, actor, role, attempted){  // R12.18: same as IncidentStore._refuse_system_actor
+    if (personKey(actor) !== personKey(SYSTEM_ACTOR)) return;
+    const reason = `'${SYSTEM_ACTOR}' is the reserved system actor; a person cannot act under that name`;
+    this.governanceRefusal(country, id, 'system_actor', actor, role, attempted, reason);
+    throw new WorkflowError(reason);
+  }
   requireIntact(inc, actor, role, attempted){  // W10b D6: a broken chain makes its records read-only
     const v = this.ledger.verify(inc.country); if (v.ok) return;
     const reason = `incident ${inc.incident_id} is read-only: the ${inc.country} chain failed verification at seq ${v.first_bad_seq} (${v.reason}); state changes are refused (tamper-evident check)`;
@@ -579,6 +606,7 @@ class LocalEngine {
     if (this.index.has(id)) throw new WorkflowError(`incident ${id} already exists`);
     const c = countries[0];
     this.requireComparable(analyst, 'analyst', c, 'open-attempt', 'open');
+    this.refuseSystemActor(c, 'open-attempt', analyst, 'analyst', 'open');
     this.append(id, c, 'system', 'system', 'system_recommended', this.systemPayload(ids));
     this.append(id, c, 'system', 'system', 'tier_assigned', this.isReport ? this.tierPayload(ids)  // O-4: always a tier entry
       : {tier: 'C', reasons: [], reason: 'briefing-only dataset; no tier computed', highlighted_alert_ids: []});
@@ -594,7 +622,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   review(id, alertIds, analyst, reviewed=true){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'review');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'review'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'review');
     this.requireIntact(inc, analyst, 'analyst', 'review'); this.editable(inc);
     const allowed = new Set(this.alertIds(inc));
     const outside = [...new Set(alertIds)].filter(a => !allowed.has(a)).sort();
@@ -605,7 +633,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   submit(id, {analyst, recommendation, justification='', note=''}){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'submit');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'submit'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'submit');
     this.requireIntact(inc, analyst, 'analyst', 'submit'); this.editable(inc);
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
@@ -633,7 +661,7 @@ class LocalEngine {
   reviewGroup(id, groupId, shown, analyst){
     const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
     if (!Array.isArray(shown) || shown.some(a => typeof a !== 'string')) throw new WorkflowError('shown_alert_ids must be a list of IDs');
-    this.requireComparable(analyst, 'analyst', inc.country, id, 'review group');
+    this.requireComparable(analyst, 'analyst', inc.country, id, 'review group'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'review group');
     this.requireIntact(inc, analyst, 'analyst', 'review group'); this.editable(inc);
     if (!inc.group_ids.includes(groupId) || !this.groups.has(groupId)) throw new WorkflowError(`group ${groupId} is not in incident ${id}`);
     const members = this.groups.get(groupId).alert_ids, fresh = members.filter(a => !shown.includes(a)), gone = shown.filter(a => !members.includes(a));
@@ -651,7 +679,7 @@ class LocalEngine {
     this.save(); return this.toDict(this.get(id));
   }
   recordCall(id, analyst, at=null, note=''){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'record call');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'record call'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'record call');
     const now = this.now();
     let when = now;
     if (at != null) { const t = typeof at === 'string' && /([+-]\d\d:\d\d|Z)$/.test(at) ? new Date(at) : null;
@@ -663,8 +691,28 @@ class LocalEngine {
     this.append(id, inc.country, analyst, 'analyst', 'administrator_called', payload);
     this.save(); return this.toDict(this.get(id));
   }
+  removeGroups(id, groupIds, analyst, reason){  // 9.6.6 Q5, R12.13 d: same rule as IncidentStore.remove_groups
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst');
+    if (!Array.isArray(groupIds) || groupIds.some(g => typeof g !== 'string')) throw new WorkflowError('group_ids must be a list of strings');
+    const ids = [...new Set(groupIds)].sort(cmp);
+    this.requireComparable(analyst, 'analyst', inc.country, id, 'remove groups'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'remove groups');
+    this.requireIntact(inc, analyst, 'analyst', 'remove groups'); this.editable(inc);
+    reason = cleanText(reason, 'reason');
+    if (!reason) throw new WorkflowError('a reason is required to remove groups from a record');
+    if (!ids.length) throw new WorkflowError('select at least one group to remove');
+    const outside = ids.filter(g => !inc.group_ids.includes(g));
+    if (outside.length) throw new WorkflowError(`group(s) not in incident ${id}: ${outside.join(', ')}`);
+    const remaining = inc.group_ids.filter(g => !ids.includes(g));
+    if (!remaining.length) throw new WorkflowError('a record keeps at least one group');
+    this.append(id, inc.country, analyst, 'analyst', 'correlation_rejected', {situation_key: inc.situation_key, group_ids: ids, reason, removed: true});
+    const last = this.last(id, inc.country, 'system_recommended'), sp = this.systemPayload(remaining);
+    if (canon(last.payload) !== canon(sp)) this.append(id, inc.country, 'system', 'system', 'system_recommended', sp);
+    if (this.isReport) { const lt = this.last(id, inc.country, 'tier_assigned'), tp = this.tierPayload(remaining);
+      if (!lt || canon(lt.payload) !== canon(tp)) this.append(id, inc.country, 'system', 'system', 'tier_assigned', tp); }
+    this.save(); return this.toDict(this.get(id));
+  }
   followUp(id, analyst, ref){
-    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'follow-up complete');
+    const inc = this.getForAction(id); analyst = this.actor(analyst, 'analyst'); this.requireComparable(analyst, 'analyst', inc.country, id, 'follow-up complete'); this.refuseSystemActor(inc.country, id, analyst, 'analyst', 'follow-up complete');
     this.requireIntact(inc, analyst, 'analyst', 'follow-up complete');
     if (inc.status !== 'approved') throw new WorkflowError('follow-up can be marked complete only after the decision is approved');
     ref = cleanText(ref, 'external reference');
@@ -677,9 +725,11 @@ class LocalEngine {
     if (typeof approve !== 'boolean') throw new WorkflowError('approve must be true or false');
     const attempted = approve ? 'approve' : 'return';
     this.requireComparable(approver, 'approver', inc.country, id, attempted);
+    this.refuseSystemActor(inc.country, id, approver, 'approver', attempted);
     if (inc.status !== 'pending_approval') throw new WorkflowError(`incident ${inc.incident_id} is not waiting for approval`);
-    if (samePerson(approver, inc.created_by) || inc.submitters.some(s => samePerson(approver, s))) {  // before the chain check (W10b2-04)
-      const reason = 'the approver must be a different person from the analyst who opened it and from every analyst who submitted it';
+    const grounds = independenceGrounds(inc, approver);
+    if (grounds.length) {  // before the chain check (W10b2-04); R2.9 as decided in SD-9
+      const reason = `the approver must be a different person from everyone who initiated, prepared or submitted this record (this approver ${grounds.join(', ')} it)`;
       this.governanceRefusal(inc.country, id, 'four_eyes', approver, 'approver', attempted, reason);
       throw new WorkflowError(reason);
     }
@@ -692,8 +742,16 @@ class LocalEngine {
       this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: 'approve', reason, new_alert_ids: fresh});
       this.save(); throw new WorkflowError(reason);
     }
+    const trig = inc.status === 'pending_approval' ? inc.follow_up_triggers.filter(t => t.seq > inc.last_submitted_seq) : [];
+    if (approve && trig.length) {  // R12.15: shown only; the mirror never writes follow_up_trigger (R12.20)
+      const reasons = trig.flatMap(e => e.triggers.map(t => t.reason.startsWith(t.code) ? t.reason : `${t.code} ${t.reason}`)).join('; ');
+      const reason = `new follow-up trigger(s) since submission: ${reasons}; return the record to the analyst`;
+      this.append(id, inc.country, approver, 'approver', 'access_denied', {attempted: 'approve', reason, follow_up_trigger_seqs: trig.map(e => e.seq)});
+      this.save(); throw new WorkflowError(reason);
+    }
     const payload = {comment};
-    if (approve) { const s = this.recommendationSeen(inc); Object.assign(payload, {system_recommended_seq: s.seq, system_recommended_hash: s.hash}); }
+    if (approve) { const s = this.recommendationSeen(inc); Object.assign(payload, {system_recommended_seq: s.seq, system_recommended_hash: s.hash});
+      if (this.isReport && this.base.as_of) payload.report_as_of = this.base.as_of; }
     this.append(id, inc.country, approver, 'approver', approve ? 'approved' : 'returned', payload);
     this.save(); return this.toDict(this.get(id));
   }
@@ -785,6 +843,7 @@ const api = preview ? {
   reviewGroup: async (id, g, shown, analyst) => engine.reviewGroup(id, g, shown, analyst),
   recordCall: async (id, analyst, at, note) => engine.recordCall(id, analyst, at, note),
   followUp: async (id, analyst, ref) => engine.followUp(id, analyst, ref),
+  removeGroups: async (id, groupIds, analyst, reason) => engine.removeGroups(id, groupIds, analyst, reason),
   openSituation: async (key, accepted, analyst) => engine.openSituation(key, accepted, analyst),
   ledger: async id => engine.ledgerFor(id),
 } : {
@@ -792,6 +851,7 @@ const api = preview ? {
   reviewGroup: (id, group_id, shown_alert_ids, analyst) => call('POST', `/api/incidents/${id}/review-group`, {group_id, shown_alert_ids, analyst}),
   recordCall: (id, analyst, at, note) => call('POST', `/api/incidents/${id}/call`, {analyst, at: at || undefined, note: note || ''}),
   followUp: (id, analyst, external_ref) => call('POST', `/api/incidents/${id}/follow-up`, {analyst, external_ref}),
+  removeGroups: (id, group_ids, analyst, reason) => call('POST', `/api/incidents/${id}/remove-groups`, {group_ids, analyst, reason}),
   openSituation: (key, accepted_group_ids, analyst) => call('POST', `/api/situations/${encodeURIComponent(key)}/open`, {accepted_group_ids, analyst}),
   open: (ids, analyst) => call('POST', '/api/incidents', {group_ids: ids, analyst}),
   review: (id, alert_ids, analyst, reviewed) => call('POST', `/api/incidents/${id}/review`, {alert_ids, analyst, reviewed}),
@@ -917,6 +977,21 @@ function viewApprovals(){
   ${pend.length ? `<div class="cards">${pend.map(incCard).join('')}</div>` : '<div class="empty">Nothing is waiting for approval.</div>'}`;
 }
 
+function followUpPanel(i){  // R12.12-R12.17, 9.7.3 element 15: shown from the record's entries; the preview never creates follow-ups
+  const L = [], link = id => `<a href="#inc-${esc(id)}">${esc(id)}</a>`;
+  if (i.follow_up_of) L.push(`<p id="follow-up-of">Follow-up of ${link(i.follow_up_of)} (opened by cmon-system; nothing is approved automatically).</p>`);
+  for (const r of (i.follow_ups_required || [])) L.push(`<p class="err">Follow-up review required: <b>${r.codes.map(esc).join(', ')}</b> → ${link(r.follow_up_record_id)}</p>`
+    + `<ul>${r.triggers.map(t => `<li><span class="muted">Calculated by rule</span> ${esc(t.reason.startsWith(t.code) ? t.reason : t.code + ' ' + t.reason)}</li>`).join('')}</ul>`);
+  for (const t of (i.triggers_since_submission || [])) L.push(`<p class="err">Follow-up trigger since submission: ${t.codes.map(esc).join(', ')}. Approval is refused; return the record to the analyst.</p>`);
+  for (const line of (i.follow_up_info || [])) L.push(`<p class="muted">${esc(line)}</p>`);
+  for (const c of (i.carried || [])) L.push(c.counts ? `<p>Reviewed in ${link(c.reviewed_in)}: ${esc(c.alert_id)} (${esc(c.how)} by ${ub(c.actor)})</p>`
+    : `<p class="err">Review again: group review only in ${link(c.reviewed_in)}: ${esc(c.alert_id)}</p>`);
+  for (const r of (i.related_not_included || [])) L.push(`<p class="rel">Related, not in this record: ${esc(r.group_id)} (${esc(r.reason)})</p>`);
+  const h = i.approval_history || [];
+  if (h.length > 1) L.push(`<h4>Approval history of this chain</h4><ol>${h.map(r => `<li>${link(r.incident_id)} [${esc(statusLabel(r.status))}]: `
+    + (r.entries.map(e => `${esc(e.action)} by ${ub(e.actor)} at ${esc(histTime(e.at))}${e.action === 'returned' && e.comment ? ' (' + ub(e.comment) + ')' : ''}`).join('; ') || 'no submission yet') + '</li>').join('')}</ol>`);
+  return L.length ? `<div class="panel" id="follow-up-panel"><h3>Follow-up review</h3>${L.join('')}</div>` : '';
+}
 function viewIncident(i){
   if (!i) return `<a class="back" href="#incidents">← Incidents</a><div class="empty">That incident does not exist${preview ? ' in this browser' : ''}.</div>`;
   const editable = i.status === 'draft' || i.status === 'returned';
@@ -956,6 +1031,7 @@ function viewIncident(i){
     <p style="margin:0">${gs.length} alert group${gs.length === 1 ? '' : 's'}, ${i.alert_ids.length} original alerts. System recommendation: <b>${REC[i.system_recommendation]}</b>.</p>
     <div class="steps"><div class="${stepCls(0)}">1 Review evidence (${i.reviewed_alert_ids.length}/${i.alert_ids.length})</div><div class="${stepCls(1)}">2 Recommend</div><div class="${stepCls(2)}">3 Approval</div></div>
     <div class="impact" id="record-impact">Customer impact: <b>${esc(i.customer_impact)}</b> – ${esc(impactBasisText(i.customer_impact, i.customer_impact_basis || IMPACT))}.</div></div>
+  ${followUpPanel(i)}
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       ${editable && !all ? '<button class="btn" id="review-all">Mark all reviewed</button>' : ''}</div>
@@ -963,6 +1039,7 @@ function viewIncident(i){
       ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
       ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
       ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}
+        ${editable && gs.length > 1 ? `<button class="btn" data-remove-group="${esc(g.group_id)}">Remove this group from the record…</button>` : ''}
         ${editable && tier !== 'C' ? `<button class="btn" data-group-review="${esc(g.group_id)}" data-shown="${esc(g.alert_ids.join(','))}">Mark group reviewed (alerts stay visible and recorded)</button>` : ''}`).join('')}
       <p class="err" id="review-err" role="alert"></p>
     </div>
@@ -976,7 +1053,7 @@ function viewIncident(i){
       <p class="hint">Recording a call never waits for review or approval. CMON does not place the call.</p>
       <p class="err" id="call-err" role="alert"></p><button class="btn" id="call-btn">Record administrator call</button>
       ${i.status === 'approved' ? (i.follow_up ? `<p>CMON follow-up complete: ${ub(i.follow_up.external_ref)}</p>`
-        : `<label class="f" for="follow-ref">External reference</label><input type="text" id="follow-ref" autocomplete="off"><p class="err" id="follow-err" role="alert"></p><button class="btn" id="follow-btn">Mark CMON follow-up complete</button>`) : ''}</div>
+        : `<label class="f" for="follow-ref">External reference</label><input type="text" id="follow-ref" autocomplete="off"><p class="err" id="follow-err" role="alert"></p><button class="btn" id="follow-btn">Record external follow-up reference</button>`) : ''}</div>
     <div class="panel" id="decision-history"><h3>Decision history</h3>
       <p class="muted">Append-only: every recommendation, override reason, return comment and approval is kept. Times in UTC.</p>
       <ol class="hist">${i.events.map(e => `<li>#${esc(e.seq)} ${esc(histTime(e.at))} · <span class="muted">${esc(e.actor_role)}</span> <b>${ub(e.actor)}</b> ${esc(e.action)}${e.detail ? ': ' + ub(e.detail) : ''}</li>`).join('')}</ol>
@@ -1031,6 +1108,9 @@ document.addEventListener('click', async e => {
     await act(() => api.reviewGroup(id, t.dataset.groupReview, t.dataset.shown ? t.dataset.shown.split(',') : [], prefs.analyst), 'review-err', () => 'Group marked reviewed');
   } else if (t.id === 'call-btn') {
     await act(() => api.recordCall(id, prefs.analyst, null, ''), 'call-err', () => 'Call recorded');
+  } else if (t.dataset.removeGroup) {
+    const reason = prompt(`Reason for removing ${t.dataset.removeGroup} from this record (required, recorded in the ledger):`);
+    if (reason !== null) await act(() => api.removeGroups(id, [t.dataset.removeGroup], prefs.analyst, reason), 'review-err', () => 'Group removed from the record');
   } else if (t.id === 'follow-btn') {
     await act(() => api.followUp(id, prefs.analyst, $('follow-ref').value), 'follow-err', () => 'Follow-up marked complete');
   } else if (t.id === 'copy-btn') {

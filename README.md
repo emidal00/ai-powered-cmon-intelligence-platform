@@ -414,9 +414,15 @@ network, and only with synthetic data.
 4. **Recommend.** The system recommendation is pre-selected. It is the
    strongest one among the incident's groups. Choosing anything else needs a
    justification. A note for the approver is optional.
-5. **Approve or return.** A different person from the analyst who opened or
-   submitted the incident approves it, or returns it with a comment. A
-   returned incident can be edited and submitted again.
+5. **Approve or return.** An independent person approves it, or returns it
+   with a comment. Independence (R2.9 as decided in SD-9) excludes everyone who
+   **initiated** the record (opened it), **prepared** it (any review, group
+   review, accepted or rejected correlation, or group removal) or **submitted**
+   any version. Returning a record and recording an administrator call never
+   disqualify anyone. A name with no visible characters (for example only
+   U+3164 or U+2800) is refused and logged at every action, and so is a person
+   typing the reserved name `cmon-system`. A returned incident can be edited
+   and submitted again.
 6. **Incident briefing.** A plain-text briefing, with every alert, the
    reviewed marks, both recommendations, customer impact UNKNOWN, the decision
    and the full decision history, can be copied.
@@ -471,6 +477,34 @@ engine in Node with a fixed clock, and `tests/test_web.py` checks it writes the
 same ledger entries and hashes, and the same briefing, as the Python workflow
 for review tiers A, B and C, a broken chain, the name rules and the
 mobile customer-impact cases:
+
+**Linked follow-up review (SD-4b, SD-8; `cmon.followup`, W7b-1).** An approved
+record is never changed or reopened: after approval nothing is added to it except
+`follow_up_required`. Whenever a report store is updated, `cmon.followup`
+compares each approved record's baseline (the `system_recommended` entry its
+`approved` entry references) with the current assessment of the same situations.
+The comparator is table-driven (one row per trigger code; W7b-1 builds the
+increase rows T1 to T7, and W7b-2 adds D1, D2, D5, D6, D7 and T8). Precondition E
+holds when an alert ID not in the baseline's `alert_ids` has arrived, or T5
+(a recovery regression) fires. When reference data changed, the baseline's own
+alerts are re-assessed under the current reference data (B', the store's
+`reassess` hook) so only new evidence fires; without B' the narrow fallback gate
+applies and says so. Thresholds come from each snapshot's `follow_up_thresholds`
+(Tala's resolver). When a trigger fires, `cmon-system` opens a **DRAFT**
+follow-up with `follow_up_of` and `carried_reviewed_ids`; a carried alert counts
+as reviewed only if its earlier review meets the follow-up's tier (tier C needs
+an individual or class review). One open follow-up per approved record: later
+new reasons are added to it as `follow_up_trigger` entries (deduplicated), and
+one written while it waits for approval blocks approval until it is returned and
+resubmitted. Once approved, the follow-up is the next baseline (a chain). Nothing
+is approved automatically, and recording a call is never blocked. The record
+view shows "Follow-up review required: <codes>", the carried reviews, related
+groups not pulled in, and element 15, the approval history of the whole chain.
+`POST /api/incidents/<id>/remove-groups` (`remove_groups`) removes groups from a
+DRAFT or RETURNED record with a mandatory reason, logged as
+`correlation_rejected`. The browser preview shows follow-up entries but never
+creates them. The demonstration has no approved records, so it has no
+follow-ups; approving every T1 record and updating to T2 gives none either.
 
 `tests/e2e/situation_flow.js` opens a decision record from the Situations
 view of a mobile server or export and checks the record's customer impact.
