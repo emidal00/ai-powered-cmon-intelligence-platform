@@ -27,6 +27,7 @@ import re
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
@@ -224,6 +225,22 @@ class ImpactField:
     def threshold_text(self) -> str:
         sym = {"gt": ">", "ge": ">=", "lt": "<", "le": "<="}[self.comparison]
         return f"{sym} {self.threshold:g}"
+
+
+def parse_impact_value(text: str | None) -> Decimal | None:
+    """Decimal value of an impact attribute, or ``None`` if absent or not a finite number (W5b, 9.2)."""
+    if text is None:
+        return None
+    try:
+        v = Decimal(text.strip())
+    except (InvalidOperation, AttributeError):
+        return None
+    return v if v.is_finite() else None
+
+
+def impact_value_exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
+    t = Decimal(str(threshold))
+    return {"gt": value > t, "ge": value >= t, "lt": value < t, "le": value <= t}[comparison]
 
 
 @dataclass(frozen=True)
@@ -962,6 +979,166 @@ def parse_policies(doc: Any, file: str, scope: str, *, allow_draft: bool = False
     return tuple(out)
 
 
+
+# --------------------------------------------------------------------------------------
+# Review profiles (SD-7, sprint-plan 9.7.1): application-specific acknowledgement eligibility
+# --------------------------------------------------------------------------------------
+
+_PROFILE_ID = re.compile(r"^RP-[A-Z0-9-]{1,60}$")
+_ATTR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+_ACK_FIELDS = ("enabled", "max_severity", "never_class_conditions", "max_class_size", "max_class_span_minutes",
+               "require_impact_evidence", "signature_attributes")
+
+
+@dataclass(frozen=True)
+class ReviewProfile:
+    """One application review profile; frozen and hashable."""
+    profile_id: str
+    version: int
+    application: str  # application ID, or "*" for RP-GLOBAL
+    enabled: bool
+    max_severity: Severity
+    never_class_conditions: frozenset[str] = frozenset()
+    max_class_size: int = 20
+    max_class_span_minutes: int = 60
+    require_impact_evidence: bool = False
+    signature_attributes: tuple[str, ...] = ()
+    severity_step: int = 1
+    recurrence_count: int = 5
+    recurrence_window_minutes: int = 60
+    impact_step_items: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def ref(self) -> str:
+        return f"{self.profile_id} v{self.version}"
+
+    @property
+    def impact_step(self) -> dict[str, str]:
+        return dict(self.impact_step_items)
+
+
+# Used when no GLOBAL/review_profiles.json exists: the conservative RP-GLOBAL values of 9.7.1.
+DEFAULT_GLOBAL_PROFILE = ReviewProfile("RP-GLOBAL", 1, "*", True, Severity.WARNING)
+
+
+@dataclass(frozen=True)
+class ReviewProfiles:
+    """The global profile plus one country's application profiles."""
+    global_profile: ReviewProfile
+    by_application: Mapping[str, ReviewProfile]
+    global_version_line: str | None = None   # "GLOBAL v1 (sha256:...)" when loaded from a file
+    country_version_line: str | None = None  # "XA v1 (sha256:...)" when loaded from a file
+
+    def for_application(self, application_id: str) -> ReviewProfile:
+        """The application's own profile, otherwise the global profile."""
+        return self.by_application.get(application_id, self.global_profile)
+
+
+def parse_review_profiles(doc: Any, file: str, scope: str, *, catalogue: "Catalogue | None" = None,
+                          dictionaries: Mapping[str, "Dictionary"] | None = None,
+                          allow_draft: bool = False) -> tuple[tuple[ReviewProfile, ...], tuple[str, ...]]:
+    """Validate one review_profiles file (``scope`` is a country code or ``GLOBAL``). Returns (profiles, lint)."""
+    c = _Checker(file)
+    is_global = scope == "GLOBAL"
+    c.obj(doc, "", ("schema", "file", "version", "approved_by_role", "approval", "profiles"), ("country",))
+    if doc["schema"] != "cmon.review_profiles/1":
+        raise c.fail("schema", "must be 'cmon.review_profiles/1'")
+    if doc["file"] != "review_profiles":
+        raise c.fail("file", "must be 'review_profiles'")
+    if is_global:
+        if "country" in doc:
+            raise c.fail("country", "the global file holds no country data")
+    else:
+        if doc.get("country") != scope:
+            raise c.fail("country", f"{doc.get('country')!r} does not match {scope!r}")
+    version = c.integer(doc["version"], "version", 1)
+    c.string(doc["approved_by_role"], "approved_by_role", max_len=120)
+    c.no_personal_data(doc["approved_by_role"], "approved_by_role")
+    c.approval(doc["approval"])
+    _check_status(c, doc, allow_draft)
+    apps = {a.application_id: a for a in catalogue.applications()} if catalogue is not None else {}
+    dicts = dict(dictionaries or {})
+    out: list[ReviewProfile] = []
+    lint: list[str] = []
+    seen_ids: set[str] = set()
+    seen_apps: set[str] = set()
+    rows = c.array(doc["profiles"], "profiles", min_items=1 if is_global else 0)
+    if is_global and len(rows) != 1:
+        raise c.fail("profiles", "the global file holds exactly one profile, RP-GLOBAL")
+    for i, row in enumerate(rows):
+        p = f"profiles[{i}]"
+        c.obj(row, p, ("profile_id", "application", "acknowledgement"), ("follow_up",))
+        pid = c.string(row["profile_id"], f"{p}.profile_id", _PROFILE_ID)
+        if pid in seen_ids:
+            raise c.fail(f"{p}.profile_id", f"duplicate profile {pid!r}")
+        seen_ids.add(pid)
+        app_id = c.string(row["application"], f"{p}.application")
+        if is_global:
+            if pid != "RP-GLOBAL" or app_id != "*":
+                raise c.fail(f"{p}.profile_id", "the global profile is RP-GLOBAL with application '*'")
+        else:
+            if app_id == "*" or pid == "RP-GLOBAL":
+                raise c.fail(f"{p}.application", "'*' and RP-GLOBAL are only allowed in GLOBAL/review_profiles.json")
+            if app_id not in apps:
+                raise c.fail(f"{p}.application", f"unknown application {app_id!r} in the {scope} catalogue")
+            if app_id in seen_apps:
+                raise c.fail(f"{p}.application", f"a second profile for {app_id}")
+            seen_apps.add(app_id)
+        a = c.obj(row["acknowledgement"], f"{p}.acknowledgement", ("enabled", "max_severity"), _ACK_FIELDS[2:])
+        ap = f"{p}.acknowledgement"
+        enabled = c.boolean(a["enabled"], f"{ap}.enabled")
+        sev_raw = c.string(a["max_severity"], f"{ap}.max_severity")
+        if sev_raw.upper() not in ("INFO", "WARNING", "MINOR", "MAJOR"):
+            raise c.fail(f"{ap}.max_severity", f"{sev_raw!r} is not one of INFO, WARNING, MINOR, MAJOR "
+                                                "(CRITICAL is never class-eligible)")
+        max_sev = Severity.parse(sev_raw)
+        never = c.array(a.get("never_class_conditions", []), f"{ap}.never_class_conditions", unique=True)
+        known_conds: set[str] = set()
+        app = apps.get(app_id)
+        if app is not None and app.dictionary_id in dicts:
+            known_conds = {cd.condition_id for cd in dicts[app.dictionary_id].conditions}
+        for j, cid in enumerate(never):
+            c.string(cid, f"{ap}.never_class_conditions[{j}]", _COND_ID)
+            if not is_global and cid not in known_conds:
+                lint.append(f"{file}: {ap}.never_class_conditions[{j}]: condition {cid!r} is not in a dictionary "
+                            f"linked to {app_id} (lint warning)")
+        size = c.integer(a.get("max_class_size", 20), f"{ap}.max_class_size", 2, 20)
+        span = c.integer(a.get("max_class_span_minutes", 60), f"{ap}.max_class_span_minutes", 1, 60)
+        req = c.boolean(a.get("require_impact_evidence", False), f"{ap}.require_impact_evidence")
+        attrs = c.array(a.get("signature_attributes", []), f"{ap}.signature_attributes", unique=True)
+        if len(attrs) > 10:
+            raise c.fail(f"{ap}.signature_attributes", "at most 10 attribute names")
+        for j, n in enumerate(attrs):
+            c.string(n, f"{ap}.signature_attributes[{j}]", _ATTR_NAME)
+        fu = c.obj(row.get("follow_up", {}), f"{p}.follow_up", (), ("severity_step", "recurrence", "impact_step"))
+        fp = f"{p}.follow_up"
+        step = c.integer(fu.get("severity_step", 1), f"{fp}.severity_step", 1, 2)
+        rec = c.obj(fu.get("recurrence", {"count": 5, "window_minutes": 60}), f"{fp}.recurrence",
+                    ("count", "window_minutes"))
+        rcount = c.integer(rec["count"], f"{fp}.recurrence.count", 2, 100)
+        rwin = c.integer(rec["window_minutes"], f"{fp}.recurrence.window_minutes", 5, 1440)
+        istep = fu.get("impact_step", {})
+        if not isinstance(istep, dict):
+            raise c.fail(f"{fp}.impact_step", "must be an object")
+        fields = {f.field for f in app.customer_impact_evidence_fields} if app is not None else set()
+        items = []
+        for k in sorted(istep):
+            v = istep[k]
+            if k not in fields:
+                raise c.fail(f"{fp}.impact_step.{k}", f"{k!r} is not an impact field of {app_id}")
+            if not isinstance(v, str):
+                raise c.fail(f"{fp}.impact_step.{k}", "must be a decimal string")
+            try:
+                dv = Decimal(v)
+            except InvalidOperation:
+                raise c.fail(f"{fp}.impact_step.{k}", f"{v!r} is not a decimal") from None
+            if not dv.is_finite() or dv <= 0:
+                raise c.fail(f"{fp}.impact_step.{k}", f"{v!r} must be a positive decimal")
+            items.append((k, v))
+        out.append(ReviewProfile(pid, version, app_id, enabled, max_sev, frozenset(never), size, span, req,
+                                 tuple(sorted(attrs)), step, rcount, rwin, tuple(items)))
+    return tuple(out), tuple(lint)
+
 # --------------------------------------------------------------------------------------
 # ReferenceData
 # --------------------------------------------------------------------------------------
@@ -978,7 +1155,8 @@ class ReferenceData:
 
     def __init__(self, country: str, catalogue: Catalogue | None, dictionaries: Mapping[str, Dictionary],
                  sources: SourceRegistry | None, policies: Iterable[Policy], global_policy: Policy,
-                 global_policy_hash: str | None = None, warnings: Iterable[str] = ()) -> None:
+                 global_policy_hash: str | None = None, warnings: Iterable[str] = (),
+                 review_profiles: ReviewProfiles | None = None) -> None:
         if not _COUNTRY.match(country):
             raise ReferenceDataError(f"country {country!r} must be two upper-case letters")
         if catalogue is not None and catalogue.country != country:
@@ -991,6 +1169,7 @@ class ReferenceData:
         self._global_hash = global_policy_hash
         self.policies = tuple(sorted(policies, key=lambda p: p.policy_id))
         self.warnings = tuple(warnings)
+        self.review_profiles = review_profiles or ReviewProfiles(DEFAULT_GLOBAL_PROFILE, MappingProxyType({}))
         self._app_policy: dict[str, Policy] = {}
         self._cond_policy: dict[tuple[str, str], Policy] = {}
         apps = {a.application_id for a in catalogue.applications()} if catalogue else set()
@@ -1131,14 +1310,30 @@ class ReferenceData:
         out.append(f"policy {g.ref} ({short_hash(self._global_hash or g.content_hash)})")
         for p in self.policies:
             out.append(f"policy {p.ref} ({short_hash(p.content_hash)})")
+        rp = self.review_profiles
+        if rp.global_version_line:
+            out.append(f"review_profiles {rp.global_version_line}")
+        if rp.country_version_line:
+            out.append(f"review_profiles {rp.country_version_line}")
         out.append(f"vocabulary {BASE_VOCABULARY.provenance[0]}")
         return tuple(out)
+
+    def profile_applications(self, resource_id: str) -> tuple[str, ...]:
+        """Applications whose review profiles apply to a component (9.7.1): its own applications plus those of
+        its transitive dependants, the set used for effective criticality. Empty when unmapped."""
+        cat = self.catalogue
+        if cat is None or cat.component(resource_id) is None:
+            return ()
+        members = {resource_id} | cat.transitive_dependants(resource_id)
+        return tuple(sorted({a.application_id for r in members for a in cat.applications_of(r)}))
 
 
 def reference_from_documents(country: str, *, catalogue: Mapping | None = None,
                              dictionaries: Iterable[Mapping] = (), sources: Mapping | None = None,
                              policies: Mapping | None = None, global_policies: Mapping | None = None,
-                             allow_draft: bool = False, names: Mapping[str, str] | None = None) -> ReferenceData:
+                             allow_draft: bool = False, names: Mapping[str, str] | None = None,
+                             review_profiles: Mapping | None = None,
+                             global_review_profiles: Mapping | None = None) -> ReferenceData:
     """Build one country's :class:`ReferenceData` from parsed JSON documents.
 
     ``names`` gives display file names for error messages (keys: ``catalogue``,
@@ -1170,7 +1365,23 @@ def reference_from_documents(country: str, *, catalogue: Mapping | None = None,
         g, ghash = gl[0], gl[0].content_hash
     else:
         g, ghash = DEFAULT_GLOBAL_POLICY, None
-    return ReferenceData(country, cat, dicts, src, pols, g, ghash, warnings)
+    gprof, gline = DEFAULT_GLOBAL_PROFILE, None
+    if global_review_profiles is not None:
+        (gprof,), lint = parse_review_profiles(global_review_profiles, names.get("global_review_profiles",
+                                                                                "GLOBAL/review_profiles.json"),
+                                               "GLOBAL", allow_draft=allow_draft)
+        gline = f"GLOBAL v{global_review_profiles['version']} ({short_hash(canonical_hash(global_review_profiles))})"
+    by_app: dict[str, ReviewProfile] = {}
+    cline = None
+    if review_profiles is not None:
+        profs, lint = parse_review_profiles(review_profiles, names.get("review_profiles",
+                                                                       f"{country}/review_profiles.json"),
+                                            country, catalogue=cat, dictionaries=dicts, allow_draft=allow_draft)
+        warnings.extend(lint)
+        by_app = {pr.application: pr for pr in profs}
+        cline = f"{country} v{review_profiles['version']} ({short_hash(canonical_hash(review_profiles))})"
+    rps = ReviewProfiles(gprof, MappingProxyType(by_app), gline, cline)
+    return ReferenceData(country, cat, dicts, src, pols, g, ghash, warnings, rps)
 
 
 def _read_json(path: Path) -> Any:
@@ -1203,6 +1414,8 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
     src_file = cdir / "sources.json"
     pol_file = cdir / "policies.json"
     glob_file = root / "GLOBAL" / "policies.json"
+    rp_file = cdir / "review_profiles.json"
+    grp_file = root / "GLOBAL" / "review_profiles.json"
     names.update(sources=f"{country}/sources.json", policies=f"{country}/policies.json",
                  **{"global": "GLOBAL/policies.json"})
     return reference_from_documents(
@@ -1210,7 +1423,9 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
         sources=_read_json(src_file) if src_file.exists() else None,
         policies=_read_json(pol_file) if pol_file.exists() else None,
         global_policies=_read_json(glob_file) if glob_file.exists() else None,
-        allow_draft=allow_draft, names=names)
+        allow_draft=allow_draft, names=names,
+        review_profiles=_read_json(rp_file) if rp_file.exists() else None,
+        global_review_profiles=_read_json(grp_file) if grp_file.exists() else None)
 
 
 def load_reference_dir(root: Path, *, allow_draft: bool = False) -> dict[str, ReferenceData]:
@@ -1233,6 +1448,8 @@ def default_reference_root() -> Path:
 def empty_reference(country: str) -> ReferenceData:
     """No catalogue, no dictionaries, no sources: BASE vocabulary and the global policy only."""
     root = default_reference_root() / "GLOBAL" / "policies.json"
+    grp = default_reference_root() / "GLOBAL" / "review_profiles.json"
     if root.exists():
-        return reference_from_documents(country, global_policies=_read_json(root))
+        return reference_from_documents(country, global_policies=_read_json(root),
+                                        global_review_profiles=_read_json(grp) if grp.exists() else None)
     return ReferenceData(country, None, {}, None, (), DEFAULT_GLOBAL_POLICY)

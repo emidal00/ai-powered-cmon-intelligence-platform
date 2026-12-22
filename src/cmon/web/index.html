@@ -176,7 +176,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
   const data = boot.situations;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const REC = {call_administrator:'CALL ADMINISTRATOR', monitor:'MONITOR', no_action:'NO ACTION'};
-  const line = s => `<li><span class="sit-lbl ${esc(s.label)}" title="${esc(s.label)}">${esc(s.label)}</span>${esc(s.text)}` +
+  const line = s => `<li><span class="sit-lbl ${esc(s.label)}" title="${esc(s.label)}">${esc(s.operator_label)}</span>${esc(s.text)}` +
     (s.refs && s.refs.length ? ` <span class="sit-refs">(${esc(s.refs.join(', '))})</span>` : '') + '</li>';
   if (data && Array.isArray(data.situations)) {
     const sec = document.getElementById('situations');
@@ -190,7 +190,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
           <span class="sit-title">${esc(s.situation_key)}${s.leading ? ` · leading probable candidate ${esc(s.leading)}` : ''}</span>
           <span class="sit-chips">
             <span class="sit-chip ${s.recommendation === 'call_administrator' ? 'call' : ''}">${esc(REC[s.recommendation] || s.recommendation)}</span>
-            <span class="sit-chip">Tier ${esc(s.review_tier)}</span>
+            <span class="sit-chip" title="tier ${esc(s.review_tier)}">${esc(s.review_tier_text)}</span>
             <span class="sit-chip">${esc(s.groups)} group(s)</span>
           </span>
         </summary>
