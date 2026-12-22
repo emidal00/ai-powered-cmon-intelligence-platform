@@ -37,7 +37,7 @@ IMPACT = {"field": "txn_fail_pct", "description": "failed transactions, percent"
 
 
 def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_dict=True, edges_extra=(),
-             review_profiles=None, global_review_profiles=None, ownership=None, policies=None):
+             review_profiles=None, global_review_profiles=None, ownership=None, policies=None, services=()):
     apps = [K.app(f"APP-{country}-MB", "TIER1", dictionary=f"DICT-{country}-MB", facing=True,
                   fields=[IMPACT] if impact else []),
             K.app(f"APP-{country}-RP", "TIER3", dictionary=f"DICT-{country}-RP" if rpt_dict else None)]
@@ -63,7 +63,7 @@ def make_ref(country="ZZ", impact=True, owners=True, cache_monitored=False, rpt_
         dicts.append(K.dictionary(f"DICT-{country}-RP", country, [K.cond("fs_usage", "capacity",
                                                                          [["filesystem", "usage"]])]))
     return reference_from_documents(
-        country, catalogue=K.catalogue(country, apps, comps, edges), dictionaries=dicts,
+        country, catalogue=K.catalogue(country, apps, comps, edges, services=services), dictionaries=dicts,
         sources=K.sources(country, [("mon-a", 1, False), ("mon-b", 1, False)]), global_policies=K.global_policies(),
         policies=K.policies(country, policies) if policies else None, review_profiles=review_profiles, global_review_profiles=global_review_profiles)
 
@@ -1037,3 +1037,189 @@ def test_w8f_1_graph_in_situations_view():
     rep = report(cascade(crit=True))
     view = situations_view(rep)
     assert max(view["situations"], key=lambda s: len(s["group_ids"]))["dependency_graph"] == _graph(rep)
+
+
+# --- W5g step 1 (9.10.2): graph additions G1-G10 --------------------------------------------------
+
+SVC = {"service_id": "BS-ZZ-PAY", "name": "Payments (synthetic)", "application_ids": ["APP-ZZ-MB"],
+       "customer_facing": True}
+
+
+def _nodes(g, kind="component"):
+    return {n["id"]: n for n in g["nodes"] if n["kind"] == kind}
+
+
+def test_w5g_g1_g2_constants_and_edge_classes():
+    g = _graph(report(cascade(crit=True)))
+    assert (g["graph_version"], g["catalogue_ref"], g["edge_classes"]) == ("1", "ZZ-CAT-1", "edge classes v1")
+    cls = {(e["from"], e["to"]): e["edge_class"] for e in g["edges"]}
+    assert cls[("c-host", "c-stor")] == "storage" and cls[("c-db", "c-host")] == "hosting"
+    assert cls[("c-svc", "c-db")] == "data" and cls[("c-app", "c-svc")] == "runtime"
+    assert all(e["edge_class"] is None for e in g["edges"] if e["kind"] != "dependency")
+    assert _graph(report([A("u1", 0, "lab-1", "misc")], ref=None))["catalogue_ref"] == "ZZ-CAT-1"
+
+
+def test_w5g_g3_g4_monitored_heard_and_status_reason_never_healthy():
+    g = _graph(report(cascade(crit=True)))
+    n = _nodes(g)
+    assert n["c-cache"]["monitored"] is False and n["c-cache"]["status_reason"]["text"] == "not monitored"
+    assert n["c-cache"]["status_reason"]["label"] == "UNKNOWN" and n["c-cache"]["status_reason"]["code"] == "GSTATUS"
+    open_ = n["c-db"]["status_reason"]
+    assert open_["label"] == "OBSERVED" and open_["text"] == "Problem open since 10:02:00" and open_["refs"] == ["a3"]
+    g2 = _graph(report(cascade(crit=True), ref=make_ref(cache_monitored=True)))
+    assert _nodes(g2)["c-cache"]["status_reason"]["text"].startswith("no alert or heartbeat since ")
+    g3 = _graph(report(cascade(crit=True), ref=make_ref(cache_monitored=True),
+                       hb=beats(resources=("c-app", "c-svc", "c-db", "c-host", "c-stor", "c-cache"))))
+    c = _nodes(g3)["c-cache"]
+    assert c["heard"] is True and c["status_reason"] == {"label": "DERIVED", "text": "No problem evidence (not a "
+                                                         "health statement)", "refs": ["ZZ-CAT-1"], "code": "GSTATUS"}
+    assert "healthy" not in json.dumps([x["status_reason"] for x in g3["nodes"] if "status_reason" in x]).lower()
+
+
+def test_w5g_g5_context_values_and_concurrent_unmapped():
+    g = _graph(report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")]))
+    n = _nodes(g)
+    assert n["c-db"]["context"] == "in_situation" and n["c-cache"]["context"] == "neighbour"
+    assert n["lab-1"]["context"] == "concurrent_unmapped" and n["lab-1"]["mapped"] is False
+    assert n["lab-1"]["status"] != "NO_ALERT" and n["lab-1"]["layer"] is None
+    assert not any("lab-1" in (e["from"], e["to"]) for e in g["edges"])
+
+
+def test_w5g_g6_observed_names_empty_without_aliases():
+    assert all(n["observed_names"] == [] for n in _nodes(_graph(report(cascade()))).values())
+
+
+def test_w5g_g7_layers_by_longest_chain_and_cycles_share_a_layer():
+    g = _graph(report(cascade(crit=True), ref=make_ref(services=[SVC])))
+    lay = {i: n["layer"] for i, n in _nodes(g).items()}
+    assert lay == {"c-app": 2, "c-svc": 3, "c-db": 4, "c-cache": 4, "c-host": 5, "c-stor": 6}
+    assert _nodes(g, "application")["APP-ZZ-MB"]["layer"] == 1 and _nodes(g, "service")["BS-ZZ-PAY"]["layer"] == 0
+    from cmon.intelligence import _layers
+    assert _layers(["a", "b", "c"], [("a", "b"), ("b", "c"), ("c", "b")]) == {"a": 2, "b": 3, "c": 3}
+
+
+def test_w5g_g8_service_nodes_and_serves_edges():
+    g = _graph(report(cascade(crit=True), ref=make_ref(services=[SVC])))
+    assert _nodes(g, "service")["BS-ZZ-PAY"] == {"id": "BS-ZZ-PAY", "kind": "service", "name": "Payments (synthetic)",
+                                                 "country": "ZZ", "customer_facing": True, "layer": 0}
+    assert [e for e in g["edges"] if e["kind"] == "serves"] == [
+        {"kind": "serves", "from": "APP-ZZ-MB", "to": "BS-ZZ-PAY", "type": "serves", "on_leading_path": False,
+         "edge_class": None}]
+    kinds = [n["kind"] for n in g["nodes"]]
+    assert kinds == sorted(kinds, key=["component", "application", "service"].index)
+
+
+def test_w5g_g9_impact_paths_start_at_leader_and_add_path_components():
+    alerts = [A("a1", 0, "c-stor", "read"), A("a2", 1, "c-host", "disk"), A("a3", 2, "c-db", "pool", Severity.CRITICAL)]
+    ref = make_ref(edges_extra=[("c-rpt", "c-app", "calls")], services=[SVC])
+    g = _graph(report(alerts, ref=ref))
+    assert g["leading"] == "c-stor"
+    by_to = {p["to"]: p for p in g["impact_paths"]}
+    assert by_to["BS-ZZ-PAY"]["nodes"] == ["c-stor", "APP-ZZ-MB", "BS-ZZ-PAY"]
+    assert by_to["APP-ZZ-RP"]["nodes"] == ["c-stor", "c-host", "c-db", "c-svc", "c-app", "c-rpt", "APP-ZZ-RP"]
+    assert all(p["nodes"][0] == g["leading"] for p in g["impact_paths"])
+    st = by_to["APP-ZZ-RP"]["statement"]
+    assert st["label"] == "INFERRED" and st["code"] == "GPATH" and st["text"].startswith(
+        "Possible impact path (INFERRED, not observed): c-stor → c-host") and st["text"].endswith(
+        "This never changes customer impact.")
+    n = _nodes(g)
+    assert n["c-app"]["context"] == "impact_path" and n["c-rpt"]["context"] == "impact_path"
+    assert n["c-svc"]["context"] == "neighbour"
+    assert _graph(report([A("u1", 0, "lab-1", "misc")]))["impact_paths"] == []
+
+
+def test_w5g_g10_cap_omits_only_unalerted_neighbours():
+    from cmon.intelligence import IntelligenceConfig
+    g = _graph(report(cascade(crit=True), intelligence=IntelligenceConfig(graph_max_nodes=1)))
+    assert g["omitted"]["nodes"] == ["c-cache"] and "graph_max_nodes 1" in g["omitted"]["reason"]
+    n = _nodes(g)
+    assert "c-cache" not in n and {"c-app", "c-svc", "c-db", "c-host", "c-stor"} <= set(n)
+    assert not any("c-cache" in (e["from"], e["to"]) for e in g["edges"])
+    assert _graph(report(cascade(crit=True)))["omitted"] == {"nodes": [], "reason": None}
+
+
+def test_w5g_a7_every_node_belongs_to_the_report_country():
+    rep = report(cascade(crit=True) + [A("u1", 2, "lab-1", "misc")], ref=make_ref(services=[SVC]))
+    ref_ids = {c.resource_id for c in make_ref().catalogue.components()}
+    unmapped = {a.alert_id and g.resource_id for g in rep.groups for a in g.alerts}
+    for s in report_to_dict(rep)["situations"]:
+        for n in s["dependency_graph"]["nodes"]:
+            assert n["country"] == "ZZ"
+            if n["kind"] == "component":
+                assert n["id"] in ref_ids or n["id"] in unmapped
+
+
+# --- W5g step 2 (9.10.3): why_not per candidate, C13, feature names ---------------------------------
+
+
+def _cands(rep):
+    return max(report_to_dict(rep)["situations"], key=lambda s: len(s["episode_ids"]))["candidates"]
+
+
+def test_w5g_a13_why_not_differences_add_up_to_the_score_gap():
+    cands = _cands(report(cascade(crit=True)))
+    lead = cands[0]
+    assert lead["why_not"] == []
+    for c in cands[1:]:
+        lines = c["why_not"]
+        assert all(s["code"] in ("RCWHY", "ROLE") and s["refs"] for s in lines)
+        assert all(s["label"] == "DERIVED" for s in lines if s["code"] == "RCWHY")
+        gap = lead["score"] - c["score"]
+        if gap:
+            assert lines[0]["text"] == f"Not leading: {gap} point(s) below {lead['resource_id']}"
+            diffs = [s for s in lines[1:] if s["text"][:2] in {f"F{k}" for k in range(1, 8)}]
+            total = 0
+            for s in diffs:
+                mine, theirs = s["text"].split(":")[0].split(" ")[1::2]
+                total += int(theirs) - int(mine)
+            assert total == gap
+            assert [s["text"][:2] for s in diffs] == sorted(s["text"][:2] for s in diffs)
+        if c["role"] in ("probable_symptom", "unexplained"):
+            assert any(s["code"] == "ROLE" for s in lines)
+
+
+def test_w5g_a14_tie_names_the_deciding_tie_break():
+    alerts = [A("a0", 2, "c-stor", "read", Severity.WARNING), A("a1", 0, "c-host", "disk", Severity.WARNING),
+              A("a2", 0, "c-db", "pool", Severity.MAJOR), A("a3", 0, "c-svc", "err", Severity.WARNING)]
+    cands = _cands(report(alerts))
+    assert cands[0]["score"] == cands[1]["score"]
+    assert cands[1]["why_not"][0]["text"] == (f"Not leading: equal score with {cands[0]['resource_id']}; explains "
+                                              "fewer affected components (1 vs 2)")
+
+
+def _c13_alerts():
+    return [A("a0", 2, "c-stor", "read", Severity.WARNING), A("a1", 0, "c-host", "disk", Severity.WARNING),
+            A("a2", 4, "c-db", "pool", Severity.MAJOR), A("a3", 4, "c-svc", "err", Severity.WARNING)]
+
+
+def test_w5g_a15_c13_fires_under_its_rule_and_changes_no_score():
+    a = main(report(_c13_alerts()))
+    roles = {c.resource_id: c for c in a.situation.candidates}
+    assert roles["c-stor"].role == "alternative" and roles["c-db"].role == "alternative"
+    c13 = [(c.resource_id, s) for c in a.situation.candidates for s in c.conflicting if s.code == "C13"]
+    assert [(r, s.text) for r, s in c13] == [("c-db", "c-db depends on alternative c-stor, whose problem started "
+                                                      "2 min earlier")]
+    assert c13[0][1].label.value == "INFERRED" and c13[0][1].refs == ("ZZ-CAT-1", "a0")
+    assert [(c.resource_id, c.score) for c in a.situation.candidates] == \
+           [(c.resource_id, sum(f.points for f in c.features)) for c in a.situation.candidates]
+
+
+def test_w5g_a15_c13_needs_more_than_lead_tolerance():
+    from cmon.correlation import CorrelationConfig
+    a = main(report(_c13_alerts(), correlation=CorrelationConfig(lead_tolerance=timedelta(minutes=2))))
+    assert not any(s.code == "C13" for c in a.situation.candidates for s in c.conflicting)
+
+
+def test_w5g_c13_does_not_fire_in_the_base_style_cascade():
+    a = main(report(cascade(crit=True)))
+    assert not any(s.code == "C13" for c in a.situation.candidates for s in c.conflicting)
+
+
+def test_w5g_feature_names_with_f7_from_lead_tolerance():
+    from cmon.correlation import CorrelationConfig
+    names = {f["code"]: f["name"] for f in _cands(report(cascade(crit=True)))[0]["features"]}
+    assert names == {"F1": "Deepest affected component", "F2": "Explains other affected components",
+                     "F3": "Earliest problem", "F4": "Condition type hint (inferred)", "F5": "Two or more sources",
+                     "F6": "Highest severity", "F7": "A dependant started earlier (more than 60 s)"}
+    rep = report(cascade(crit=True), correlation=CorrelationConfig(lead_tolerance=timedelta(seconds=90)))
+    assert _cands(rep)[0]["features"][-1]["name"] == "A dependant started earlier (more than 90 s)"

@@ -102,6 +102,15 @@ class Candidate:
     role: str
     supporting: tuple[Statement, ...]
     conflicting: tuple[Statement, ...]
+    # Additive (9.10.3): why this candidate is not leading (RCWHY statements); empty for the leader.
+    why_not: tuple[Statement, ...] = ()
+
+
+def feature_names(cfg: "CorrelationConfig") -> dict[str, str]:
+    """Operator names for F1-F7 (9.10.3, Nour's Q9 with Abd's F4/F7 wording); F7 uses ``lead_tolerance``."""
+    return {"F1": "Deepest affected component", "F2": "Explains other affected components", "F3": "Earliest problem",
+            "F4": "Condition type hint (inferred)", "F5": "Two or more sources", "F6": "Highest severity",
+            "F7": f"A dependant started earlier (more than {int(cfg.lead_tolerance.total_seconds())} s)"}
 
 
 @dataclass(frozen=True)
@@ -444,7 +453,8 @@ def _rank(country: str, eps: list[Any], sit_groups: list[Any], all_groups: list[
         candidates.append(Candidate(
             resource_id=c.rid, rank=rank, score=c.score, features=tuple(c.features),
             explained=tuple(sorted(c.explained)), affected_providers=tuple(sorted(c.providers)), role=role,
-            supporting=tuple(supporting), conflicting=tuple(conflicting)))
+            supporting=tuple(supporting), conflicting=tuple(conflicting),
+            why_not=() if rank == 1 else _why_not(c, leading, role, supporting, cref)))
 
     basis = (cref, "F1-F7", "pending D18")
     if single:
@@ -674,12 +684,47 @@ def _conflicts(c: _Comp, role: str, comps: Mapping[str, _Comp], roles: Mapping[s
             out.append(Statement(Label.INFERRED, f"{h.source} reported healthy at {_hms(h.timestamp)} while the "
                                                  f"problem on {c.rid} was open",
                                  (f"heartbeat {h.source} {c.rid} {h.timestamp.isoformat()}",), "C10"))
+    if role in (ROLE_LEADING, ROLE_ALTERNATIVE):  # C13 (9.10.3, B-21): no score change
+        for pid in sorted(c.providers):
+            p = comps[pid]
+            if roles.get(pid) == ROLE_ALTERNATIVE and c.first - p.first > tol:
+                out.append(Statement(Label.INFERRED, f"{c.rid} depends on alternative {pid}, whose problem started "
+                                                     f"{_dur(c.first - p.first)} earlier", (cref, p.first_alert), "C13"))
     if role == ROLE_LEADING and m1:
         for g in m1:
             out.append(Statement(Label.INFERRED, f"A concurrent unmapped alert ({_anchor_id(g)}, {g.resource_id}) could "
                                                  f"also explain affected components; it cannot be placed in the "
                                                  f"dependency graph", (_anchor_id(g),), "C12"))
     return out
+
+
+def _why_not(c: "_Comp", leading: "_Comp", role: str, supporting: list[Statement], cref: str) -> tuple[Statement, ...]:
+    """9.10.3: DERIVED lines (code RCWHY). With different scores, the gap, then every feature where the two
+    differ, in F order, so the differences add up to the gap; with equal scores, the deciding tie-break of
+    the ranking order (explained count, first problem, resource ID)."""
+    base = (cref, "F1-F7")
+    out: list[Statement] = []
+    if c.score != leading.score:
+        gap = leading.score - c.score
+        out.append(Statement(Label.DERIVED, f"Not leading: {gap} point(s) below {leading.rid}", base, "RCWHY"))
+        lead_f = {f.code: f for f in leading.features}
+        for f in sorted(c.features, key=lambda f: f.code):
+            lf = lead_f.get(f.code)
+            lp = lf.points if lf else 0
+            if lp != f.points:
+                out.append(Statement(Label.DERIVED, f"{f.code} {f.points:+d} vs {lp:+d}: {f.statement.text}",
+                                     tuple(f.statement.refs) or base, "RCWHY"))
+    else:
+        if len(c.explained) != len(leading.explained):
+            why = f"explains fewer affected components ({len(c.explained)} vs {len(leading.explained)})"
+        elif c.first != leading.first:
+            why = f"first problem later ({_hms(c.first)} vs {_hms(leading.first)})"
+        else:
+            why = "resource ID order"
+        out.append(Statement(Label.DERIVED, f"Not leading: equal score with {leading.rid}; {why}", base, "RCWHY"))
+    if role in (ROLE_SYMPTOM, ROLE_UNEXPLAINED):
+        out += [s for s in supporting if s.code == "ROLE"]
+    return tuple(out)
 
 
 def _shared_infrastructure(candidates: list[str], reference: ReferenceData) -> tuple[Statement | None, str | None]:
