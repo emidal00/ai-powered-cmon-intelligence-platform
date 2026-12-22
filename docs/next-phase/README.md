@@ -1,40 +1,66 @@
-# CMON next phase: review package for the sponsor
+# CMON next phase: design package
 
-**Status:** proposed, for sponsor review. Nothing here is implemented, and
-development waits for approval of the next implementation scope (sponsor
-review, section 9). Only synthetic data is used.
+**Package v2, after sponsor decision.** The sponsor accepted the v1 package
+directionally, subject to independent architecture, business analysis and QA
+review. The sponsor approved the next sprint scope, brought five items
+forward, and required three design corrections. Only synthetic data is used.
+PR #1 stays open and unmerged.
 
-The goal is to make CMON an **operational decision-support platform**: one
-that explains what happened, what evidence supports that, and what to do next,
-rather than one that digitises the current manual workflow.
+The strategic objective is **CMON Intelligence**: operational decision
+support that explains what happened, what evidence supports and conflicts
+with that, what is missing, and what to do next. It is **not** a standalone
+incident-management system.
 
-| Document | Owner role | Answers sponsor section |
+## Index
+
+| Document | Owner role | Contents |
 |---|---|---|
-| [architecture.md](architecture.md) | Architect | 1, 2, 4, 5, 6: intelligence layers, event lifecycle, decision ledger, feedback, measurement |
-| [adr/](adr/) | Architect | Architecture decision records ADR-001 to ADR-009 |
-| [analyst-flow.md](analyst-flow.md) | Business Analyst | 3: risk-based review that replaces per-alert ticking |
-| [requirements.md](requirements.md) | Business Analyst | Refined workflows and numbered acceptance criteria |
-| [qa-validation-scenarios.md](qa-validation-scenarios.md) | QA Engineer | Independent validation scenarios: recovery, conflicting evidence, override history, country segregation |
-| [backlog.md](backlog.md) | All | Prioritised backlog for the intelligence layer |
-| [production-readiness.md](production-readiness.md) | Architect | 7: separate production architecture and backlog |
-| [open-decisions.md](open-decisions.md) | All | Decisions the sponsor must make |
+| [architecture.md](architecture.md) | Architect | Principles, layers, recovery lifecycle with evidence, ledger (tamper-evident), application, knowledge and alert intelligence, decision support, feedback, measurement |
+| [enterprise-and-logical-architecture.md](enterprise-and-logical-architecture.md) | Architect | **New.** Enterprise context with the approved-environment boundary and where local models may run; CMON logical architecture with segregation enforcement points E0–E5 |
+| [intelligence-data-flow.md](intelligence-data-flow.md) | Architect | **New.** Processing steps from ingest to metrics, with inputs, outputs, labels and determinism notes |
+| [application-dictionary-schema.md](application-dictionary-schema.md) | Architect | **New.** Dictionary JSON schema, condition classes and hints, recovery policies, synthetic example |
+| [application-dependency-model.md](application-dependency-model.md) | Architect | **New.** Catalogue entities, JSON schema, validation (no cross-country edges, cycles), versioning, synthetic mobile banking example |
+| [correlation-strategy.md](correlation-strategy.md) | Architect | **New.** Situations, root-cause scoring, alternatives, conflicting evidence, missing information, worked example and variants, failure modes |
+| [local-slm-integration-alternatives.md](local-slm-integration-alternatives.md) | Architect | **New.** Alternatives A0–A4, deployment options, synthetic evaluation plan, guardrails |
+| [sprint-plan.md](sprint-plan.md) | Architect | **New.** Dependency graph, sprint breakdown, the **Sprint 1 handoff to cmon-builder**, and the demonstration scenario with expected results |
+| [adr/](adr/) | Architect | ADR-001 to ADR-009 updated to accepted where the sponsor approved; new ADR-010 to ADR-013 proposed |
+| [open-decisions.md](open-decisions.md) | All | All 15 decisions with status, default, risks and dependencies; new D16–D23 |
+| [production-readiness.md](production-readiness.md) | Architect | Production architecture; tamper-evident audit design; segregation per layer; production backlog |
+| [requirements.md](requirements.md) | Business Analyst | Acceptance criteria. v2 additions by the Architect are marked and **pending BA review**. |
+| [analyst-flow.md](analyst-flow.md) | Business Analyst | Risk-based review. The tier A correction is marked and **pending BA review**. |
+| [qa-validation-scenarios.md](qa-validation-scenarios.md) | QA Engineer | v1 scenarios. **Not yet updated for v2.** QA needs to add scenarios for R1.11–R1.15 and R7–R10, and variants V1–V5. |
+| [backlog.md](backlog.md) | All | Backlog mapped to the approved and brought-forward scope and to sprints |
 
-## Current baseline (PR #1, commit 8d703bc)
+## How the sponsor's corrections were applied
+
+| Correction | Where |
+|---|---|
+| (a) The hash chain is tamper-evident, not tamper-proof; independent protection, restricted write access and external anchoring | architecture.md section 4; production-readiness.md section 2; ADR-002 |
+| (b) A quiet period alone does not prove recovery; monitoring availability, expected intervals and explicit evidence are needed | architecture.md section 3.3; ADR-012; dictionary `recovery_policy`; R1.11 |
+| (c) Segregation at the data, API, retrieval, authorization and audit layers | enterprise-and-logical-architecture.md section 2; production-readiness.md section 3; ADR-013; R10 |
+
+## Independence of review
+
+The v1 package and this v2 update were written by the main session and by the
+Architect role respectively. The v2 additions to requirements.md and
+analyst-flow.md were made by the Architect and are marked as such. **They have
+not been independently reviewed by the Business Analyst or QA Engineer roles**,
+and this package does not claim they have. The Architect's responses to BA and
+QA findings, and any unresolved disagreements, are to be recorded here once
+those reviews exist.
+
+## Current baseline (PR #1)
 
 - Grouping, the rule-based briefing, the analyst workflow and the local web app
-  work on synthetic data. 135 tests pass, and the iPhone walkthrough passes on
-  both the server and the preview.
-- These results are **synthetic test results**, not operational benefits.
+  work on synthetic data. These results are **synthetic test results**, not
+  operational benefits.
 
-## Gaps in the current baseline that the sponsor decisions expose
+## Gaps in the baseline
 
-| # | Gap | Evidence | Sponsor section |
-|---|---|---|---|
-| G1 | Recovery alerts are merged into the failure group and counted as duplicates. | On one resource, "Response time high" ×2 followed by "Response time normal", "Response time recovered" or "Recovered: response time high" gives one group of **3** alerts. Only "Response time back to normal" stays separate. | 1 |
-| G2 | The decision history is not complete. On resubmit, the earlier justification and decision comment are overwritten in the incident record. They survive only as one-line event details, and the first justification text is lost. | QA re-verification of 8d703bc, concern 3 | 2 |
-| G3 | Every alert must be ticked individually before submitting. | `workflow.submit` rejects any unreviewed alert. On the synthetic shift that means 16 ticks for 16 alerts. | 3 |
-| G4 | The four-eyes check compares typed names; there is no identity. | README, "There is no login" | 7 |
-| G5 | Incidents are held in memory only. | `IncidentStore` | 7 |
-
-G1 and G2 are defects against the sponsor decisions. They come first in the
-backlog.
+| # | Gap | Addressed by |
+|---|---|---|
+| G1 | Recovery alerts are merged into the failure group and counted as duplicates | Sprint 1 (B-02) |
+| G2 | Resubmission overwrites the earlier justification and decision comment | Sprint 2 (B-01) |
+| G3 | Every alert must be ticked individually | Tiers computed in Sprint 1, enforced in Sprint 2 (B-05) |
+| G4 | The four-eyes check compares typed names; there is no identity | Production track (PR-01) |
+| G5 | Incidents are held in memory only | Production track (PR-03) |

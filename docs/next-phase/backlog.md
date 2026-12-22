@@ -1,65 +1,58 @@
 # Prioritised backlog: CMON intelligence layer
 
-Status: **proposed. Nothing here starts until the sponsor approves the next
-implementation scope.** Sizes are relative: S is a few days, M is about a
-week, L is two weeks or more. Synthetic data only.
+Package v2, after sponsor decision. The sponsor approved the next sprint
+scope and brought five items forward. The sprint assignment and dependency
+graph are in [sprint-plan.md](sprint-plan.md). Sizes are relative: S is a few
+days, M is about a week, L is two weeks or more. Synthetic data only.
 
-Priority logic:
-1. Fix the defects against sponsor decisions (G1, G2).
-2. Cut analyst workload safely.
-3. Add context.
-4. Add learning.
-5. Add model-assisted features only after approval.
+## Approved for development (sponsor "Next Sprint Scope")
 
-## P1: proposed next implementation scope
-
-| ID | Item | Size | Criteria | Why now |
+| ID | Item | Size | Criteria | Sprint |
 |---|---|---|---|---|
-| B-01 | **Append-only decision ledger**, with the incident state computed from it, a hash chain, and a history section in the briefing | M | R2.1–R2.6 | Sponsor decision 2. Fixes G2. Every later feature writes to it. |
-| B-02 | **Recovery classification** (state field plus dictionary), with recovery alerts excluded from duplicate counts | M | R1.1–R1.5, R1.10 | Sponsor decision 1. Fixes G1, today's over-counting. |
-| B-03 | **Problem episode lifecycle**, quiet-period validation, flapping, and analyst closure with the `MONITORING` and `CLOSED` statuses | M | R1.6–R1.9 | Recovery must never close incidents by itself. |
-| B-04 | **Statement labels** (OBSERVED / DERIVED / INFERRED / UNKNOWN) in the briefing, plus a template summary | S | R3.6, R3.7 | Basis for explainability and the risk tiers |
-| B-05 | **Risk tiers and conflict signals**, group acknowledgement and highlighted review, replacing per-alert ticking | M | R3.1–R3.5, R3.8 | Sponsor decision 3: reduce manual work |
-| B-06 | **Baseline metric capture** from the ledger, with environment tags | S | R6.1–R6.3 | Value must be measured from day one of any pilot. |
+| B-02 | **Recovery classification** (state field, prefix, dictionary phrases) and recovery placement; recoveries excluded from counts (fixes G1) | M | R1.1–R1.5, R1.10, R1.13, R1.14 | 1 |
+| B-03 | **Episode lifecycle** with recovery evidence (quiet period, liveness, confirmation), flapping | M | R1.6–R1.8, R1.11, R1.12, R1.15 | 1 (computed); 2 (ledger, `MONITORING`/`CLOSED`, R1.9) |
+| B-04 | **Evidence labels** OBSERVED / DERIVED / INFERRED / UNKNOWN in situation briefings | S | R3.6, R3.7 | 1 (situations); 2 (incident briefing) |
+| B-05 | **Risk-based review**: tiers and conflict signals; group acknowledgement and highlighted review | M | R3.1–R3.5, R3.8–R3.10 | 1 (computed, displayed); 2 (enforced) |
+| B-01 | **Append-only decision ledger**, per-country hash chains, state computed from the ledger, history in the briefing (fixes G2) | M | R2.1–R2.6, R10.4 | 2 |
+| B-06 | **Baseline measurement**, environment tags | S | R6.1–R6.3 | 3 |
 
-## P2: context
+## Brought forward (design and minimum viable implementation)
 
-| ID | Item | Size | Criteria |
-|---|---|---|---|
-| B-07 | Synthetic application catalogue (applications, components, services, dependencies, criticality, owners), country-partitioned and versioned | M | R4.1, R4.2 |
-| B-08 | Seven-question incident briefing, with customer impact evidence fields | M | R4.3, R4.4, R4.6 |
-| B-09 | Per-application dictionaries (synonyms, noise words, recovery phrases, condition codes) | S | R1.2 |
-| B-10 | K1 knowledge base: synthetic runbooks and known errors, deterministic retrieval with country scope | M | R4.5 |
+| ID | Item | Size | Criteria | Sprint |
+|---|---|---|---|---|
+| B-07 | **Application catalogue** (synthetic, per country, versioned, approved) | M | R4.1, R4.2, R7.1–R7.4 | 1 |
+| B-09 | **Application-specific dictionaries** | S | R1.2, R7.5–R7.7 | 1 |
+| B-17 | **Application dependency mapping** (catalogue graph API, cycles) | S | R8.8 | 1 |
+| B-13 | **Cross-source correlation** and probable root-cause ranking (INFERRED, with alternatives) | L | R4.7, R8.1–R8.7 | 1 |
+| B-18 | **Explainable operational recommendations**: situation recommendation, explanation, suggested contacts, missing information | M | R9.1–R9.6 | 1 |
+| B-19 | **Mobile banking demonstration** and read-only Situations panel in the web app and preview | M | R9.7 | 1 |
 
-## P3: learning
+## Later
 
-| ID | Item | Size | Criteria |
-|---|---|---|---|
-| B-11 | Feedback capture and four-eyes review, with effect via versioned reference data | M | R5.1–R5.4 |
-| B-12 | Recommendation accuracy, confirmed false positives and unnecessary calls, from approved feedback | S | R6.1 |
+| ID | Item | Size | Criteria | Sprint |
+|---|---|---|---|---|
+| B-08 | Full incident briefing with all questions, using the ledger | M | R4.3, R4.4, R4.6 | 2–3 |
+| B-10 | K1 knowledge base: synthetic runbooks and known errors, deterministic retrieval with country scope | M | R4.5 | 3 |
+| B-11 | Feedback capture: owner validation, then independent approval, effect only through versioned reference data | M | R5.1–R5.4 | 3 |
+| B-12 | Recommendation accuracy, confirmed false positives, unnecessary calls, root-cause candidate precision | S | R6.1 | 3–4 |
+| B-14 | Repeated patterns, false-positive context, blind-spot report, alert maturity, maintenance windows | L | architecture section 7 | 4+ |
+| B-20 | Extended synthetic generator: catalogue-aware situations with planted propagation, for scale tests | M | — | 4 |
 
-## P4: alert intelligence
-
-| ID | Item | Size | Criteria |
-|---|---|---|---|
-| B-13 | Dependency-based cross-resource correlation and probable root cause (INFERRED, with alternatives) | L | R4.7 |
-| B-14 | Repeated patterns, false-positive context, blind-spot report, alert maturity score | L | architecture section 7 |
-
-## P5: needs a separate sponsor approval (open decision D7)
+## Needs further sponsor approval to go beyond synthetic evaluation (D7)
 
 | ID | Item | Size |
 |---|---|---|
-| B-15 | K2: evaluate a local embedding model for retrieval on bank-hosted infrastructure, against a fixed synthetic set | M |
-| B-16 | K3: evaluate a local small language model for drafting summaries and investigation steps, with citation guardrails, and as a separate check, the false-claim rate on synthetic incidents | L |
+| B-15 | A4/A1: offline dictionary authoring and local embeddings, evaluated on synthetic data | M |
+| B-16 | A2: local SLM drafting with citation checks, evaluated on synthetic data | L |
 
 ## Production track
 
-The production track is separate and is not part of this scope. See
-[production-readiness.md](production-readiness.md), items PR-01 to PR-10.
+Separate, and not part of this scope. See [production-readiness.md](production-readiness.md),
+PR-01 to PR-12.
 
-## Suggested acceptance gate per item
+## Acceptance gate per item
 
 Each item is done when:
 - qa-tester reports each of its criteria as PASS from its own run;
-- the regression set (the 135 tests, the 3/1/1 demo, the iPhone walkthrough
-  and identical briefings from server and preview) still passes.
+- the regression set still passes: the existing tests, the 3/1/1 demo, the
+  iPhone walkthrough, and identical briefings from server and preview.

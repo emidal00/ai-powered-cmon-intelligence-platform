@@ -4,6 +4,14 @@ Status: **proposed**. This replaces "tick every alert before submitting" (gap
 G3) with review effort scaled to risk. The risk tier is computed
 deterministically, shown with its reason, and recorded in the ledger.
 
+**Package v2 note (Architect, pending BA review).** Sponsor decision 5
+approved risk-based review and allows WARNING-level groups to use group
+acknowledgement only when the eligibility rules hold. The v1 table said
+"MINOR or lower (WARNING allowed)". That is inconsistent, because MINOR ranks
+above WARNING in `Severity`. The tier A rule below is corrected to ≤ WARNING,
+and situation-based rules (R3.9, R3.10) are added. The Business Analyst
+should confirm or challenge these corrections independently.
+
 ## 1. Why change
 
 Today an analyst ticks each original alert. On the synthetic shift that is 16
@@ -15,9 +23,9 @@ highly repetitive groups that CMON exists to absorb.
 
 | Tier | Review required | Eligible when **all** of these hold |
 |---|---|---|
-| **A: group acknowledgement** | One action acknowledges the whole group. The ledger records every alert ID it covered. | Max severity MINOR or lower (WARNING allowed, open decision D3) · system recommendation MONITOR or NO ACTION · one canonical condition · severity spread ≤ 1 level · no conflict signal (section 3) · application criticality is not TIER1 · no UNCLASSIFIED events |
+| **A: group acknowledgement** | One action acknowledges the whole group. The ledger records every alert ID it covered. | Max problem severity ≤ WARNING (sponsor decision 5) · system recommendation MONITOR or NO ACTION · the group is alone in its situation (v2) · one canonical condition · severity spread ≤ 1 level · no conflict signal (section 3) · component mapped, criticality known and not TIER1 · no UNCLASSIFIED events · not a recovery-only group |
 | **B: highlighted review** | The analyst reviews only the **highlighted evidence**: the lead alert, the highest-severity alert, one alert per distinct source, and every recovery alert. A group acknowledgement covers the rest. | Not tier A and not tier C |
-| **C: mandatory individual review** | Every alert is reviewed individually, as today. | Any CRITICAL alert · system recommendation CALL ADMINISTRATOR · any conflict signal · application TIER1 or criticality UNKNOWN for a MAJOR-or-higher group · the analyst intends to override the system recommendation · flapping |
+| **C: mandatory individual review** | Every alert is reviewed individually, as today. | Any CRITICAL alert · system recommendation CALL ADMINISTRATOR · any conflict signal · application TIER1 or criticality UNKNOWN for a MAJOR-or-higher group · the analyst intends to override the system recommendation · flapping · customer-impact evidence present (v2) · long-running situation (v2) |
 
 The incident's tier is the highest tier among its groups. The tier and the
 reasons that put the incident there are shown at the top of the incident page,
@@ -94,9 +102,15 @@ not exist yet.
 | IQ (demo resource) | 1 | B | 1 | 1 |
 | JO jo-amm-db02 | 1 | B | 1 | 1 |
 | SA sa-ruh-srv02 | 4 | A (WARNING, if D3 allows) | 4 | 1 |
-| SA sa-ruh-stor01 | 1 | A | 1 | 1 |
-| IQ iq-bgw-mq01 | 1 | A | 1 | 1 |
+| SA sa-ruh-stor01 | 1 | B (MINOR is above WARNING; v2 correction) | 1 | 1 |
+| IQ iq-bgw-mq01 | 1 | B (no catalogue in the shift data, so criticality UNKNOWN; v2) | 1 | 1 |
 | **Total** | **16** | | **16** | **13** |
+
+v2 note: under the v2 rule, tier A needs a mapped component. The shift data
+has no catalogue yet, so the sa-ruh-srv02 row is tier A only once a non-TIER1
+catalogue entry exists for it. Until then it is tier B. The action counts in
+this table were not recomputed. The BA should recompute them once the shift
+has catalogue data.
 
 This curated shift is deliberately rich in serious incidents, so the saving is
 small: 3 of 16 actions. The saving grows with the share of repetitive low-risk
