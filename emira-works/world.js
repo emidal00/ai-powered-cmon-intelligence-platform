@@ -24,7 +24,6 @@ const sph=(r,mat,x,y,z,p,ws=16,hs=12)=>add(new T.SphereGeometry(r,ws,hs),mat,x,y
 const grp=(x,z,ry,p)=>{const g=new T.Group();g.position.set(x,0,z);g.rotation.y=ry||0;(p||scene).add(g);return g};
 function ctex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());if(rep){t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep[0],rep[1])}return t}
 const rnd=(a,b)=>a+Math.random()*(b-a);
-const texLoader=new T.TextureLoader();
 
 /* ---------- textures (drawn, so there is nothing to download) ---------- */
 const stoneTex=(base,line,tiles,rep)=>ctex(512,512,(g,w,h)=>{
@@ -229,8 +228,8 @@ lounge(-8.4,5.4,Math.PI*.75);lounge(-8.4,3.8,Math.PI*.25);cyl(.3,.3,.04,new T.Me
 /* ---------- people ---------- */
 const skin={a:'#e8bfa1',b:'#d9a988',c:'#c48c68',d:'#a8704e'};
 const LOOK={
- emi:{skin:'#e3ad95',top:'#141416',pants:'#141416',hijab:'#b9ada6',pendant:1,face:'img/emi-face.png',ft:.27,fh:.56,fw:.82},
- 'travel-analyst':{skin:'#c09680',top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#161210',beardSides:'#221a15',face:'img/abd-face.png',ft:.3,fh:.62,fw:.86,tilt:-.4},
+ emi:{skin:'#e6b49c',top:'#141416',pants:'#141416',hijab:'#bcb0a9',pendant:1,lashes:1,arch:1,browH:.0045,brow:'#1a110c',eyes:'#2e1a10',lips:'#b45a60',lips2:'#c46d70'},
+ 'travel-analyst':{skin:'#cfa186',top:'#3b3e3a',pants:'#151517',hair:'short',hc:'#141010',volume:1,tilt:-.62,beard:'#1d1612',grey:'#4a423c',browH:.0068,lips:'#94584e',lips2:'#a3665a',brow:'#120d0a',eyes:'#4a2e1c',mouth:'#7c3d36'},
  'executive-secretary':{skin:skin.a,top:'#ece4d6',inner:'#7a2234',pants:'#2a2a2e',hair:'bun',hc:'#2a1a12',fem:1},
  'market-analyst':{skin:skin.a,top:'#7a2234',pants:'#1f1f22',hair:'long',hc:'#3a2418',fem:1},
  'commercial-analyst':{skin:skin.c,top:'#1f2a44',inner:'#f2f2f4',pants:'#1f2a44',hair:'short',hc:'#151110',beard:'#1b1512',glasses:1},
@@ -240,6 +239,29 @@ const LOOK={
  'developer':{skin:skin.d,top:'#1d1d21',pants:'#2a2d33',hair:'curly',hc:'#120d0b',phones:1},
  'qa-tester':{skin:skin.b,top:'#f4f1ea',pants:'#2d3340',hair:'long',hc:'#20140e',fem:1}
 };
+// drawn faces: eyes with whites and irises, lids, brows, nose and lips
+function features(head,L,z){
+ const white=M('#f3eee8',.4),iris=M(L.eyes||'#3b2417',.3),lid=M('#1b120d',.6),bm=M(L.brow||L.hc||'#1d1410',.9);
+ [-1,1].forEach(s=>{
+  const w=sph(.018,white,s*.038,.012,z-.006,head,16,12);w.scale.set(1.35,.8,.5);
+  sph(.0105,iris,s*.037,.011,z+.0002,head,14,10);
+  sph(.0045,M('#050505',.3),s*.037,.011,z+.006,head,8,6);
+  sph(.0018,M('#ffffff',.2),s*.034+.002,.015,z+.0085,head,6,4);
+  const l=box(.04,L.lashes?.007:.005,.008,lid,s*.038,.024,z-.001,head,false);l.rotation.z=s*(L.lashes?-.16:-.08);
+  if(L.lashes){const wg=box(.012,.004,.006,lid,s*.06,.028,z-.008,head,false);wg.rotation.z=s*.5}
+  // eyebrow: a soft arc (arched for Emi, fuller and straighter for Abd)
+  const R=L.arch?.03:.046,arc=L.arch?Math.PI*.6:Math.PI*.36,tube=L.browH||.0045;
+  const br=add(new T.TorusGeometry(R,tube,6,16,arc),bm,s*.04,.053-R,z+.001,head,false);br.rotation.z=Math.PI/2-arc/2+s*(L.arch?-.12:.03);br.scale.set(1,.8,.6);
+ });
+ const sk=M(L.skin,.65);
+ const n=sph(.011,sk,0,-.01,z+.008,head,12,10);n.scale.set(.8,1.9,.8);
+ const nt=sph(.011,M(L.skin,.6),0,-.028,z+.009,head,12,8);nt.scale.set(1.3,.8,.8);
+ [-1,1].forEach(s=>{const nn=sph(.006,M('#000',.9,0,{transparent:true,opacity:.18}),s*.008,-.032,z+.007,head,6,4)});
+}
+function smile(head,L,z){
+ if(L.lips){const up=sph(.017,M(L.lips,.5),0,-.05,z-.002,head,14,8);up.scale.set(1.05,.3,.45);const lo=sph(.017,M(L.lips2||L.lips,.5),0,-.057,z-.003,head,14,8);lo.scale.set(.95,.36,.45);return}
+ const m=add(new T.TorusGeometry(.019,.004,6,14,Math.PI*.9),M(L.mouth||'#8a4640',.6),0,-.046,z,head,false);m.rotation.z=Math.PI+Math.PI*.05;
+}
 function rig(L){
  const g=new T.Group(),sk=M(L.skin,.65),top=M(L.top,.9),pants=M(L.pants,.85),shoe=M('#121214',.45);
  const hips=new T.Group();hips.position.y=.9;g.add(hips);
@@ -252,34 +274,36 @@ function rig(L){
  if(L.inner){const v=box(.12,.3,.02,M(L.inner,.9),0,.42,.145,hips);}
  const head=new T.Group();head.position.y=.74;hips.add(head);
  cyl(.045,.05,.13,sk,0,-.095,0,head,14);
- const f=sph(.112,sk,0,0,0,head,28,20);f.scale.set(.95,1.1,1);
- const jaw=sph(.085,sk,0,-.055,.012,head,18,12);jaw.scale.set(1,.9,1);
- [-1,1].forEach(s=>sph(.022,sk,s*.108,0,0,head,8,6));
- if(L.face){// the person's own face, from their photo, wrapped on the front of the head
-  const tx=texLoader.load(L.face);
-  const fp=add(new T.SphereGeometry(.1158,28,20,Math.PI/2-L.fw,2*L.fw,Math.PI*L.ft,Math.PI*L.fh),new T.MeshStandardMaterial({map:tx,transparent:true,depthWrite:false,roughness:.75,emissive:'#ffffff',emissiveMap:tx,emissiveIntensity:.32}),0,0,0,head,false);
-  fp.scale.set(.95,1.1,1);fp.renderOrder=2;
- }else{
-  const dk=M('#24170f',.5);
-  [-1,1].forEach(s=>{sph(.016,dk,s*.04,.012,.1,head,8,6);box(.042,.011,.012,M(L.hc||'#2a1d16',.8),s*.041,.048,.1,head,false)});
-  sph(.018,sk,0,-.012,.11,head,8,6);
-  box(.042,.008,.01,M('#9a4a44',.6),0,-.05,.104,head,false);
- }
- if(L.beardSides)[Math.PI/2+.7,Math.PI/2-1.55].forEach(p0=>{const b=add(new T.SphereGeometry(.1165,10,10,p0,.85,Math.PI*.46,Math.PI*.48),M(L.beardSides,1),0,0,0,head);b.scale.set(.95,1.1,1)});
- if(L.beard){const b=add(new T.SphereGeometry(.118,18,10,0,Math.PI,Math.PI*.52,Math.PI*.46),M(L.beard,1),0,0,0,head);b.scale.set(.96,1.12,1.04);b.rotation.y=-Math.PI/2+Math.PI/2;
-  const mu=add(new T.TorusGeometry(.03,.009,6,12,Math.PI),M(L.beard,1),0,-.038,.106,head);mu.rotation.z=0;}
  const hcM=L.hc?M(L.hc,.85):null;
- if(L.hair){const cap=add(new T.SphereGeometry(.122,18,12,0,Math.PI*2,0,Math.PI*.5),hcM,0,.02,-.008,head);cap.scale.set(1,1.02,1.04);cap.rotation.x=L.tilt||-.32;
+ if(L.hijab){
+  // hijab: a smooth hood, with the face coming through it as an oval
+  const hm=new T.MeshStandardMaterial({color:L.hijab,roughness:.95});
+  const hood=sph(.128,hm,0,.008,-.012,head,32,24);hood.scale.set(.98,1.12,1.04);
+  const fc=sph(.1,sk,0,-.008,.062,head,32,24);fc.scale.set(.8,1.04,.8);
+  features(head,L,.13);smile(head,L,.134);
+  const dm=new T.MeshStandardMaterial({color:L.hijab,roughness:.95,side:T.DoubleSide});
+  const dp=[V(.105,-.07),V(.11,-.13),V(.14,-.2),V(.175,-.26),V(.19,-.31),V(.192,-.34)];
+  const drape=add(new T.LatheGeometry(dp,30),dm,0,0,-.008,head);drape.scale.set(1,1,.8);
+  const wrap=add(new T.TorusGeometry(.105,.024,10,24,Math.PI*1.15),hm,0,-.17,.03,head);wrap.rotation.x=Math.PI/2+.55;wrap.rotation.z=Math.PI*1.07;
+ }else{
+  const f=sph(.112,sk,0,0,0,head,28,20);f.scale.set(.92,1.1,1);
+  const jaw=sph(.085,sk,0,-.055,.014,head,20,14);jaw.scale.set(.96,.9,1);
+  [-1,1].forEach(s=>{const e=sph(.022,sk,s*.104,0,0,head,10,8);e.scale.set(.6,1.2,1)});
+  features(head,L,.1);
+  if(L.beard){const bm=M(L.beard,1);
+   const b=add(new T.SphereGeometry(.118,28,14,-.25,Math.PI+.5,Math.PI*.585,Math.PI*.39),bm,0,0,0,head);b.scale.set(.93,1.1,1.02);
+   const ch=sph(.06,bm,0,-.085,.05,head,16,10);ch.scale.set(1.1,.85,1);
+   const mu=add(new T.TorusGeometry(.026,.008,8,16,Math.PI),bm,0,-.04,.108,head,false);mu.scale.set(1,.55,1);
+   if(L.grey){const gc=sph(.026,M(L.grey,1),0,-.098,.088,head,12,8);gc.scale.set(1.2,.7,.55)}
+   smile(head,L,.124)}
+  else smile(head,L,.104);
+ }
+ if(L.hair){const cap=add(new T.SphereGeometry(L.volume?.117:.121,24,14,0,Math.PI*2,0,Math.PI*.5),hcM,0,.02,-.008,head);cap.scale.set(.96,1.02,1.05);cap.rotation.x=L.tilt||-.32;
+  if(L.volume){const v=sph(.09,hcM,0,.088,-.004,head,18,10);v.scale.set(.98,.42,1.08);
+   [-1,1].forEach(s=>{const sb=sph(.03,hcM,s*.098,.0,.012,head,10,8);sb.scale.set(.35,1.3,.8)});}
   if(L.hair==='bun')sph(.06,hcM,0,.1,-.1,head,10,8);
   if(L.hair==='long'){const lh=add(new T.CylinderGeometry(.118,.15,.34,16,1,true,Math.PI*.78,Math.PI*1.44),hcM,0,-.1,-.012,head);lh.material.side=T.DoubleSide}
   if(L.hair==='curly')for(let i=0;i<10;i++){const a=i/10*Math.PI*2;sph(.05,hcM,Math.cos(a)*.1,.06+Math.abs(Math.sin(a))*.03,Math.sin(a)*.08-.02,head,8,6)}}
- if(L.hijab){const hm=new T.MeshStandardMaterial({color:L.hijab,roughness:.95,side:T.DoubleSide});
-  const wrap=add(new T.SphereGeometry(.137,22,16,Math.PI*.5+.9,Math.PI*2-1.8,0,Math.PI*.82),hm,0,.005,-.004,head);wrap.scale.set(1,1.08,1.02);
-  const band=add(new T.SphereGeometry(.139,22,8,0,Math.PI*2,0,Math.PI*.3),hm,0,.006,-.004,head);band.scale.set(1,1.08,1.02);
-  // drape: hugs the neck, then falls over the shoulders and chest
-  const dp=[new T.Vector2(.128,.02),new T.Vector2(.122,-.07),new T.Vector2(.13,-.15),new T.Vector2(.16,-.21),new T.Vector2(.195,-.26),new T.Vector2(.21,-.31),new T.Vector2(.212,-.35)];
-  const drape=add(new T.LatheGeometry(dp,30),hm,0,0,-.004,head);drape.scale.set(1,1,.78);
-  const fold=add(new T.TorusGeometry(.15,.028,10,26,Math.PI*1.1),hm,0,-.2,.035,head);fold.rotation.x=Math.PI/2+.4;fold.rotation.z=Math.PI*1.05;fold.scale.set(1,1.15,1);}
  if(L.glasses){const gm=M('#1a1a1a',.4,.3);[-1,1].forEach(s=>add(new T.TorusGeometry(.024,.004,6,16),gm,s*.041,.012,.115,head,false));box(.02,.004,.004,gm,0,.016,.116,head,false)}
  if(L.phones){const pm=M('#2a2a2e',.5);const band=add(new T.TorusGeometry(.13,.012,6,18,Math.PI),pm,0,.02,0,head);band.rotation.y=0;[-1,1].forEach(s=>{const c=cyl(.04,.04,.03,pm,s*.12,0,0,head,12);c.rotation.z=Math.PI/2})}
  if(L.pendant){sph(.016,M('#d0123f',.3,.2,{emissive:'#55000f'}),0,.43,.155,hips,10,8);add(new T.TorusGeometry(.05,.003,4,18,Math.PI),mGold,0,.48,.13,hips,false).rotation.z=Math.PI}
@@ -473,7 +497,7 @@ let last=performance.now();
 function frame(now){
  const dt=Math.min(.05,(now-last)/1000);last=now;
  Object.values(chars).forEach(c=>update(c,dt));
- placeCam(dt);
+ if(!EW.debug.freeze)placeCam(dt);
  fades.forEach(f=>{const s=(camera.position.x-f.x)*f.nx+(camera.position.z-f.z)*f.nz,tg=s<0?.08:1;if(Math.abs(f.o-tg)>.01){f.o+=(tg-f.o)*Math.min(1,dt*8);f.g.traverse(o=>{if(o.isMesh&&o.material!==mGlass){o.material.transparent=true;o.material.opacity=f.o;o.material.depthWrite=f.o>.9;o.castShadow=f.o>.9}})}});
  if(markT>0){markT=Math.max(0,markT-dt*1.2);marker.material.opacity=markT;marker.scale.setScalar(1+(1-markT)*.6)}
  const menuId=EW.menuFor();
