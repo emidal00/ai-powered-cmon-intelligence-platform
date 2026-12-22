@@ -36,7 +36,20 @@ Commands: `pip install -e ".[test]"`, `pytest`, `python -m cmon.demo`, `python -
 
 ## Project agents and handoffs
 
-Agents live in `.claude/agents/`. Work flows in this order:
+Agents live in `.claude/agents/`. The team uses these names:
+
+| Person | Role | Agent |
+|---|---|---|
+| Emi | CEO & Founder (the sponsor, makes decisions) | — |
+| Abd | Business Analyst | `requirements-analyst` |
+| Adam | Lead AI Architect | `ai-architect` |
+| Omar | Software Developer (Dev-1) | `cmon-builder` |
+| Tala | AI Developer (Dev-2) | `cmon-builder` |
+| Lara | QA Engineer | `qa-tester` |
+| Zain | Project Coordinator (the main Claude Code session) | — |
+
+The names are display names; agents are still invoked by their agent names.
+Work flows in this order:
 
 ```
 requirements-analyst ──► ai-architect ──► cmon-builder ──► qa-tester
