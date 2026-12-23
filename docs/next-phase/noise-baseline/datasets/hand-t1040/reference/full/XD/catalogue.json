@@ -1,0 +1,52 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "XD",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "XD-DC1",
+   "name": "XD data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-XD-HR",
+   "name": "HR portal (synthetic)",
+   "criticality": "TIER3",
+   "customer_facing": false,
+   "owner_team": "XD HR Team",
+   "oncall_ref": "oncall-xd-hr-team",
+   "dictionary_id": null,
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "xc-hr-app01",
+   "name": "xc-hr-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-XD-HR"
+   ],
+   "owner_team": "XD HR Team",
+   "oncall_ref": "oncall-xd-hr-team",
+   "monitored_by": [
+    "apm",
+    "log-mon",
+    "probe"
+   ],
+   "data_center": "XD-DC1"
+  }
+ ],
+ "dependencies": []
+}

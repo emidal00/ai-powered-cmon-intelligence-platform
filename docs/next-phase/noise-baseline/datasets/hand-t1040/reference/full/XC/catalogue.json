@@ -1,0 +1,214 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "XC",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "XC-DC1",
+   "name": "XC data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-XC-PAY",
+   "name": "Payments (synthetic)",
+   "criticality": "TIER1",
+   "customer_facing": true,
+   "owner_team": "XC Payments Team",
+   "oncall_ref": "oncall-xc-payments-team",
+   "dictionary_id": "DICT-XC-PAY",
+   "customer_impact_evidence_fields": []
+  },
+  {
+   "application_id": "APP-XC-HR",
+   "name": "HR portal (synthetic)",
+   "criticality": "TIER3",
+   "customer_facing": false,
+   "owner_team": "XC HR Team",
+   "oncall_ref": "oncall-xc-hr-team",
+   "dictionary_id": null,
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "xc-pay-app01",
+   "name": "xc-pay-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Payments Team",
+   "oncall_ref": "oncall-xc-payments-team",
+   "monitored_by": [
+    "apm"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-app02",
+   "name": "xc-pay-app02 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Payments Team",
+   "oncall_ref": "oncall-xc-payments-team",
+   "monitored_by": [
+    "apm"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-db01",
+   "name": "xc-pay-db01 (synthetic)",
+   "category": "database",
+   "role": "database",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Database Team",
+   "oncall_ref": "oncall-xc-database-team",
+   "monitored_by": [
+    "db-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-stor01",
+   "name": "xc-pay-stor01 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Storage Team",
+   "oncall_ref": "oncall-xc-storage-team",
+   "monitored_by": [
+    "stor-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-mq01",
+   "name": "xc-pay-mq01 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Integration Team",
+   "oncall_ref": "oncall-xc-integration-team",
+   "monitored_by": [
+    "mq-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-cache01",
+   "name": "xc-pay-cache01 (synthetic)",
+   "category": "server",
+   "role": "cache",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Unix Team",
+   "oncall_ref": "oncall-xc-unix-team",
+   "monitored_by": [
+    "infra-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-batch01",
+   "name": "xc-pay-batch01 (synthetic)",
+   "category": "server",
+   "role": "batch_host",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Unix Team",
+   "oncall_ref": "oncall-xc-unix-team",
+   "monitored_by": [
+    "backup-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-pay-lb01",
+   "name": "xc-pay-lb01 (synthetic)",
+   "category": "network",
+   "role": "load_balancer",
+   "application_ids": [
+    "APP-XC-PAY"
+   ],
+   "owner_team": "XC Network Team",
+   "oncall_ref": "oncall-xc-network-team",
+   "monitored_by": [
+    "net-mon"
+   ],
+   "data_center": "XC-DC1"
+  },
+  {
+   "resource_id": "xc-hr-app01",
+   "name": "xc-hr-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-XC-HR"
+   ],
+   "owner_team": "XC HR Team",
+   "oncall_ref": "oncall-xc-hr-team",
+   "monitored_by": [
+    "apm",
+    "log-mon",
+    "probe",
+    "infra-mon"
+   ],
+   "data_center": "XC-DC1"
+  }
+ ],
+ "dependencies": [
+  {
+   "from": "xc-pay-app01",
+   "to": "xc-pay-db01",
+   "type": "stores_in"
+  },
+  {
+   "from": "xc-pay-app02",
+   "to": "xc-pay-db01",
+   "type": "stores_in"
+  },
+  {
+   "from": "xc-pay-db01",
+   "to": "xc-pay-stor01",
+   "type": "uses_storage"
+  },
+  {
+   "from": "xc-pay-app01",
+   "to": "xc-pay-mq01",
+   "type": "publishes_to"
+  },
+  {
+   "from": "xc-pay-app01",
+   "to": "xc-pay-cache01",
+   "type": "calls"
+  },
+  {
+   "from": "xc-pay-app01",
+   "to": "xc-pay-lb01",
+   "type": "routes_via"
+  }
+ ]
+}

@@ -1,0 +1,113 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "IQ",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "IQ-DC1",
+   "name": "IQ data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-IQ-GEN",
+   "name": "Generator application IQ (synthetic)",
+   "criticality": "TIER2",
+   "customer_facing": false,
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "dictionary_id": null,
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "iq-app01",
+   "name": "iq-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  },
+  {
+   "resource_id": "iq-db02",
+   "name": "iq-db02 (synthetic)",
+   "category": "database",
+   "role": "database",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  },
+  {
+   "resource_id": "iq-mq01",
+   "name": "iq-mq01 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  },
+  {
+   "resource_id": "iq-srv03",
+   "name": "iq-srv03 (synthetic)",
+   "category": "server",
+   "role": "os_host",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  },
+  {
+   "resource_id": "iq-stor02",
+   "name": "iq-stor02 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  },
+  {
+   "resource_id": "iq-sw01",
+   "name": "iq-sw01 (synthetic)",
+   "category": "network",
+   "role": "network_switch",
+   "application_ids": [
+    "APP-IQ-GEN"
+   ],
+   "owner_team": "IQ Operations Team",
+   "oncall_ref": "oncall-iq-operations-team",
+   "monitored_by": [],
+   "data_center": "IQ-DC1"
+  }
+ ],
+ "dependencies": []
+}
