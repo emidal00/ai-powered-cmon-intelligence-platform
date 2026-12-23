@@ -1,0 +1,131 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic.",
+  "export_id": "XA-DA-V1",
+  "exports_approved_complete": [
+    "apm",
+    "db-mon",
+    "infra-mon",
+    "mq-mon",
+    "net-mon",
+    "stor-mon"
+  ],
+  "definitions": [
+    {
+      "id": "DA-V01",
+      "source": "stor-mon",
+      "target": "xa-vd-stor01",
+      "check": "write latency",
+      "threshold": "> 40 ms for 2 min",
+      "severity": "MAJOR",
+      "enabled": true
+    },
+    {
+      "id": "DA-V02",
+      "source": "db-mon",
+      "target": "xa-vd-db01",
+      "check": "slow queries",
+      "threshold": "> 50 per min",
+      "severity": "MAJOR",
+      "enabled": true
+    },
+    {
+      "id": "DA-V03",
+      "source": "apm",
+      "target": "xa-vd-gw01",
+      "check": "5xx rate per operation",
+      "threshold": "> 5 % for 1 min",
+      "severity": "CRITICAL",
+      "enabled": true
+    },
+    {
+      "id": "DA-V04",
+      "source": "apm",
+      "target": "xa-vd-xfer01",
+      "check": "timeout",
+      "threshold": ">= 3 per min",
+      "severity": "CRITICAL",
+      "enabled": true
+    },
+    {
+      "id": "DA-V05",
+      "source": "mq-mon",
+      "target": "xa-vd-mq01",
+      "check": "queue depth",
+      "threshold": "> 500",
+      "severity": "WARNING",
+      "enabled": true
+    },
+    {
+      "id": "DA-V06",
+      "source": "infra-mon",
+      "target": "xa-vd-crmvm01",
+      "check": "CPU",
+      "threshold": "> 85 % for 1 min",
+      "severity": "WARNING",
+      "enabled": true
+    },
+    {
+      "id": "DA-V07",
+      "source": "infra-mon",
+      "target": "xa-vd-vm01",
+      "check": "CPU",
+      "threshold": "> 90 % for 5 min",
+      "severity": "MAJOR",
+      "enabled": true
+    },
+    {
+      "id": "DA-V08",
+      "source": "apm",
+      "target": "xa-vd-stmt01",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    },
+    {
+      "id": "DA-V09",
+      "source": "db-mon",
+      "target": "xa-vd-db02",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    },
+    {
+      "id": "DA-V10",
+      "source": "stor-mon",
+      "target": "xa-vd-stor02",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    },
+    {
+      "id": "DA-V11",
+      "source": "net-mon",
+      "target": "xa-vd-sw01",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    },
+    {
+      "id": "DA-V12",
+      "source": "apm",
+      "target": "xa-vd-auth01",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    },
+    {
+      "id": "DA-V13",
+      "source": "apm",
+      "target": "xa-vd-crm01",
+      "check": "availability",
+      "threshold": null,
+      "severity": null,
+      "enabled": true
+    }
+  ]
+}

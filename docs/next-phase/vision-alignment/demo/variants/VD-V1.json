@@ -1,0 +1,9 @@
+{
+  "variant": "VD-V1",
+  "description": "Remove VD-02, VD-03 and VD-04 (database and transfer service silent); section 4.5",
+  "remove_alert_ids": [
+    "VD-02",
+    "VD-03",
+    "VD-04"
+  ]
+}
