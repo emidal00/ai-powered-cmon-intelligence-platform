@@ -333,6 +333,55 @@ def test_contract_heartbeats_count_only_for_the_report_country():
         assert progressive_view(rep, b.reference[c], heartbeats=b.heartbeats)["knowledge"]["heartbeats"] is own
 
 
+def _mobile_view(snapshot="T1", shuffle_seed=None):
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle(snapshot, "base")
+    alerts = list(b.alerts)
+    if shuffle_seed is not None:
+        random.Random(shuffle_seed).shuffle(alerts)
+    reps = analyse(alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+    return reps, b, {c: progressive_view(r, b.reference[c], heartbeats=b.heartbeats) for c, r in reps.items()}
+
+
+def test_graph_nodes_edges_roles_and_cause_path_from_existing_report_fields():
+    reps, b, views = _mobile_view()
+    rep, ref = reps["XA"], b.reference["XA"]
+    before = json.dumps(report_to_dict(rep), sort_keys=True)
+    g = views["XA"]["overview"][0]["correlation_graph"]
+    assert json.dumps(report_to_dict(rep), sort_keys=True) == before
+    roles = {n["id"]: n["role"] for n in g["nodes"]}
+    assert roles["mb-stor-01"] == "probable_cause" and g["cause_path"]["leading"] == "mb-stor-01"
+    assert roles["xa-lab-srv99"] == "unmapped" and roles["mb-svc-auth"] == "context"
+    assert set(roles.values()) <= {"probable_cause", "alternative", "affected", "unmapped", "context"}
+    sit = rep.assessments[0].situation
+    link_edges = {(d.from_id, d.to_id, d.type) for link in sit.links for d in link.path}
+    for e in g["edges"]:  # every edge is a documented catalogue dependency; "used" means a link runs over it
+        assert e["status"] == "DOCUMENTED" and e["source"] == "XA-CAT-1" and e["method"] == RULE_BASED
+        assert any(d.to_id == e["to"] and d.type == e["type"] for d in ref.catalogue.providers(e["from"]))
+        assert e["used"] is ((e["from"], e["to"], e["type"]) in link_edges)
+    assert all(p["linked"] is False for p in g["time_only"]) and g["time_only"]
+    top = g["cause_path"]["ranked"][0]
+    assert top["rank"] == 1 and top["features"][0]["text"].startswith("Deepest affected component: ")
+    assert g["cause_path"]["heading"].endswith("(INFERRED, not a verified cause)")
+    assert [n["layer"] for n in g["nodes"] if n["layer"] is not None] == \
+        sorted(n["layer"] for n in g["nodes"] if n["layer"] is not None)
+
+
+def test_graph_without_knowledge_has_no_edges_no_ranking_and_only_unmapped_nodes(nb):
+    for v in _views(nb, "hand", "none").values():
+        for card in v["overview"]:
+            g = card["correlation_graph"]
+            assert g["edges"] == [] and g["cause_path"]["ranked"] == [] and g["cause_path"]["leading"] is None
+            assert {n["role"] for n in g["nodes"]} <= {"unmapped"}
+            assert all(p["linked"] is False for p in g["time_only"])
+
+
+def test_graph_is_identical_for_shuffled_input():
+    base = json.dumps(_mobile_view()[2], sort_keys=True)
+    for seed in range(3):
+        assert json.dumps(_mobile_view(shuffle_seed=seed)[2], sort_keys=True) == base
+
+
 def _args(**k):
     d = dict(dataset="mobile", country="XA", snapshot="T1", variant="base", roles=None, seed=42, incidents=40)
     d.update(k)

@@ -230,6 +230,84 @@ def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) ->
     }
 
 
+_ROLE = {"leading": "probable_cause", "alternative": "alternative"}
+
+
+def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: list[dict[str, Any]],
+                      reference: Any = None) -> dict[str, Any]:
+    """Graph data for the root-cause and dependency views of one situation (additive). Built only from
+    the existing ``dependency_graph`` (W8f), the situation's links and candidates, and the time-only
+    pairs. Nothing is recomputed or inferred here.
+
+    - ``nodes``: component, name, layer, problem alert count, max severity and role: probable_cause,
+      alternative, affected (in the situation, catalogued), unmapped (in the situation, not catalogued)
+      or context (shown by the dependency view, not in the situation).
+    - ``edges``: catalogue dependencies, status DOCUMENTED, ``used`` when a situation link runs over
+      the edge, ``on_cause_path`` as in the dependency view, ``source`` the catalogue reference.
+    - ``time_only``: this situation's co-occurrence pairs, ``linked`` false.
+    - ``cause_path``: the ranked candidates with their features in plain words, and the edges of the
+      leading candidate's path. Probable cause candidates are INFERRED, not a verified cause."""
+    from cmon.correlation import feature_names
+    sit = a.situation
+    dg = a.dependency_graph or {}
+    probs = [groups[g] for g in sit.group_ids if g in groups and not groups[g].is_recovery]
+    count: dict[str, int] = {}
+    worst: dict[str, Any] = {}
+    for g in probs:
+        count[g.resource_id] = count.get(g.resource_id, 0) + len(g.alerts)
+        sev = max(x.severity for x in g.alerts)
+        worst[g.resource_id] = max(worst.get(g.resource_id, sev), sev)
+    in_sit = {groups[x].resource_id for x in sit.group_ids if x in groups}
+    nodes: dict[str, dict[str, Any]] = {}
+    for n in dg.get("nodes", ()):
+        if n.get("kind") != "component":
+            continue
+        rid = n["id"]
+        if not n.get("mapped"):
+            role = "unmapped"
+        elif n.get("in_situation") or rid in in_sit:
+            role = _ROLE.get(n.get("candidate_role"), "affected")
+        else:
+            role = "context"
+        nodes[rid] = {"id": rid, "name": n.get("name", rid), "category": n.get("category"),
+                      "layer": n.get("layer"), "alerts": count.get(rid, 0),
+                      "max_severity": worst[rid].name if rid in worst else None, "role": role,
+                      "rank": n.get("candidate_rank"), "criticality": n.get("criticality", "UNKNOWN"),
+                      "in_situation": rid in in_sit}
+    for rid in sorted(in_sit - set(nodes)):  # a component the dependency view did not list
+        nodes[rid] = {"id": rid, "name": rid, "category": None, "layer": None, "alerts": count.get(rid, 0),
+                      "max_severity": worst[rid].name if rid in worst else None,
+                      "role": "affected" if _mapped(reference, rid) else "unmapped", "rank": None,
+                      "criticality": "UNKNOWN", "in_situation": True}
+    used = {(d.from_id, d.to_id, d.type) for link in sit.links for d in link.path}
+    cref = dg.get("catalogue_ref")
+    edges = sorted(({"from": e["from"], "to": e["to"], "type": e.get("type"), "status": "DOCUMENTED",
+                     "used": (e["from"], e["to"], e.get("type")) in used,
+                     "on_cause_path": bool(e.get("on_leading_path")), "edge_class": e.get("edge_class"),
+                     "source": cref, "method": RULE_BASED}
+                    for e in dg.get("edges", ()) if e.get("kind") == "dependency"),
+                   key=lambda e: (e["from"], e["to"], e["type"] or ""))
+    mine = set(sit.group_ids)
+    time_only = [{"resource_ids": p["resource_ids"], "group_ids": p["group_ids"], "first": p["first"],
+                  "last": p["last"], "linked": False, "method": RULE_BASED, "text": p["text"]}
+                 for p in co_pairs if mine & set(p["group_ids"])]
+    names = feature_names(report.correlation_config) if report.correlation_config is not None else {}
+    ranked = [{"rank": c.rank, "resource_id": c.resource_id, "role": c.role, "score": c.score,
+               "features": [{"code": f.code, "points": f.points, "text": f"{names.get(f.code, f.code)}: "
+                             f"{f.statement.text} ({'+' if f.points > 0 else ''}{f.points})"}
+                            for f in c.features]}
+              for c in sorted(sit.candidates, key=lambda c: (c.rank, c.resource_id))]
+    return {
+        "nodes": sorted(nodes.values(), key=lambda n: (99 if n["layer"] is None else n["layer"], n["id"])),
+        "edges": edges,
+        "time_only": time_only,
+        "cause_path": {"leading": dg.get("leading"), "confidence": _confidence(sit),
+                       "heading": "Probable root cause candidates (INFERRED, not a verified cause)",
+                       "ranked": ranked, "edges": [e for e in edges if e["on_cause_path"]],
+                       "method": RULE_BASED},
+    }
+
+
 def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
     """Pairs of problem groups at or above the correlation minimum severity, in different situations,
     whose time spans overlap within the correlation window, where at least one of the two resources is
@@ -295,12 +373,16 @@ def progressive_view(report: Any, reference: Any = None, *,
     kb = knowledge(report, reference, own)
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
+    co = co_occurrence(report, reference)
     return {
         "schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
         "knowledge": kb,
         "noise": noise(d, kb["basis"]),
-        "overview": [_card(by_key[s["situation_key"]], groups, reference, kb) for s in d["situations"]],
-        "co_occurrence": co_occurrence(report, reference),
+        "overview": [{**_card(by_key[s["situation_key"]], groups, reference, kb),
+                      "correlation_graph": correlation_graph(report, by_key[s["situation_key"]], groups, co,
+                                                             reference)}
+                     for s in d["situations"]],
+        "co_occurrence": co,
         "recurrence": recurrence(report, d),
         "missing_knowledge_title": KNOWLEDGE_MISSING,
         "missing_knowledge": _missing_knowledge(report, reference, kb),
