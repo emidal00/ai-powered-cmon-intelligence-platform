@@ -244,4 +244,48 @@ counts the lines per label.
 | BQ-34 | May owners validate imported relationships **in bulk per document version**, keeping three-person approval? | Yes |
 | BQ-35 | Should "potentially non-actionable" be visible to NOC analysts in the first release, or only in the monitoring report? | Monitoring report first; an analyst context line after validation |
 
+## 7. Addendum: answers to Lara's demonstration testability questions
+
+Lara's questions are in `reviews/qa-vision-demo-plan.md`. These answers amend
+§5 where stated. No new rule is added: each answer uses an existing field or
+setting, or labels the item NEEDS DEVELOPMENT.
+
+| Q | Answer |
+|---|---|
+| Q-1 Layers | Use a **fixed mapping** from the existing `role`, then `category`. There is no new field. The mapping is listed below the table. A scenario may later supply an explicit layer, but it is not needed |
+| Q-2 Purpose, functions | Accept "Not in supplied knowledge" unless the scenario's knowledge files supply `purpose` and `business_functions` (business-fields §2, proposed). In that case each is cited to that file and version. DM-1 tests "0 facts without a source", not their presence |
+| Q-3 Citation granularity | **Per line**, as Lara recommends |
+| Q-4 Failing function | **Named in the scenario narrative** (the reported error, for example "Mobile Banking login failures"). It is matched by name to a documented flow if one exists. CMON does not infer the function from alerts, and the demonstration says so |
+| Q-5 Close candidate | Use the existing settings, with no new threshold. **Tied** = margin 0. **Close** = any candidate in the **alternative** role (score at least leader − `alternative_margin`, default 2, or with F1; `correlation.py:431`) |
+| Q-6 Finding fields, Defined Alerts | **Confirmed:** evidence, confidence, potential business impact, missing information, recommended enhancement. The demonstration **includes a Defined Alerts snapshot** for the Mobile Banking components (source-intake §7 item 5). All of DM-6 is NEEDS DEVELOPMENT, because Monitoring Intelligence is not built |
+| Q-7 Noise units | The categories **overlap and are not summed**. The reconciling total is the line "n problem alerts → g groups → s situations". Units are listed below the table |
+| Q-8 Two labels | Agreed. Wording for DM-8 and DM-G: "exactly one statement label (R3.6) and exactly one delivery label" |
+| Q-9 Inferred suggestion | The criterion accepts **"not linked; MISSING relationship"** with no suggestion. The INFERRED suggestion is shown as **NEEDS DEVELOPMENT** unless Adam's scenario supplies a planted history of at least 20 co-occurrences. DM-9 is amended accordingly |
+| Q-10 Unmapped IP vs missing component | Today both give M1, and that part is labelled IMPLEMENTED. The distinguishing output is labelled **NEEDS DEVELOPMENT** (§1.4): <br>- unmapped IP gives MISSING KNOWLEDGE, "unknown asset", routed to the knowledge owner; <br>- a component known in alerts or the inventory but absent from the architecture gives a **MISSING relationship**, "component has no documented dependencies" |
+| Q-11 Mocks | Nour owns screen mocks and Adam owns output-data mocks. Every mock line carries NEEDS DEVELOPMENT or FUTURE AI **and** cites a spec ID (REQ, AC, MC, PB or DM). A mock may show only specified behaviour. Expected values are marked "expected" and come from Lara's key, never presented as results |
+| Q-12 Identical result | **Byte-identical with a fixed `as_of`**. Any generated timestamp must derive from `as_of` |
+| Q-13 2-hop rule | **Confirmed:** the key follows the rules at the pinned commit. If a silent middle layer splits the incident, the demonstration shows the split with its M-item (IMPLEMENTED). A flow-based link is shown only as NEEDS DEVELOPMENT, pending BQ-33 |
+
+**Q-1 layer mapping (role first, then category).**
+
+| Role or category | Layer |
+|---|---|
+| `api_gateway` | API |
+| `microservice`, category `application` | microservice and application |
+| `message_queue`, `cache`, category `middleware` | middleware |
+| `database`, category `database` | database |
+| `network_switch`, `load_balancer`, category `network` | network |
+| `storage_array`, category `storage` | storage |
+| `os_host`, `batch_host`, category `server` | hosting |
+
+**Q-7 noise units**
+
+| Category | Unit and what is counted |
+|---|---|
+| Duplicate | Alerts beyond the first in each problem group: the existing `duplicate_problem_alerts` |
+| Repetitive | Episodes beyond the first per (resource, condition key) in the run window |
+| Flapping | Episodes with a flap count of at least 1, with the total flap count shown |
+| Cascading | Problem groups whose component has the role "probable symptom" (R8.10) |
+| Potentially non-actionable | Problem groups carrying the label (NEEDS DEVELOPMENT) |
+
 Abd (Business Analyst)
