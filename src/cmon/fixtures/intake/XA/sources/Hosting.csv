@@ -1,0 +1,9 @@
+Server,Platform,Platform Type,Cluster,Site,Country
+mb-dbhost-01,xa-hci-c1-n03,HCI NODE,xa-hci-c1,XA-DC1,XA
+mb-svc-accounts,xa-hci-c1-n03,HCI NODE,xa-hci-c1,XA-DC1,XA
+mb-svc-auth,xa-hci-c1-n04,HCI NODE,xa-hci-c1,XA-DC1,XA
+mb-svc-payments,xa-hci-c1-n04,HCI NODE,xa-hci-c1,XA-DC1,XA
+rp-batch-07,xa-p9-01,POWER LPAR,,XA-DC2,XA
+mb-gw-01,xa-blade-07,BLADE CHASSIS,,XA-DC1,XA
+bk-stor-02,,HCI NODE,xa-hci-c2,XA-DC1,XA
+xb-app-01,xb-hci-c1-n01,HCI NODE,xb-hci-c1,XB-DC1,XB

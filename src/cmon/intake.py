@@ -46,9 +46,13 @@ TRANSFORMS = {"none": (0, 0), "trim": (0, 0), "lower": (0, 0), "upper": (0, 0), 
               "parse_threshold": (1, 8), "constant": (0, 0)}
 # CMON fields a mapping of this kind must address (MR-1, source-intake-checklist).
 KIND_MIN = {"actual_alerts": ("alert_id", "timestamp", "resource_id", "severity", "title", "source", "category"),
+            "defined_alerts": ("tool_rule_id", "target", "metric", "severity", "enabled"),
+            "inventory": ("inventory_id", "hostname"),
+            "location_mapping": ("resource_id", "platform_id"),
             "application_dictionary": ("application_id", "name", "resource_id"),
             "application_architecture": ("from", "to", "type", "section")}
-KEY_FIELDS = ("alert_id", "resource_id", "application_id", "tool_rule_id")
+KEY_FIELDS = ("alert_id", "resource_id", "application_id", "tool_rule_id", "inventory_id")
+PHASES = ("P1", "P2", "P3", "P4")  # KB phases; a field of a later phase is mapped but ignored (MR-8)
 PERSONAL_DATA_FIELDS = ("name", "title", "description", "purpose", "owner_team", "oncall_ref", "hostname")
 MISSING_LABEL = {"type": "interaction type"}
 SHEET_KEY = "__sheet__"
@@ -88,6 +92,7 @@ class Field:
     value_map_id: str | None
     default: Any
     if_absent: str
+    phase: str = "P1"
 
 
 @dataclass(frozen=True)
@@ -157,7 +162,7 @@ def mapping_doc_from_csv(folder: Path, mapping_id: str | None = None) -> dict:
         fields.append({"cmon_field": r.get("cmon_field", ""), "required": r.get("required", ""),
                        "source_field": r.get("source_field") or None, "transform": name, "args": args,
                        "value_map_id": r.get("value_map_id") or None, "default": r.get("default") or None,
-                       "if_absent": r.get("if_absent", "")})
+                       "if_absent": r.get("if_absent", ""), **({"phase": r["phase"]} if r.get("phase") else {})})
     vmaps: dict[str, dict] = {}
     for r in rows("value-mapping.csv"):
         if r.get("mapping_id") != mapping_id:
@@ -231,12 +236,14 @@ def parse_mapping(doc: Any, file: str = "mapping") -> Mapping:
         if not isinstance(f, dict):
             raise _fail(file, p, "must be an object")
         if set(f) - {"cmon_field", "required", "source_field", "transform", "args", "value_map_id", "default",
-                     "if_absent", "notes"}:
+                     "if_absent", "notes", "phase"}:
             raise _fail(file, p, "has a key that is not allowed")
         name = f.get("cmon_field")
         if not isinstance(name, str) or not re.match(r"^[a-z][a-z0-9_]{0,63}$", name):
             raise _fail(file, f"{p}.cmon_field", "must be a lower-case field name")
         p = f"fields[{i}] ({name})"
+        if f.get("phase", "P1") not in PHASES:
+            raise _fail(file, f"{p}.phase", f"must be one of {', '.join(PHASES)}")
         if f.get("required") not in ("MIN", "OPT"):
             raise _fail(file, f"{p}.required", "must be MIN or OPT")
         tr = f.get("transform") or "none"
@@ -273,7 +280,7 @@ def parse_mapping(doc: Any, file: str = "mapping") -> Mapping:
             raise _fail(file, p, "is mapped twice")
         seen.add((sheet, name))
         fields.append(Field(name, f["required"], sheet, column, tr, tuple(args), vid,
-                            None if default == "" else default, f["if_absent"]))
+                            None if default == "" else default, f["if_absent"], f.get("phase", "P1")))
     names = {f.cmon_field for f in fields}
     for need in KIND_MIN.get(h["source_kind"], ()):
         if need not in names:
@@ -428,7 +435,7 @@ def _row_ref(row: dict, index: int, fmt: str) -> str:
     return f"{sheet} {unit} {index}" if sheet else f"{unit} {index}"
 
 
-def _apply_row(m: Mapping, row: dict, index: int, source_name: str) -> _Row:
+def _apply_row(m: Mapping, row: dict, index: int, source_name: str, phase: str = "P1") -> _Row:
     h = m.header
     sheet = row.get(SHEET_KEY)
     sheets = sorted({f.sheet for f in m.fields if f.sheet})
@@ -445,7 +452,7 @@ def _apply_row(m: Mapping, row: dict, index: int, source_name: str) -> _Row:
         r.provenance["sheet"] = sheet
     raw_values: dict[str, Any] = {}
     for f in m.fields:
-        if f.sheet is not None and f.sheet != sheet:
+        if (f.sheet is not None and f.sheet != sheet) or f.phase > phase:
             continue
         raw = _get(row, f.column)
         raw_values[f.cmon_field] = raw
@@ -564,14 +571,22 @@ class IntakeResult:
     loaded: tuple[_Row, ...]      # sorted by record key
     refused: tuple[_Row, ...]     # sorted by (reasons, row_ref)
     rows: tuple[_Row, ...]        # every row, input order
+    phase: str = "P1"
 
     def records(self) -> list[dict]:
         return [dict(r.record) for r in self.loaded]
 
 
-def normalise(mapping: Mapping, rows: list[dict], source_name: str = "") -> IntakeResult:
-    """Apply ``mapping`` to every row. Pure: nothing is written or loaded."""
-    applied = [_apply_row(mapping, row, i, source_name) for i, row in enumerate(rows, start=1)]
+def _check_phase(phase: str) -> None:
+    if phase not in PHASES:
+        raise ValueError(f"phase must be one of {', '.join(PHASES)}")
+
+
+def normalise(mapping: Mapping, rows: list[dict], source_name: str = "", *, phase: str = "P1") -> IntakeResult:
+    """Apply ``mapping`` to every row. Pure: nothing is written or loaded. Fields of a phase after ``phase``
+    are mapped but ignored (MR-8), so P1 output is the same with those columns present or absent."""
+    _check_phase(phase)
+    applied = [_apply_row(mapping, row, i, source_name, phase) for i, row in enumerate(rows, start=1)]
     ok = [r for r in applied if not r.reasons]
     by_key: dict[tuple, list[_Row]] = {}
     for r in ok:
@@ -584,7 +599,7 @@ def normalise(mapping: Mapping, rows: list[dict], source_name: str = "") -> Inta
     loaded = sorted((r for r in applied if not r.reasons),
                     key=lambda r: ((r.provenance.get("sheet") or ""),) + _key(mapping, r.record))
     refused = sorted((r for r in applied if r.reasons), key=lambda r: (r.reasons, r.row_ref))
-    return IntakeResult(mapping, tuple(loaded), tuple(refused), tuple(applied))
+    return IntakeResult(mapping, tuple(loaded), tuple(refused), tuple(applied), phase)
 
 
 def _rows_hash(rows: list[dict]) -> str:
@@ -594,9 +609,9 @@ def _rows_hash(rows: list[dict]) -> str:
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
-def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict:
+def dry_run(mapping: Mapping, rows: list[dict], source_name: str, *, phase: str = "P1") -> dict:
     """The ``cmon.intake-report/1`` dry-run report (MR-2). Writes nothing; the output is a draft proposal."""
-    res = normalise(mapping, rows, source_name)
+    res = normalise(mapping, rows, source_name, phase=phase)
     unlisted: dict[tuple[str, str, str], int] = {}
     absent: dict[tuple[str, str], int] = {}
     defaults: dict[str, int] = {}
@@ -629,6 +644,8 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict:
         "absent_fields": [{"field": f, "if_absent": o, "count": n} for (f, o), n in sorted(absent.items())],
         "outcomes": outcomes,
         "defaults_used": [{"field": f, "count": n, "label": "DERIVED"} for f, n in sorted(defaults.items())],
+        "phase": phase,
+        "phase_ignored_fields": sorted({f.cmon_field for f in mapping.fields if f.phase > phase}),
         "fallbacks_used": [{"field": f, "used": c, "count": n} for (f, c), n in sorted(fallbacks.items())],
         "records_preview": [{"record": dict(r.record), "provenance": dict(r.provenance),
                              "derived": sorted(r.defaults)} for r in res.loaded[:PREVIEW_MAX]],
