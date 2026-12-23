@@ -118,7 +118,7 @@ def test_progressive_contract(snap):
         for o in v["overview"]:
             assert o["recommendation"] in {"CALL", "MONITOR", "NO ACTION"}
             assert o["customer_impact"]["state"] in {"OBSERVED", "UNKNOWN"}
-            crit = any(a["severity"] == "critical" for g in o["drill"]["group_ids"] for a in groups[g]["alerts"])
+            crit = any(groups[g]["max_severity"] == "critical" for g in o["drill"]["group_ids"])
             if crit:
                 assert o["recommendation"] == "CALL", "S1-15 CRITICAL gives CALL"
         for node in _walk(v):
@@ -145,7 +145,7 @@ def test_progressive_no_knowledge_and_shuffle():
         for c, r in reports.items():
             v = prog.progressive_view(r, none_ref[c])
             assert v["knowledge"]["basis"] == "NONE"
-            ids = [a["alert_id"] for g in report_to_dict(r)["groups"] for a in g["alerts"]]
+            ids = [a for g in report_to_dict(r)["groups"] for a in g["alert_ids"]]
             assert len(ids) == len(set(ids)), "S1-12 every alert in exactly one group"
             for o in v["overview"]:
                 assert not [a for a in o["affected"] if a["kind"] == "application"], "S1-13 no application without KB"
