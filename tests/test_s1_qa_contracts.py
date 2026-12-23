@@ -19,6 +19,7 @@ import pytest
 
 from cmon.intelligence import analyse, report_to_dict
 from cmon.mobile_scenario import load_bundle, variants
+from cmon.web import server as _server
 from cmon.web.server import App, build, export_preview
 
 GOLDEN = Path(__file__).with_name("s1_golden_hashes.json")
@@ -207,15 +208,23 @@ def test_intake_samples_contract():
     assert _ref_tree_hash() == before, "S1-26 dry run wrote to reference data"
 
 
+def _app_xa():
+    """XA mobile T1 server app; with Tala's portal data when the branch has build_portal (portal= argument)."""
+    args = argparse.Namespace(dataset="mobile", country="XA", snapshot="T1", variant="base",
+                              roles=None, seed=42, incidents=40)
+    store, others = build(args)
+    if hasattr(_server, "build_portal"):
+        return App(store, "mobile", country="XA", other_ids=others, portal=_server.build_portal(args, store))
+    return App(store, "mobile", country="XA", other_ids=others)
+
+
 # ---- §4: new routes need ?country= and refuse other countries (Tala / Dev-2 / Omar) -------------------
 NEW_GET = ["/api/progressive", "/api/kb", "/api/intake/samples"]
 
 
 @pytest.mark.parametrize("route", NEW_GET)
 def test_new_route_country_scoping(route):
-    store, others = build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T1", variant="base",
-                                             roles=None, seed=42, incidents=40))
-    app = App(store, "mobile", country="XA", other_ids=others)
+    app = _app_xa()
     status, body = app.handle("GET", route, None, {"country": "XA"})
     if status == 404 and body.get("error") == "not found":
         pytest.skip(f"{route} not on this branch yet")
@@ -242,9 +251,7 @@ def test_dry_run_request_refusals_and_no_store():
 
 
 def test_dry_run_route_country_and_no_state_change():
-    store, others = build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T1", variant="base",
-                                             roles=None, seed=42, incidents=40))
-    app = App(store, "mobile", country="XA", other_ids=others)
+    app = _app_xa()
     _, st0 = app.handle("GET", "/api/state", None, {"country": "XA"})
     status, body = app.handle("POST", "/api/intake/dry-run", {"mapping": {}, "rows": []}, {"country": "XA"})
     if status == 404:
