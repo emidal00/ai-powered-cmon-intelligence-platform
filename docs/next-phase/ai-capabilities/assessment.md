@@ -7,6 +7,14 @@ Analyst).
 - No model, no infrastructure and no code is introduced.
 - Nothing here is approved scope until the Owner reviews it.
 
+> **Superseded in part (2026-12-23):**
+> - Phasing, workstreams and the knowledge graph:
+>   [revised-architecture.md](revised-architecture.md).
+> - Tiers, hosting, training data, evaluation, audit trail and drift:
+>   [ai-implementation-roadmap.md](ai-implementation-roadmap.md).
+>
+> The per-SR analysis below still applies.
+
 **Split of the work** (agreed brief from Zain):
 
 | Part | Where |

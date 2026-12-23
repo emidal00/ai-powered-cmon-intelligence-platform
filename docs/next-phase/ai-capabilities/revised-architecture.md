@@ -694,11 +694,32 @@ It covers:
 - acceptance criteria AC-MI-1 to AC-MI-9;
 - Owner questions MQ-1 to MQ-7.
 
-**Effect on this document:**
-- §7.2 gains five components and three forbidden arrows.
-- §9 gains track M.
+**Effect on this document** (reassessment v2, which includes the Owner's
+2026-12-23 decisions):
+- §7.2 gains:
+  - the Defined Alerts source;
+  - a `severity_standards` table;
+  - an inventory view;
+  - the Monitoring Intelligence checks;
+  - an MI ledger for feedback on findings;
+  - the findings report;
+  - four forbidden arrows.
+- §9 gains track M, the fourth workstream, in phases M-P1, M-P1b, M-P2,
+  M-P3 and M-AI.
 - K-1 (hostname and IP) and the common dictionary are unchanged, and both
   gain a second use.
+- CH-2 is to be amended: the inventory **identity** columns are used early
+  (M-P1b), while EOL stays in P4.
+- OQ-8 is revised by the Owner: 90 % classification stays a proposed target
+  pending a baseline. It is not the sole gate, but part of a multi-measure
+  pilot scorecard (MI §4.2).
+
+**AI implementation roadmap.** When actual AI is introduced, the techniques
+by tier (T1 rules / T2 statistics / T3 traditional ML / T4 SLM / T5 LLM, none
+planned), learning, training data, hosting, evaluation (including
+independent unseen scenarios), the feedback audit trail and drift are all in
+[ai-implementation-roadmap.md](ai-implementation-roadmap.md). That is the
+single source; this document does not restate it.
 
 ---
 

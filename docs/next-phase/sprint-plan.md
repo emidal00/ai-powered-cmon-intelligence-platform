@@ -1760,6 +1760,50 @@ size XS:
   - It follows R2.8's rate limit and count rule.
 - A call is never lost.
 
+*A side log that itself fails verification* (Q7a, W5h, answering Lara's
+Q7-11, binding). The same rule applies: never extend untrusted history.
+1. **Verify before appending.** The active side log is verified before every
+   append, and on load. These logs are small, so the cost is negligible.
+2. **Never append to a broken side log.** If it fails, the next entry opens a
+   **successor side log** `ledger/<country>/side-<first bad main seq>-<k>.jsonl`.
+   - `k` starts at 2. The first side log keeps its name
+     `side-<first bad main seq>.jsonl`.
+   - Its genesis entry `side_log_opened` records:
+     - everything the first genesis records (main chain first bad seq,
+       broken head hash, detection time);
+     - the predecessor side log's name;
+     - its first bad seq;
+     - the SHA-256 of its file;
+     - the predecessor's last verified seq.
+   - The call or refusal that triggered the check is written to the
+     successor, so **a call is never lost**.
+3. **Keep the broken side log as evidence.** It is left unchanged, never
+   deleted, and its file is quarantined with the main chain at restoration
+   step 1. Only the newest side log that verifies is ever appended to. R2.8
+   rate limits and counts apply to that active side log.
+4. **Display.** The record's call line names the side log the call is in.
+   Calls in a broken side log stay visible, with the suffix "(side log
+   side-<n> failed verification at seq <m>; not verifiable)". The read-only
+   banner is unchanged.
+5. **Restoration (step 4, Carry calls) refined.**
+   - Calls are carried from every side log, in name order. Only entries
+     **before** that log's first bad seq are carried.
+   - Entries at or after it are **not** re-appended. They are listed in the
+     `chain_restored` payload as unverifiable side-log entries, and, as in
+     step 6, the people who made those calls re-record them.
+   - The `chain_restored` payload lists every side log with its name, head
+     hash, count and verification result.
+6. **Production.** A side-log failure is a security event. It is raised with
+   the main-chain failure under the bank's security-incident procedure. There
+   is no cap on `k`, because refusing to record a call would break R2.10.
+
+*Q7-11 retest (for Lara).* After tampering with side seq 4:
+- The next call goes to `side-3-2.jsonl`, whose genesis cites `side-3` (first
+  bad seq 4, its file hash and last verified seq 3).
+- `side-3` keeps its 35 entries.
+- The record shows all 36 calls, with the suffix on the side-3 calls.
+- `side-3-2` verifies.
+
 *Restoration:* a two-person action, recorded, and never an in-place edit.
 1. **Quarantine.** The broken chain file is copied unchanged to
    `ledger/<country>/quarantine/<UTC time>-broken.jsonl`, and its SHA-256 is
