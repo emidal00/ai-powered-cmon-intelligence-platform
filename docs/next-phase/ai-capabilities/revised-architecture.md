@@ -678,6 +678,30 @@ needed.
 
 ---
 
+## 10a. Monitoring Intelligence (Owner clarification, 2026-12-23)
+
+**Defined Alerts** are the bank's monitoring configurations. They are an
+independent source for a separate, read-only **Monitoring Intelligence** track
+(M-1 to M-6), and are never an input to the Alert Intelligence core.
+
+The full reassessment, which is not restated here, is
+[../monitoring-intelligence/architecture-reassessment.md](../monitoring-intelligence/architecture-reassessment.md).
+It covers:
+- the code check showing that classification is optional today;
+- the separate source and how its targets are resolved;
+- checks MC-1 to MC-11 and the finding record;
+- additions to the §7.2 diagram and the §9 roadmap;
+- acceptance criteria AC-MI-1 to AC-MI-9;
+- Owner questions MQ-1 to MQ-7.
+
+**Effect on this document:**
+- §7.2 gains five components and three forbidden arrows.
+- §9 gains track M.
+- K-1 (hostname and IP) and the common dictionary are unchanged, and both
+  gain a second use.
+
+---
+
 ## 11. Questions for the Owner
 
 | # | Question | Adam's recommendation |
