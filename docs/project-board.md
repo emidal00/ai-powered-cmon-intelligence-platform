@@ -1,6 +1,6 @@
 # CMON project board
 
-Last updated: 2026-12-22 (UTC) by Zain (Project Coordinator).
+Last updated: 2026-12-23 (UTC) by Zain (Project Coordinator).
 Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Owner decides the merge.** Synthetic data only.
 
 ## Virtual office
@@ -8,16 +8,37 @@ Branch: `claude/gracious-ride-srn1fm`. **PR #1 is open and unmerged; Owner decid
 | | Person | Role | Character | Personality | Agent | Working on now |
 |---|---|---|---|---|---|---|
 | 👑 | **Owner** | CEO & Founder (sponsor) | **The Visionary**: "Intelligence, not more screens." | Sets direction, approves scope, decides the merge | — | Sponsor decisions; PR #1 merge (stays open until Owner approves) |
-| 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | W6 done; on call for requirement questions |
-| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | W5b done; on call for design questions |
-| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | **W7** phase 2: recovery, lifecycle, tiers, metrics |
-| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **W8** phase 2: catalogue, correlation, explanations, scenario |
-| 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | W10b done; next: re-test W7a-fix2, then validate W7/W8 |
-| 🗂️ | **Zain** | Project Coordinator | **The Air-Traffic Controller**: "Nothing lands without a clear runway." | Concise; keeps this board current; escalates only what needs Owner | main session | Coordination, integration, previews |
+| 📋 | **Abd** | Technology Business Analyst (CMON and AIOps) | **The Operator's Advocate**: "Show me what the analyst sees at 3 a.m." | Methodical, operator-first. Gathers CMON business requirements, analyses operational workflows, finds gaps, defines use cases and writes acceptance criteria. Works closely with Adam, Tala, Omar and Lara. | `requirements-analyst` | **V-3** flexible source mapping templates |
+| 🏛️ | **Adam** | Lead AI Architect | **The Cartographer**: maps every dependency. "If it isn't in an ADR, it wasn't decided." | Calm systems thinker; explicit trade-offs; records decisions in ADRs | `ai-architect` | V-1 and V-2 done; on call |
+| 🔧 | **Omar** | Software Developer (Dev-1) | **The Craftsman**: "Red test, green test, small diff." | Pragmatic, test-first, small diffs | `cmon-builder` | W7c batch, §9.10, Q7a and Decision Center v5 done; waiting for QA |
+| 🧠 | **Tala** | AI Developer (Dev-2) | **The Detective**: follows the evidence to the root cause. "Change the facts and I'll change my answer." | Inventive, evidence-driven; proves ideas with synthetic scenarios | `cmon-builder` | **V-5** noise reduction without a catalogue: review and baseline |
+| 🔍 | **Lara** | QA Engineer | **The Stress-Tester**: "Show me the output, not the claim." | Constructive sceptic; quotes only output she ran; never softens a FAIL | `qa-tester` | **V-6** demo answer key, then Decision Center v5 and Omar's batch re-test |
+| 🗂️ | **Zain** | Project Coordinator | **The Air-Traffic Controller**: "Nothing lands without a clear runway." | Concise; keeps this board current; escalates only what needs Owner | main session | Coordination, integration, consolidated assessment |
 
 Each person except Owner and Zain is a separate Claude Code project agent with its own context. They work through files in the repository and Zain's hand-offs. The names are display names for those agents.
 
 **Disclosure.** Abd's work is done by the `requirements-analyst` agent. If Abd is also a person on the team, that person's own review is still needed. The v1 design package (commit `b101695`) was written by the main session (Zain) before the roles were split.
+
+## Current status (2026-12-23)
+
+**Owner priorities now:** the vision alignment against the three core outcomes (cross-layer correlation, Monitoring Intelligence, noise reduction), one end-to-end Mobile Banking demonstration before implementation approval, and the Decision Center conflict fix. Monitoring Intelligence is **not** being implemented until the Owner's review.
+
+| # | Item | Owner | Status | Output |
+|---|---|---|---|---|
+| CA-1 | Consolidated assessment: Monitoring Intelligence, AI implementation roadmap, pilot scorecard, unseen-scenario validation, audit trail, BQ-1..26 | Zain (from Abd, Adam, Lara) | **Delivered for Owner review**; held open to add the vision alignment | Claude Doc "CMON Monitoring Intelligence and AI roadmap: consolidated assessment" |
+| V-1 | Branch assessment of main, claude/gracious-ride-srn1fm and claude/laughing-dirac-eb3zir | Adam | **Done** (dde97af): the earlier VS Code/Copilot implementation is not in this repository; the Owner is checking the local workspace. Not a blocker | `vision-alignment/branch-assessment.md` |
+| V-2 | Architecture and business alignment with the three outcomes; graph approach (no graph DB); demo design (15 components, 26 alerts) | Adam, Abd | **Done** (626b115, dde97af) | `vision-alignment/architecture-alignment.md`, `business-alignment.md` |
+| V-3 | Knowledge-source intake checklist; then flexible source mapping templates (no fixed file formats) | Abd | Checklist **done** (4c1b1bb); templates **in progress** | `vision-alignment/source-intake-checklist.md` |
+| V-4 | Mobile Banking demonstration fixture on today's engine | Tala | **Built** (aef7c31); results not yet verified by QA | `vision-alignment/demo/` |
+| V-5 | Basic noise reduction on actual alerts without a full catalogue: review, synthetic datasets, baseline per knowledge level; then non-overlapping fixes within approved rules | Tala | **In progress** | `noise-baseline/` |
+| V-6 | Demo answer key sealed before the run; independent run of the demonstration | Lara | **In progress** | `reviews/qa-vision-demo-plan.md` |
+| DC-1 | Decision Center: conflicting submissions detected and shown, never silently overwritten (DC1R-04, v5) | Omar, Lara | v5 built, Omar's tests pass; **waiting for Lara's re-test**; not published | scratchpad v5 |
+| W7c+ | Class-review fixes, repeat class action refused, R16 `/api/situations`, trigger direction, Q7a successor side log | Omar | **Merged** (142870e; 1072 tests pass, demo unchanged); waiting for Lara's re-test | `src/cmon/*` |
+| W10c | Independent test assets and one-command regression suite | Lara | **Done** (95e0951): no new failures; 6 known open lines | `reviews/qa-suite/run_all.sh` |
+
+**Still waiting for Owner decisions:** CA-1 decisions (SD-1, audit trail, AIR-1..5, AV-1..5, MQ-9/10), BQ-1..35, Adam's vision questions (VA-1/VA-2/VA-13, endpoint on alerts, hostname/IP home, hosting roles), KB K-1..K-7, SDN-1..10, office avatar file names. PR #1 stays open and unmerged.
+
+The tables below are the history of earlier work items.
 
 ## Work items
 
