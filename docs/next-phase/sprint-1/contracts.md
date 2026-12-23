@@ -1,0 +1,252 @@
+# Sprint 1 shared contracts (v1)
+
+**Owner:** Adam (Lead AI Architect). Date: 2026-12-23.
+
+**Changes to this file.** Additive changes only. Anything that breaks the
+contract goes through Adam. Statement objects keep today's shape,
+`{"label", "text", "refs", "code"}` (`src/cmon/labels.py:95`).
+
+## 0. Rules for every contract
+
+- **Nothing existing changes.** The output of `intelligence.analyse()`,
+  `report_to_dict()` (`src/cmon/intelligence.py:1845`), `/api/state`, all
+  `/api/incidents/...` routes, `/` and `index.html` behaviour are
+  byte-identical. Each new view is a pure function over existing objects.
+- **Country.** Every new route needs `?country=CC`.
+  - A server started without `--country` answers 404, as R10.11 does today.
+  - Another country's ID returns 404 and is logged, as `_foreign` does
+    (`src/cmon/web/server.py:158`).
+- **Determinism.** All lists are sorted by stated keys. The same input in any
+  order gives identical JSON.
+- **No network** and no new packages.
+- **Synthetic data only.**
+- **Labels on every item:**
+  - `label`: one of OBSERVED, DERIVED, INFERRED, UNKNOWN;
+  - `method`: one of `RULE-BASED`, `STATISTICAL`.
+  - Sprint 1 has nothing ML or generative. PI-2 forecasts are STATISTICAL and
+    stay hidden unless the SDN-11 gate is met.
+- **No suppression and no decision change.** Views never alter groups,
+  situations, recommendations, tiers or escalation.
+
+## 1. Progressive analysis view (Omar: `src/cmon/progressive.py`)
+
+**Signature:**
+
+```python
+def progressive_view(report: CountryReport, reference: ReferenceData) -> dict  # schema "cmon.progressive/1"
+```
+
+**Route:** `GET /api/progressive?country=CC`.
+
+**Response:**
+
+```json
+{
+ "schema": "cmon.progressive/1", "country": "XA", "as_of": "…Z",
+ "knowledge": {"basis": "NONE|PARTIAL|FULL", "catalogue_ref": "…|null", "dictionaries": ["DICT-…"],
+               "sources": true, "heartbeats": true, "mapped_problem_groups": 0, "unmapped_problem_groups": 0},
+ "noise": {"alerts": 0, "problem_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "episodes": 0,
+           "situations": 0, "duplicates_collapsed": 0, "cross_source_groups": 0, "repetitive_episodes": 0,
+           "flapping_episodes": 0, "multi_component_situations": 0, "method": "RULE-BASED"},
+ "overview": [{
+   "situation_id": "…", "situation_key": "…", "knowledge_basis": "TOPOLOGY|COMPONENT|NONE",
+   "what_happened": {"text": "…", "label": "…", "refs": [], "code": "…", "method": "RULE-BASED"},
+   "affected": [{"kind": "application|component", "id": "…", "name": "…", "criticality": "TIER1|…|UNKNOWN"}],
+   "root_cause": {"resource_id": "…|null", "score": 0, "confidence": "STRONG|MODERATE|MODERATE_NO_ALTERNATIVE|TIE|SINGLE|NONE",
+                  "statement": {…}, "method": "RULE-BASED"},
+   "customer_impact": {"state": "OBSERVED|UNKNOWN", "statement": {…}},
+   "recommendation": "CALL|MONITOR|NO ACTION", "rule": "Rule n",
+   "monitoring_gaps": [{…statement, "method": "RULE-BASED"}],
+   "missing_knowledge": [{…statement, "method": "RULE-BASED"}],
+   "drill": {"situation_key": "…", "group_ids": ["…"]}
+ }],
+ "co_occurrence": [{"group_ids": ["…"], "resource_ids": ["…"], "first": "…Z", "last": "…Z",
+                    "window_s": 600, "linked": false, "label": "OBSERVED", "method": "RULE-BASED",
+                    "text": "Occurred within 10 min; no documented dependency; not linked"}],
+ "recurrence": [{"key": "resource|condition", "episodes": 0, "statement": {…}, "method": "RULE-BASED"}],
+ "missing_knowledge": [{…statement, "method": "RULE-BASED"}]
+}
+```
+
+**Field rules:**
+
+- **`knowledge.basis`:**
+  - NONE when the country has no catalogue (`empty_reference`,
+    `src/cmon/reference.py:1667`);
+  - FULL when there is a catalogue and no unmapped problem groups;
+  - PARTIAL otherwise.
+- **`overview`:**
+  - one entry per existing situation, in `report_to_dict` order;
+  - every value is taken from `SituationAssessment` (`src/cmon/intelligence.py:113`);
+  - `monitoring_gaps` = the M2 and M3 items; `missing_knowledge` = the other
+    M-items;
+  - `confidence` is mapped from the existing CONF statement constants
+    (`src/cmon/correlation.py:31`–`34`, `:459`–`476`). Nothing is
+    recomputed.
+- **`co_occurrence`:**
+  - covers problem groups at least WARNING that overlap within
+    `correlation_window` and are **not** in the same situation;
+  - they are display only, and **`linked` is always false**;
+  - situations never change;
+  - sorted by `(first, group_ids)`.
+- **`recurrence`:** PI-1 data only (`src/cmon/intelligence.py:477`).
+
+## 2. Knowledge Base view (Dev-2: `src/cmon/kb.py`)
+
+**Signature:**
+
+```python
+def kb_view(reference: ReferenceData, proposals: dict | None = None) -> dict  # schema "cmon.kb/1"
+```
+
+**Route:** `GET /api/kb?country=CC`. It is read-only, and there are no write
+routes in Sprint 1.
+
+**Response:**
+
+```json
+{
+ "schema": "cmon.kb/1", "country": "XA", "catalogue_ref": "…|null", "versions": ["…"],
+ "applications": [{"application_id": "…", "name": "…", "criticality": "…", "customer_facing": true,
+                   "owner_team": "…|null", "dictionary_id": "…|null", "services": ["BS-…"],
+                   "provenance": {"source": "catalogue", "ref": "…"}}],
+ "components": [{"resource_id": "…", "name": "…", "category": "…", "role": "…", "application_ids": ["…"],
+                 "data_center": "…", "monitored_by": ["…"], "owner_team": "…|null", "oncall_ref": "…|null",
+                 "provenance": {…}}],
+ "edges": [{"from": "…", "to": "…|null", "type": "…|null", "status": "DOCUMENTED|INFERRED|MISSING",
+            "provenance": {"source": "catalogue|proposals|check", "ref": "…", "document": "…|null", "section": "…|null"},
+            "evidence": "…|null", "used_by_rules": true}],
+ "gaps": [{"code": "…", "subject": "…", "label": "UNKNOWN", "text": "…"}],
+ "counts": {"applications": 0, "components": 0, "documented": 0, "inferred": 0, "missing": 0, "gaps": 0}
+}
+```
+
+**Edge status:**
+
+| Status | Where it comes from | `used_by_rules` |
+|---|---|---|
+| **DOCUMENTED** | Every approved catalogue edge | true |
+| **INFERRED** | Only from the optional `<CC>/proposals.json` (`cmon.proposals/1`). The `reference.py` loaders and every rule never read this file. | false |
+| **MISSING** | A check result. Example: a component with no edges is shown as `{"from": rid, "to": null, "type": null}` with the reason in `evidence`. | false |
+
+**`gaps`:** components with no owner or on-call, an application with no
+dictionary, a component with empty `monitored_by`, and a catalogue absent for
+the country.
+
+**Sorting:**
+- applications and components by ID;
+- edges by `(status, from, to, type)`;
+- gaps by `(code, subject)`.
+
+## 3. Intake: mapping and dry run (Dev-2: `src/cmon/intake.py`)
+
+### 3.1 Mapping format
+
+A mapping is Abd's three tables (`vision-alignment/source-mapping-templates.md`
+§2), held as one JSON document. A loader also reads the three CSV files into
+the same structure.
+
+```json
+{"schema": "cmon.mapping/1",
+ "header": {"mapping_id": "MAP-XA-APPDICT-1", "source_kind": "application_dictionary|application_architecture|cmon_dictionary|defined_alerts|inventory|location_mapping|actual_alerts",
+            "country": "XA", "version": 1, "source_system": "…", "source_format": "csv|xlsx|json|document|other",
+            "source_document": "…", "source_document_version": "…", "row_meaning": "…",
+            "date_format": "…", "time_zone": "+03:00", "list_separator": ";",
+            "submitted_by_role": "…", "validated_by_role": "…", "approved_by_role": "…", "status": "DRAFT|APPROVED|RETIRED"},
+ "fields": [{"cmon_field": "…", "required": "MIN|OPT", "source_field": "…|null", "transform": "none",
+             "args": [], "value_map_id": "…|null", "default": null, "if_absent": "REFUSE_ROW|VISIBLE|UNKNOWN|MISSING_KNOWLEDGE"}],
+ "value_maps": {"SEV-1": {"field": "severity", "values": {"P1": "critical"}, "unlisted": "REFUSE|UNKNOWN|OTHER|MISSING"}}}
+```
+
+**Transforms:** exactly the list in templates §2.4. Nothing free-form.
+`parse_threshold` uses only the patterns declared in `args`.
+
+**Rejected by `load_mapping` with a file-and-field error:**
+- MR-1: an unaddressed MIN field;
+- MR-4: a default on `alert_id`, `timestamp`, `severity` or `resource_id`;
+- a severity value map whose `unlisted` is not REFUSE.
+
+### 3.2 Signatures
+
+```python
+def load_mapping(doc_or_path) -> Mapping                       # raises ReferenceDataError-style errors
+def read_rows(path_or_text, source_format: str) -> list[dict]   # csv or json only (xlsx: export to csv)
+def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict  # schema "cmon.intake-report/1"; writes nothing
+```
+
+### 3.3 Dry-run report
+
+```json
+{"schema": "cmon.intake-report/1", "mapping_id": "…", "mapping_version": 1, "source_kind": "…", "country": "XA",
+ "source_name": "…", "source_sha256": "…", "rows_read": 0, "rows_loaded": 0,
+ "rows_refused": [{"row_ref": "row 7", "reasons": ["severity 'Sev9' not in SEV-1"]}],
+ "unlisted_values": [{"field": "…", "value": "…", "count": 0, "rule": "…"}],
+ "absent_fields": [{"field": "…", "if_absent": "…", "count": 0}],
+ "outcomes": {"REFUSE_ROW": 0, "VISIBLE": 0, "UNKNOWN": 0, "MISSING_KNOWLEDGE": 0},
+ "defaults_used": [{"field": "…", "count": 0}],
+ "records_preview": [{"record": {…}, "provenance": {"mapping_id": "…", "version": 1, "source_document": "…", "row_ref": "…"}}],
+ "checks": {"rows_add_up": true, "cross_country_rows": 0, "personal_data_flags": 0}}
+```
+
+**Invariants:**
+- `rows_read == rows_loaded + len(rows_refused)`.
+- MR-6: a row whose own country differs from the mapping's country is
+  refused.
+- MR-7: shuffled rows give an identical report.
+- `actual_alerts` records must pass `alert_from_dict` (`src/cmon/models.py`).
+- `records_preview` holds at most 20 records, in row order.
+
+### 3.4 Routes
+
+- `POST /api/intake/dry-run?country=CC`
+  - Body: `{"mapping": {…}, "rows": [...]}` or `{"mapping": {…}, "csv": "…"}`.
+  - Limits: 2 MB and 10,000 rows. Over the limit returns 413.
+  - Returns 200 with the report, or 400 with the mapping error.
+  - Nothing is stored.
+- `GET /api/intake/samples?country=CC`
+  - Lists the bundled synthetic sample mappings (for the portal demo), with
+    their contents.
+
+## 4. Portal (Tala: `src/cmon/web/portal.html` plus routes in `src/cmon/web/server.py`)
+
+| Route | Serves |
+|---|---|
+| `GET /portal` | The intelligence-first portal page. Boot data uses the same `<!--CMON_BOOT-->` pattern as `render_page` (`src/cmon/web/server.py:125`). |
+| `GET /api/progressive`, `GET /api/kb`, `POST /api/intake/dry-run`, `GET /api/intake/samples` | Sections 1–3 |
+
+- **Portal sections:**
+  - Overview, from `overview` and `noise`;
+  - Noise and patterns, from `noise`, `co_occurrence` and `recurrence`;
+  - Knowledge Base, from `/api/kb`;
+  - Intake, the dry run;
+  - Incidents and approvals, through links only.
+- **Reaching the existing screens unchanged.**
+  - The portal links to `/#situations/<situation_key>` and
+    `/#incidents/<INC-id>`.
+  - The only change allowed in `index.html` is a hash handler that selects
+    the existing view and item. No workflow rule, mirror code or API changes.
+  - Opening an incident still uses the existing screen and
+    `POST /api/situations/<key>/open`.
+- **Static previews:** `export_portal(...)` embeds the three JSON payloads.
+  - Browser storage keys are namespaced
+    `cmon:<page>:<dataset>:<country>:<snapshot>:<variant>`, so previews never
+    share state. This fixes the isolation issue Lara and the Owner found.
+  - No external fonts by default.
+- **Mobile first:** works from a 360 px width. Technical evidence (feature
+  points, rule IDs, policies, refs) appears only on drill-down.
+
+## 5. Ownership and tests
+
+| Item | Owner | Nour's contract tests (minimum) |
+|---|---|---|
+| `progressive.py` | Omar | Schema keys; `linked` always false; existing `report_to_dict` byte-identical; basis NONE/PARTIAL/FULL on Tala's `noise-baseline` hand datasets; shuffle-identical; CRITICAL still CALL |
+| `kb.py` | Dev-2 | Edge counts equal the catalogue; INFERRED never used by rules (the analyse output is identical with `proposals.json` present); MISSING for an edge-less component; sorting |
+| `intake.py` | Dev-2 | MR-1, MR-4, MR-5, MR-6, MR-7; rows add up; unknown severity refused and named; no writes |
+| `server.py` routes, `portal.html` | Tala | Country 404s; existing routes unchanged; storage-key isolation; no external requests (Playwright) |
+
+**Branch handback:** each branch hands back its branch name, commit, the
+files changed and the tests it added. Adam reviews from the diff paths; Nour
+reports the test results; Zain merges onto `claude/gracious-ride-srn1fm` only
+after both. **Nothing goes to `main`.**
+
+*Adam (Lead AI Architect). If it isn't in an ADR, it wasn't decided.*
