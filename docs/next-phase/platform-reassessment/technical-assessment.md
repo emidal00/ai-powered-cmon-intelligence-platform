@@ -318,6 +318,11 @@ decision) or DEFERRED (needs data, hardware or later approval).
 | | LLM | DEFERRED, **not planned**; only under AIR §1 conditions, on-premises | AIR §1 |
 | | External or cloud AI | **Excluded** (bank DLP) | CLAUDE.md, ADR-007 |
 
+For each capability, which column it falls in (exists today, needs data
+only, or genuinely needs ML, SLM or LLM), and the roadmap lanes for the five
+capabilities the Owner named, see
+[intelligence-roadmap.md](intelligence-roadmap.md).
+
 ---
 
 ## 5. Comparison framework for the original VS Code and Copilot implementation
