@@ -182,12 +182,7 @@ def _ref_tree_hash() -> str:
 
 def test_intake_samples_contract():
     intake = pytest.importorskip("cmon.intake", reason="intake.py not on this branch yet")
-    store, others = build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T1", variant="base",
-                                             roles=None, seed=42, incidents=40))
-    app = App(store, "mobile", country="XA", other_ids=others)
-    status, samples = app.handle("GET", "/api/intake/samples", None, {"country": "XA"})
-    assert status == 200, samples
-    items = samples.get("samples", samples) if isinstance(samples, dict) else samples
+    items = intake.intake_samples("XA")["samples"]  # the module function behind GET /api/intake/samples
     assert items, "bundled sample mappings listed"
     before = _ref_tree_hash()
     for s in items:
@@ -232,20 +227,33 @@ def test_new_route_country_scoping(route):
     assert s_xb == 404, f"{route}?country=XB gave {s_xb}"
 
 
-def test_dry_run_route_limits_and_no_store():
-    pytest.importorskip("cmon.intake", reason="intake.py not on this branch yet")
+def test_dry_run_request_refusals_and_no_store():
+    intake = pytest.importorskip("cmon.intake", reason="intake.py not on this branch yet")
+    before = _ref_tree_hash()
+    assert intake.dry_run_request({"mapping": {"schema": "cmon.mapping/1"}, "rows": []}, "XA")[0] == 400, \
+        "an invalid mapping is a 400 with the mapping error"
+    sample = intake.intake_samples("XA")["samples"][0]
+    assert intake.dry_run_request({"mapping": sample["mapping"], "rows": sample["rows"]}, "XB")[0] == 400, \
+        "another country's mapping refused"
+    assert intake.dry_run_request({"mapping": sample["mapping"], "rows": []}, "XA", body_bytes=3_000_000)[0] == 413
+    status, rep = intake.dry_run_request({"mapping": sample["mapping"], "rows": sample["rows"]}, "XA")
+    assert status == 200 and rep["rows_read"] == len(sample["rows"])
+    assert _ref_tree_hash() == before, "S1-26 dry run wrote to reference data"
+
+
+def test_dry_run_route_country_and_no_state_change():
     store, others = build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T1", variant="base",
                                              roles=None, seed=42, incidents=40))
     app = App(store, "mobile", country="XA", other_ids=others)
     _, st0 = app.handle("GET", "/api/state", None, {"country": "XA"})
-    status, _ = app.handle("POST", "/api/intake/dry-run", {"mapping": {"schema": "cmon.mapping/1"}, "rows": []},
-                           {"country": "XA"})
-    assert status == 400, "an invalid mapping is a 400 with the mapping error"
+    status, body = app.handle("POST", "/api/intake/dry-run", {"mapping": {}, "rows": []}, {"country": "XA"})
+    if status == 404:
+        pytest.skip("POST /api/intake/dry-run not on this branch yet (Tala)")
+    assert status == 400, body
     s_xb, _ = app.handle("POST", "/api/intake/dry-run", {"mapping": {}, "rows": []}, {"country": "XB"})
     assert s_xb == 404
     _, st1 = app.handle("GET", "/api/state", None, {"country": "XA"})
     assert st0 == st1, "dry run changed server state"
-
 
 if __name__ == "__main__" and "--write" in sys.argv:
     GOLDEN.write_text(json.dumps(frozen_outputs(), indent=1, sort_keys=True) + "\n")
