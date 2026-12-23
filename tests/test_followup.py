@@ -516,7 +516,7 @@ def test_r12_19_other_country_alerts_never_fire_for_xa(monkeypatch):
 def test_r12_20_export_shows_the_flag_only_after_it_exists(monkeypatch):
     import cmon.web.server as srv
     from cmon.web.server import export_preview
-    monkeypatch.setattr(srv, "situations_boot", lambda store: {})  # the stub report has no situations view
+    monkeypatch.setattr(srv, "situations_boot", lambda store, country=None: {})  # the stub report has no situations view
     sc = Scenario(monkeypatch)
     aid = step1(sc)
     def boot(html):
