@@ -299,6 +299,40 @@ def test_p2_3_raw_alert_store_analysis_keeps_groups_ids_leads_and_recommendation
         assert view["knowledge"]["basis"] == "NONE"
 
 
+def test_contract_empty_reference_equals_no_reference_and_heartbeats_unstated_is_null():
+    """Tala's portal passes empty_reference(country) for raw alerts and no heartbeats argument."""
+    from cmon.reference import empty_reference
+    rep = analyse([a for a in srv.load_alerts("shift") if a.country == "JO"])["JO"]
+    v = progressive_view(rep, empty_reference("JO"))
+    assert v == progressive_view(rep, None)
+    assert v["knowledge"]["basis"] == "NONE" and v["knowledge"]["heartbeats"] is None
+    assert not any(m["text"].startswith("Heartbeats") for m in v["missing_knowledge"])
+    assert any(m["text"].startswith("Heartbeats") for m in progressive_view(rep, None, heartbeats=[])["missing_knowledge"])
+
+
+def test_contract_what_happened_is_one_plain_sentence_with_the_report_line_kept_as_detail():
+    rep = analyse([a for a in srv.load_alerts("shift") if a.country == "JO"])["JO"]
+    cards = {c["situation_key"]: c for c in progressive_view(rep, None)["overview"]}
+    w = cards["JO:JO-1001"]["what_happened"]
+    assert w["text"] == ('3 alerts on jo-amm-db01 (database) from 3 sources between 08:00 and 08:03, highest '
+                         'CRITICAL. First: "DB connection pool exhausted on jo-amm-db01".')
+    assert w["label"] == "DERIVED" and w["method"] == RULE_BASED and w["refs"] == ["JO-1002"]
+    assert w["detail"]["code"] == "GROUPS"  # the report's own first line, unchanged
+    assert cards["JO:JO-1004"]["what_happened"]["text"] == \
+        '1 alert on jo-amm-db02 (database) from infra-monitor at 08:01, MAJOR: "Database connection pool exhausted".'
+    for c in cards.values():  # no rule, policy or M-code on the plain line (S1-6)
+        assert not re.search(r"\b(Rule \d|R\d+\.\d+|M\d+s?|POL-|F\d)\b", c["what_happened"]["text"])
+
+
+def test_contract_heartbeats_count_only_for_the_report_country():
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T1", "base")
+    reps = analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+    for c, rep in reps.items():
+        own = any(h.country == c for h in b.heartbeats)
+        assert progressive_view(rep, b.reference[c], heartbeats=b.heartbeats)["knowledge"]["heartbeats"] is own
+
+
 def _args(**k):
     d = dict(dataset="mobile", country="XA", snapshot="T1", variant="base", roles=None, seed=42, incidents=40)
     d.update(k)

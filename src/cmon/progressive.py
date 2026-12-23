@@ -56,7 +56,7 @@ def _mapped(reference: Any, resource_id: str) -> bool:
     return reference is not None and reference.is_mapped(resource_id)
 
 
-def knowledge(report: Any, reference: Any, heartbeats: bool = False) -> dict[str, Any]:
+def knowledge(report: Any, reference: Any, heartbeats: bool | None = None) -> dict[str, Any]:
     """basis: NONE without a catalogue; FULL with one and no unmapped problem group; else PARTIAL."""
     cat = getattr(reference, "catalogue", None)
     problem = [g for g in report.groups if not g.is_recovery]
@@ -64,7 +64,8 @@ def knowledge(report: Any, reference: Any, heartbeats: bool = False) -> dict[str
     basis = "NONE" if cat is None else ("FULL" if unmapped == 0 else "PARTIAL")
     return {"basis": basis, "catalogue_ref": cat.ref if cat is not None else None,
             "dictionaries": sorted(getattr(reference, "dictionaries", None) or {}),
-            "sources": getattr(reference, "sources", None) is not None, "heartbeats": bool(heartbeats),
+            "sources": getattr(reference, "sources", None) is not None,
+            "heartbeats": None if heartbeats is None else bool(heartbeats),  # None: the caller did not say
             "mapped_problem_groups": len(problem) - unmapped, "unmapped_problem_groups": unmapped}
 
 
@@ -81,7 +82,7 @@ def _missing_knowledge(report: Any, reference: Any, kb: dict[str, Any]) -> list[
         out.append(_missing_stmt("dictionary"))
     if not kb["sources"]:
         out.append(_missing_stmt("sources"))
-    if not kb["heartbeats"]:
+    if kb["heartbeats"] is False:
         out.append(_missing_stmt("heartbeats"))
     return out
 
@@ -155,6 +156,39 @@ def _confidence(sit: Any) -> str:
     return "NONE"
 
 
+def _hm(t: Any) -> str:
+    return t.strftime("%H:%M")
+
+
+def _plain_what_happened(a: Any, groups: dict[str, Any]) -> dict[str, Any]:
+    """One plain sentence from the situation's own groups (no rule IDs): how many alerts, on what,
+    the number of sources, when, how severe, and the earliest problem's title. ``detail`` keeps the
+    report's first "What happened" line. Counts and times are calculated from the alerts: DERIVED."""
+    gs = [groups[g] for g in a.situation.group_ids if g in groups]
+    problem = [g for g in gs if not g.is_recovery]
+    alerts = sorted((x for g in problem for x in g.alerts), key=lambda x: (x.timestamp, x.alert_id))
+    detail = a.what_happened[0].to_dict() if a.what_happened else None
+    if not alerts:
+        rec = sum(len(g.alerts) for g in gs)
+        text = f"{rec} recovery alert{'s' if rec != 1 else ''}; no problem alert in this situation."
+        return {**_stmt("DERIVED", text, (), "WHAT"), "detail": detail}
+    res = sorted({g.resource_id for g in problem})
+    srcs = sorted({x.source for x in alerts})
+    first = min(problem, key=lambda g: (g.lead_alert.timestamp, g.group_id))
+    on = (f"{res[0]} ({first.category.value})" if len(res) == 1
+          else f"{len(res)} components ({', '.join(res[:3])}{', ...' if len(res) > 3 else ''})")
+    t0, t1 = alerts[0].timestamp, alerts[-1].timestamp
+    when = f"at {_hm(t0)}" if _hm(t0) == _hm(t1) else f"between {_hm(t0)} and {_hm(t1)}"
+    worst = max(x.severity for x in alerts).name
+    n = len(alerts)
+    if n == 1:
+        text = f"1 alert on {on} from {srcs[0]} {when}, {worst}: \"{first.lead_alert.title}\"."
+    else:
+        text = (f"{n} alerts on {on} from {len(srcs)} source{'s' if len(srcs) != 1 else ''} {when}, highest "
+                f"{worst}. First: \"{first.lead_alert.title}\".")
+    return {**_stmt("DERIVED", text, (first.lead_alert.alert_id,), "WHAT"), "detail": detail}
+
+
 def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) -> dict[str, Any]:
     from cmon.correlation import ROLE_LEADING
     sit = a.situation
@@ -184,8 +218,7 @@ def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) ->
                        if kb["catalogue_ref"] else _missing_stmt("catalogue"))
     return {
         "situation_id": sit.situation_id, "situation_key": sit.situation_key, "knowledge_basis": basis,
-        "what_happened": _with_method(a.what_happened[0]) if a.what_happened
-        else _stmt("DERIVED", "No groups", (), "WHAT"),
+        "what_happened": _plain_what_happened(a, groups),
         "affected": affected, "root_cause": root,
         "customer_impact": {"state": "OBSERVED" if a.customer_impact.label.value == "OBSERVED" else "UNKNOWN",
                             "statement": a.customer_impact.to_dict()},
@@ -244,9 +277,11 @@ def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]
     return [seen[k] for k in sorted(seen)]
 
 
-def progressive_view(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] = ()) -> dict[str, Any]:
+def progressive_view(report: Any, reference: Any = None, *,
+                     heartbeats: Iterable[Any] | None = None) -> dict[str, Any]:
     """``cmon.progressive/1`` for one country. ``reference``: the country's ReferenceData (None: no
-    reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts."""
+    reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts;
+    when not given, ``knowledge.heartbeats`` is null and no heartbeat line is claimed either way."""
     from cmon.intelligence import report_to_dict
     if reference is not None and reference.country != report.country:
         raise ValueError(f"reference for {reference.country} given with the {report.country} report")
@@ -254,7 +289,10 @@ def progressive_view(report: Any, reference: Any = None, *, heartbeats: Iterable
                                  for v in report.reference_versions):
         raise ValueError(f"the {report.country} report used a catalogue; pass its reference data")
     d = report_to_dict(report)
-    kb = knowledge(report, reference, bool(list(heartbeats)))
+    # Only this country's heartbeats count (a caller may pass every country's, as the mobile bundle has).
+    own = None if heartbeats is None else any(getattr(h, "country", report.country) == report.country
+                                              for h in heartbeats)
+    kb = knowledge(report, reference, own)
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
     return {
