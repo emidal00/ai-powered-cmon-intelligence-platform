@@ -4,12 +4,17 @@ Date: 2026-12-23. Branch head 68d8663. All data synthetic (country XA,
 documentation-range IP 192.0.2.21). Nothing built; no code changed.
 Approved workflow unchanged. Causal dictionary deferred.
 
+Terminology (2026-12-23): "dictionary condition" = CMON's own optional
+classification vocabulary. It is NOT the bank's Defined Alerts (monitoring
+configurations), which are a separate source; see
+docs/next-phase/monitoring-intelligence/.
+
 QA status: Lara's latest verified result is W10d PASS at commit 4abb426.
 Her Decision Center (DC1R-02) re-test and her tests of Q7/W7c are PENDING.
 
 Scope: the two planned Phase 1 dictionary gaps only:
   (1) map a hostname or IP to a component and application
-  (2) reuse alert definitions across applications
+  (2) reuse CMON dictionary conditions across applications
 plus the evidence behind a suggested correlation link.
 
 
@@ -18,7 +23,7 @@ plus the evidence behind a suggested correlation link.
 -----------------------------------------------------------------------
 Alias entry used:  source "db-mon", name "192.0.2.21" -> mb-db-01
 
-Alert   Time   Reported as (tool)          Resolved to          Application     Defined alert          Result
+Alert   Time   Reported as (tool)          Resolved to          Application     Dictionary condition   Result
 P1-001  02:10  mb-stor-01 (stor-mon)        mb-stor-01           Mobile Banking  storage_read_latency   Mapped
 P1-002  02:13  192.0.2.21 (db-mon)          mb-db-01 via alias   Mobile Banking  slow_query             Mapped by alias; original IP kept
 P1-003  02:14  192.0.2.21 (os-agent)        192.0.2.21 (as is)   UNKNOWN         none                   Unmapped, still visible
@@ -57,7 +62,7 @@ MISSING FIELDS (flagged before any proposal):
     documentation range only for synthetic data.
 
 
-3. ALERT DEFINITIONS REUSABLE ACROSS APPLICATIONS: EXISTING MECHANISMS
+3. DICTIONARY CONDITIONS REUSABLE ACROSS APPLICATIONS: EXISTING MECHANISMS
 ----------------------------------------------------------------------
 Mechanism                                              Where                          Cross-application reuse?
 One dictionary per application (dictionary_id)         catalogue.json, reference.py:591   No
