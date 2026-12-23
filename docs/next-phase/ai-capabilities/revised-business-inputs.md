@@ -235,8 +235,12 @@ repeating it. Targets marked "proposed" need Lara to adopt or replace them.
   - server components with hostname or IP;
   - components with a verified owner.
 
-  Proposed P1 exit before a pilot: at least 95% of alerting resources mapped
-  and at least 90% of alert volume classified. The Owner confirms.
+  **Revised 2026-12-23 (Owner):** the pilot is not gated on this report alone.
+  "At least 90% of alert volume classified" stays a **proposed** target until
+  a baseline assessment is done, and it is not the sole pilot gate. The
+  balanced pilot success criteria PS-1 to PS-7 and the baseline method are in
+  `../monitoring-intelligence/business-reassessment.md` §11.1. That is the
+  single home for these criteria; they are not repeated here.
 - AC-KI-5: For an affected component, the report lists every declared flow
   and business service that passes through it. Hand check: 100%. Customer
   impact stays UNKNOWN unless a named field supports it (G-6).
@@ -317,7 +321,7 @@ duplicated application mapping (CH-3).
 | RQ-1 | Are `hostname` and `ip_addresses` enough for P4 to join the bank's inventory and EOL source, or does that source use another key (for example a CMDB ID, D20)? | Adam, Owner |
 | RQ-2 | May "change calendar" replace Adam's D-7 "maintenance windows" as one source (§2)? | Adam |
 | RQ-3 | May precursors use an observed outcome before confirmed situations exist (CH-5)? | Adam, Lara |
-| RQ-4 | P1 exit targets of 95% mapped and 90% classified (AC-KI-4): accept or adjust? | Owner |
+| RQ-4 | P1 exit targets of 95% mapped and 90% classified (AC-KI-4): accept or adjust? | **Answered 2026-12-23**: 90% stays proposed pending a baseline and is not the sole gate. See business-reassessment §11.1 |
 | RQ-5 | The realistic number of components per country for the AC-KI-7 / §5 sizing | Adam |
 | RQ-6 | Lara to adopt or replace the proposed targets in AC-KI-9 and AC-OI-1, 3, 4 and 5 | Lara |
 
