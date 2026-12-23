@@ -28,6 +28,23 @@ contract goes through Adam. Statement objects keep today's shape,
 - **No suppression and no decision change.** Views never alter groups,
   situations, recommendations, tiers or escalation.
 
+### 0.1 Allowed exceptions to "byte-identical" (decision, 2026-12-23, after Nour's gate report)
+
+Only the following changes are allowed in existing outputs:
+
+| ID | Change | Where | Why allowed | Conditions |
+|---|---|---|---|---|
+| **EX-1 (ISO-1, S1-36)** | Browser state in static exports is keyed `cmon:<page>:<dataset>:<country>:<snapshot>:<variant>`, not by group IDs alone | `index.html` and `export_preview` | An Owner-reported defect. Scenarios share one ledger today. | Server-side ledger and all `/api` routes unchanged. Nour's ISO-1 test changes from xfail to pass. |
+| **EX-2 (REC-1, S1-10)** | The header and legend reconcile: problem groups plus recovery groups equal the stated total, and recovery groups are named | `index.html` display text only | An Owner-reported defect | No change to the counts' source (`/api/state`) and no change to any recommendation. Nour's REC-1 test passes. |
+| **EX-3 (P2-3)** | Raw-alert datasets analysed by `analyse()` without knowledge (Owner-approved progressive analysis) | `server.py` dataset loading | Owner approval ("full applicable analysis for raw alerts without a Knowledge Base") | Groups, group IDs, lead alerts and recommendations for those datasets stay identical. Only added fields may differ. |
+
+**Not allowed:** new panels or features in `index.html`, including the
+knowledge panel in the existing Situations view (Omar's WIP 4c487fa). That
+content belongs in the portal, through `progressive_view` (§1).
+
+**Golden hashes.** These are regenerated only after Adam reviews the exact
+list of changed files and Nour shows that every other hash is unchanged.
+
 ## 1. Progressive analysis view (Omar: `src/cmon/progressive.py`)
 
 **Signature:**
