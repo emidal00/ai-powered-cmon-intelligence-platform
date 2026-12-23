@@ -421,7 +421,10 @@ does not hold the other country's chain, so the attempt is logged as
 `access_denied` in its own chain under the pseudo-record `out-of-scope`, with
 the target country code and the requested ID only as a 16-hex truncated
 SHA-256 of (country, ID) (A-4). Read them with
-`GET /api/ledger/out-of-scope?country=<served country>`. `--roles FILE` (JSON
+`GET /api/ledger/out-of-scope?country=<served country>`. A mobile server also
+answers `GET /api/situations?country=<served country>` (R16) with the Situations
+view data plus every group as in `/api/state`, alerts included, under the same
+rules. `--roles FILE` (JSON
 `{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
 action checks them. Every preview export needs `--country` and contains only
 that country.
@@ -541,7 +544,11 @@ a broken chain (first bad seq N) in side log side-N". Nothing is appended to a
 broken chain: refusals and calls go to that country's side log `side-<first bad
 seq>`, which has its own hash chain. Its first entry (`side_log_opened`) records
 the first bad sequence number, the last good and stored head hashes and the time
-it was detected. Restoring a chain is a later procedure.
+it was detected. A side log is verified before every append; if it fails, it is
+left unchanged and the next entry opens `side-<n>-<k>` (k from 2), whose first
+entry names the broken log, its first bad sequence number, its SHA-256 and its
+last verified sequence number. Calls in a broken side log stay visible, marked
+"not verifiable". Restoring a chain is a later procedure.
 
 The chain is **tamper-evident, not tamper-proof**: it shows that a stored entry
 was changed and names the first bad sequence number, but anyone who can rewrite

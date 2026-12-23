@@ -339,12 +339,22 @@ class LocalLedger {
       const v = this.verify(country);
       if (!v.ok) {
         if (!SIDE_LOG_ACTIONS.includes(action)) throw new Error(`the ${country} chain failed verification at seq ${v.first_bad_seq}; nothing is appended to it`);
-        const name = `side-${v.first_bad_seq}`, logs = this.sides[country] ||= {};
+        const base = `side-${v.first_bad_seq}`, logs = this.sides[country] ||= {};
+        const names = Object.keys(logs).filter(k => k === base || k.startsWith(base + '-'));
+        let name = names.length ? names[names.length - 1] : base;  // the newest side log of this break is the active one
+        let genesis = {side_log: name, first_bad_seq: v.first_bad_seq, reason: v.reason, last_good_hash: v.head_hash,
+                       stored_head_hash: this.chains[country][this.chains[country].length - 1][1], detected_at: at};
+        if (logs[name]) {
+          const sv = this.verifyRows(country, logs[name]);
+          if (!sv.ok) {  // Q7a, as Ledger._side_append: never append to a broken side log; open side-<n>-<k>
+            const prev = name; name = `${base}-${names.length + 1}`;
+            genesis = {...genesis, side_log: name, predecessor: prev, predecessor_first_bad_seq: sv.first_bad_seq,
+                       predecessor_sha256: sha256hex(logs[prev].map(([b]) => b + '\n').join('')), predecessor_last_verified_seq: sv.first_bad_seq - 1};
+          }
+        }
         if (!logs[name]) {
           logs[name] = [];
-          this.push(logs[name], {country, incident_id: 'side-log', actor: SYSTEM_ACTOR, actor_role: 'system', action: 'side_log_opened', at,
-            payload: {side_log: name, first_bad_seq: v.first_bad_seq, reason: v.reason, last_good_hash: v.head_hash,
-                      stored_head_hash: this.chains[country][this.chains[country].length - 1][1], detected_at: at}});
+          this.push(logs[name], {country, incident_id: 'side-log', actor: SYSTEM_ACTOR, actor_role: 'system', action: 'side_log_opened', at, payload: genesis});
         }
         this.push(logs[name], {country, incident_id, actor, actor_role, action, at, payload: {...payload, side_log: name}});
         return;
@@ -371,8 +381,10 @@ class LocalLedger {
       return {...d, hash: h}; } catch { return null; } };
     return rows.map(view);
   }
-  verify(country){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
-    const chain = this.chains[country] || [];
+  verifySide(country, name){ return this.verifyRows(country, (this.sides[country] || {})[name] || []); }
+  sideLogs(country){ return Object.keys(this.sides[country] || {}); }
+  verify(country){ return this.verifyRows(country, this.chains[country] || []); }
+  verifyRows(country, chain){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
     let prev = GENESIS;
     for (let n = 1; n <= chain.length; n++) {
       const [body, digest] = chain[n - 1];
@@ -454,7 +466,7 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
       if (p.basis === 'equivalent_evidence') {  // SD-7 class review (W7c); no basis reads as whole_group (legacy)
         inc.class_covered_alert_ids = [...new Set([...inc.class_covered_alert_ids, ...p.covered_alert_ids])];
         if (!inc.class_representatives.includes(p.representative_alert_id)) inc.class_representatives.push(p.representative_alert_id);
-        inc.class_reviews.push({group_id: p.group_id, class_key: p.class_key, chunk_index: p.chunk_index, by: e.actor, at: e.at, covered: [...p.covered_alert_ids]});
+        inc.class_reviews.push({group_id: p.group_id, class_key: p.class_key, chunk_index: p.chunk_index, by: e.actor, at: e.at, covered: [...p.covered_alert_ids], tier: p.tier ?? null});
       } }
     else if (e.action === 'tier_assigned') { Object.assign(inc, {tier: p.tier, tier_reasons: p.reasons.map(r => ({...r})), highlighted_alert_ids: [...p.highlighted_alert_ids]});
       if (p.review_needed) inc.review_needed = p.review_needed; }
@@ -501,7 +513,12 @@ class LocalEngine {
   append(id, country, actor, role, action, payload){ this.ledger.append({country, incident_id: id, actor, actor_role: role, action, payload, at: this.now()}); }
   get(id){
     const c = this.index.get(id); if (!c) throw new WorkflowError(`unknown incident: ${id}`);
-    try { const inc = {...projectIncident([...this.ledger.entries(c, id), ...this.ledger.sideEntries(c, id)]), integrity_error: ''}; this.cache.set(id, inc); return inc; }
+    try { const inc = {...projectIncident([...this.ledger.entries(c, id), ...this.ledger.sideEntries(c, id)]), integrity_error: ''};
+      if (inc.calls.length && this.ledger.sideLogs(c).length) {  // Q7a item 4, as IncidentStore._project
+        const bad = Object.fromEntries(this.ledger.sideLogs(c).map(n => [n, this.ledger.verifySide(c, n)]).filter(([, v]) => !v.ok).map(([n, v]) => [n, v.first_bad_seq]));
+        inc.calls = inc.calls.map(k => k.side_log in bad ? {...k, side_log_failed_at: bad[k.side_log]} : k);
+      }
+      this.cache.set(id, inc); return inc; }
     catch {  // damaged ledger: keep the last good state, flag it, never throw on read
       const v = this.ledger.verify(c);
       const prev = this.cache.get(id) || {incident_id: id, country: c, group_ids: [], created_by: '', created_at: '1970-01-01T00:00:00+00:00', status: 'draft',
@@ -560,7 +577,7 @@ class LocalEngine {
   }
   classesReviewed(inc){
     return inc.class_reviews.map(r => { const cur = this.groupClasses(r.group_id); let stale = false;
-      if (cur) { const now = cur.find(c => c.class_key === r.class_key && c.chunk_index === r.chunk_index);
+      if (this.isReport) { const now = (cur || []).find(c => c.class_key === r.class_key && c.chunk_index === r.chunk_index);
         stale = !now || now.member_alert_ids.some(a => !r.covered.includes(a)); }
       return {group_id: r.group_id, class_key: r.class_key, chunk_index: r.chunk_index, by: r.by, at: r.at, stale}; });
   }
@@ -580,8 +597,12 @@ class LocalEngine {
     const critical = c.member_alert_ids.filter(a => sev.get(a) === 'critical');
     if (critical.length) throw new WorkflowError(`CRITICAL alerts are always reviewed individually: ${critical.join(', ')}`);
     const fresh = c.member_alert_ids.filter(a => !shown.includes(a)), gone = shown.filter(a => !c.member_alert_ids.includes(a));
-    if (fresh.length) throw new WorkflowError(`Class changed: ${fresh.length} new alerts`);
+    if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);  // R13.8 b
     if (gone.length) throw new WorkflowError(`Class changed: ${gone.length} alerts no longer in the class`);
+    const tierNow = inc.tier || 'C';
+    for (const r of inc.class_reviews)  // as review_class: a repeat adding no coverage is refused (R13.7, R13.8, R2.8); R13.10 re-review allowed
+      if (r.group_id === groupId && r.class_key === classKey && r.chunk_index === chunkIndex && c.member_alert_ids.every(a => r.covered.includes(a)) && !(tierNow === 'C' && r.tier !== 'C'))
+        throw new WorkflowError(`Already reviewed: class ${classKey} covers ${c.member_alert_ids.length} alerts`);
     this.append(id, inc.country, analyst, 'analyst', 'group_reviewed', {group_id: groupId, basis: 'equivalent_evidence', class_key: classKey, chunk_index: chunkIndex,
       representative_alert_id: c.representative_alert_id, covered_alert_ids: [...c.member_alert_ids], tier: inc.tier || 'C', shown_alert_ids: [...shown]});
     this.save(); return this.toDict(this.get(id));
@@ -721,8 +742,8 @@ class LocalEngine {
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
     if (direction === 'down') {
-      const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
-      if (missing.length) throw new WorkflowError(`recommending ${REC[recommendation]} instead of the system's ${REC[sys]} is a downgrade and needs a full review (tier C); review every alert individually first; not reviewed: ${missing.join(', ')}`);
+      const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a) && !inc.class_covered_alert_ids.includes(a));  // class actions count (R13.4, R13.10)
+      if (missing.length) throw new WorkflowError(`recommending ${REC[recommendation]} instead of the system's ${REC[sys]} is a downgrade and needs a full review (tier C); review every alert first (one by one, or one class action for equivalent alerts); not reviewed: ${missing.join(', ')}`);
     } else {
       const [must, uncovered] = this.reviewGaps(inc), tier = inc.tier || 'C';
       if (must.length && tier === 'C') throw new WorkflowError(`review every alert before submitting; not reviewed: ${must.join(', ')}`);
@@ -751,6 +772,7 @@ class LocalEngine {
     if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);
     if (gone.length) throw new WorkflowError(`Group changed: ${gone.length} alerts no longer in the group`);
     const classes = this.groupClasses(groupId);
+    if (classes && (inc.tier || 'C') === 'C') throw new WorkflowError('Full review (tier C): "Mark group reviewed" is not available; review each alert, or one class of equivalent alerts with a class action');  // W7c-Q1
     if (classes) {  // SD-7 (W7c), as review_group
       if (classes.length > 1) throw new WorkflowError(`group ${groupId} has ${classes.length} evidence classes; review each class (or alert) separately`);
       return this.reviewClass(id, groupId, classes[0].class_key, classes[0].chunk_index, shown, analyst);
@@ -885,7 +907,8 @@ class LocalEngine {
       `${inc.group_ids.length} of ${inc.group_ids.length + inc.rejected_group_ids.length} groups of this situation are in this record`);  // O-3
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
       + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : '')
-      + (c.side_log ? ` in side log ${c.side_log}` : ''));
+      + (c.side_log ? ` in side log ${c.side_log}` : '')
+      + (c.side_log_failed_at ? ` (side log ${c.side_log} failed verification at seq ${c.side_log_failed_at}; not verifiable)` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
     const missing = this.alertsNotLoaded(inc);  // same as IncidentStore.alerts_not_loaded / briefing line
     if (missing.length) L.push(`Alerts not loaded in this view (rebuilt from the ledger without alert data): ${missing.length} approval-time alert(s) ${missing.join(', ')}; alerts after approval cannot be shown`);
@@ -1102,7 +1125,7 @@ function classActions(g, i, editable, tier){  // SD-7 UI wording (R3.18); classe
   const done = new Set(i.class_covered_alert_ids || []);
   const lines = cs.filter(c => !c.eligible).map(c => `<p class="rel cls-ineligible">${esc(c.representative_alert_id)}: ${esc(c.ineligible_reasons.join('; '))}</p>`).join('');
   if (!editable) return lines;
-  if (cs.length === 1) return lines + (cs[0].eligible ? btn : '');
+  if (cs.length === 1 && tier !== 'C') return lines + (cs[0].eligible ? btn : '');  // tier C: class wording only (W7c-Q1)
   return lines + cs.filter(c => c.eligible && c.member_alert_ids.length > 1 && c.member_alert_ids.some(a => !done.has(a))).map(c =>
     `<button class="btn" data-class-review="${esc(g.group_id)}" data-class-key="${esc(c.class_key)}" data-chunk="${c.chunk_index}" data-shown="${esc(c.member_alert_ids.join(','))}">Mark these ${c.member_alert_ids.length} alerts reviewed (same evidence; alerts stay visible and recorded): ${esc(c.member_alert_ids.join(', '))}</button>`).join('');
 }
@@ -1149,7 +1172,7 @@ function viewIncident(i){
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       </div>
-      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? (gs.some(g => Array.isArray(g.classes) && g.classes.length) ? ': review every alert individually, or mark one class of equivalent evidence reviewed in one action.' : ': review every alert individually.') : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
+      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? (gs.some(g => Array.isArray(g.classes) && g.classes.length) ? ': review every alert. Equivalent alerts may share one class action; CRITICAL and flagged alerts are reviewed one by one.' : ': review every alert one by one.') : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
       ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
       ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
       ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}

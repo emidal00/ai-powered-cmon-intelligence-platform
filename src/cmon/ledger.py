@@ -61,6 +61,11 @@ SIDE_LOG_ACTIONS = frozenset({"access_denied", "administrator_called"})
 SIDE_LOG_RECORD = "side-log"
 
 
+def side_file_sha256(rows: list[tuple[str, str]]) -> str:
+    """SHA-256 of a side log as its ``.jsonl`` file: each stored entry body, one per line (Q7a)."""
+    return sha256_hex("".join(body + "\n" for body, _ in rows))
+
+
 class ChainBrokenError(ValueError):
     """An append other than a refusal or a call was attempted on a broken chain (9.8 Q7)."""
 
@@ -186,15 +191,27 @@ class Ledger:
                      payload: Mapping[str, Any], at: datetime) -> LedgerEntry:
         """Append to ``side-<first bad seq>`` of the country, its own hash chain. Its genesis
         entry records the first bad seq, the last good and stored head hashes and the detection time."""
-        name = f"side-{v.first_bad_seq}"
+        base = f"side-{v.first_bad_seq}"
         logs = self._side.setdefault(v.country, {})
+        names = [k for k in logs if k == base or k.startswith(base + "-")]
+        name = names[-1] if names else base   # the newest side log of this break is the active one
         side = logs.get(name)
+        genesis = {"side_log": name, "first_bad_seq": v.first_bad_seq, "reason": v.reason,
+                   "last_good_hash": v.head_hash, "stored_head_hash": self._chains[v.country][-1][1],
+                   "detected_at": utc_iso(at)}
+        if side is not None:
+            sv = self._verify_chain(v.country, side)
+            if not sv.ok:  # Q7a: never append to a broken side log; open its successor side-<n>-<k>
+                k = len(names) + 1
+                prev, name = name, f"{base}-{k}"
+                genesis = {**genesis, "side_log": name, "predecessor": prev,
+                           "predecessor_first_bad_seq": sv.first_bad_seq,
+                           "predecessor_sha256": side_file_sha256(side),
+                           "predecessor_last_verified_seq": sv.first_bad_seq - 1}
+                side = None
         if side is None:
             side = logs[name] = []
-            self._push(side, v.country, SIDE_LOG_RECORD, "cmon-system", "system", "side_log_opened",
-                       {"side_log": name, "first_bad_seq": v.first_bad_seq, "reason": v.reason,
-                        "last_good_hash": v.head_hash, "stored_head_hash": self._chains[v.country][-1][1],
-                        "detected_at": utc_iso(at)}, at)
+            self._push(side, v.country, SIDE_LOG_RECORD, "cmon-system", "system", "side_log_opened", genesis, at)
         return self._push(side, v.country, incident_id, actor, actor_role, action, {**dict(payload), "side_log": name},
                           at)
 

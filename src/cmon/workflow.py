@@ -377,7 +377,7 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
                 inc.class_representatives.add(p["representative_alert_id"])
                 inc.class_reviews += ({"group_id": p["group_id"], "class_key": p["class_key"],
                                        "chunk_index": p["chunk_index"], "by": e.actor, "at": e.at,
-                                       "covered": tuple(p["covered_alert_ids"])},)
+                                       "covered": tuple(p["covered_alert_ids"]), "tier": p.get("tier")},)
         elif e.action == "tier_assigned":
             inc.tier = ReviewTier(p["tier"])
             inc.tier_reasons = tuple(dict(r) for r in p["reasons"])
@@ -573,11 +573,12 @@ class IncidentStore:
         has members the action did not cover, or no longer exists (R3.11 per class)."""
         out = []
         for r in inc.class_reviews:
-            cur = self.group_classes(r["group_id"])
             stale = False
-            if cur is not None:
-                now = next((c for c in cur if c.class_key == r["class_key"] and c.chunk_index == r["chunk_index"]),
-                           None)
+            if self.report is not None:
+                # A reviewed group whose ID is gone (its members changed, so a new group ID) is stale too.
+                cur = self.group_classes(r["group_id"])
+                now = next((c for c in cur or () if c.class_key == r["class_key"]
+                            and c.chunk_index == r["chunk_index"]), None)
                 stale = now is None or bool(set(now.member_alert_ids) - set(r["covered"]))
             out.append({"group_id": r["group_id"], "class_key": r["class_key"], "chunk_index": r["chunk_index"],
                         "by": r["by"], "at": r["at"], "stale": stale})
@@ -617,10 +618,15 @@ class IncidentStore:
         new = [a for a in cls.member_alert_ids if a not in shown]
         gone = [a for a in shown if a not in cls.member_alert_ids]
         if new:
-            raise WorkflowError(f"Class changed: {len(new)} new alerts")
+            raise WorkflowError(f"Group changed: {len(new)} new alerts")  # the R3.11 message (R13.8 b)
         if gone:
             raise WorkflowError(f"Class changed: {len(gone)} alerts no longer in the class")
         tier = inc.tier or ReviewTier.C
+        for r in inc.class_reviews:  # R13.7/R13.8/R2.8 (Abd): a repeat that adds no coverage is refused, not logged
+            if (r["group_id"], r["class_key"], r["chunk_index"]) == (group_id, class_key, chunk_index) \
+                    and set(cls.member_alert_ids) <= set(r["covered"]) \
+                    and not (tier is ReviewTier.C and r["tier"] != ReviewTier.C.value):  # R13.10 re-review allowed
+                raise WorkflowError(f"Already reviewed: class {class_key} covers {len(cls.member_alert_ids)} alerts")
         self._append(inc.incident_id, inc.country, analyst, "analyst", "group_reviewed", {
             "group_id": group_id, "basis": "equivalent_evidence", "class_key": class_key,
             "chunk_index": chunk_index, "representative_alert_id": cls.representative_alert_id,
@@ -815,8 +821,14 @@ class IncidentStore:
     def _project(self, incident_id: str, country: str) -> Incident:
         # Refusals and calls made while the chain is broken live in its side log (9.8 Q7); they
         # are shown on the record after the readable chain entries.
-        return project_incident(self.ledger.entries(country=country, incident_id=incident_id)
-                                + self.ledger.side_entries(country, incident_id))
+        inc = project_incident(self.ledger.entries(country=country, incident_id=incident_id)
+                               + self.ledger.side_entries(country, incident_id))
+        if inc.calls and self.ledger.side_logs(country):  # Q7a item 4: calls in a broken side log are marked
+            bad = {n: v.first_bad_seq for n in self.ledger.side_logs(country)
+                   if not (v := self.ledger.verify_side(country, n)).ok}
+            inc.calls = tuple({**c, "side_log_failed_at": bad[c["side_log"]]} if c.get("side_log") in bad else c
+                              for c in inc.calls)
+        return inc
 
     def _placeholder(self, opened: LedgerEntry) -> Incident:
         gids = opened.payload.get("group_ids")
@@ -1113,13 +1125,14 @@ class IncidentStore:
         system = self.system_recommendation(inc)
         direction = override_direction(system, rec)
         if direction == "down":
-            # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13).
-            done = inc.reviewed_alert_ids | self.carried_counted(inc, ReviewTier.C)
+            # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13). As in any
+            # tier C record, an eligible class action counts (R13.4, R13.10; Abd); a whole-group review does not.
+            done = inc.reviewed_alert_ids | self.carried_counted(inc, ReviewTier.C) | inc.class_covered_alert_ids
             missing = [a for a in self.alert_ids(inc) if a not in done]
             if missing:
                 raise WorkflowError(f"recommending {rec.label} instead of the system's {system.label} is a "
-                                    f"downgrade and needs a full review (tier C); review every alert individually "
-                                    f"first; not reviewed: {', '.join(missing)}")
+                                    f"downgrade and needs a full review (tier C); review every alert first (one by one, "
+                                    f"or one class action for equivalent alerts); not reviewed: {', '.join(missing)}")
         else:
             must, uncovered = self.review_gaps(inc)
             tier = inc.tier or ReviewTier.C
@@ -1184,7 +1197,11 @@ class IncidentStore:
         if gone:
             raise WorkflowError(f"Group changed: {len(gone)} alerts no longer in the group")
         classes = self.group_classes(group_id)
-        if classes is not None:  # SD-7 (W7c): "Mark group reviewed" is the action for a one-class group
+        if classes is not None and (inc.tier or ReviewTier.C) is ReviewTier.C:
+            # R3.4, R13.4 (W7c-Q1): the plain group action stays refused in tier C; use review_class
+            raise WorkflowError('Full review (tier C): "Mark group reviewed" is not available; review each '
+                                'alert, or one class of equivalent alerts with a class action')
+        if classes is not None:  # SD-7 (W7c): in tiers A and B, "Mark group reviewed" is the one-class action
             if len(classes) > 1:
                 raise WorkflowError(f"group {group_id} has {len(classes)} evidence classes; review each class "
                                     "(or alert) separately")
@@ -1578,7 +1595,10 @@ class IncidentStore:
             "required": latest is not None,
             "record_id": latest["follow_up_record_id"] if latest else None,
             "triggers": [{"code": t["code"], "situation_key": t["situation_key"], "reason": t["reason"],
-                          "threshold_source": None} for t in (latest["triggers"] if latest else [])],
+                          "threshold_source": None,
+                          # 9.10.6 (Nour's Q6): from TriggerRule.direction; omitted for a code not in the table
+                          **({"direction": TRIGGER_DIRECTION[t["code"]]} if t["code"] in TRIGGER_DIRECTION else {})}
+                         for t in (latest["triggers"] if latest else [])],
             "not_comparable": list(dict.fromkeys(c for cmp in (got[0].comparisons if got else ())
                                                  for c, _ in cmp.not_comparable)),
             "reference_explained": [{"code": r["code"], "reason": r["reason"], "file": None, "old": None,
@@ -1879,11 +1899,23 @@ class IncidentStore:
 
     def to_state(self) -> dict[str, Any]:
         """Everything the web app needs, as plain JSON."""
-        groups = []
-        for item in self.briefing.items:
-            g = item.group
-            inc = self.incident_for_group(g.group_id)
-            groups.append({
+        groups = [self.group_state(item) for item in self.briefing.items]
+        incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
+        return self._state_tail(groups, incidents)
+
+    def situations_payload(self) -> dict[str, Any]:
+        """R16 ``GET /api/situations``: Dev-2's ``situations_view`` unchanged, plus ``groups`` exactly as in
+        ``/api/state`` (with ``alerts[]``, Adam's Q-U4), so the view needs no second call. Report stores only."""
+        if self.report is None:
+            raise WorkflowError("situations are only served for a report-backed store")
+        from cmon.intelligence import situations_view
+        return {**situations_view(self.report), "groups": [self.group_state(i) for i in self.briefing.items]}
+
+    def group_state(self, item: GroupBriefing) -> dict[str, Any]:
+        """One group as in ``/api/state`` (api-contracts 3.3), with ``alerts[]``."""
+        g = item.group
+        inc = self.incident_for_group(g.group_id)
+        return {
                 **g.to_dict(),
                 "recommendation": item.recommendation.value,
                 "rule": item.rule,
@@ -1900,8 +1932,9 @@ class IncidentStore:
                 "situation_key": self._situation_of.get(g.group_id),
                 **({"classes": classes_to_dict(cs)} if (cs := self.group_classes(g.group_id)) is not None
                    else {"classes": []} if self.report is not None else {}),  # G-5 (W7c)
-            })
-        incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
+        }
+
+    def _state_tail(self, groups: list[dict[str, Any]], incidents: list[Incident]) -> dict[str, Any]:
         state = {
             "total_alerts": self.briefing.total_alerts,
             "rule_set_version": self.briefing.rule_set_version,
@@ -2062,7 +2095,9 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
                      + (f" ({one_line(c['note'])})" if c["note"] else "")
                      + (f"; recorded on a broken chain (first bad seq {c['chain_broken_at']})"
                         if c.get("chain_broken_at") else "")
-                     + (f" in side log {c['side_log']}" if c.get("side_log") else ""))
+                     + (f" in side log {c['side_log']}" if c.get("side_log") else "")
+                     + (f" (side log {c['side_log']} failed verification at seq {c['side_log_failed_at']}; "
+                        "not verifiable)" if c.get("side_log_failed_at") else ""))
     if inc.follow_up:
         lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
                      f"by {one_line(inc.follow_up['actor'])}")
@@ -2109,6 +2144,9 @@ def _normalise_roles(roles: Mapping[str, Iterable[str]] | None) -> dict[str, fro
         key = "*" if name == "*" else person_key(name)
         out[key] = frozenset(str(c).upper() for c in countries)
     return out
+
+
+TRIGGER_DIRECTION = {r.code: r.direction for r in TRIGGER_TABLE}  # T rows "increase", D rows "decrease"
 
 
 def _snapshot(a: "SituationAssessment") -> dict[str, Any]:
