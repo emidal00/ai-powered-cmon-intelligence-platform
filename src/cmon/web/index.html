@@ -231,6 +231,9 @@ const hm = iso => hms(iso).slice(0,5);
 const ymdhms = iso => { const d = new Date(iso); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())} ${hms(iso)}`; };
 const histTime = at => isNaN(new Date(at)) ? oneLine(at) : ymdhms(at);
 const ymdhm = iso => { const d = new Date(iso); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth()+1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
+// Browser storage is namespaced per scenario (contracts section 4, S1-36):
+// cmon:<page>:<dataset>:<country>:<snapshot>:<variant>, "-" for a part that does not apply.
+const SCOPE = ['cmon', 'analyst', boot.dataset, boot.country, boot.snapshot, boot.variant].map(v => v || '-').join(':');
 const store = { get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
                 set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
@@ -499,7 +502,8 @@ class LocalEngine {
     this.isReport = Array.isArray(state.situations);
     this.episodes = state.episodes || [];
     this.alertTime = new Map(state.groups.flatMap(g => g.alerts.map(a => [a.alert_id, Date.parse(a.timestamp)])));
-    this.key = 'cmon-preview-ledger-' + incidentId(state.groups.map(g => g.group_id)).slice(4);  // one ledger per exported briefing
+    // One ledger per scenario and exported briefing (S1-36): the scope, then the group-ID hash.
+    this.key = `${SCOPE}:ledger:` + incidentId(state.groups.map(g => g.group_id)).slice(4);
     this.ledger = new LocalLedger(store.get(this.key));
     this.index = new Map();  // incident_id -> country, from the 'opened' entries
     this.cache = new Map();  // incident_id -> last good projection
@@ -992,10 +996,10 @@ window.cmonOpenSituation = async (key, accepted) => {
 
 // ---- UI state ----
 let S = null;
-const prefs = Object.assign({analyst:'Analyst A', approver:'Shift lead B', country:'', rec:''}, store.get('cmon-prefs') || {});
-let drafts = store.get('cmon-drafts') || {};
-const savePrefs = () => store.set('cmon-prefs', prefs);
-const saveDrafts = () => store.set('cmon-drafts', drafts);
+const prefs = Object.assign({analyst:'Analyst A', approver:'Shift lead B', country:'', rec:''}, store.get(SCOPE + ':prefs') || {});
+let drafts = store.get(SCOPE + ':drafts') || {};
+const savePrefs = () => store.set(SCOPE + ':prefs', prefs);
+const saveDrafts = () => store.set(SCOPE + ':drafts', drafts);
 window.claude?.hot?.snapshot?.(() => ({drafts, prefs}));
 const G = id => S.groups.find(g => g.group_id === id);
 const I = id => S.incidents.find(i => i.incident_id === id);
@@ -1011,8 +1015,12 @@ function renderHeader(){
   $('figs').innerHTML = [[S.total_alerts, 'alerts received'], [S.groups.length, 'alert groups'], [pending, 'waiting for approval']]
     .map(([v, l]) => `<div class="fig"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   $('split').innerHTML = [['k-call', call], ['k-mon', mon], ['k-none', none]].map(([k, v]) => `<i class="${k}" style="width:${v / total * 100}%"></i>`).join('');
-  $('legend').innerHTML = [['k-call', call, 'call administrator'], ['k-mon', mon, 'monitor'], ['k-none', none, 'no action']]
-    .map(([k, v, l]) => `<span><i class="dot ${k}"></i>${v} ${l}</span>`).join('');
+  // Total groups = problem groups + recovery groups; the legend counts problem groups only (R1.18, REC-1).
+  const prob = S.groups.filter(g => g.kind !== 'recovery').length, recov = S.groups.length - prob;
+  $('legend').innerHTML = `<span>${prob} problem group${prob === 1 ? '' : 's'}:</span>` +
+    [['k-call', call, 'call administrator'], ['k-mon', mon, 'monitor'], ['k-none', none, 'no action']]
+    .map(([k, v, l]) => `<span><i class="dot ${k}"></i>${v} ${l}</span>`).join('') +
+    `<span>${recov} recovery group${recov === 1 ? '' : 's'} (no recommendation)</span>`;
   $('tab-incidents').textContent = `Incidents (${S.incidents.length})`;
   $('tab-approvals').textContent = `Approvals (${pending})`;
 }

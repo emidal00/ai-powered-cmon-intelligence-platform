@@ -108,7 +108,7 @@ UNSCOPED_BANNER = "Multi-country demonstration view: not country-segregated (pro
 def page_boot(app: "App") -> dict[str, Any]:
     """Boot data of the served page; an unscoped server carries the R10.10 banner."""
     boot: dict[str, Any] = {"mode": "server", "dataset": app.dataset, "country": app.country,
-                            **situations_boot(app.store)}
+                            **getattr(app.store, "scenario", {}), **situations_boot(app.store)}
     if app.country is None:
         boot["banner"] = UNSCOPED_BANNER
     return boot
@@ -120,6 +120,19 @@ def situations_boot(store: IncidentStore) -> dict[str, Any]:
         return {}
     from cmon.intelligence import situations_view
     return {"situations": situations_view(store.report)}
+
+
+def progressive_payload(store: IncidentStore, country: str) -> dict[str, Any] | None:
+    """The cmon.progressive/1 view of one country. A mobile store reloads its scenario's reference
+    data and heartbeats (``store.scenario``); a raw-alert store is analysed with no reference data."""
+    from cmon.progressive import progressive_for_store
+    reference, heartbeats = None, ()
+    if store.report is not None and getattr(store, "scenario", None):
+        from cmon.mobile_scenario import load_bundle
+        b = load_bundle(store.scenario["snapshot"], store.scenario["variant"])
+        reference = (b.reference or {}).get(country)
+        heartbeats = [h for h in b.heartbeats if h.country == country]
+    return progressive_for_store(store, country, reference, heartbeats)
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
@@ -139,8 +152,8 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, 
     foreign = sorted({i.group.country for i in store.briefing.items} - {country})
     if foreign:
         raise ValueError(f"the store holds other countries ({', '.join(foreign)}); build it with --country")
-    return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
-                        **situations_boot(store)}, external_fonts=web_fonts)
+    return render_page({"mode": "preview", "dataset": dataset, "country": country, **getattr(store, "scenario", {}),
+                        "state": store.to_state(), **situations_boot(store)}, external_fonts=web_fonts)
 
 
 class App:
@@ -238,6 +251,24 @@ class App:
                                                        [self.country], [])
                     return 404, {"error": "not found"}
                 return 200, st.situations_payload()
+            if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/progressive?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                try:
+                    view = progressive_payload(st, self.country)
+                except ValueError:  # a report store built without its scenario: no reference data to show
+                    view = None
+                return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
                     return 404, {"error": "not found"}
@@ -437,7 +468,9 @@ def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
                 continue
             others.update({g.group_id: c for g in r.groups})
             others.update({a.situation.situation_key: c for a in r.assessments})
-        return make_country_store(reports, country, roles), others
+        store = make_country_store(reports, country, roles)
+        store.scenario = {"snapshot": args.snapshot, "variant": args.variant}  # storage scope (S1-36)
+        return store, others
     alerts = load_alerts(args.dataset, args.seed, args.incidents)
     if country is None:
         return make_store(alerts), {}

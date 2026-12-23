@@ -1,19 +1,19 @@
-"""Progressive analysis by knowledge level (P2-3): display-only additions to the Situations view.
+"""Progressive analysis view, ``cmon.progressive/1`` (Sprint 1 contracts section 1; P2-3).
 
-Standard library only, no network, no model. Everything here reads a finished
-:class:`cmon.intelligence.CountryReport` and adds lines for the page. It never changes a
-group, a situation, a recommendation, a review tier or a trigger.
+Standard library only, no network, no model. :func:`progressive_view` is a pure function over a
+finished :class:`cmon.intelligence.CountryReport` and its reference data. It never changes a group,
+a situation, a recommendation, a review tier or a trigger; ``analyse()`` and ``report_to_dict()``
+output stay byte-identical.
 
-Two additions:
+It works at every knowledge level:
 
-- **Knowledge basis.** The report and each situation say which knowledge was used
-  (catalogue, dictionaries, source registry, aliases) and which is missing. With no
-  catalogue the line reads ``KNOWLEDGE_NONE``.
-- **Occurred at the same time (no known relationship).** For each situation, the alerts of
-  *other* situations in the same report (one country) within the correlation window of one
-  of its alerts, where at least one of the two resources has no catalogue entry. Labelled
-  TIME ONLY, confidence LOW, and never linked (R7.11, R8.7 stay). A pair of two catalogued
-  resources is left out: the catalogue has already decided that pair.
+- **NONE** (no catalogue): raw alerts give duplicates, groups, episodes, flapping, recurrence (PI-1)
+  and alerts occurring at the same time. Those carry ``linked: false`` and are never put in one
+  situation, ranked or given an affected application (R7.11, R8.7).
+- **PARTIAL / FULL**: the catalogue adds application context, dependencies, ranked candidates and
+  impact, exactly as the existing report does. What is absent is listed ("Knowledge missing").
+
+Method labels: ``RULE-BASED`` (AIR T1) or ``STATISTICAL`` (T2). Nothing here is ML or generative.
 """
 
 from __future__ import annotations
@@ -21,150 +21,300 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Iterable
 
-KNOWLEDGE_NONE = ("Knowledge used: none — application context, dependencies, root cause and business impact "
-                  "need the catalogue")
-FROM_ALERTS = ("From the alerts alone: duplicates, groups, episodes, flapping, recurrence watch and time-only "
-               "co-occurrence (confidence LOW, never linked)")
-TIME_ONLY_HEADING = "Occurred at the same time (no known relationship)"
-TIME_ONLY_LINE = "No dependency is known between these; not linked."
-TIME_ONLY_LABEL = "TIME ONLY"
-TIME_ONLY_CONFIDENCE = "LOW"
-MISSING_CATALOGUE = ("Catalogue (applications, components and dependencies): application context, "
-                     "architecture-aware correlation, probable root cause and business impact stay UNKNOWN")
-MISSING_DICTIONARY = ("Alert dictionary: conditions are matched on title words (BASE vocabulary), "
-                      "not on defined conditions")
-MISSING_SOURCES = ("Source registry: monitoring availability stays UNKNOWN and recoveries cannot be validated")
-_KNOWLEDGE_PREFIXES = ("catalogue ", "dictionary ", "sources ", "aliases ")
+SCHEMA = "cmon.progressive/1"
+RULE_BASED, STATISTICAL = "RULE-BASED", "STATISTICAL"
+KNOWLEDGE_MISSING = "Knowledge missing"  # S1-14
+CO_OCCURRENCE_TITLE = "Occurring at the same time, not linked (no knowledge)"  # S1-13
+# What each absent source would add (S1-14).
+WOULD_ADD = {
+    "catalogue": ("application context", "dependencies", "root cause", "impact"),
+    "dictionary": ("defined conditions instead of title words", "recovery linked by condition"),
+    "sources": ("monitoring availability", "validated recovery"),
+    "heartbeats": ("validated recovery", "silent-source detection"),
+}
+_SOURCE_NAME = {"catalogue": "Catalogue (applications, components, dependencies)", "dictionary": "Alert dictionary",
+                "sources": "Source registry", "heartbeats": "Heartbeats"}
+_REC = {"call_administrator": "CALL", "monitor": "MONITOR", "no_action": "NO ACTION"}
+_GAP_CODES = ("M2", "M3")
 
 
-def _has_catalogue(report: Any) -> bool:
-    return any(v.startswith("catalogue ") and not v.startswith("catalogue none") for v in report.reference_versions)
+def _stmt(label: str, text: str, refs: Iterable[str], code: str, method: str = RULE_BASED) -> dict[str, Any]:
+    return {"label": label, "text": text, "refs": list(refs), "code": code, "method": method}
 
 
-def _groups_by_id(report: Any) -> dict[str, Any]:
-    return {g.group_id: g for g in report.groups}
+def _with_method(st: Any, method: str = RULE_BASED) -> dict[str, Any]:
+    return {**st.to_dict(), "method": method}
 
 
-def unmapped_resources(report: Any) -> list[str]:
-    """Resources with no catalogue entry: every resource without a catalogue, else those whose
-    Affected applications line is the UNKNOWN "MAP" statement (intelligence._affected_applications)."""
-    resources = sorted({g.resource_id for g in report.groups})
-    if not _has_catalogue(report):
-        return resources
-    out: set[str] = set()
+def _missing_stmt(source: str, subject: str | None = None) -> dict[str, Any]:
+    adds = WOULD_ADD[source]
+    return _stmt("UNKNOWN", f"{subject or _SOURCE_NAME[source]}: absent; it would add {', '.join(adds)}", (),
+                 "KMISS")
+
+
+def _mapped(reference: Any, resource_id: str) -> bool:
+    return reference is not None and reference.is_mapped(resource_id)
+
+
+def knowledge(report: Any, reference: Any, heartbeats: bool = False) -> dict[str, Any]:
+    """basis: NONE without a catalogue; FULL with one and no unmapped problem group; else PARTIAL."""
+    cat = getattr(reference, "catalogue", None)
+    problem = [g for g in report.groups if not g.is_recovery]
+    unmapped = sum(1 for g in problem if not _mapped(reference, g.resource_id))
+    basis = "NONE" if cat is None else ("FULL" if unmapped == 0 else "PARTIAL")
+    return {"basis": basis, "catalogue_ref": cat.ref if cat is not None else None,
+            "dictionaries": sorted(getattr(reference, "dictionaries", None) or {}),
+            "sources": getattr(reference, "sources", None) is not None, "heartbeats": bool(heartbeats),
+            "mapped_problem_groups": len(problem) - unmapped, "unmapped_problem_groups": unmapped}
+
+
+def _missing_knowledge(report: Any, reference: Any, kb: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    if kb["catalogue_ref"] is None:
+        out.append(_missing_stmt("catalogue"))
+    else:
+        off = sorted({g.resource_id for g in report.groups if not g.is_recovery
+                      and not _mapped(reference, g.resource_id)})
+        if off:
+            out.append(_missing_stmt("catalogue", f"Catalogue entries for {', '.join(off)}"))
+    if not kb["dictionaries"]:
+        out.append(_missing_stmt("dictionary"))
+    if not kb["sources"]:
+        out.append(_missing_stmt("sources"))
+    if not kb["heartbeats"]:
+        out.append(_missing_stmt("heartbeats"))
+    return out
+
+
+def _episode_keys(report_dict: dict[str, Any]) -> dict[tuple[str, str], int]:
+    """(resource, condition key) -> episodes, with the engine's recurrence key (PI-1 alert_index),
+    as noise-baseline/run_baseline.py counts them."""
+    ckey = {r["alert_id"]: r["condition_key"] for s in report_dict["situations"]
+            for r in s["snapshot"]["alert_index"]}
+    lead = {g["group_id"]: g["lead_alert_id"] for g in report_dict["groups"] if g["kind"] != "recovery"}
+    keys: dict[tuple[str, str], int] = {}
+    for e in report_dict["episodes"]:
+        first = e["problem_group_ids"][0] if e["problem_group_ids"] else ""
+        k = (e["resource_id"], ckey.get(lead.get(first, ""), ""))
+        keys[k] = keys.get(k, 0) + 1
+    return keys
+
+
+def noise(report_dict: dict[str, Any], basis: str) -> dict[str, Any]:
+    """The noise counts (PB-12) with the noise baseline definitions. ``items`` (additive) gives each
+    count with its method label and confidence; ``reduction_ratio`` is STATISTICAL (descriptive)."""
+    groups, episodes, sits = report_dict["groups"], report_dict["episodes"], report_dict["situations"]
+    problem = [g for g in groups if g["kind"] != "recovery"]
+    n_problem = sum(g["problem_count"] for g in groups)
+    ep_res = {e["episode_id"]: e["resource_id"] for e in episodes}
+    c = {
+        "alerts": sum(len(g["alert_ids"]) for g in groups), "problem_alerts": n_problem,
+        "problem_groups": len(problem), "recovery_groups": len(groups) - len(problem),
+        "episodes": len(episodes), "situations": len(sits),
+        "duplicates_collapsed": n_problem - len(problem),
+        "cross_source_groups": sum(1 for g in problem if len(g["sources"]) > 1),
+        "repetitive_episodes": sum(1 for e in episodes if len(e["problem_group_ids"]) > 1),
+        "flapping_episodes": sum(1 for e in episodes if e["flapping"]),
+        "multi_component_situations": sum(1 for s in sits if len({ep_res.get(x) for x in s["episode_ids"]}) > 1),
+    }
+    repeated = sum(1 for v in _episode_keys(report_dict).values() if v > 1)
+    ratio = round(1 - c["situations"] / n_problem, 3) if n_problem else None
+    cascade = {"NONE": ("UNKNOWN", "needs the catalogue: unmapped resources are never linked (R7.11, R8.7)"),
+               "PARTIAL": ("MEDIUM", "only along dependency paths whose components are all catalogued"),
+               "FULL": ("HIGH", "catalogue topology, at most 2 hops within the correlation window (L1-L3)")}[basis]
+    items = [
+        ("duplicates_collapsed", c["duplicates_collapsed"], RULE_BASED, "HIGH",
+         "same resource, category and country; similar title within the grouping window"),
+        ("cross_source_groups", c["cross_source_groups"], RULE_BASED, "HIGH", "the grouping key excludes the source"),
+        ("repetitive_episodes", c["repetitive_episodes"], RULE_BASED, "HIGH",
+         "groups on one resource chained within the episode gap"),
+        ("repeated_keys", repeated, RULE_BASED, "HIGH", "same resource and condition key in more than one episode"),
+        ("flapping_episodes", c["flapping_episodes"], RULE_BASED, "HIGH",
+         "3 or more problem-recovery cycles in the 60 min before as_of (R1.20)"),
+        ("multi_component_situations", c["multi_component_situations"], RULE_BASED, cascade[0], cascade[1]),
+        ("reduction_ratio", ratio, STATISTICAL, "HIGH", "1 - situations / problem alerts; descriptive count, "
+                                                        "synthetic test result"),
+    ]
+    return {**c, "method": RULE_BASED, "repeated_keys": repeated, "reduction_ratio": ratio,
+            "line": f"{n_problem} problem alerts -> {len(problem)} groups -> {len(sits)} situations",
+            "tag": "synthetic test result",
+            "items": [{"name": n, "value": v, "method": m, "confidence": conf, "basis": b}
+                      for n, v, m, conf, b in items]}
+
+
+def _confidence(sit: Any) -> str:
+    """Mapped from the existing CONF statement constants (correlation.py); nothing is recomputed."""
+    from cmon import correlation as c
+    if not sit.candidates:
+        return "NONE"
+    text = sit.confidence.text
+    for prefix, name in ((c.SINGLE, "SINGLE"), ("No single leading candidate", "TIE"), (c.STRONG, "STRONG"),
+                         (c.MODERATE, "MODERATE"), (c.MODERATE_NO_ALTERNATIVE, "MODERATE_NO_ALTERNATIVE")):
+        if text.startswith(prefix):
+            return name
+    return "NONE"
+
+
+def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) -> dict[str, Any]:
+    from cmon.correlation import ROLE_LEADING
+    sit = a.situation
+    resources = sorted({groups[g].resource_id for g in sit.group_ids if g in groups})
+    if any(link.path for link in sit.links):
+        basis = "TOPOLOGY"
+    elif any(_mapped(reference, r) for r in resources):
+        basis = "COMPONENT"
+    else:
+        basis = "NONE"
+    affected = [{"kind": "application", "id": d["application_id"], "name": d["name"],
+                 "criticality": d["criticality"]} for d in a.affected_application_details]
+    affected += [{"kind": "component", "id": r, "name": r, "criticality": "UNKNOWN"}
+                 for r in resources if not _mapped(reference, r)]
+    lead = next((c for c in sit.candidates if c.role == ROLE_LEADING), None)
+    if lead is not None:
+        root = {"resource_id": lead.resource_id, "score": lead.score, "confidence": _confidence(sit),
+                "statement": sit.confidence.to_dict(), "method": RULE_BASED}
+    else:
+        root = {"resource_id": None, "score": 0, "confidence": "NONE", "method": RULE_BASED,
+                "statement": {"label": "UNKNOWN", "text": "Unknown: no catalogued component with a problem episode "
+                                                          "in this situation", "refs": [], "code": "EVID"}}
+    expl = a.explainability
+    missing = [_with_method(st) for st in a.missing_information if st.code not in _GAP_CODES]
+    if basis == "NONE":
+        missing.append(_missing_stmt("catalogue", f"Catalogue entries for {', '.join(resources)}")
+                       if kb["catalogue_ref"] else _missing_stmt("catalogue"))
+    return {
+        "situation_id": sit.situation_id, "situation_key": sit.situation_key, "knowledge_basis": basis,
+        "what_happened": _with_method(a.what_happened[0]) if a.what_happened
+        else _stmt("DERIVED", "No groups", (), "WHAT"),
+        "affected": affected, "root_cause": root,
+        "customer_impact": {"state": "OBSERVED" if a.customer_impact.label.value == "OBSERVED" else "UNKNOWN",
+                            "statement": a.customer_impact.to_dict()},
+        "recommendation": _REC.get(a.recommendation.value, a.recommendation.value),
+        "rule": expl.rule if expl is not None and expl.rule else (a.situation_rule or ""),
+        "monitoring_gaps": [_with_method(st) for st in a.missing_information if st.code in _GAP_CODES],
+        "missing_knowledge": missing,
+        "drill": {"situation_key": sit.situation_key, "group_ids": list(sit.group_ids)},
+    }
+
+
+def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
+    """Pairs of problem groups at or above the correlation minimum severity, in different situations,
+    whose time spans overlap within the correlation window, where at least one of the two resources is
+    not in the catalogue (a pair of two catalogued resources was decided by the topology rules).
+    Display only: ``linked`` is always false and no situation changes. Sorted by (first, group_ids)."""
+    cfg = report.correlation_config
+    window = getattr(cfg, "correlation_window", None) or timedelta(minutes=10)
+    min_sev = getattr(cfg, "min_severity", None)
+    sit_of = {g: a.situation.situation_key for a in report.assessments for g in a.situation.group_ids}
+    problem = sorted((g for g in report.groups if not g.is_recovery and g.group_id in sit_of
+                      and (min_sev is None or max(x.severity for x in g.alerts) >= min_sev)),
+                     key=lambda g: g.group_id)
+    span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in problem}
+    mins = int(window.total_seconds() // 60)
+    out = []
+    for i, ga in enumerate(problem):
+        for gb in problem[i + 1:]:
+            if sit_of[ga.group_id] == sit_of[gb.group_id]:
+                continue
+            if _mapped(reference, ga.resource_id) and _mapped(reference, gb.resource_id):
+                continue
+            (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
+            if a0 - window > b1 or b0 - window > a1:
+                continue
+            out.append({"group_ids": [ga.group_id, gb.group_id],
+                        "resource_ids": sorted({ga.resource_id, gb.resource_id}),
+                        "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
+                        "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
+                        "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
+                        "method": RULE_BASED, "confidence": "LOW", "title": CO_OCCURRENCE_TITLE,
+                        "text": f"Occurred within {mins} min; no documented dependency; not linked"})
+    return sorted(out, key=lambda r: (r["first"], r["group_ids"]))
+
+
+def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]:
+    """PI-1 recurrence watch data only (intelligence._recurrence_watch), one entry per key."""
+    keys = _episode_keys(report_dict)
+    seen: dict[str, dict[str, Any]] = {}
     for a in report.assessments:
-        for st in a.affected_applications:
-            if st.code == "MAP" and st.label.value == "UNKNOWN":
-                rid = st.text.split(": not in catalogue", 1)[0]
-                if rid in resources:
-                    out.add(rid)
-    return sorted(out)
+        for w in (a.forecast or {}).get("recurrence_watch", ()):
+            k = f"{w['resource_id']}|{w['condition_key']}"
+            seen.setdefault(k, {"key": k, "episodes": keys.get((w["resource_id"], w["condition_key"]), 0),
+                                "alerts": w["count"], "status": w["status"],
+                                "statement": dict(w["statement"]), "method": RULE_BASED})
+    return [seen[k] for k in sorted(seen)]
 
 
-def knowledge_basis(report: Any) -> dict[str, Any]:
-    """The report-level knowledge statement: level, line, knowledge used and missing knowledge."""
-    used = [v for v in report.reference_versions
-            if v.startswith(_KNOWLEDGE_PREFIXES) and not v.startswith("catalogue none")]
-    unmapped = unmapped_resources(report)
-    missing: list[str] = []
-    if not _has_catalogue(report):
-        missing.append(MISSING_CATALOGUE)
-    elif unmapped:
-        missing.append(f"Catalogue entries for {len(unmapped)} resource(s): {', '.join(unmapped)} — application, "
-                       f"dependencies, root cause and impact UNKNOWN for them; never linked by topology")
-    if not any(v.startswith("dictionary ") for v in used):
-        missing.append(MISSING_DICTIONARY)
-    if not any(v.startswith("sources ") for v in used):
-        missing.append(MISSING_SOURCES)
-    level = "none" if not _has_catalogue(report) else ("full" if not missing else "partial")
-    line = KNOWLEDGE_NONE if level == "none" else "Knowledge used: " + "; ".join(used)
-    return {"level": level, "line": line, "used": used, "missing": missing, "from_alerts": FROM_ALERTS,
-            "unmapped_resources": unmapped}
-
-
-def _situation_knowledge(report: Any, a: Any, unmapped: set[str], groups: dict[str, Any]) -> dict[str, Any]:
-    resources = sorted({groups[g].resource_id for g in a.situation.group_ids if g in groups})
-    if not _has_catalogue(report):
-        return {"line": KNOWLEDGE_NONE, "mapped": [], "unmapped": resources}
-    cat = next(v for v in report.reference_versions if v.startswith("catalogue "))
-    mapped = [r for r in resources if r not in unmapped]
-    off = [r for r in resources if r in unmapped]
-    parts = [f"Knowledge used: {cat} for {', '.join(mapped)}" if mapped else f"Knowledge used: {cat} (no resource "
-             f"of this situation is in it)"]
-    if off:
-        parts.append(f"no catalogue entry for {', '.join(off)}: application, dependencies, root cause and impact "
-                     f"UNKNOWN for them")
-    return {"line": "; ".join(parts), "mapped": mapped, "unmapped": off}
-
-
-def _window(report: Any) -> timedelta:
-    cfg = getattr(report, "correlation_config", None)
-    return getattr(cfg, "correlation_window", None) or timedelta(minutes=10)
-
-
-def _alerts_of(a: Any, groups: dict[str, Any]) -> list[tuple[Any, str]]:
-    return sorted(((al, groups[g].resource_id) for g in a.situation.group_ids if g in groups
-                   for al in groups[g].alerts), key=lambda x: (x[0].timestamp, x[0].alert_id))
-
-
-def time_only(report: Any) -> dict[str, list[dict[str, Any]]]:
-    """Per situation key, the other situations' alerts that occurred within the correlation window
-    of one of its alerts, where at least one of the two resources is not in the catalogue.
-    Deterministic (sorted by situation key, then time and alert ID); one country by construction."""
-    groups = _groups_by_id(report)
-    unmapped = set(unmapped_resources(report))
-    w = _window(report)
-    members = {a.situation.situation_key: _alerts_of(a, groups) for a in report.assessments}
-    out: dict[str, list[dict[str, Any]]] = {}
-    for key in sorted(members):
-        mine = members[key]
-        rows = []
-        for other in sorted(members):
-            if other == key:
-                continue
-            hits = [(t, tr) for t, tr in members[other]
-                    if any(abs(t.timestamp - s.timestamp) <= w and (sr in unmapped or tr in unmapped)
-                           for s, sr in mine)]
-            if not hits:
-                continue
-            ids = [t.alert_id for t, _ in hits]
-            res = sorted({tr for _, tr in hits})
-            first, last = hits[0][0].timestamp, hits[-1][0].timestamp
-            span = first.strftime("%H:%M:%S") + ("" if first == last else "-" + last.strftime("%H:%M:%S"))
-            rows.append({"situation_key": other, "alert_ids": ids, "resource_ids": res,
-                         "label": TIME_ONLY_LABEL, "confidence": TIME_ONLY_CONFIDENCE,
-                         "text": f"{other}: {len(ids)} alert(s) on {', '.join(res)} at {span}, within "
-                                 f"{int(w.total_seconds() // 60)} min of this situation ({', '.join(ids)})"})
-        out[key] = rows
-    return out
-
-
-def enrich_view(view: dict[str, Any], report: Any, display_only: bool = False) -> dict[str, Any]:
-    """A copy of ``situations_view(report)`` with the knowledge basis and the time-only lists.
-    ``display_only``: the store is not report-backed (raw-alert datasets), so the page shows the
-    analysis but opens records from the briefing as before."""
-    groups = _groups_by_id(report)
-    unmapped = set(unmapped_resources(report))
+def progressive_view(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] = ()) -> dict[str, Any]:
+    """``cmon.progressive/1`` for one country. ``reference``: the country's ReferenceData (None: no
+    reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts."""
+    from cmon.intelligence import report_to_dict
+    if reference is not None and reference.country != report.country:
+        raise ValueError(f"reference for {reference.country} given with the {report.country} report")
+    if reference is None and any(v.startswith("catalogue ") and not v.startswith("catalogue none")
+                                 for v in report.reference_versions):
+        raise ValueError(f"the {report.country} report used a catalogue; pass its reference data")
+    d = report_to_dict(report)
+    kb = knowledge(report, reference, bool(list(heartbeats)))
+    groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
-    tonly = time_only(report)
-    sits = []
-    for s in view["situations"]:
-        a = by_key[s["situation_key"]]
-        sits.append({**s, "knowledge": _situation_knowledge(report, a, unmapped, groups),
-                     "time_only": {"heading": TIME_ONLY_HEADING, "line": TIME_ONLY_LINE,
-                                   "empty": f"None within the {int(_window(report).total_seconds() // 60)} min "
-                                            f"correlation window.",
-                                   "items": tonly.get(s["situation_key"], [])}})
-    out = {**view, "situations": sits, "knowledge": knowledge_basis(report)}
-    if display_only:
-        out["display_only"] = True
-    return out
+    return {
+        "schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
+        "knowledge": kb,
+        "noise": noise(d, kb["basis"]),
+        "overview": [_card(by_key[s["situation_key"]], groups, reference, kb) for s in d["situations"]],
+        "co_occurrence": co_occurrence(report, reference),
+        "recurrence": recurrence(report, d),
+        "missing_knowledge_title": KNOWLEDGE_MISSING,
+        "missing_knowledge": _missing_knowledge(report, reference, kb),
+    }
+
+
+def kb_comparison(without: Any, with_kb: Any) -> dict[str, Any]:
+    """S1-16 and S1-17: one country's report without and with the Knowledge Base, side by side, as
+    counts (synthetic test result). ``group_differences`` lists every group ID found in only one of the
+    two, with its lead alert; removing only the catalogue gives none."""
+    if without.country != with_kb.country:
+        raise ValueError("kb_comparison compares two reports of one country")
+
+    def counts(r: Any) -> dict[str, int]:
+        return {"situations": len(r.assessments),
+                "linked_groups": sum(len(a.situation.group_ids) for a in r.assessments if a.situation.links),
+                "ranked_candidates": sum(len(a.situation.candidates) for a in r.assessments),
+                "affected_applications": len({x["application_id"] for a in r.assessments
+                                              for x in a.affected_application_details}),
+                "missing_information_items": sum(len(a.missing_information) for a in r.assessments)}
+
+    a = {g.group_id: g for g in without.groups}
+    b = {g.group_id: g for g in with_kb.groups}
+    diff = [{"group_id": gid, "only_in": side, "lead_alert_id": src[gid].lead_alert.alert_id,
+             "alert_ids": sorted(x.alert_id for x in src[gid].alerts)}
+            for side, src, other in (("without", a, b), ("with", b, a)) for gid in sorted(set(src) - set(other))]
+    ca, cb = counts(without), counts(with_kb)
+    return {"country": without.country, "rows": [{"name": k, "without": ca[k], "with": cb[k]} for k in ca],
+            "group_differences": diff, "method": RULE_BASED, "tag": "synthetic test result"}
 
 
 def briefing_alerts(items: Iterable[Any]) -> list[Any]:
-    """Every alert of a briefing, once (the input of a display-only analysis)."""
+    """Every alert of a briefing, once: the input for analysing a raw-alert store."""
     seen: dict[str, Any] = {}
     for it in items:
         for al in it.group.alerts:
             seen.setdefault(al.alert_id, al)
     return list(seen.values())
+
+
+def progressive_for_store(store: Any, country: str, reference: Any = None,
+                          heartbeats: Iterable[Any] = ()) -> dict[str, Any] | None:
+    """The view for one country of a web store. A report store uses its report; a raw-alert store
+    (shift, demo, synthetic) is analysed with ``analyse()`` and no reference data; its groups, IDs, lead
+    alerts and recommendations equal the briefing's (tests/test_progressive.py). None when the store
+    holds nothing for ``country``."""
+    from cmon.intelligence import analyse
+    if store.report is not None:
+        if store.report.country != country:
+            return None
+        return progressive_view(store.report, reference, heartbeats=heartbeats)
+    mine = [a for a in briefing_alerts(store.briefing.items) if a.country == country]
+    if not mine:
+        return None
+    return progressive_view(analyse(mine)[country], None)
