@@ -18,7 +18,10 @@ rule IDs.
 - Decided: MQ-1, MQ-2, MQ-4 (governance), MQ-5 (rule ID optional) and MQ-7.
 - MQ-3 is to be reassessed; MQ-6 is superseded by decision 6.
 - §10 completes this assessment for those decisions.
-- OQ-MI-2, OQ-MI-5 and OQ-MI-7 stay **open**.
+- OQ-MI-5 and OQ-MI-7 stay **open** (now BQ-8 and BQ-9).
+- OQ-MI-2 is answered by the latest 2026-12-23 entry (§11.1).
+- §11 adds the pilot criteria, feedback auditability and the full list of
+  open business questions (BQ-1 to BQ-26).
 
 ## 0. Verdict
 
@@ -388,8 +391,8 @@ questions.
 | OQ-MI-5 | Who states each application's operating windows or service hours (needed for MC-12)? | The application owner, on the application in the catalogue |
 | OQ-MI-7 | For a tool export, does the three-person approval check completeness (all tools, all rules exported) rather than correctness? | Yes. The findings judge correctness |
 
-OQ-MI-2, OQ-MI-5 and OQ-MI-7 are **not decided** (sponsor-decisions.md,
-2026-12-23).
+OQ-MI-5 and OQ-MI-7 are **not decided** (sponsor-decisions.md, 2026-12-23).
+OQ-MI-2 was **answered** by the Owner's later 2026-12-23 entry; see §11.1.
 
 ## 10. Completion for the Owner decisions of 2026-12-23
 
@@ -642,6 +645,17 @@ Every discovery:
    and off.
 5. **Pilot:** owners' MI feedback gives the real valid rate, reported as
    counts, with no claim below 30 records.
+6. **Independent, previously unseen scenarios (Owner, 2026-12-23).** Planted
+   cases alone can be learned. Lara therefore also keeps a sealed set of
+   scenarios that:
+   - she writes with a generator and patterns not described to developers or
+     to Adam;
+   - is never used for tuning;
+   - is opened only for a gate run.
+
+   Results on the planted set and on the unseen set are reported
+   **separately**. A discovery claim needs both to pass. I review 20% of the
+   unseen answers blind, as in validation-scenarios §c.
 
 **Business criteria**
 - AID-B1: Every discovery shows the label and its method (STAT or AI).
@@ -675,7 +689,134 @@ Every discovery:
 | MC-11 | Approved standards from Service Excellence | Content owed by Service Excellence |
 | MC-12 | Stated operating windows | OQ-MI-5 |
 | MC-4 to MC-7, MC-10 | P2 archive of at least 90 days | D14 retention |
-| Pilot gate | Mapping KPI | OQ-MI-2 |
+| Pilot gate | Baseline assessment (§11.1) | BQ-15, BQ-16 |
 | AI discovery | §10.5 data | Owner approval per use case |
+
+## 11. Owner direction of 2026-12-23 (latest entry): pilot criteria, auditability, open questions
+
+### 11.1 Pilot success criteria (answers OQ-MI-2)
+
+"At least 90% of alert volume classified" stays a **proposed** target until
+the baseline assessment is done, and it is **not** the sole pilot gate. This
+section is the single home for pilot criteria. RBI AC-KI-4 points here.
+
+All figures are reported **per country, as counts** ("n of m"). Targets are
+**proposed** and are set by the Owner after the baseline.
+
+| ID | Measure | Definition | Proposed target | Role |
+|---|---|---|---|---|
+| PS-1 | Alert volume classified | Problem alerts matched to a Condition Dictionary condition / all problem alerts | At least 90% (proposed, pending baseline) | Tracked |
+| PS-2 | Unique alert type coverage | Distinct alert types with a condition / all distinct alert types. An **alert type** is (country, source, category, condition token set, using the existing title normalisation). This shows breadth: a few noisy types can dominate PS-1 | At least 70% (proposed, pending baseline) | Tracked |
+| PS-3 | Classification accuracy | On a stratified random sample of at least 200 classified alerts per country, the share whose condition is judged correct by two blind reviewers (an owner team plus Lara) | At least 0.95. **0** problem alerts classified as RECOVERY (a safety direction) | **Gate** |
+| PS-4 | Critical alert coverage | Of CRITICAL and mandatory-escalation alerts: the share mapped to a component, and the share classified. Every unmapped CRITICAL alert is listed by ID | Mapped at least 98%, classified at least 95%. **Rule 1 applies to 100% regardless** | **Gate** (mapped part) |
+| PS-5 | Mapping coverage and accuracy | Coverage: alerting resources mapped / all (kept from AC-KI-4). Accuracy: on a sample of at least 200 mapped alerts, the share whose component **and** application are confirmed by the owner team | Coverage at least 95%; accuracy at least 0.98; **0** cross-country mappings | **Gate** |
+| PS-6 | Monitoring Intelligence effectiveness | (a) Finding precision: (valid + partially_valid) / findings with feedback (§10.3). (b) Acceptance share: findings with `change_planned` or `exception_requested` / valid findings. (c) Feedback coverage: findings with feedback within 30 days / findings issued. Reported per check | (a) at least 0.80; (b) reported, target after the pilot; (c) at least 60% | Pilot **exit**; not measurable at entry |
+| PS-7 | Safety invariants | No lost alert IDs; country separation; Rule 1 on every CRITICAL; escalation never delayed; determinism; MI never modifies configuration (AC-MI-2); AC-MI-1 independence | 100% / 0 tolerated | **Gate**, pass or fail |
+
+**Gate logic (proposed)**
+- **Pilot entry:** PS-7, PS-5 and PS-4 (mapped part) pass. PS-3 passes on
+  the baseline sample. PS-1 and PS-2 are reported with an improvement plan;
+  they are not gates.
+- **Pilot exit:** PS-7 holds throughout; PS-3 and PS-5 are re-sampled; PS-6
+  meets (a) and (c). The Owner judges PS-1, PS-2 and PS-6(b) against the
+  targets set after the baseline.
+- No single measure decides the pilot.
+
+**Baseline assessment (how it is run)**
+1. **Data:** 4 weeks of alert exports from one country, plus the current
+   catalogue, Condition Dictionary and Defined Alerts snapshot. Real data is
+   used only inside the bank environment, in shadow mode (nothing reaches
+   analysts), and only after the Owner approves real data for this purpose
+   (BQ-15). Until then the method is rehearsed on synthetic data.
+2. **Run:** compute PS-1, PS-2, PS-4, PS-5 coverage and the MI findings
+   count. Lara and the owner teams draw and judge the PS-3 and PS-5 accuracy
+   samples blind.
+3. **Report:** counts per country with the top 20 unclassified alert types
+   and the top 20 unmapped resources by volume. This is the improvement
+   worklist.
+4. **Decision:** the Owner sets the targets (BQ-16). Re-baseline after major
+   catalogue or dictionary releases.
+
+**Business criteria**
+- PS-B1: Every PS figure is reproducible from the cited inputs. A shuffled
+  input gives identical counts.
+- PS-B2: Sample draws are seeded and recorded, so Lara can re-draw the same
+  sample.
+- PS-B3: No figure is presented as a percentage without its "n of m".
+
+### 11.2 Feedback auditability (Owner point 2)
+
+**Revision of my earlier rule.** §10.3 said feedback records hold "a role,
+never a name". That rule now applies to the **feedback record and every
+learning dataset** only. A **separate, access-controlled audit trail** may
+hold identities. The same split applies to SR-2 feedback (`cmon.feedback/1`,
+business-view §3) and to severity exceptions (§10.2).
+
+**Why the business needs it**
+- **Accountability:** who marked a finding `not_valid`, who approved an
+  exception, who validated root-cause feedback.
+- **Four-eyes and three-person checks:** roles alone cannot prove that three
+  **different people** acted. The check needs authenticated identities.
+- **Investigations:** internal audit or a regulator asking who decided what,
+  and when.
+
+**Business view of the design**
+
+| Aspect | Feedback record and learning datasets | Audit trail |
+|---|---|---|
+| Holds | Role, team, a **pseudonymous actor reference** (stable, not reversible without the audit trail) | The pseudonymous reference mapped to the authenticated identity; action; record or finding ID; timestamp; country |
+| Used for | Display, KPIs, later learning | Accountability, the distinct-person check, audit requests |
+| Who may see identities | Nobody | Proposed: internal audit, compliance, and the country's security officer. Service Excellence and team leads only through an audited request. Never developers, models, analysts or reports |
+| Where | Per-country MI feedback log; learning exports | Separate per-country store with its own access control. Every read is itself logged |
+| Retention | As the ledger (D14) | Per the bank's records policy (BQ-2). Proposed: at least as long as the feedback it explains |
+| Prerequisite | — | Authentication and RBAC (the SD-9 pre-pilot gate). The prototype uses typed synthetic names and cannot meet this; this is disclosed as a prototype limit |
+
+**Business criteria**
+- AUD-B1: A scan of every learning export and MI report finds 0 names,
+  e-mail addresses or identity references other than the pseudonymous actor
+  reference.
+- AUD-B2: 100% of feedback, validation, approval and exception actions have
+  exactly one audit-trail entry.
+- AUD-B3: A user without an audit role cannot read identities. The attempt
+  is refused and logged.
+- AUD-B4: The three-person rule on exceptions and on feedback validation is
+  checked against audit-trail identities, not against role text.
+- AUD-B5: The audit trail is per country. An XA identity is never
+  resolvable from XB.
+
+### 11.3 All open business questions for the Owner
+
+These are collected from all my documents. Items answered by Owner decisions
+are left out: Q1 naming was answered by decision 1, OQ-MI-2 by §11.1, and
+MQ-1 to MQ-7 are marked in §9. "For" names who answers.
+
+| # | Question | Source | Abd's recommendation | For |
+|---|---|---|---|---|
+| BQ-1 | Administrators may not be CMON users. May analysts record root-cause and call-outcome feedback on their behalf? | business-view SRQ-1 | Yes, with the administrator named as source in the audit trail | Owner |
+| BQ-2 | Retention for alerts, ledger, feedback and the audit trail (D14) | SRQ-2; §11.2 | At least 13 months for learning data; audit trail per the bank's records policy | Owner |
+| BQ-3 | Is "call needed" feedback meaningful before D9 defines an unnecessary call? | SRQ-4 | Capture it now; interpret it after D9 | Owner |
+| BQ-4 | Show the recurring-pattern line to analysts at once, or hold it behind a gate like PI-2? | SRQ-6 | Exact-count lines at once; mined patterns gated | Owner |
+| BQ-5 | One source named "change calendar" instead of separate "maintenance windows" (D-7)? | RBI RQ-2 | Yes | Owner, Adam |
+| BQ-6 | Which inventory columns of the EOL and Versions dataset can the bank supply now, and does it carry a stable record ID? | RBI RQ-1; RA OQ-7; §10.1 | Identify them now; P1 uses identity fields only | Owner |
+| BQ-7 | Is the inventory `last_verified` date mandatory, and what is the freshness limit? | Lara Q4; INV-B4 | Mandatory; 90 days | Owner |
+| BQ-8 | Who states each application's operating windows or service hours (for MC-12)? | OQ-MI-5 | The application owner, on the application in the catalogue | Owner |
+| BQ-9 | For a tool export, does the three-person approval check completeness rather than correctness? | OQ-MI-7 | Yes; the findings judge correctness | Owner |
+| BQ-10 | Who receives Monitoring Intelligence findings: the monitoring team, application owners, or both? | §10.3 | Both, routed by subject owner; Service Excellence sees all | Owner |
+| BQ-11 | Who may read identities in the feedback audit trail? | §11.2 | Internal audit, compliance, country security officer; others by audited request | Owner |
+| BQ-12 | Known false alarms: also match by time window, or show as text only? | business-fields Q2 | Text only first | Owner |
+| BQ-13 | Show extended support separately from EOL (P4)? | business-fields Q3 | Yes, in P4 | Owner |
+| BQ-14 | Who owns `business_functions`: the application owner or a business owner? | business-fields Q4 | Application owner, validated by the business owner | Owner |
+| BQ-15 | Approve a **baseline assessment** on 4 weeks of one country's real alerts, in shadow inside the bank environment (§11.1)? | §11.1 | Approve once the pilot environment controls (PR-01 to PR-06) are in place | Owner |
+| BQ-16 | Set the PS-1, PS-2 and PS-6(b) targets after the baseline; confirm the proposed gates PS-3, PS-4, PS-5 and PS-7 | §11.1 | Confirm the gates now; set targets after the baseline | Owner |
+| BQ-17 | Add the read-only workflow views WF-1, WF-3, WF-5 and WF-6 to the Phase A list? | capabilities-next W6f-E1 | Yes; none changes an approved step | Owner |
+| BQ-18 | Automatic handover to the bank incident system instead of the copyable summary? | W6f-E2 | Not now; security review first | Owner |
+| BQ-19 | Value targets for VK-1 to VK-6. Confirm that synthetic figures are always labelled "synthetic test result", never savings | W6f-E3 | Confirm the labelling now; targets after the D10 baseline | Owner |
+| BQ-20 | May approvers act on phones in production? | ba-w6-notes W6f-Q4 | Only after TD-2 and the authentication gate | Owner |
+| BQ-21 | EOL boundary: does support end at the end of the stated day, UTC? | Lara Q1 (P4) | Yes | Owner (P4) |
+| BQ-22 | Liveness window for a redundancy peer: the per-source interval, or a catalogue value? | Lara Q5 | Per-source interval by default, overridable per redundancy group | Owner, Adam |
+| BQ-23 | Accept the proposed checks MC-12 to MC-15 and the changes D-1 to D-3 (§7)? | §7, §10.1 | Yes | Adam, then Owner |
+| BQ-24 | Precursors learned from an observed outcome before confirmed situations exist | RBI RQ-3 | Yes, labelled INFERRED | Adam, Lara |
+| BQ-25 | Minimum support for discovery proposals (20 co-occurrences); realistic components per country for sizing | SRQ-5; RBI RQ-5 | 20; sizing from the bank | Adam |
+| BQ-26 | Adopt or replace my proposed accuracy targets (business-view AC-SR1-5, AC-SR3-6, AC-SR6-4; RBI AC-KI-9 and AC-OI-1, 3, 4, 5; §10.5 and §11.1 figures) | SRQ-3; RBI RQ-6 | Lara decides; the Owner confirms | Lara, Owner |
 
 Abd (Business Analyst)
