@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Sequence
 from cmon.classify import same_condition
 from cmon.grouping import AlertGroup, GroupingConfig
 from cmon.labels import Label, Statement
-from cmon.models import Alert, Category, Heartbeat, Severity
+from cmon.models import Alert, Category, Heartbeat, Severity, SourceState
 
 if TYPE_CHECKING:  # interface I-4, provided by cmon.reference
     from cmon.reference import EffectivePolicy, ReferenceData
@@ -342,7 +342,17 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
                 last = max((t for t in reports if t <= as_of), default=None)
                 current = last is not None and last >= as_of - g
                 if not (covered and after and current):
-                    since = _hms(last, as_of) if last else "no report on record"
+                    # VD-F1 (Abd, R1.17 V2): the wording names the last liveness report: a healthy heartbeat
+                    # or any non-recovery alert from this source on this resource, the episode's own problem
+                    # alerts included. The blocker logic above is unchanged.
+                    recovery_ids = {a.alert_id for a in recovery_alerts}
+                    seen = [t for t in reports if t <= as_of] + [
+                        a.timestamp for a in all_alerts
+                        if a.source == s and a.resource_id == rid and a.timestamp <= as_of
+                        and a.alert_id not in recovery_ids
+                        and (a.alert_id in members or a.state in (None, SourceState.PROBLEM))]
+                    shown = max(seen, default=None)
+                    since = _hms(shown, as_of) if shown else "no report on record"
                     blockers.append(Statement(Label.UNKNOWN, f"{s} not reporting since {since} "
                                               f"(expected every {_interval_text(interval)})", (s,), "M6"))
             # V3 clearing

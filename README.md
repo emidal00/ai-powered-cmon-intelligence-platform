@@ -457,7 +457,15 @@ SHA-256 of (country, ID) (A-4). Read them with
 `GET /api/ledger/out-of-scope?country=<served country>`. A mobile server also
 answers `GET /api/situations?country=<served country>` (R16) with the Situations
 view data plus every group as in `/api/state`, alerts included, under the same
-rules. `--roles FILE` (JSON
+rules. Any country-scoped server answers `GET /api/progressive?country=<served country>`
+with the progressive analysis view (`cmon.progressive/1`, `src/cmon/progressive.py`): the
+knowledge basis (NONE, PARTIAL or FULL), the noise counts, one overview card per situation,
+alerts occurring at the same time (always `"linked": false`), PI-1 recurrence and the
+"Knowledge missing" list, every item labelled RULE-BASED or STATISTICAL. Raw-alert datasets
+(shift, demo, synthetic) are analysed with `analyse()` and no reference data; their groups,
+group IDs, lead alerts, recommendations and `/api/state` are unchanged. Preview browser state
+is stored per scenario under `cmon:analyst:<dataset>:<country>:<snapshot>:<variant>`.
+`--roles FILE` (JSON
 `{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
 action checks them. Every preview export needs `--country` and contains only
 that country.

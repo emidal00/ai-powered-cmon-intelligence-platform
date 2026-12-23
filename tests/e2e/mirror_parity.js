@@ -1,7 +1,7 @@
 // Runs the browser workflow engine of index.html in Node with a fixed clock and
 // replays a list of operations, printing the resulting ledger chains as JSON.
 // Usage: node tests/e2e/mirror_parity.js <index.html> <input.json>
-//   input.json: {"state": <to_state()>, "now": "<ISO>", "ops": [[method, ...args], ...]}
+//   input.json: {"state": <to_state()>, "now": "<ISO>", "ops": [[method, ...args], ...], "boot": {optional extra boot keys}}
 // Used by tests/test_web.py to check the JS mirror against cmon.workflow (same entries, same hashes).
 const fs = require('fs'), vm = require('vm');
 const [htmlPath, inputPath] = process.argv.slice(2);
@@ -19,7 +19,7 @@ class FixedDate extends RealDate { constructor(...a){ super(...(a.length ? a : [
 const ctx = {
   console, JSON, Math, Map, Set, Array, Object, String, Number, Boolean, RegExp, Error, TypeError, Symbol, Promise, TextEncoder, Uint8Array, Uint32Array, DataView, ArrayBuffer, isNaN, parseInt, encodeURIComponent,
   Date: FixedDate,
-  document: {getElementById: id => id === 'cmon-boot' ? {textContent: JSON.stringify({mode: 'preview', state: input.state})} : el(),
+  document: {getElementById: id => id === 'cmon-boot' ? {textContent: JSON.stringify({...(input.boot || {}), mode: 'preview', state: input.state})} : el(),
              querySelectorAll: () => [], querySelector: () => null, addEventListener(){}},
   localStorage: {getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }},
   location: {hash: ''}, addEventListener(){}, scrollTo(){}, scrollY: 0, navigator: {}, setTimeout(){}, clearTimeout(){},
@@ -37,5 +37,5 @@ for (const [op, ...args] of input.ops) {
   if (op === '__damage') { const [c, i, cut] = args, row = E.ledger.chains[c][i]; E.ledger.chains[c][i] = [row[0].slice(0, -cut), row[1]]; results.push('ok'); continue; }
   try { E[op](...args); results.push('ok'); } catch (e) { results.push('error: ' + e.message); }
 }
-process.stdout.write(JSON.stringify({results, chains: E.ledger.chains, sides: E.ledger.sides,
+process.stdout.write(JSON.stringify({results, chains: E.ledger.chains, sides: E.ledger.sides, storage_keys: Object.keys(mem).sort(),
   briefings: Object.fromEntries([...E.index.keys()].map(id => [id, E.briefing(E.get(id))]))}));
