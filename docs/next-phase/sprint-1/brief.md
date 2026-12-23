@@ -13,7 +13,7 @@
 | Adam | Lead architect: contracts, technical decisions, code reviews, integration decisions, dependencies | af80a1483b31f966e |
 | Abd | Business analyst: acceptance criteria, functional gaps, answers developers and QA | a80581f1b7a67a9ec |
 | Tala | Lead developer: enterprise portal UI/UX, module integration | ac3069db122d7f3a5 |
-| Dev-2 | Backend developer: KB, document/source ingestion, dictionaries, service mapping | (new) |
+| Dev-2 | Backend developer: KB, document/source ingestion, dictionaries, service mapping | a072cf3ff60ad6301 |
 | Omar | AI and analytics engineer: noise intelligence, correlation, pattern discovery, explainable recommendations, with and without KB | aa246e0e753b5ec8c |
 | Nour | QA engineer: automated tests alongside development; functional, integration, regression | ac7449e7ac9f719dd |
 | Lara | Product and UX review: usability, navigation, dashboards, business value | ab5751c32dff35b51 |
