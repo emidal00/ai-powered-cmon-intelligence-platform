@@ -1,0 +1,78 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-ARCH-1",
+  "source_kind": "application_architecture",
+  "country": "XA",
+  "version": 1,
+  "source_system": "Architecture transcription sheet",
+  "source_format": "document",
+  "source_document": "MB Solution Architecture",
+  "source_document_version": "3.2",
+  "row_meaning": "one interaction between two components, citing the document section",
+  "date_format": "",
+  "time_zone": "",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "from",
+   "required": "MIN",
+   "source_field": "From",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "to",
+   "required": "MIN",
+   "source_field": "To",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "type",
+   "required": "MIN",
+   "source_field": "Interaction",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-DEP",
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "section",
+   "required": "MIN",
+   "source_field": "Doc Section",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  }
+ ],
+ "value_maps": {
+  "VM-DEP": {
+   "field": "type",
+   "values": {
+    "REST CALL": "calls",
+    "JDBC": "stores_in",
+    "MQ PUT": "publishes_to",
+    "MQ GET": "consumes_from",
+    "LDAP BIND": "authenticates_via",
+    "HOSTED ON VM": "runs_on",
+    "BEHIND F5": "load_balanced_by"
+   },
+   "unlisted": "MISSING"
+  }
+ }
+}

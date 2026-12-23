@@ -1,0 +1,9 @@
+App Code,Component,Component Type,Host FQDN,IP Address(es),DC,Country
+MB,mb-api-01,API GW,mb-api-01.xa.example,192.0.2.11,XA-DC1,XA
+MB,mb-auth-01,MICROSVC,mb-auth-01.xa.example,192.0.2.12,XA-DC1,XA
+MB,mb-db-01,ORACLE DB,,192.0.2.13;192.0.2.14,XA-DC1,XA
+MB,mb-mq-01,MQ,mb-mq-01.xa.example,192.0.2.15,XA-DC1,XA
+MB,mb-vm-01,LINUX VM,mb-vm-01.xa.example,192.0.2.16,XA-DC1,XA
+MB,mb-lb-01,F5,,198.51.100.20,XA-DC1,XA
+RPT,rpt-batch-01,LINUX VM,rpt-batch-01.xa.example,192.0.2.30,,XA
+,xa-tmp-01,LINUX VM,,203.0.113.5,XA-DC1,XA
