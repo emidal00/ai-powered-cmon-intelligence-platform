@@ -51,7 +51,16 @@ for m in ("PUT", "PATCH", "DELETE"):
     r = call(app, m, f"/api/incidents/{I}/ledger/1"); ok(f"RA-12.{m}", f"scoped: {m} ledger entry -> 405 (immutable)", r[0] == 405, r)
 r = call(app, "POST", f"/api/incidents/{I}/ledger"); ok("RA-13", "scoped: POST to ledger -> 405", r[0] == 405, r)
 r = call(app, "POST", f"/api/incidents/{I}/delete-all", {}); ok("RA-14", "scoped: unlisted action -> 404", r[0] == 404, r)
-r = call(app, "GET", "/api/situations"); ok("RA-15", "scoped: GET on an unlisted path -> 404", r[0] == 404, r)
+r = call(app, "GET", "/api/no-such-route"); ok("RA-15", "scoped: GET on an unlisted path -> 404", r[0] == 404, r)
+# R16 GET /api/situations (added at 142870e): R10.13 scoping
+if 'path == "/api/situations"' in SRC:
+    routes.append("GET /api/situations")
+    r = call(app, "GET", "/api/situations"); ok("RA-16a", "scoped: GET /api/situations without ?country -> 400", r[0] == 400, r)
+    s3, o3 = build(NS()); a3 = App(s3, "mobile", "XA", o3); n3 = lambda: len(s3.out_of_scope_ledger("XA")["entries"])  # fresh: R2.8 rate limit
+    s0 = n3(); r = call(a3, "GET", "/api/situations", q={"country": "XB"}); s1 = n3(); call(a3, "GET", "/api/situations", q={"country": "ZZ"}); s2 = n3()
+    ok("RA-16b", "scoped: ?country=XB -> 404, logged once in the serving chain (A-4); ?country=ZZ not logged", r == (404, {"error": "not found"}) and s1 == s0 + 1 and s2 == s1, (r, s0, s1, s2))
+    r = call(app, "GET", "/api/situations", q={"country": "ZZ"}); ok("RA-16c", "scoped: ?country=ZZ (not in chain) -> 404", r[0] == 404, r)
+    r = call(app, "GET", "/api/situations", q={"country": "XA"}); ok("RA-16d", "scoped: ?country=XA -> 200, only XA situations", r[0] == 200 and "XB:" not in json.dumps(r[1]), str(r[1])[:120])
 store_u, others_u = build(NS(dataset="shift", country=None)); appu = App(store_u, "shift", None, others_u)
 st_u = call(appu, "GET", "/api/state")[1]
 ok("RA-20", "unscoped: GET /api/state -> 200 with no situations / intelligence", not st_u.get("situations") and not st_u.get("intelligence"), sorted(st_u)[:20])
@@ -62,6 +71,8 @@ LI = li.get("incident_id"); ok("RA-22", "unscoped: legacy open -> 201", c == 201
 n_before = json.dumps(call(appu, "GET", "/api/state")[1])
 r = call(appu, "GET", f"/api/incidents/{LI}/ledger"); ok("RA-23", "unscoped: ledger read of a legacy record -> 404 'not found'", r == (404, {"error": "not found"}), r)
 r = call(appu, "POST", "/api/situations/XA%3AMB-001/open", {"accepted_group_ids": [], "analyst": "QA One"}); ok("RA-24", "unscoped: situation open -> 404 'not found'", r == (404, {"error": "not found"}), r)
+if 'path == "/api/situations"' in SRC:
+    r = call(appu, "GET", "/api/situations"); ok("RA-24c", "unscoped: GET /api/situations -> 404 'not found'", r == (404, {"error": "not found"}), r)
 ok("RA-24b", "unscoped: the refused ledger/situation requests left no trace in state", json.dumps(call(appu, "GET", "/api/state")[1]) == n_before)
 r = call(appu, "POST", f"/api/incidents/{LI}/review-class", {"group_id": g, "class_key": "k", "chunk_index": 0, "shown_alert_ids": [], "analyst": "QA One"})
 ok("RA-25", "unscoped: review-class on a legacy record is refused", r[0] != 200, r)

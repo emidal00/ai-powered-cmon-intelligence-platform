@@ -21,7 +21,7 @@ row demo "$([ $rc = 0 ] && cmp -s demo1.out demo2.out && echo PASS || echo FAIL)
 if [ "${FULL:-0}" = 1 ]; then PI2="200 40"; HC="60"; else PI2="200 40"; HC="20"; fi
 SCRIPTS=("vack.py" "route_audit.py" "sec_pack.py" "r1215.py" "t_comparator_w10c.py" "prop_critical.py 20" "pi2_gate.py $PI2"
          "heldout_corr.py $HC plain" "heldout_corr.py $HC skew" "q7.py" "w7c.py" "crit_guard.py" "t_followup3.py" "each.py ../qa/t_sd3.py"
-         "t_owner.py" "t_explain.py" "t_graph.py" "crit_ab.py")
+         "t_owner.py" "t_explain.py" "t_graph.py" "crit_ab.py" "r28g.py")
 for s in "${SCRIPTS[@]}"; do
   name="${s// /_}"; name="${name//\//_}"; ( cd clone && timeout 1200 $PY ../qa/$s > ../$name.out 2>&1 ); rc=$?
   fl=$(grep -E '^FAIL ' "$name.out" | grep -v -F -f "$SUITE/known_failures.txt" | wc -l)

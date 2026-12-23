@@ -25,14 +25,24 @@ live from the database. It shows no number while the store cannot be reached.
 ## Checkpoint procedure (Zain, at every coordination checkpoint)
 
 1. Query `decisions` for `state == "submitted"`.
-2. For each one:
+2. For each one, **first check for conflicts (DC1R-04/DC1R-05):** read every
+   entry in `submissions` and every "Decision submitted" entry in
+   `page_events` written after Zain's latest `history` entry for that item.
+   Do **not** rely on the singular `submission` field (after a race it holds
+   only the last writer) or on `rev`. If there is more than one submission in
+   this round, record nothing: list all of them to Owner in chat (time, label,
+   action) and ask which one stands. Only with exactly one submission:
    - copy Owner's action, text, rationale and comment verbatim into
      `sponsor-decisions.md` (the table and the history);
    - commit and push to `claude/gracious-ride-srn1fm`;
    - relay the decision to the relevant team members.
 3. Only then write `state: "recorded"` and `sync: {commit, branch, at,
-   relayed_to, note}`, and append a history entry. Use the document version
-   (`ifVersion`) so a newer submission is never overwritten.
+   relayed_to, note}`, and append a history entry. The store has **no document versions and no
+   transactions** (contract 0.2.111; `ifVersion` does not exist). So
+   immediately before writing, re-read the document; if any new entry has
+   appeared in `submissions` or `page_events` since step 2, write nothing and
+   go back to step 2. Arrays are replaced on update, so write `history` as the
+   full re-read array plus the new entry.
 4. A **Request clarification** is relayed to the person who can answer it.
    The answer is added to the item, which goes back to Pending CEO Decision
    for Owner's final call.
@@ -49,7 +59,7 @@ Before Zain records any submitted decision:
 
 1. **Content check.** Read `submission.text`, `rationale` and `comment` in full. If any contains page text (for example "Submit decision", "Decision history", "How a decision reaches the team") or words split across lines, the submission is not recorded from the page. Zain records it in sponsor-decisions.md History as received-but-not-recorded and asks Owner in chat. Two cases so far: SD-6 and SD-10.
 2. **Read-back failures** appear only in Owner's browser. If Owner reports a warning, or a document's `history` has a submission event without a matching `submission`, treat it as a failed submission and ask in chat.
-3. **Concurrency.** The page rewrites the whole `history` array. Zain writes with `ifVersion` and re-reads on a version mismatch, so nothing Owner wrote is overwritten. Whether the page should also use `ifVersion` is open (Omar).
+3. **Concurrency.** There are no versions or transactions in the store. From page version v5 each submission is written under its own key in `submissions`, the page refuses a second submission in the same round, and a race shows a conflict on both sessions; both submissions are kept. Zain re-reads immediately before every write (step 3 above). Two sessions that both pass the page's pre-write check can still both write: that case is detected and shown, never silently overwritten.
 4. **Clarification.** When Owner clarifies a submission in chat, the stored `submission` is replaced with the clarified text, and the original stays in `history`.
 5. **Identity.** `submission.by` is a fixed label, not proof of who wrote it. The page is private to Owner's account, and this limit is accepted with the others above.
 6. **Unrecognised state.** At each checkpoint Zain lists every document and checks that its state is one of `pending`, `submitted` or `recorded`, not only those with `state == submitted`.

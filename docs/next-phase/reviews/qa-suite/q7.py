@@ -65,6 +65,6 @@ ch[2] = orig
 print("after restore verify:", L.verify("XA").ok)
 rr = tryit(lambda: xa.review(A, xa.alert_ids(xa.get(A))[:1], "Bo Chen"))
 d2 = xa.incident_to_dict(xa.get(A))
-check("Q7-12", "after restoring the entry: actions accepted, appended to the main chain; side log kept", rr == "ACCEPTED" and len(ch) > n_main and L.side_logs("XA") == ["side-3"], (rr, len(ch) - n_main))
+check("Q7-12", "after restoring the entry: actions accepted, appended to the main chain; side logs kept (side-3, and side-3-2 under Q7a)", rr == "ACCEPTED" and len(ch) > n_main and L.side_logs("XA")[0] == "side-3" and set(L.side_logs("XA")) <= {"side-3", "side-3-2"}, (rr, len(ch) - n_main))
 check("Q7-13", "side-log calls still visible on the record after restore (calls never lost)", len(d2.get("calls", [])) >= 16, len(d2.get("calls", [])))
 print("FAILS", fails)
