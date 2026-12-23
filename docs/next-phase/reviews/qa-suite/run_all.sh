@@ -43,6 +43,14 @@ if command -v node >/dev/null && NODE_PATH=$(npm root -g) node -e 'require("play
   NODE_PATH=$(npm root -g) timeout 300 node qa/kb_xss.js "http://127.0.0.1:$P2" > kb_xss.out 2>&1
   row kb_xss.js "$(grep -q '^FAILS 0' kb_xss.out && echo PASS || echo FAIL)" "$(grep -c '^PASS' kb_xss.out) PASS"
   kill $S1 $S2 2>/dev/null
+  # Nour (S1-36, S1-10): Lara's ISO-1 / REC-1 on three exports served from one origin. Open defects are reported, not counted.
+  mkdir -p pv && for x in "T1 base mobile-xa-t1" "T1 V-IMPACT-HI mobile-xa-V-IMPACT-HI" "T2 base mobile-xa-t2"; do set -- $x
+    ( cd clone && $PY -m cmon.web --dataset mobile --country XA --snapshot $1 --variant $2 --export ../pv/$3.html > /dev/null 2>&1 ); done
+  P3=$(port); ( cd pv && exec python3 -m http.server $P3 --bind 127.0.0.1 > ../srv3.log 2>&1 ) & S3=$!; sleep 2
+  NODE_PATH=$(npm root -g) timeout 300 node qa/preview_iso_rec.js "http://127.0.0.1:$P3" > preview_iso_rec.out 2>&1; kill $S3 2>/dev/null
+  for id in "ISO-1" "REC-1 mobile-xa-t1" "REC-1 mobile-xa-t2"; do
+    if grep -q "^PASS $id" preview_iso_rec.out; then row "$id" PASS "re-test and close the defect (qa-preview-iso-rec.md)"
+    else row "$id" OPEN-DEFECT "$(grep "^FAIL $id" preview_iso_rec.out | cut -c1-90)"; fi; done
 else row "browser checks" "NOT TESTED" "node or playwright not available"; fi
 # 4. Known failures that no longer appear
 while IFS= read -r k; do [ -z "$k" ] && continue; grep -qF -- "$k" ./*.out || row "known: ${k:0:60}" KNOWN-NOW-PASSING "re-test and close the defect"; done < "$SUITE/known_failures.txt"
