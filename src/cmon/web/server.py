@@ -108,28 +108,18 @@ UNSCOPED_BANNER = "Multi-country demonstration view: not country-segregated (pro
 def page_boot(app: "App") -> dict[str, Any]:
     """Boot data of the served page; an unscoped server carries the R10.10 banner."""
     boot: dict[str, Any] = {"mode": "server", "dataset": app.dataset, "country": app.country,
-                            **situations_boot(app.store, app.country)}
+                            **situations_boot(app.store)}
     if app.country is None:
         boot["banner"] = UNSCOPED_BANNER
     return boot
 
 
-def situations_boot(store: IncidentStore, country: str | None = None) -> dict[str, Any]:
-    """The read-only Situations view data (Dev-2's situations_view) for one country, with the
-    knowledge basis and the time-only lists (P2-3, ``cmon.progressive``).
-
-    A report store shows its own report. A raw-alert store (shift, demo, synthetic) scoped to one
-    country is analysed here with no reference data, for display only: its groups, IDs, lead alerts
-    and recommendations equal the briefing's, and records are still opened from the briefing.
-    An unscoped store gets no intelligence data (R10.11)."""
-    from cmon.intelligence import analyse, situations_view
-    from cmon.progressive import briefing_alerts, enrich_view
-    if store.report is not None:
-        return {"situations": enrich_view(situations_view(store.report), store.report)}
-    if not country or not store.briefing.items or any(i.group.country != country for i in store.briefing.items):
+def situations_boot(store: IncidentStore) -> dict[str, Any]:
+    """The read-only Situations view data (Dev-2's situations_view) for a report store, one country."""
+    if store.report is None:
         return {}
-    report = analyse(briefing_alerts(store.briefing.items))[country]
-    return {"situations": enrich_view(situations_view(report), report, display_only=True)}
+    from cmon.intelligence import situations_view
+    return {"situations": situations_view(store.report)}
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
@@ -150,7 +140,7 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, 
     if foreign:
         raise ValueError(f"the store holds other countries ({', '.join(foreign)}); build it with --country")
     return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
-                        **situations_boot(store, country)}, external_fonts=web_fonts)
+                        **situations_boot(store)}, external_fonts=web_fonts)
 
 
 class App:

@@ -158,8 +158,6 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 .sit-lbl.INFERRED{background:light-dark(#fff3dd,#3a2e17)}.sit-lbl.UNKNOWN{background:light-dark(#eee,#333)}
 .sit-refs{color:var(--muted);font-size:13px}
 .sit-note{color:var(--muted);font-size:14px;margin:0 0 10px}
-.sit-kb{font-size:14px;margin:0 0 10px}.sit-kb ul{margin:4px 0 0;padding-left:18px;list-style:disc}
-.sit-lbl.TIME{background:light-dark(#f3eefc,#2c2340)}
 .sit-open{margin:14px 0 2px;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--brick);
  background:var(--panel);color:inherit;font:inherit;font-weight:600;cursor:pointer;width:100%}
 @media(min-width:760px){.sit-open{width:auto}}
@@ -169,7 +167,6 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
   <div class="wrap">
     <div class="sit-head"><h2 id="sit-h">Situations</h2><span class="sit-meta" id="sit-meta"></span></div>
     <p class="sit-note" id="sit-note"></p>
-    <div class="sit-kb" id="sit-kb" hidden></div>
     <div id="sit-list"></div>
   </div>
 </section>
@@ -186,38 +183,19 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
     document.getElementById('sit-meta').textContent =
       `${data.country} · as of ${data.as_of} · ${data.environment} · ${data.situations.length} situation(s)`;
     document.getElementById('sit-note').textContent =
-      `Read-only. Reference data: ${(data.reference_versions || []).join('; ')}. Totals are a ${data.totals?.tag || 'synthetic test result'} for ${data.country} only.` +
-      (data.display_only ? ' Analysis view: decision records for this dataset are opened from the briefing groups above; the workflow is unchanged.' : '');
-    // P2-3: the knowledge basis and the missing knowledge, as computed by cmon.progressive.
-    const kb = data.knowledge;
-    if (kb) {
-      const k = document.getElementById('sit-kb');
-      k.innerHTML = `<strong>${esc(kb.line)}</strong>` + (kb.missing.length ? `<div>Missing knowledge:</div><ul>${kb.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : '') +
-        `<div class="sit-refs">${esc(kb.from_alerts)}</div>`;
-      k.hidden = false;
-    }
-    const extra = s => {
-      let h = s.knowledge ? `<h3>Knowledge basis</h3><ul><li>${esc(s.knowledge.line)}</li></ul>` : '';
-      const rw = (s.forecast && s.forecast.recurrence_watch) || [];
-      if (rw.length) h += `<h3>Recurrence watch</h3><ul>${rw.map(r => line(r.statement)).join('')}</ul>`;
-      const t = s.time_only;
-      if (t) h += `<h3>${esc(t.heading)}</h3><ul>` + (t.items.length
-        ? t.items.map(x => `<li data-time-only="${esc(x.situation_key)}"><span class="sit-lbl TIME">${esc(x.label)}</span><span class="sit-lbl UNKNOWN">confidence ${esc(x.confidence)}</span>${esc(x.text)}</li>`).join('') + `<li>${esc(t.line)}</li>`
-        : `<li>${esc(t.empty)}</li>`) + '</ul>';
-      return h;
-    };
+      `Read-only. Reference data: ${(data.reference_versions || []).join('; ')}. Totals are a ${data.totals?.tag || 'synthetic test result'} for ${data.country} only.`;
     document.getElementById('sit-list').innerHTML = data.situations.map((s, i) => `
       <details class="sit-card" ${i === 0 ? 'open' : ''}>
         <summary>
           <span class="sit-title">${esc(s.situation_key)}${s.leading ? ` · leading probable candidate ${esc(s.leading)}` : ''}</span>
           <span class="sit-chips">
             <span class="sit-chip ${s.recommendation === 'call_administrator' ? 'call' : ''}">${esc(REC[s.recommendation] || s.recommendation)}</span>
-            ${data.display_only ? '' : `<span class="sit-chip" title="tier ${esc(s.review_tier)}">${esc(s.review_tier_text)}</span>`}
+            <span class="sit-chip" title="tier ${esc(s.review_tier)}">${esc(s.review_tier_text)}</span>
             <span class="sit-chip">${esc(s.groups)} group(s)</span>
           </span>
         </summary>
-        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}${extra(s)}
-          ${data.display_only ? '' : `<button type="button" class="sit-open" data-key="${esc(s.situation_key)}" data-groups="${esc(JSON.stringify(s.group_ids || []))}">Open decision record</button>`}</div>
+        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}
+          <button type="button" class="sit-open" data-key="${esc(s.situation_key)}" data-groups="${esc(JSON.stringify(s.group_ids || []))}">Open decision record</button></div>
       </details>`).join('');
     // The button only hands the precomputed key and group IDs to Dev-1's hook; the workflow decides.
     document.getElementById('sit-list').addEventListener('click', ev => {
