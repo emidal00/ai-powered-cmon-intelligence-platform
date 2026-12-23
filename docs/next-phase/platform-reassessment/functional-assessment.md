@@ -221,4 +221,180 @@ Mapping to AIR tiers:
 | BQ-40 | When can the original implementation be shared? The plan proceeds without it (Owner direction) | Share when available; compare using §4 |
 | BQ-41 | Does the pilot country and scope change now that MI is primary (SDN-8)? | Same country; add the monitoring team as a pilot user group |
 
+## 7. The five learning and intelligence capabilities, by stage (Owner feedback)
+
+The Owner asked for "what intelligence exists today, what requires additional
+data, and what genuinely requires machine learning, an SLM or an LLM". The
+roadmap must include five capabilities, labelled LC-1 to LC-5 here.
+
+Stage columns:
+- **Today:** IMPLEMENTED at the branch head.
+- **More data:** T1 or T2 rules and statistics; needs bank data or history,
+  no model.
+- **ML / SLM:** T3 traditional ML or T4 SLM. Shadow first, gated, AIR §2.
+
+No capability uses T5 LLM (AIR §1). PB IDs refer to §2; tier IDs and stages
+follow AIR §2 and §3 (Adam).
+
+### LC-1 Learning from approved administrator decisions (SR-2)
+
+**Business outcome.** CMON gets measurably better at what it suggests
+(leading candidate, correlations, findings) based on what was confirmed
+afterwards, without anyone retraining rules by hand.
+
+**User stories**
+- *Analyst:* "After the fix, I record the actual cause and whether the call
+  was needed, in under a minute."
+- *Application owner:* "I validate the root cause recorded for my
+  component."
+- *Approver (a different person):* "I approve validated feedback before it
+  counts."
+- *Knowledge owner:* "I review a proposed change, for example a ranking
+  weight, with a replay showing what would change, before approving it."
+
+| Stage | What the user sees | Business acceptance | Bank data, and who supplies it |
+|---|---|---|---|
+| Today | Decisions, overrides, accepted and rejected correlations, and calls are recorded in the ledger. Accuracy figures read NOT_AVAILABLE | — (built) | — |
+| More data (T1/T2; L-1, L-2, L-4) | A feedback form on approved records (confirmed incident, root cause, false positive, resolution, call needed); accuracy as "n of m"; proposals with a replay diff | business-view AC-SR2-1 to AC-SR2-7; AC-LI-5, AC-LI-7 | Feedback from analysts, owners and approvers (from the pilot); ITSM outcome references (bank ITSM team) |
+| ML (T3; O-7, L-5) | "Calibrated ranking (INFERRED)" next to the rule ranking, shadow first | Precision@1 not lower than the rule rank on replay, and on Lara's planted and unseen sets; model card approved | At least 200 confirmed situations per country (assessment §8) |
+
+**Oversight rule.**
+- An administrator decision becomes a learning label only after it is
+  **validated by the owner team and approved by a third person** (FB-03).
+- Learned output never changes escalation, Rule 1, tiers, review limits or
+  approvals.
+- A learned change goes live only as an approved, versioned proposal.
+- There is no online learning.
+
+### LC-2 Discovering previously undefined relationships (SR-1)
+
+**Business outcome.** The knowledge base improves from evidence. Fewer
+incidents are split because a relationship was never documented.
+
+**User stories**
+- *Knowledge owner:* "CMON proposes a relationship nobody documented, with
+  how often and how quickly the two components fail together, and I accept
+  or reject it."
+- *Application owner:* "I confirm whether my application really depends on
+  that queue."
+- *Analyst:* "I see 'possible undocumented relationship (for validation)'
+  next to two situations, but they are not merged."
+
+| Stage | What the user sees | Business acceptance | Bank data, and who supplies it |
+|---|---|---|---|
+| Today | Correlation over documented relationships only; unmapped components flagged (M1) | — (built) | — |
+| More data (T2; O-1, PB-15) | A list of discovered-relationship proposals with counts, lag and examples, labelled "Discovered by CMON, not in approved knowledge" | AC-OI-1, AC-OI-2; AC-SR1-3 (no output change until approved) | 12 weeks of alerts per country (operations and monitoring team); architecture documents (application owners) |
+| ML (T3; link prediction) | Additional proposals ranked by likelihood, with the features shown | Incremental recall on rule-invisible planted and unseen relationships (BR §10.5), with precision not lower than T2 | As above, plus at least 50 approved or rejected proposals as labels |
+
+**Oversight rule.** A discovered relationship is never used by correlation
+until it is approved by three people. It is never inferred from names.
+
+### LC-3 Recurring failure patterns (SR-3)
+
+**Business outcome.** Chronic problems become visible, with their last
+confirmed cause, so problem management can remove them.
+
+**User stories**
+- *Analyst:* "I see 'third time this month; last two confirmed as storage
+  latency' on tonight's incident."
+- *Service Excellence:* "I get a monthly list of recurring patterns by
+  application."
+- *Monitoring team:* "I see patterns that point to a rule that needs
+  review."
+
+| Stage | What the user sees | Business acceptance | Bank data, and who supplies it |
+|---|---|---|---|
+| Today | Duplicates grouped, flapping, recurrence after approval (T8), recurrence watch (PI-1) | — (built) | — |
+| More data (T2; O-2, PB-11) | Exact-signature recurrence lines across days; periodic and cross-resource patterns; "confirmed cause in n of m" once feedback exists | AC-SR3-1 to AC-SR3-5; AC-OI-3 | 90 days of alerts (operations); LC-1 feedback for confirmed causes |
+| ML (T3; sequence mining, clustering) | Fuzzy patterns ("similar sequences") with their members | Precision at least 0.90 on planted patterns, plus the unseen set; no decision change | At least 90 days of episodes (aligned with Adam's lane c) |
+
+**Oversight rule.** A pattern line is context only. It never changes a
+decision, review limit or escalation.
+
+### LC-4 Predictive analytics (SR-4)
+
+**Business outcome.** Teams act before a known weak point fails again.
+Success is measured in lead time and accuracy, never claimed as "incidents
+prevented".
+
+**User stories**
+- *Shift lead:* "I see 'likely to recur within 24 h (forecast, not
+  observed)' with the base rate."
+- *Monitoring team:* "When a warning that usually comes before an outage
+  arrives, I see that history."
+- *Service Excellence:* "I see the forecast accuracy before trusting it."
+
+| Stage | What the user sees | Business acceptance | Bank data, and who supplies it |
+|---|---|---|---|
+| Today | Recurrence watch (PI-1). The recurrence outlook (PI-2) is computed but **hidden** until Lara's gate (SDN-11) | A-16 to A-18; SDN-11 gate | — |
+| More data (T2; O-3, O-6) | Volume anomaly lines; early-warning rules learned from observed outcomes (precursors) | AC-OI-4; AC-SR4-1 to AC-SR4-6 | 8–12 weeks of alerts (operations) |
+| ML (T3; boosted trees, hazard models; capacity after SDN-7) | Probability bands from models, beside the statistical baseline | Brier score below the baseline on 20 or more seeds, plus the unseen set; never on the executive view without approval | Metric series for capacity (monitoring team, not collected today) |
+
+**Oversight rule.** A forecast is always labelled "Forecast, not observed".
+It never changes a recommendation, tier or escalation.
+
+### LC-5 Natural-language interaction (SR-5)
+
+**Business outcome.** Analysts and owners get answers in plain language, with
+sources, instead of searching documents at 3 a.m.
+
+**User stories**
+- *Analyst:* "I ask 'who owns mb-db-01 and what is the runbook?' and get a
+  cited answer."
+- *Application owner:* "I ask 'what does CMON know about Mobile Banking?'"
+- *Service Excellence:* "I ask for this week's monitoring gaps in plain
+  language."
+
+| Stage | What the user sees | Business acceptance | Bank data, and who supplies it |
+|---|---|---|---|
+| Today | Fixed, rule-based report text; dictionary phrase matching. **No question answering** | — | — |
+| More data (T1/T2; PB-16: K1 BM25 retrieval and AS-0) | Answers assembled from existing report statements and KB text, each with a citation | K-4: citations 100%; AS-0 answers match report fields 100%; no network | Knowledge-base text and runbooks (application owners, Service Excellence) |
+| SLM (T4; A2 Q&A, drafting; T3 embeddings A1) | Free-form answers drafted by an on-premise SLM, every sentence cited, or "Not found in approved knowledge" | AIR gates: citations 100%, value fidelity 100%, injection suite 100%, refusal at least 95%; A1 must beat K1 | Same corpus. D7 approval for real data. The model is never trained on bank data |
+
+**Oversight rule.**
+- Answers inform. They never decide, approve, escalate or change anything.
+- No answer without a citation.
+- Customer impact is never stated without a named evidence field.
+
+### 7.6 One-page summary for the Owner
+
+| Capability | Today | With more data (rules and statistics) | With ML or SLM | Never automated |
+|---|---|---|---|---|
+| Learning from approved decisions | Decisions recorded; no feedback yet | Feedback form, accuracy figures, proposed improvements with replay | Calibrated ranking learned from confirmed causes (shadow, then gated) | Changing escalation or approvals; learning from unvalidated feedback; going live without approval |
+| Undefined relationships | Documented relationships only | Proposals from repeated co-occurrence, for validation | Ranked proposals from link prediction | Using a relationship nobody approved; guessing from names |
+| Recurring failure patterns | Duplicates, flapping, recurrence watch | Patterns across days, with confirmed causes | Fuzzy sequence patterns | Suppressing or hiding an alert because it recurs |
+| Predictive analytics | Recurrence watch; outlook hidden until its accuracy gate | Anomaly lines, early-warning rules | Model-based probabilities; capacity forecasts once metrics exist | Acting on a forecast; claiming "incidents prevented" |
+| Natural-language interaction | None (fixed report text) | Cited answers from existing statements and KB text | On-premise SLM answers, every sentence cited | Answers that decide, approve or escalate; any external or cloud AI; an LLM (not planned) |
+
+These rules apply at every stage: country separation, no lost evidence,
+customer impact UNKNOWN without evidence, four-eyes, Rule 1, and escalation
+never delayed.
+
+### 7.7 Alignment with Adam's lanes (`intelligence-roadmap.md` §2)
+
+- **LC-1, outcome-rate line (lane a, stage 2):** keep Adam's minimum of 10
+  approved records per pattern, with four business conditions:
+  1. the 10 records come from at least 5 different days, so that one alert
+     storm cannot make the pattern;
+  2. **never** shown for patterns that include a CRITICAL or
+     mandatory-escalation alert (as FB-02 and AC-C3);
+  3. **neutral wording** showing every outcome count, for example "approved
+     outcomes for this pattern: MONITOR 9, CALL 1 (n = 10)". Not "analysts
+     downgraded", which reads as advice to downgrade;
+  4. the line disappears when the pattern's condition or catalogue version
+     changes, until 10 new records exist.
+
+  Lane (a) stage 3's "learned priority score" stays context only. It may
+  never order or hide a CRITICAL alert below others.
+- **LC-2:** the ML row's label minimum is aligned to Adam's **at least 50
+  approved or rejected proposals**. Adam's SLM extraction from free-text
+  architecture documents (lane b) is an LC-2 SLM stage, consistent with BA
+  §1.4.
+- **LC-3:** the ML row's history minimum is aligned to Adam's **90 days**,
+  replacing my "6 months". Display still needs gate G, including the unseen
+  set.
+- **LC-4, mismatch for Adam:** lane (d) shows stage 1 as "None. Rules are
+  reactive", but PI-1 (rules) and PI-2 (statistics, hidden, SDN-11) exist
+  today. Lane (d) should add a stage 0 row "exists", as the other lanes do.
+
 Abd (Business Analyst)

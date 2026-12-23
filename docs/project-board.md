@@ -19,6 +19,21 @@ Each person except Owner and Zain is a separate Claude Code project agent with i
 
 **Disclosure.** Abd's work is done by the `requirements-analyst` agent. If Abd is also a person on the team, that person's own review is still needed. The v1 design package (commit `b101695`) was written by the main session (Zain) before the roles were split.
 
+## Sprint 1 (started 2026-12-23): intelligence-first portal, whole team in parallel
+
+Goal and rules: `docs/next-phase/sprint-1/brief.md`. Nothing merges into `main` without the Owner's approval.
+
+| Person | Role | Sprint 1 task | Status |
+|---|---|---|---|
+| Adam | Lead architect | Shared contracts (`sprint-1/contracts.md`), reviews, integration decisions | In progress |
+| Abd | Business analyst | Sprint acceptance criteria (`sprint-1/acceptance.md`), answers to the team | In progress |
+| Tala | Lead developer | Intelligence-first portal UI, module integration, phone and export preview | In progress |
+| Dev-2 | Backend developer | Mapping-driven intake with dry-run report; KB API with DOCUMENTED / INFERRED / MISSING edges | In progress |
+| Omar | AI and analytics engineer | Progressive analysis with and without KB, noise summary, method labels; preview storage isolation fix | In progress |
+| Nour | QA engineer | Regression gate per branch, Sprint 1 acceptance tests, count reconciliation check | In progress |
+| Lara | Product and UX review | Finish demo and isolation findings; review the portal against the Owner's words | In progress |
+| Zain | Coordinator | Board, merges on Adam's approval, sprint-end phone preview | In progress |
+
 ## Current status (2026-12-23)
 
 **Owner priorities now:** the vision alignment against the three core outcomes (cross-layer correlation, Monitoring Intelligence, noise reduction), one end-to-end Mobile Banking demonstration before implementation approval, and the Decision Center conflict fix. Monitoring Intelligence is **not** being implemented until the Owner's review.
