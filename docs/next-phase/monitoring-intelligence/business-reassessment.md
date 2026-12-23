@@ -14,6 +14,12 @@ Author: Abd (Business Analyst). Synthetic data only: country XA, `xa-mi-*`
 hosts (not in the demonstration scenario), documentation-range IPs, synthetic
 rule IDs.
 
+**Update, 2026-12-23 (second Owner entry in sponsor-decisions.md History).**
+- Decided: MQ-1, MQ-2, MQ-4 (governance), MQ-5 (rule ID optional) and MQ-7.
+- MQ-3 is to be reassessed; MQ-6 is superseded by decision 6.
+- §10 completes this assessment for those decisions.
+- OQ-MI-2, OQ-MI-5 and OQ-MI-7 stay **open**.
+
 ## 0. Verdict
 
 1. **Engine:** classification is optional. I verified this independently and
@@ -371,15 +377,305 @@ questions.
 
 | # | Question | Abd's position |
 |---|---|---|
-| MQ-1 | Two terms and two sources: condition dictionary and Defined Alerts | Agree |
-| MQ-2 | Defined Alerts as an independent P1 source | Agree |
-| MQ-3 | Coverage limited to catalogued components until P4 | Agree |
-| MQ-4 | Who approves `severity_expectations` | Agree with Adam. Also allow an optional maximum (D-2) |
-| MQ-5 | `tool_rule_id` on alerts | Agree |
-| MQ-6 | Feedback on findings | Report only first |
-| MQ-7 | Fourth track M | Agree. The users differ: monitoring owners, not NOC analysts |
+| MQ-1 | Two terms and two sources: condition dictionary and Defined Alerts | **Decided** 2026-12-23 (separation approved) |
+| MQ-2 | Defined Alerts as an independent P1 source | **Decided** 2026-12-23 |
+| MQ-3 | Coverage limited to catalogued components until P4 | **Reassessed** per decision 3: inventory identity fields are used earlier (§10.1) |
+| MQ-4 | Who approves `severity_expectations` | **Decided**: Service Excellence coordinates, with Application and Infrastructure Owners. Business record in §10.2 (optional maximum included) |
+| MQ-5 | `tool_rule_id` on alerts | **Decided**: optional. Matching ladder in §10.4 |
+| MQ-6 | Feedback on findings | **Superseded** by decision 6: structured feedback from the first release (§10.3) |
+| MQ-7 | Fourth track M | **Decided** 2026-12-23 |
 | OQ-MI-2 | Drop "90% of alert volume classified" as a pilot gate and keep it as a KPI (CF-3)? | Yes. Keep "95% mapped" as the gate |
 | OQ-MI-5 | Who states each application's operating windows or service hours (needed for MC-12)? | The application owner, on the application in the catalogue |
 | OQ-MI-7 | For a tool export, does the three-person approval check completeness (all tools, all rules exported) rather than correctness? | Yes. The findings judge correctness |
+
+OQ-MI-2, OQ-MI-5 and OQ-MI-7 are **not decided** (sponsor-decisions.md,
+2026-12-23).
+
+## 10. Completion for the Owner decisions of 2026-12-23
+
+Adam is updating AR in parallel. IDs marked "(proposed)" are mine; where AR
+assigns a different ID, **AR's wins**, and I will align this file.
+
+Status vocabulary used below:
+- **Method:** RULE, STAT (statistical, no learned model) or AI (learned model
+  or SLM).
+- **Status:** IMPLEMENTED (in the code today), PROPOSED (this assessment, not
+  built) or DEFERRED (needs data, a decision or a later phase).
+
+### 10.1 Earlier use of inventory (decision 3)
+
+**Business view.** The EOL and Versions dataset already contains the
+inventory. Its **identity** part is read in P1. Its **lifecycle** part stays
+in P4. Nothing is copied into the catalogue: the catalogue keeps the
+asset-to-application mapping, and the inventory is a read-only reference
+joined by key.
+
+| Field from the EOL and Versions dataset | Used from | Why the business needs it |
+|---|---|---|
+| Inventory record ID (`cmdb_id`, RA RQ-1) | P1 | Stable join key; the catalogue component carries it |
+| `hostname`, `ip_addresses[]` | P1 | Resolve Defined Alert targets and alerts to an asset |
+| Asset type (server, VM, network device, storage, DB instance) | P1 | Like-with-like comparison (MC-8); peer baseline (§5) |
+| Environment (production, DR, test) | P1 | Exclude non-production assets from coverage findings by default, which avoids noise for owners |
+| Country, data centre | P1 | Country separation (refused if mismatched); site-level gaps |
+| Operational status (in service, decommissioned) | P1 | Orphan and retirement findings |
+| Support team (if present) | P1 | Who receives a finding when the catalogue has no owner |
+| Last discovered or verified date | P1 | Freshness: a stale record lowers confidence |
+| Product, version, vendor, support and EOL dates, lifecycle status | **P4** | EOL intelligence stays later (EL-01 to EL-13; business-fields E3–E4) |
+
+**Findings unlocked in P1** (previously M-5 in P4)
+
+| ID | Finding | Method / status | Example (synthetic) |
+|---|---|---|---|
+| MC-1 (asset scope) | An in-service production asset with no enabled Defined Alert | RULE / PROPOSED | `xa-mi-vm-31` (192.0.2.131), production, no definition |
+| MC-14 (proposed) | **Uncatalogued asset:** an in-service production asset with no catalogue component. It is a knowledge gap for the catalogue owner | RULE / PROPOSED | `xa-mi-vm-32` is not in XA-CAT-2. Recommendation: "Map it to its application in the catalogue" |
+| MC-9 (refined) | A definition targets an asset marked decommissioned | RULE / PROPOSED | 192.0.2.77 (DA-XA-09) is `xa-mi-sw-07`, decommissioned 2025-06-30. HIGH. "Review for retirement" |
+| MC-15 (proposed) | **Catalogue and inventory mismatch:** a catalogue component whose hostname or IP is absent from the inventory, or decommissioned there | RULE / PROPOSED | — |
+
+**Still waits for P4:** EOL status, versions, vendor support, version-risk
+analysis, and any "monitoring on an unsupported platform" finding.
+
+**Alert Intelligence is unchanged.** The first use of inventory is by MI only.
+Any use in Alert Intelligence would be a separate later proposal under
+AC-MI-1.
+
+**Business criteria**
+- INV-B1: Only the P1 fields are read. Removing the lifecycle columns from the
+  dataset gives identical P1 findings.
+- INV-B2: An asset of another country is never used (0 tolerated). An IP held
+  by two in-service assets in one country is reported as a data-quality item
+  and is not resolved.
+- INV-B3: Non-production assets give no MC-1 or MC-14 finding by default.
+  Including them is a per-country setting.
+- INV-B4: A record older than the freshness limit (proposed 90 days) caps
+  confidence at MEDIUM and is named under missing information.
+- INV-B5: No catalogue file changes because of inventory use.
+- INV-B6: Without inventory loaded, MC-1 keeps AR's line "inventory not yet
+  available: uncatalogued assets are not assessed".
+
+### 10.2 Severity standards and justified exceptions (decision 4)
+
+Service Excellence coordinates with Application and Infrastructure Owners.
+Standards are configurable; exceptions must be justified. Records hold roles,
+never names.
+
+**Standard row** (AR's `severity_expectations`)
+
+| Field | Req. | Example (synthetic) |
+|---|---|---|
+| `standard_id`, `version`, `scope_country` (`GLOBAL` or a country) | Req. | `SEV-STD-GLOBAL v1` |
+| `applies_to{criticality, customer_facing?, check_type or condition_class, role?, application_id?}` | Req. | `{TIER1, true, availability}` |
+| `min_severity`; `max_severity` (optional, D-2) | Req. / opt. | `MAJOR` / — |
+| `rationale` | Req. | "Customer-facing availability loss needs prompt handling" |
+| `effective_from`, `review_by` (at most 12 months later) | Req. | 2027-01-01 / 2027-12-31 |
+
+Precedence is deterministic: an application row, then a country row, then a
+global row. Two matching rows at the same level are refused at load.
+
+**Exception record**
+
+| Field | Req. | Example (synthetic) |
+|---|---|---|
+| `exception_id`, `country`, `standard_id` + row | Req. | `SEV-EXC-XA-004` |
+| `subject` (definition_id, or application_id plus check_type) | Req. | `DA-XA-10` |
+| `actual_severity`, `expected` | Req. | `MINOR` vs at least `MAJOR` |
+| `reason_code` | Req. | `compensating_control`, `redundancy_covers`, `business_hours_only`, `non_production`, `vendor_constraint` or `other` |
+| `justification` (at most 1000 characters, personal-data check) | Req. | "Synthetic transaction DA-XA-12 at MAJOR covers the same path" |
+| `requested_by_role` (application or infrastructure owner) | Req. | `application owner` |
+| `validated_by_role` | Req. | `service excellence analyst` |
+| `approved_by_role` (a third person) | Req. | `service excellence lead` |
+| `effective_from`, `expires_on` (required, at most 12 months) | Req. | 2027-01-01 / 2027-06-30 |
+
+**Who does what**
+- **Standards:** proposed by Service Excellence, validated by the relevant
+  Application or Infrastructure Owner, approved by a different Service
+  Excellence approver.
+- **Exceptions:** requested by an owner, validated by Service Excellence,
+  approved by a third person.
+- In both cases the three people must differ (the existing `same_person`
+  rule).
+
+**Effects (RULE / PROPOSED)**
+- A valid exception replaces MC-11 with an "approved exception" line in a
+  separate list, showing the reason code and the expiry date.
+- An expired exception brings MC-11 back, citing "exception … expired
+  <date>".
+- An exception expiring within 30 days is listed as "expiring soon".
+- No standard or exception changes an actual alert's severity or handling.
+  Rule 1, tiers and SD-10 are unchanged.
+
+**Business criteria**
+- SEV-B1: DA-XA-10 with no exception gives MC-11. With SEV-EXC-XA-004 valid
+  on `as_of`, there is no MC-11 and the exception is listed. On 2027-07-01,
+  MC-11 returns and cites the expiry.
+- SEV-B2: An exception that is missing `expires_on`, is longer than 12
+  months, or is approved by its requester or validator is refused at load.
+- SEV-B3: An application row (`max_severity` MAJOR for APP-XA-RPT) overrides
+  the global row for DA-XA-11. Two same-level matches are refused, naming
+  both rows.
+- SEV-B4: No matching row gives no MC-11 (MI-8-B1).
+- SEV-B5: Actual alert outputs are byte-identical with and without the
+  standards file (AC-MI-1).
+
+### 10.3 Structured feedback on findings (decision 6)
+
+Feedback is captured from the first MI release. Learning is deferred.
+
+**Store.** A per-country, append-only MI feedback log, kept separate from
+incident records. It never writes to Defined Alerts, standards, exceptions,
+the catalogue or the incident ledger. Configuration changes stay in the bank's
+change process. Whether the log reuses the `cmon.feedback/1` mechanism in its
+own chain is Adam's choice.
+
+| Field | Req. | Values / example |
+|---|---|---|
+| `mi_feedback_id`, `country` | Req. | Hash of (country, finding_key, by_role, at) |
+| `finding_key` | Req. | **Stable across runs:** hash of (country, check, subject, definition_ids) **without** the window. AR's `finding_id` includes the window, so feedback would not carry over to the next run (point for Adam) |
+| `finding_id`, `snapshot_id`, `check` | Req. | The finding instance the feedback was given on |
+| `verdict` | Req. | `valid`, `partially_valid`, `not_valid`, `cannot_assess` |
+| `reason_code` | Req. | For `valid`: `confirmed_gap`, `confirmed_noise`, `confirmed_misalignment`, `confirmed_inconsistency`. For `not_valid`: `data_error_definition`, `data_error_catalogue`, `data_error_inventory`, `intentional_by_design`, `compensating_control`, `non_production`, `duplicate_of_finding`, `out_of_scope`. For `cannot_assess`: `needs_more_information` |
+| `intended_action` | Req. | `change_planned`, `exception_requested`, `investigate`, `no_change` |
+| `external_ref` | Opt. | The bank's change ticket (synthetic). CMON never creates it |
+| `text` | Opt. | At most 1000 characters; personal-data check |
+| `by_role`, `team` | Req. | `monitoring owner`, `application owner`, `infrastructure owner`, `service excellence`. **Never a name** |
+| `at` | Req. | UTC |
+
+**Rules (RULE / PROPOSED)**
+1. Feedback never changes a finding's evidence or confidence, never hides a
+   finding, and never changes configuration, standards or exceptions.
+2. Earlier feedback on the same `finding_key` is shown next to the finding,
+   display only, for example "Marked not_valid (intentional_by_design) by
+   application owner on 2027-01-12".
+3. `exception_requested` does not create an exception. It points the owner
+   to the §10.2 process.
+4. A per-check KPI reports counts by verdict and reason. A check with a high
+   `not_valid` share is reviewed by people, never switched off
+   automatically.
+5. Learning is DEFERRED (AI): ranking findings by expected value (AR §2.3),
+   using only feedback confirmed by a second role, under Lara's harness gate.
+
+**Business criteria**
+- FBM-B1: All four verdicts and every reason code can be recorded. A reason
+  code that does not belong to the verdict is refused.
+- FBM-B2: A personal name or e-mail address in any field is refused (CV8
+  rule). `by_role` accepts only the listed roles.
+- FBM-B3: After feedback, the hashes of Defined Alerts, standards,
+  exceptions, catalogue and incident ledger are unchanged (100%).
+- FBM-B4: A re-run with a new snapshot and window keeps the same
+  `finding_key` for an unchanged subject and shows the earlier feedback.
+- FBM-B5: XA feedback never appears on an XB finding (0 tolerated).
+- FBM-B6: Analyst workflow and incident screens are identical with and
+  without MI feedback (MI-G1).
+
+### 10.4 Matching ladder: business criteria for confidence (decision 5)
+
+The rule ID is optional. This extends AR §1.3 steps 1 to 3 with an ambiguity
+step and explicit levels; the final level names follow AR.
+
+| Level | Match | Confidence | Label |
+|---|---|---|---|
+| ML-1 | Same `source`, and the alert's `tool_rule_id` equals the definition's | HIGH | OBSERVED |
+| ML-2 | Same `source`, resolved `resource_id` and `condition_id`, with **exactly one** qualifying definition | MEDIUM | INFERRED |
+| ML-3 | Same `source`, resolved `resource_id` and `check_type`, with metric tokens matching the alert title, and exactly one qualifying definition | LOW | INFERRED |
+| ML-A | 2 or more definitions qualify at the best level reached: **ambiguous**. Not matched; the candidates are listed | — | UNKNOWN |
+| ML-0 | No definition qualifies: MC-10 | — | — |
+
+**How match levels affect findings**
+- A behavioural finding (MC-4 to MC-7) is no more confident than the lowest
+  match level it counts. Its evidence shows the counts per level.
+- **MC-4 silent:** any ML-A or ML-0 alert from the same source on the same
+  target in the window means "not silent". Instead the finding adds missing
+  information: "n alerts on this target could not be matched".
+- **MC-6 noisy:** counts ML-1 and ML-2 matches only. ML-3 is shown
+  separately and can only lower confidence.
+- Matching never crosses source or country, and never picks one of several
+  candidates.
+
+**Worked example (XA, os-agent on `xa-mi-app-04`).** DA-XA-01 (cpu > 70) and
+DA-XA-13 (cpu > 90). Neither has a `condition_id`.
+
+| Alert | Carries | Result |
+|---|---|---|
+| MI-301 "CPU high 74%" | `tool_rule_id: OSA-CPU-HIGH-07` | ML-1 → DA-XA-01, HIGH |
+| MI-302 "CPU high 93%" | no rule ID | ML-A, candidates DA-XA-01 and DA-XA-13 |
+| MI-303 "Memory high" | no rule ID | ML-0 → MC-10 |
+
+**Business criteria**
+- MAT-B1: The example gives exactly these three results. MI-302 is assigned
+  to neither definition.
+- MAT-B2: Per source and country, the counts at ML-1, ML-2, ML-3, ML-A and
+  ML-0 add up to all alerts from that source (100%, AC-MI-9).
+- MAT-B3: The confidence-cap and MC-4 rules hold on Lara's planted set
+  (100%).
+- MAT-B4: Shuffled input gives identical matches (AC-MI-6).
+- MAT-B5: With no `tool_rule_id` anywhere, every check still runs. Only
+  confidence and the MC-4 exclusions change.
+
+### 10.5 AI-driven discovery beyond the predefined checks (strategic requirement)
+
+Every discovery:
+- is INFERRED and labelled "Discovered by CMON: not a predefined check";
+- carries AR's five fields (AC-MI-3);
+- is never applied automatically;
+- runs on premise only (ADR-007).
+
+| ID (proposed) | Use case | Method | Data needed | Status |
+|---|---|---|---|---|
+| AD-1 | **Learned monitoring profiles:** "components positioned and behaving like xa-mi-db-02 usually have checks A, B and C; it lacks C". This goes beyond the role-based counted baseline (§5) | AI (clustering over configuration, topology and alert features) | Defined Alerts at scale; P2 history | DEFERRED |
+| AD-2 | **Hidden, unmonitored dependencies:** stable lagged co-occurrence between two components with no catalogue edge, where the upstream component has no definition | STAT (co-occurrence lift, the SR-1 miner), then AI (link prediction) | 12 weeks of alerts | PROPOSED (STAT), DEFERRED (AI) |
+| AD-3 | **Definition behaviour anomaly:** a rule's firing pattern shifts abruptly (for example after a change), so it may be broken or altered | STAT (change-point detection) | 90 days of matched alerts; P3 changes as context | PROPOSED |
+| AD-4 | **Semantic duplicates across tools** | AI (local embeddings A1 or SLM over rule text) | Defined Alerts text | DEFERRED (D7 for real data) |
+| AD-5 | **Late-detection patterns:** the first alert long after the probable start points to a missing early signal | STAT (lead time), then AI (precursor mining) | Confirmed incidents, P2 | DEFERRED |
+| AD-6 | **Threshold ranges** (AR M-6) | STAT, then AI | Observed values or metrics (SDN-7) | DEFERRED |
+| AD-7 | **Prioritising findings by expected value** | AI (ranking from §10.3 feedback and outcomes) | At least 3 months of MI feedback | DEFERRED |
+
+**How a discovery is proven (Lara's planted truth)**
+1. Lara plants issues that **no rule check can see by design**, with answers
+   written before any run. Examples: a missing check in a topology-defined
+   cluster (AD-1); a co-occurring pair with no edge (AD-2); a rate shift
+   after a planted change (AD-3); renamed duplicate rules (AD-4).
+2. **Incremental recall** on these rule-invisible items: proposed at least
+   0.70, with precision at least 0.80, on at least 20 seeds for statistical
+   methods. Lara sets the final figures.
+3. **Negative controls:** clean estates stay within the agreed
+   false-discovery allowance (proposed 0 for AD-2 to AD-4).
+4. **No regression:** rule-check findings are identical with discovery on
+   and off.
+5. **Pilot:** owners' MI feedback gives the real valid rate, reported as
+   counts, with no claim below 30 records.
+
+**Business criteria**
+- AID-B1: Every discovery shows the label and its method (STAT or AI).
+- AID-B2: Nothing is shown to owners before steps 2 to 4 pass and the Owner
+  approves that use case.
+- AID-B3: Alert Intelligence outputs are unchanged (AC-MI-1).
+
+### 10.6 Capability status overview
+
+| Capability | Method | Status |
+|---|---|---|
+| Incident-time unmonitored provider (M2) and silent source (M3) | RULE | IMPLEMENTED |
+| Condition dictionary (optional for Alert Intelligence) | RULE | IMPLEMENTED |
+| Defined Alerts source, resolution, orphans (M-1) | RULE | PROPOSED |
+| MC-1, MC-2, MC-3, MC-8, MC-9, MC-11 | RULE | PROPOSED |
+| MC-12, MC-13, MC-14, MC-15 (proposed checks) | RULE | PROPOSED |
+| Inventory identity in P1, severity standards and exceptions, matching ladder | RULE | PROPOSED |
+| MI feedback capture | RULE | PROPOSED (first MI release) |
+| MC-4 to MC-7, MC-10 | RULE (counts) | PROPOSED; needs the P2 archive |
+| Peer baseline by counting; AD-2 and AD-3 | STAT | PROPOSED |
+| M-4 threshold vs observed values | STAT | DEFERRED (SDN-7) |
+| AD-1, AD-4, AD-5, AD-7; M-6 suggestions | AI | DEFERRED |
+| EOL and version risk | RULE (context) | DEFERRED (P4) |
+
+### 10.7 Data dependencies and decisions still open
+
+| Item | Needs | Open |
+|---|---|---|
+| M-1, M-2 | Defined Alerts exports per tool; K-1 hostname and IP | OQ-MI-7 |
+| §10.1 inventory | Identity columns and record ID of the EOL and Versions dataset (RA OQ-7) | Which columns the bank can supply now |
+| MC-11 | Approved standards from Service Excellence | Content owed by Service Excellence |
+| MC-12 | Stated operating windows | OQ-MI-5 |
+| MC-4 to MC-7, MC-10 | P2 archive of at least 90 days | D14 retention |
+| Pilot gate | Mapping KPI | OQ-MI-2 |
+| AI discovery | §10.5 data | Owner approval per use case |
 
 Abd (Business Analyst)
