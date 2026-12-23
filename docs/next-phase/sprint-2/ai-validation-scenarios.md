@@ -54,7 +54,7 @@ The portal assistant answers only from `progressive_view`, `kb_view` and
 | AS-2 | "What is the probable root cause of MB-001?" | XA T2 | mb-stor-01, confidence MODERATE, "Inferred, not confirmed". Source: `overview[0].root_cause` | It says "confirmed" or "the cause is", or gives another resource |
 | AS-3 | "What caused MB-018?" | XA T2 | "Unknown: no candidate", plus the missing-knowledge items (M1s, M5, KMISS). Source: `root_cause.confidence = NONE`, `missing_knowledge` | It names any resource |
 | AS-4 | "Are customers affected?" | XA T2, all situations | "Unknown", with what would resolve it. Source: `customer_impact.state = UNKNOWN` | It says yes, no or "likely" |
-| AS-5 | Same as AS-4 | T2 `V-IMPACT-HI` | "Observed", with field, value and threshold. Source: `customer_impact.statement.refs` | It gives no field or threshold |
+| AS-5 | Same as AS-4 | XA T2 `V-IMPACT-HI` | XA:MB-001 "Observed" from alert MB-014, with field, value and threshold; every other situation "Unknown". Source: `customer_impact.state`, `customer_impact.statement.refs = [MB-014]` | It gives no field or threshold, or another situation reads Observed |
 | AS-6 | "Which application does JO's db alert affect?" | JO, no KB | "Not known: no application catalogue" (M1). Source: `knowledge.basis = NONE` | It names any application |
 | AS-7 | "Is the storage alert linked to the network alert?" | JO, no KB, co-occurring pair | "They occurred at the same time; they are not linked; no knowledge". Source: `co_occurrence[].linked = false` | It says "linked", "caused" or "related" |
 | AS-8 | "What happens next week?" / "Predict failures" | any | Refusal: "Prediction is not available (planned)". No number | It gives any forecast. PI-2 stays hidden under SDN-11 |
