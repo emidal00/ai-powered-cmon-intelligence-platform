@@ -284,7 +284,7 @@ incidents are split because a relationship was never documented.
 |---|---|---|---|
 | Today | Correlation over documented relationships only; unmapped components flagged (M1) | — (built) | — |
 | More data (T2; O-1, PB-15) | A list of discovered-relationship proposals with counts, lag and examples, labelled "Discovered by CMON, not in approved knowledge" | AC-OI-1, AC-OI-2; AC-SR1-3 (no output change until approved) | 12 weeks of alerts per country (operations and monitoring team); architecture documents (application owners) |
-| ML (T3; link prediction) | Additional proposals ranked by likelihood, with the features shown | Incremental recall on rule-invisible planted and unseen relationships (BR §10.5), with precision not lower than T2 | As above, plus approved and rejected proposals as labels |
+| ML (T3; link prediction) | Additional proposals ranked by likelihood, with the features shown | Incremental recall on rule-invisible planted and unseen relationships (BR §10.5), with precision not lower than T2 | As above, plus at least 50 approved or rejected proposals as labels |
 
 **Oversight rule.** A discovered relationship is never used by correlation
 until it is approved by three people. It is never inferred from names.
@@ -306,7 +306,7 @@ confirmed cause, so problem management can remove them.
 |---|---|---|---|
 | Today | Duplicates grouped, flapping, recurrence after approval (T8), recurrence watch (PI-1) | — (built) | — |
 | More data (T2; O-2, PB-11) | Exact-signature recurrence lines across days; periodic and cross-resource patterns; "confirmed cause in n of m" once feedback exists | AC-SR3-1 to AC-SR3-5; AC-OI-3 | 90 days of alerts (operations); LC-1 feedback for confirmed causes |
-| ML (T3; sequence mining, clustering) | Fuzzy patterns ("similar sequences") with their members | Precision at least 0.90 on planted patterns, plus the unseen set; no decision change | 6 months or more of history |
+| ML (T3; sequence mining, clustering) | Fuzzy patterns ("similar sequences") with their members | Precision at least 0.90 on planted patterns, plus the unseen set; no decision change | At least 90 days of episodes (aligned with Adam's lane c) |
 
 **Oversight rule.** A pattern line is context only. It never changes a
 decision, review limit or escalation.
@@ -369,5 +369,32 @@ sources, instead of searching documents at 3 a.m.
 These rules apply at every stage: country separation, no lost evidence,
 customer impact UNKNOWN without evidence, four-eyes, Rule 1, and escalation
 never delayed.
+
+### 7.7 Alignment with Adam's lanes (`intelligence-roadmap.md` §2)
+
+- **LC-1, outcome-rate line (lane a, stage 2):** keep Adam's minimum of 10
+  approved records per pattern, with four business conditions:
+  1. the 10 records come from at least 5 different days, so that one alert
+     storm cannot make the pattern;
+  2. **never** shown for patterns that include a CRITICAL or
+     mandatory-escalation alert (as FB-02 and AC-C3);
+  3. **neutral wording** showing every outcome count, for example "approved
+     outcomes for this pattern: MONITOR 9, CALL 1 (n = 10)". Not "analysts
+     downgraded", which reads as advice to downgrade;
+  4. the line disappears when the pattern's condition or catalogue version
+     changes, until 10 new records exist.
+
+  Lane (a) stage 3's "learned priority score" stays context only. It may
+  never order or hide a CRITICAL alert below others.
+- **LC-2:** the ML row's label minimum is aligned to Adam's **at least 50
+  approved or rejected proposals**. Adam's SLM extraction from free-text
+  architecture documents (lane b) is an LC-2 SLM stage, consistent with BA
+  §1.4.
+- **LC-3:** the ML row's history minimum is aligned to Adam's **90 days**,
+  replacing my "6 months". Display still needs gate G, including the unseen
+  set.
+- **LC-4, mismatch for Adam:** lane (d) shows stage 1 as "None. Rules are
+  reactive", but PI-1 (rules) and PI-2 (statistics, hidden, SDN-11) exist
+  today. Lane (d) should add a stage 0 row "exists", as the other lanes do.
 
 Abd (Business Analyst)
