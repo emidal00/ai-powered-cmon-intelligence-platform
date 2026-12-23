@@ -4,8 +4,8 @@
 three views owned by other modules, read through the contract signatures:
 
 * ``cmon.progressive.progressive_view(report, reference)`` (Omar, section 1);
-* ``cmon.kb.kb_view(reference)`` (Dev-2, section 2);
-* ``cmon.intake`` ``load_mapping`` / ``read_rows`` / ``dry_run`` and the bundled samples (Dev-2, section 3).
+* ``cmon.kb.kb_view(reference, load_proposals(FIX, CC), alert_resources=...)`` (Dev-2, section 2);
+* ``cmon.intake.dry_run_request(body, country, nbytes)`` and ``intake_samples(country)`` (Dev-2, section 3).
 
 A view whose module is not installed yet is reported as ``{"available": false, ...}`` and the
 page says so; nothing is invented in its place.
@@ -30,8 +30,8 @@ from cmon.labels import OPERATOR_TEXT, Label
 
 REC_ORDER = {"call_administrator": 0, "monitor": 1, "no_action": 2}
 LABELS = {lbl.value: OPERATOR_TEXT[lbl].rstrip(":") for lbl in Label}  # S1-7: "Unknown", not "Unknown:"
-INTAKE_MAX_BODY = 2 * 1024 * 1024
-INTAKE_MAX_ROWS = 10_000
+INTAKE_MAX_BODY = 2 * 1024 * 1024  # the server refuses larger bodies before parsing (413); dry_run_request checks again
+KB_FIXTURES = resources.files("cmon").joinpath("fixtures", "kb")  # optional <CC>/proposals.json (INFERRED, never used)
 NOT_MERGED = "not available in this build: {module} is not installed yet"
 
 
@@ -47,10 +47,9 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
     return {
         "progressive_view": _provider("cmon.progressive", "progressive_view"),
         "kb_view": _provider("cmon.kb", "kb_view"),
-        "load_mapping": _provider("cmon.intake", "load_mapping"),
-        "read_rows": _provider("cmon.intake", "read_rows"),
-        "dry_run": _provider("cmon.intake", "dry_run"),
-        "samples": _provider("cmon.intake", "samples"),
+        "load_proposals": _provider("cmon.kb", "load_proposals"),
+        "dry_run_request": _provider("cmon.intake", "dry_run_request"),
+        "intake_samples": _provider("cmon.intake", "intake_samples"),
     }
 
 
@@ -184,40 +183,26 @@ class PortalData:
         return {**with_operator_labels(fn(self.report, self.reference)), "available": True}
 
     def kb(self) -> dict[str, Any]:
-        fn = self.providers.get("kb_view")
+        fn, props = self.providers.get("kb_view"), self.providers.get("load_proposals")
         if fn is None:
             return self._unavailable("cmon.kb/1", "cmon.kb")
-        return {**fn(self.reference), "available": True}
+        proposals = props(KB_FIXTURES, self.country) if props is not None else None
+        return {**fn(self.reference, proposals, alert_resources=sorted({a.resource_id for a in self.alerts})),
+                "available": True}
 
     def samples(self) -> dict[str, Any]:
-        fn = self.providers.get("samples")
+        fn = self.providers.get("intake_samples")
         if fn is None:
             return {**self._unavailable("cmon.intake-samples/1", "cmon.intake"), "samples": []}
-        return {"schema": "cmon.intake-samples/1", "available": True, "country": self.country,
-                "samples": list(fn(self.country))}
+        return {**fn(self.country), "available": True}
 
-    def dry_run(self, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        """POST /api/intake/dry-run: 200 with the report, 400 with the mapping error, 413 over 10,000 rows.
-        Nothing is stored."""
-        load, read, run = (self.providers.get(k) for k in ("load_mapping", "read_rows", "dry_run"))
-        if load is None or read is None or run is None:
+    def dry_run(self, body: Any, nbytes: int = 0) -> tuple[int, dict[str, Any]]:
+        """POST /api/intake/dry-run: Dev-2's ``dry_run_request`` (200 report, 400 mapping error or another
+        country's mapping, 413 over 2 MB or 10,000 rows). Nothing is stored."""
+        fn = self.providers.get("dry_run_request")
+        if fn is None:
             return 501, {"error": NOT_MERGED.format(module="cmon.intake")}
-        try:
-            mapping = load(body.get("mapping"))
-            if "csv" in body:
-                if not isinstance(body["csv"], str):
-                    return 400, {"error": "csv must be text"}
-                rows = read(body["csv"], "csv")
-            else:
-                rows = body.get("rows")
-                if not isinstance(rows, list):
-                    return 400, {"error": "send rows (a list) or csv (text)"}
-            if len(rows) > INTAKE_MAX_ROWS:
-                return 413, {"error": f"more than {INTAKE_MAX_ROWS} rows"}
-            name = body.get("source_name") if isinstance(body.get("source_name"), str) else "pasted source"
-            return 200, run(mapping, rows, name)
-        except ValueError as exc:  # ReferenceDataError is a ValueError
-            return 400, {"error": str(exc)}
+        return fn(body, self.country, nbytes)
 
     def cards(self) -> list[dict[str, Any]]:
         """Per situation, in S1-8 order (CALL, MONITOR, NO ACTION; then first alert time, then
@@ -227,6 +212,7 @@ class PortalData:
         d = report_to_dict(self.report)
         view = {s["situation_key"]: s for s in situations_view(self.report)["situations"]}
         alerts = {a.alert_id: a for g in self.report.groups for a in g.alerts}
+        problem = {g.group_id for g in self.report.groups if not getattr(g, "is_recovery", False)}
         out = []
         for s in d["situations"]:
             ids = [i for i in s["snapshot"]["alert_ids"] if i in alerts]
@@ -242,6 +228,10 @@ class PortalData:
                 "evidence": view[s["situation_key"]]["headings"],
                 "review_tier_text": view[s["situation_key"]]["review_tier_text"],
                 "answers": _answers(s, view[s["situation_key"]]),
+                # S1-33: the existing screen for this situation. A report-backed app shows Situations;
+                # a raw-alert app (no report in its store) shows the alert group screen.
+                "workflow_hash": ("situations/" + s["situation_key"]) if self.dataset == "mobile"
+                else "group-" + next((g for g in s["group_ids"] if g in problem), s["group_ids"][0]),
             })
         out.sort(key=lambda c: (REC_ORDER.get(c["recommendation"], 9), c["first_alert"] or "", c["situation_id"]))
         return out
@@ -265,7 +255,8 @@ class PortalData:
         if mode == "preview" and samples.get("available"):
             embedded = []
             for smp in samples["samples"]:
-                status, rep = self.dry_run(smp)
+                status, rep = self.dry_run({"mapping": smp["mapping"], "rows": smp["rows"],
+                                            "source_name": " + ".join(x["file"] for x in smp.get("sources", []))})
                 embedded.append({**smp, "report": rep if status == 200 else None,
                                  "error": None if status == 200 else rep.get("error")})
             samples = {**samples, "samples": embedded}

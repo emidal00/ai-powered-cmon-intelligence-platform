@@ -200,7 +200,7 @@ function viewOverview(){
         <span class="small muted">${esc(c.alerts)} alerts, ${esc(c.groups)} groups, from ${esc(hm(c.first_alert))} UTC</span>
         <h2>${esc(title(c))}</h2></div>
       ${answers(c)}
-      <div class="acts"><a class="btn primary" href="${esc(appHref('situations/' + encodeURIComponent(c.situation_key)))}">Open in incident workflow</a></div>
+      <div class="acts"><a class="btn primary" href="${esc(appHref(c.workflow_hash.startsWith('situations/') ? 'situations/' + encodeURIComponent(c.situation_key) : c.workflow_hash))}">Open in incident workflow</a></div>
       ${evidence(c)}
     </article>`).join('');
   return head + (cards || '<div class="na">No situations in this input.</div>');
@@ -282,7 +282,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'run') {
     const s = SM.samples[Number($('smp').value)];
-    if (B.mode === 'server') dryRun({mapping: s.mapping, rows: s.rows, csv: s.csv, source_name: s.source_name}, 'out');
+    if (B.mode === 'server') dryRun({mapping: s.mapping, rows: s.rows, source_name: (s.sources || []).map(x => x.file).join(' + ')}, 'out');
     else $('out').innerHTML = s.report ? report(s.report) : `<p class="err">${esc(s.error || 'No report embedded')}</p>`;
   } else if (t.id === 'run-paste') {
     let body; try { body = JSON.parse($('paste').value); } catch (err) { $('out2').innerHTML = `<p class="err">Not valid JSON: ${esc(err.message)}</p>`; return; }

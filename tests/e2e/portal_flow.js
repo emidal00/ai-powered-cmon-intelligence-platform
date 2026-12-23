@@ -53,15 +53,24 @@ const assert = require('assert');
   await page.screenshot({ path: `${prefix}-evidence.png` });
   for (const [h, name] of [['noise', 'noise'], ['kb', 'kb'], ['intake', 'intake']]) {
     await page.click(`.bnav a[href="#${h}"]`); await page.waitForTimeout(100);
+    if (name === 'intake' && await page.$('#run')) {  // S1-22: the dry-run report, rows add up
+      await page.click('#run'); await page.waitForSelector('#out .funnel');
+      assert(/Rows add up/.test(await page.textContent('#out')), 'dry-run rows do not add up');
+    }
     await noSideScroll(name);
     await page.screenshot({ path: `${prefix}-${name}.png`, fullPage: true });
   }
   // S1-33: one tap reaches the existing workflow for that situation; Back returns to the portal
   await page.click('.bnav a[href="#overview"]'); await page.waitForSelector('article.card');
   const key = await page.getAttribute('article.card', 'data-key');
+  const href = await page.getAttribute('article.card .acts a', 'href');
   await page.click('article.card .acts a');
-  await page.waitForSelector('.sit-open');
-  await page.waitForFunction(k => { const b = [...document.querySelectorAll('.sit-open')].find(x => x.dataset.key === k); return b && b.closest('details').open; }, key);
+  if (href.includes('#situations/')) {  // report-backed app: the situation, opened, with "Open decision record"
+    await page.waitForSelector('.sit-open');
+    await page.waitForFunction(k => { const b = [...document.querySelectorAll('.sit-open')].find(x => x.dataset.key === k); return b && b.closest('details').open; }, key);
+  } else {  // raw-alert app: the existing alert group screen, with "Open incident"
+    await page.waitForSelector('#open-btn');
+  }
   console.log('workflow at:', await page.evaluate(() => location.hash));
   await page.screenshot({ path: `${prefix}-workflow.png` });
   await page.goBack(); await page.waitForSelector('article.card');

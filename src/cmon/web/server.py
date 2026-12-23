@@ -360,7 +360,7 @@ class App:
             return 200, self.portal.kb()
         if path == "/api/intake/samples":
             return 200, self.portal.samples()
-        return self.portal.dry_run(body or {})
+        return self.portal.dry_run(body or {})  # body size is capped at 2 MB before parsing (_write)
 
     def _refuse(self, method: str, path: str, incident_id: str,
                 ledger: re.Match[str] | None) -> tuple[int, dict[str, Any]]:

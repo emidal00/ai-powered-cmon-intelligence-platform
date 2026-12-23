@@ -22,7 +22,7 @@ from cmon.web import server as srv
 from cmon.web.portal import (LABELS, PortalData, export_portal, reconciliation, render_portal,
                              storage_namespace)
 
-NONE = {k: None for k in ("progressive_view", "kb_view", "load_mapping", "read_rows", "dry_run", "samples")}
+NONE = {k: None for k in ("progressive_view", "kb_view", "load_proposals", "dry_run_request", "intake_samples")}
 
 
 def portal(snapshot="T2", variant="base", country="XA", **providers):
@@ -154,7 +154,7 @@ def test_contract_views_pass_through_with_operator_labels():
     stub = lambda report, ref: {"schema": "cmon.progressive/1", "country": report.country,  # noqa: E731
                                 "overview": [{"situation_key": "k", "what_happened": {"label": "DERIVED", "text": "t",
                                                                                      "refs": [], "code": "X"}}]}
-    p = portal(progressive_view=stub, kb_view=lambda ref: {"schema": "cmon.kb/1", "country": ref.country})
+    p = portal(progressive_view=stub, kb_view=lambda ref, props, alert_resources=(): {"schema": "cmon.kb/1", "country": ref.country})
     b = p.boot()
     assert b["progressive"]["available"] and b["progressive"]["overview"][0]["what_happened"]["operator_label"] == \
         "Calculated by rule"
@@ -162,23 +162,35 @@ def test_contract_views_pass_through_with_operator_labels():
 
 
 def _intake(**kw):
-    def load(doc):
-        if not isinstance(doc, dict) or "header" not in doc:
-            raise ValueError("mapping: header: missing")
-        return doc
-    return dict(load_mapping=load, read_rows=lambda text, fmt: [r.split(",") for r in text.splitlines()],
-                dry_run=lambda m, rows, name: {"schema": "cmon.intake-report/1", "rows_read": len(rows),
-                                               "source_name": name},
-                samples=lambda country: [{"title": "s", "mapping": {"header": {}}, "rows": [{"a": 1}]}], **kw)
+    def request(body, country, nbytes=0):
+        if not isinstance(body, dict) or "header" not in body.get("mapping", {}):
+            return 400, {"error": "mapping: header: missing"}
+        return 200, {"schema": "cmon.intake-report/1", "rows_read": len(body.get("rows", [])), "country": country}
+    return dict(dry_run_request=request,
+                intake_samples=lambda country: {"schema": "cmon.intake-samples/1", "country": country, "samples": [
+                    {"title": "s", "mapping": {"header": {}}, "sources": [{"file": "f.csv"}], "rows": [{"a": 1}]}]},
+                **kw)
 
 
-def test_intake_dry_run_statuses():
+def test_intake_dry_run_delegates_to_the_intake_module():
     p = portal(**_intake())
-    assert p.dry_run({"mapping": {"header": {}}, "rows": [{}, {}]})[0] == 200
-    assert p.dry_run({"mapping": {"header": {}}, "csv": "a,b\nc,d"})[1]["rows_read"] == 2
+    assert p.dry_run({"mapping": {"header": {}}, "rows": [{}, {}]}) == (200, {"schema": "cmon.intake-report/1",
+                                                                              "rows_read": 2, "country": "XA"})
     assert p.dry_run({"mapping": {}, "rows": []}) == (400, {"error": "mapping: header: missing"})
-    assert p.dry_run({"mapping": {"header": {}}, "rows": [{}] * 10_001})[0] == 413
     assert portal().dry_run({"mapping": {}, "rows": []})[0] == 501
+
+
+def test_real_kb_and_intake_modules_when_installed():
+    pytest.importorskip("cmon.kb")
+    pytest.importorskip("cmon.intake")
+    b = PortalData.from_mobile("T2", "base", "XA").boot(mode="preview")
+    assert b["kb"]["available"] and b["kb"]["schema"] == "cmon.kb/1"
+    assert {e["status"] for e in b["kb"]["edges"]} <= {"DOCUMENTED", "INFERRED", "MISSING"}
+    assert all(not e["used_by_rules"] for e in b["kb"]["edges"] if e["status"] != "DOCUMENTED")
+    assert b["samples"]["available"] and b["samples"]["samples"]
+    for smp in b["samples"]["samples"]:
+        rep = smp["report"]
+        assert rep and rep["rows_read"] == rep["rows_loaded"] + len(rep["rows_refused"]), smp["title"]
 
 
 def test_preview_embeds_sample_dry_runs():
@@ -252,6 +264,7 @@ def test_portal_routes_are_country_scoped_and_read_only(portal_server):
     assert "XB" in json.dumps(after) and (before is None or len(after["entries"]) == before + 1)
     status, body = _req(base + "/api/intake/dry-run?country=XA", "POST", {"mapping": {"header": {}}, "rows": [{}]})
     assert status == 200 and json.loads(body)["rows_read"] == 1
+    assert _req(base + "/api/intake/dry-run?country=XA", "POST", {"mapping": {}})[0] == 400
     assert _req(base + "/api/intake/dry-run?country=XA")[0] == 405
 
 
