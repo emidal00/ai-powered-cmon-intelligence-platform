@@ -126,3 +126,119 @@ def test_w5g_planted_history_validates_and_cli_prints_json():
                          capture_output=True, text=True, check=True).stdout
     data = json.loads(out)
     assert data and all(a["alert_id"].startswith("PLT-") for a in data)
+
+
+# --- Noise baseline P2-1: seeded noise options -------------------------------------------------------
+
+import hashlib
+from datetime import timedelta
+
+import pytest
+
+from cmon.intelligence import analyse, report_to_dict
+from cmon.models import alerts_to_json
+from cmon.reference import reference_from_documents
+from cmon.synthetic import NOISE_KINDS, generate_noise_dataset, generate_planted_history
+
+# sha256 of alerts_to_json(...) computed from the module before P2-1 (commit 3b731f0).
+PRE_P2_1_DIGESTS = {
+    "default": "e59577a718e0a90ff54fa5782731d340a338c8643a9cca2aa0e3e59ace5cdfb9",
+    "related": "e3047db3395b5de0fed1c7956fb8d86fd7830721a87f8a0991ba97df3b134e6b",
+    "planted": "10f3a461c8ee3d37ecda4721efc78ec9e6582aeb410e36cdaf30a20980ad0243",
+}
+
+
+def _digest(alerts) -> str:
+    return hashlib.sha256(alerts_to_json(alerts).encode()).hexdigest()
+
+
+def test_p2_1_existing_generator_output_is_byte_identical_to_before_noise_options():
+    assert _digest(generate_dataset().alerts) == PRE_P2_1_DIGESTS["default"]
+    assert _digest(generate_dataset(60, 1, related_ratio=0.3).alerts) == PRE_P2_1_DIGESTS["related"]
+    assert _digest(generate_planted_history(14, 7).alerts) == PRE_P2_1_DIGESTS["planted"]
+
+
+def test_p2_1_noise_dataset_is_seeded_and_reproducible():
+    a, b = generate_noise_dataset(3, seed=7), generate_noise_dataset(3, seed=7)
+    assert a.alerts == b.alerts and a.cases == b.cases
+    assert generate_noise_dataset(3, seed=8).alerts != a.alerts
+
+
+def test_p2_1_noise_dataset_declares_every_alert_in_exactly_one_case_and_kind_country():
+    ds = generate_noise_dataset(2, seed=3, countries=("JO", "IQ", "SA"))
+    ids = [i for c in ds.cases for i in c.alert_ids]
+    assert sorted(ids) == sorted(a.alert_id for a in ds.alerts) and len(ids) == len(set(ids))
+    by_id = {a.alert_id: a for a in ds.alerts}
+    assert all({by_id[i].country for i in c.alert_ids} == {c.country} for c in ds.cases)
+    assert {(c.kind, c.country) for c in ds.cases} == {(k, n) for k in NOISE_KINDS for n in ("JO", "IQ", "SA")}
+    assert all(sum(1 for c in ds.cases if c.kind == k and c.country == "JO") == 2 for k in NOISE_KINDS)
+
+
+def test_p2_1_noise_options_are_selectable_and_invalid_options_are_rejected():
+    ds = generate_noise_dataset(2, seed=1, kinds=("flapping",))
+    assert {c.kind for c in ds.cases} == {"flapping"}
+    for bad in ({"kinds": ("storm",)}, {"cases_per_kind": -1}, {"max_duplicates": 0}, {"countries": ()}):
+        with pytest.raises(ValueError):
+            generate_noise_dataset(**bad)
+
+
+def _run(ds, topology=None):
+    countries = sorted({c.country for c in ds.cases})
+    ref = None if topology is None else {
+        c: reference_from_documents(c, catalogue=ds.catalogue_document(c, topology=topology)) for c in countries}
+    as_of = {c: ds.end + timedelta(minutes=1) for c in countries}
+    return {c: report_to_dict(r) for c, r in analyse(ds.alerts, [], ref, as_of).items()}
+
+
+@pytest.mark.parametrize("seed", [1, 7, 42])
+def test_p2_1_engine_recovers_planted_groups_and_episodes_at_every_knowledge_level(seed):
+    ds = generate_noise_dataset(2, seed=seed)
+    truth = sorted(tuple(sorted(g)) for g in ds.expected_groups)
+    for topology in (None, False, True):
+        d = _run(ds, topology)
+        got = sorted(tuple(sorted(g["alert_ids"])) for r in d.values() for g in r["groups"] if g["kind"] != "recovery")
+        assert got == truth, topology
+        assert sum(len(r["episodes"]) for r in d.values()) == sum(c.episodes for c in ds.cases)
+
+
+def test_p2_1_planted_noise_is_measured_by_kind():
+    ds = generate_noise_dataset(2, seed=5)
+    d = _run(ds)
+    eps = {e["episode_id"]: e for r in d.values() for e in r["episodes"]}
+    gid = {i: g["group_id"] for r in d.values() for g in r["groups"] for i in g["alert_ids"]}
+    ep_of = {g: e["episode_id"] for e in eps.values() for g in e["problem_group_ids"]}
+    for c in ds.cases:
+        case_eps = {ep_of[gid[i]] for g in c.problem_groups for i in g}
+        assert len(case_eps) == c.episodes, c.case_id
+        if c.kind == "duplicate":  # several alerts, one group, closed by its OK alert
+            assert len({gid[i] for i in c.problem_groups[0]}) == 1
+        if c.kind == "flapping":  # one episode, one group per problem run
+            assert len({gid[i] for g in c.problem_groups for i in g}) == c.cycles
+        if c.kind == "repetitive":  # beyond the 30-minute episode gap: one episode per repeat
+            assert all(not eps[x]["flapping"] for x in case_eps)
+
+
+def test_p2_1_flapping_case_is_flapping_at_its_last_recovery_and_not_61_minutes_later():
+    ds = generate_noise_dataset(1, seed=11, countries=("JO",), kinds=("flapping",))
+    (c,) = ds.cases
+    assert c.cycles >= 3
+    for delay, expected in ((timedelta(minutes=1), True), (timedelta(minutes=61), False)):
+        (r,) = analyse(ds.alerts, [], None, {"JO": c.last_recovery + delay}).values()
+        (e,) = report_to_dict(r)["episodes"]
+        assert e["flapping"] is expected, delay
+
+
+def test_p2_1_cascade_forms_one_situation_only_with_topology_variant_without_edges_does_not():
+    ds = generate_noise_dataset(2, seed=9, kinds=("cascade",))
+    for topology, expected in ((None, 3), (False, 3), (True, 1)):
+        d = _run(ds, topology)
+        for c in ds.cases:
+            sits = {s["situation_key"] for s in d[c.country]["situations"]
+                    for i in c.alert_ids if i in s["snapshot"]["alert_ids"]}
+            assert len(sits) == expected, (c.case_id, topology)
+
+
+def test_p2_1_cli_prints_noise_dataset_json():
+    out = subprocess.run([sys.executable, "-m", "cmon.synthetic", "--noise-cases", "1", "--seed", "4"],
+                         capture_output=True, text=True, check=True).stdout
+    assert len(json.loads(out)) == len(generate_noise_dataset(1, seed=4).alerts)

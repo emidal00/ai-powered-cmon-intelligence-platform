@@ -87,7 +87,21 @@ All alert IDs accounted for (5/5): IQ-2001, JO-1001, JO-1002, JO-1003, JO-1004
 python -m cmon.synthetic --incidents 10 --seed 7 > alerts.json
 python -m cmon.synthetic --incidents 10 --seed 7 --related-ratio 0.3   # add overlapping incidents
 python -m cmon.synthetic --planted-days 14 --seed 7   # recurrence keys planted at known rates (PI-2 checks)
+python -m cmon.synthetic --noise-cases 2 --seed 7   # one case per noise kind, with ground truth (noise baseline)
 ```
+
+`generate_noise_dataset(cases_per_kind, seed, countries, kinds)` plants cases of four
+noise kinds, each on its own resources and in its own 3-hour slot:
+
+- duplicate: reworded alerts from several sources, then an OK alert;
+- flapping: 3 to 5 problem and recovery cycles, 5 minutes apart;
+- repetitive: 2 to 4 repeats 40 to 60 minutes apart, beyond the 30-minute episode gap;
+- cascade: storage, then database, then application.
+
+The ground truth comes back as `cases` (problem groups and episode count per case).
+`catalogue_document(country, topology=...)` builds a matching synthetic catalogue, with
+or without the cascade edges, so the same alerts can be analysed at each knowledge
+level. The existing generators' output is unchanged: a test pins its digest.
 
 `generate_planted_history(days, seed, keys)` plants each key's episodes as a seeded
 Poisson process (default rates 0.1, 0.25, 0.5, 1 and 2 episodes a day). Each episode

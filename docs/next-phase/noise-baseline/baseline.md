@@ -199,7 +199,7 @@ hand-t1040 full          28    24   17   11   10   1.41    2.4    7    2    2   
    show groups and recommendations only, with no episodes, flapping or situations, even
    though the engine supports all three.
 
-## 5. Phase 2 candidates (for Zain to confirm; nothing started)
+## 5. Phase 2 candidates (P2-1 and P2-2 done; the rest not started)
 
 | # | Change | Requirement it satisfies | Owner | New rule? |
 |---|---|---|---|---|
@@ -212,4 +212,10 @@ hand-t1040 full          28    24   17   11   10   1.41    2.4    7    2    2   
 | P2-7 | Cross-episode repetition summary per run (from the T8 key) | O-2 is proposed; BQ-4 display decision open | Abd | **Yes** |
 
 Within approved scope and non-overlapping with Omar: **P2-1 and P2-2**. P2-3 is Omar's.
+
+Done: P2-1 is `cmon.synthetic.generate_noise_dataset` (CLI option `--noise-cases`), with
+tests in `tests/test_synthetic.py` (`test_p2_1_*`). P2-2 is `tests/test_noise_baseline.py`,
+which pins this baseline's safety invariants, level-independence of groups and episodes, and
+the hand-case counts in section 4. If a change moves these numbers, update this file and that
+test together.
 P2-4 to P2-7 need a rule decision first.

@@ -15,6 +15,15 @@ known rates over N days, so the recurrence outlook (PI-2) can be checked for
 accuracy on synthetic data::
 
     python -m cmon.synthetic --planted-days 14 --seed 7
+
+``generate_noise_dataset`` (noise baseline P2-1) plants one case per noise type
+(duplicate with recovery, flapping, repetitive beyond the episode gap, cascade
+along an optional topology) with its ground truth, so noise reduction can be
+measured at volume and with or without reference data::
+
+    python -m cmon.synthetic --noise-cases 4 --seed 7
+
+The defaults of ``generate_dataset`` and ``generate_planted_history`` are unchanged.
 """
 
 from __future__ import annotations
@@ -259,6 +268,186 @@ def generate_planted_history(
     return PlantedHistory(alerts, keys, episodes, start, end)
 
 
+NOISE_KINDS: tuple[str, ...] = ("duplicate", "flapping", "repetitive", "cascade")
+# Cascade chain, provider first: (category, role, condition, dependency type of the next component on it).
+_CASCADE = ((Category.STORAGE, "storage_array", "fs_full", None),
+            (Category.DATABASE, "database", "conn_pool", "uses_storage"),
+            (Category.APPLICATION, "microservice", "response_time", "stores_in"))
+_ROLE = {Category.APPLICATION: "microservice", Category.DATABASE: "database", Category.MIDDLEWARE: "message_queue",
+         Category.NETWORK: "network_switch", Category.SERVER: "os_host", Category.STORAGE: "storage_array"}
+
+
+@dataclass(frozen=True)
+class NoiseCase:
+    """One planted case and its ground truth, declared by construction."""
+
+    case_id: str
+    kind: str  # one of NOISE_KINDS
+    country: str
+    alert_ids: tuple[str, ...]
+    problem_groups: tuple[tuple[str, ...], ...]  # true problem groups (alert IDs)
+    episodes: int  # true number of episodes
+    cycles: int = 0  # flapping: problem runs each followed by a recovery
+    last_recovery: datetime | None = None  # flapping: R1.20 counts cycles in [as_of - 60 min, as_of]
+    cascade_root: str | None = None  # cascade: the provider where the fault starts
+    resources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class NoiseDataset:
+    alerts: list[Alert]
+    cases: tuple[NoiseCase, ...]
+    # Every resource with its category and role, and the cascade edges (consumer, provider, type).
+    resources: tuple[tuple[str, str, Category, str], ...]  # (country, resource_id, category, role)
+    edges: tuple[tuple[str, str, str, str], ...]  # (country, from, to, type)
+    end: datetime
+
+    @property
+    def expected_groups(self) -> list[tuple[str, ...]]:
+        return [g for c in self.cases for g in c.problem_groups]
+
+    def catalogue_document(self, country: str, *, topology: bool = True, keep: "set[str] | None" = None,
+                           approval: dict | None = None) -> dict:
+        """A ``cmon.catalogue/1`` document for one country: every resource (or those in ``keep``) under one
+        synthetic application, with the cascade edges when ``topology`` is true. Synthetic only."""
+        approval = approval or {"status": "APPROVED", "submitted_by": "Analyst (synthetic)",
+                                "validated_by": "App Owner (synthetic)", "approved_by": "Knowledge Owner (synthetic)",
+                                "approved_at": "2026-01-01T00:00:00Z", "change_reason": "Synthetic noise dataset"}
+        rows = [r for r in self.resources if r[0] == country and (keep is None or r[1] in keep)]
+        ids = {r[1] for r in rows}
+        team = f"{country} Operations Team"
+        return {
+            "schema": "cmon.catalogue/1", "country": country, "version": 1, "approval": approval,
+            "data_centers": [{"dc_id": f"{country}-DC1", "name": f"{country} data centre 1 (synthetic)"}],
+            "applications": [{"application_id": f"APP-{country}-NOISE", "name": f"Noise application {country} "
+                              "(synthetic)", "criticality": "TIER2", "customer_facing": False, "owner_team": team,
+                              "oncall_ref": f"oncall-{country.lower()}-ops", "dictionary_id": None,
+                              "customer_impact_evidence_fields": []}],
+            "business_services": [],
+            "components": [{"resource_id": rid, "name": f"{rid} (synthetic)", "category": cat.value, "role": role,
+                            "data_center": f"{country}-DC1", "application_ids": [f"APP-{country}-NOISE"],
+                            "owner_team": team, "oncall_ref": f"oncall-{country.lower()}-ops", "monitored_by": []}
+                           for _, rid, cat, role in rows],
+            "dependencies": [{"from": a, "to": b, "type": t} for c, a, b, t in self.edges
+                             if topology and c == country and a in ids and b in ids],
+        }
+
+
+def generate_noise_dataset(
+    cases_per_kind: int = 2,
+    seed: int = 42,
+    countries: tuple[str, ...] = ("JO", "IQ"),
+    kinds: tuple[str, ...] = NOISE_KINDS,
+    start: datetime = datetime(2026, 2, 2, 0, 0, tzinfo=timezone.utc),
+    slot: timedelta = timedelta(hours=3),
+    max_duplicates: int = 4,
+) -> NoiseDataset:
+    """Plant ``cases_per_kind`` cases of each noise kind in each country, one case per time slot.
+
+    Every case has its own resources and its own ``slot``, so cases never interact.
+    Timings follow today's defaults (grouping window 5 min, episode gap 30 min, flap
+    window 60 min, correlation window 10 min):
+
+    * duplicate: 1..``max_duplicates`` reworded PROBLEM alerts from different sources
+      within 4 min, then one OK alert 5-15 min later (1 group, 1 episode);
+    * flapping: 3-5 cycles of PROBLEM then OK, 5 min apart (one group per run, 1 episode);
+    * repetitive: 2-4 single PROBLEM alerts 40-60 min apart (one episode each);
+    * cascade: storage, then database 60-120 s later, then application 60-120 s after
+      that, MAJOR, along ``uses_storage`` and ``stores_in`` edges (one group each; one
+      situation only when the catalogue has the edges).
+    """
+    unknown = set(kinds) - set(NOISE_KINDS)
+    if unknown or cases_per_kind < 0 or max_duplicates < 1 or not countries:
+        raise ValueError(f"invalid noise options: kinds {sorted(unknown)}, cases_per_kind {cases_per_kind}, "
+                         f"max_duplicates {max_duplicates}, countries {countries}")
+    rng = random.Random(seed)
+    alerts: list[Alert] = []
+    cases: list[NoiseCase] = []
+    resources: list[tuple[str, str, Category, str]] = []
+    edges: list[tuple[str, str, str, str]] = []
+    serial = 0
+    n = 0
+
+    def emit(t: datetime, country: str, rid: str, src: str, cat: Category, sev: Severity, title: str,
+             state: SourceState) -> str:
+        nonlocal serial
+        serial += 1
+        aid = f"NZ-{serial:06d}"
+        alerts.append(Alert(aid, t, country, rid, src, cat, sev, title, f"Synthetic noise case on {rid}",
+                            COUNTRIES.get(country), state))
+        return aid
+
+    for kind in kinds:
+        for country in countries:
+            for _ in range(cases_per_kind):
+                n += 1
+                cid = f"{kind[:3].upper()}-{n:03d}"
+                t0 = start + slot * (n - 1)
+                cc = country.lower()
+                if kind == "cascade":
+                    ids, groups, chain, t = [], [], [], t0
+                    for i, (cat, role, cond, dep) in enumerate(_CASCADE):
+                        rid = f"{cc}-n{n:03d}-{CATALOG[cat][0]}"
+                        resources.append((country, rid, cat, role))
+                        if dep is not None:
+                            edges.append((country, rid, chain[-1], dep))
+                        chain.append(rid)
+                        if i:
+                            t += timedelta(seconds=rng.randint(60, 120))
+                        aid = emit(t, country, rid, rng.choice(SOURCES), cat, Severity.MAJOR,
+                                   CATALOG[cat][1][cond][0], SourceState.PROBLEM)
+                        ids.append(aid)
+                        groups.append((aid,))
+                    cases.append(NoiseCase(cid, kind, country, tuple(ids), tuple(groups), 3,
+                                           cascade_root=chain[0], resources=tuple(chain)))
+                    continue
+                cat = rng.choice(list(CATALOG))
+                prefix, conds = CATALOG[cat]
+                cond = rng.choice(sorted(conds))
+                rid = f"{cc}-n{n:03d}-{prefix}"
+                resources.append((country, rid, cat, _ROLE[cat]))
+                sev = rng.choice((Severity.WARNING, Severity.MINOR, Severity.MAJOR))
+                title = conds[cond][0]
+                if kind == "duplicate":
+                    count = rng.randint(1, max_duplicates)
+                    srcs = rng.sample(SOURCES, k=min(count, len(SOURCES)))
+                    ids, last = [], t0
+                    for d in range(count):
+                        last = t0 + timedelta(seconds=0 if d == 0 else rng.randint(1, 239))
+                        ids.append(emit(last, country, rid, srcs[d % len(srcs)], cat, sev, rng.choice(conds[cond]),
+                                        SourceState.PROBLEM))
+                    ok = emit(max(a.timestamp for a in alerts if a.alert_id in ids) +
+                              timedelta(minutes=rng.randint(5, 15)), country, rid, srcs[0], cat, Severity.INFO,
+                              title, SourceState.OK)
+                    cases.append(NoiseCase(cid, kind, country, (*ids, ok), (tuple(ids),), 1, resources=(rid,)))
+                elif kind == "flapping":
+                    k = rng.randint(3, 5)
+                    src = rng.choice(SOURCES)
+                    ids, groups, last_ok = [], [], t0
+                    for c in range(k):
+                        p = emit(t0 + timedelta(minutes=10 * c), country, rid, src, cat, sev, title,
+                                 SourceState.PROBLEM)
+                        last_ok = t0 + timedelta(minutes=10 * c + 5)
+                        ok = emit(last_ok, country, rid, src, cat, Severity.INFO, title, SourceState.OK)
+                        ids += [p, ok]
+                        groups.append((p,))
+                    cases.append(NoiseCase(cid, kind, country, tuple(ids), tuple(groups), 1, cycles=k,
+                                           last_recovery=last_ok, resources=(rid,)))
+                else:  # repetitive
+                    k = rng.randint(2, 4)
+                    src = rng.choice(SOURCES)
+                    ids, t = [], t0
+                    for c in range(k):
+                        if c:
+                            t += timedelta(minutes=rng.randint(40, 60))
+                        ids.append(emit(t, country, rid, src, cat, sev, title, SourceState.PROBLEM))
+                    cases.append(NoiseCase(cid, kind, country, tuple(ids), tuple((i,) for i in ids), k,
+                                           resources=(rid,)))
+    alerts.sort(key=lambda a: (a.timestamp, a.alert_id))
+    end = max((a.timestamp for a in alerts), default=start)
+    return NoiseDataset(alerts, tuple(cases), tuple(resources), tuple(edges), end)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Generate synthetic CMON alerts as JSON.")
     parser.add_argument("--incidents", type=int, default=20)
@@ -268,7 +457,12 @@ def main(argv: list[str] | None = None) -> None:
                         help="share of incidents that also hit a second resource at the same time")
     parser.add_argument("--planted-days", type=int, default=0,
                         help="instead, plant recurrence keys at known rates over this many days (PI-2 accuracy)")
+    parser.add_argument("--noise-cases", type=int, default=0,
+                        help="instead, plant this many cases of each noise kind per country (noise baseline)")
     args = parser.parse_args(argv)
+    if args.noise_cases:
+        print(alerts_to_json(generate_noise_dataset(args.noise_cases, args.seed).alerts))
+        return
     if args.planted_days:
         print(alerts_to_json(generate_planted_history(args.planted_days, args.seed).alerts))
         return
