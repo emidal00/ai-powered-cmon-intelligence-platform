@@ -367,3 +367,22 @@ def test_s1_36_drafts_and_prefs_are_scoped_too():
     assert "const SCOPE = ['cmon', 'analyst', boot.dataset, boot.country, boot.snapshot, boot.variant]" in html
     assert "store.get(SCOPE + ':drafts')" in html and "store.get(SCOPE + ':prefs')" in html
     assert "'cmon-drafts'" not in html and "'cmon-prefs'" not in html and "cmon-preview-ledger-" not in html
+
+
+@pytest.mark.parametrize("dataset", ["shift", "demo", "synthetic"])
+def test_ex_3_raw_datasets_go_through_analyse_and_api_state_is_byte_identical(dataset, monkeypatch):
+    """EX-3 (contracts 0.1): make_store analyses raw alerts with analyse(); /api/state, groups, IDs,
+    lead alerts and recommendations equal the plain group_alerts + build_briefing path, unscoped and
+    per country."""
+    import cmon.intelligence as intel
+    from cmon.briefing import build_briefing
+    from cmon.grouping import group_alerts
+    from cmon.workflow import IncidentStore
+    alerts = srv.load_alerts(dataset)
+    calls = []
+    real = intel.analyse
+    monkeypatch.setattr(intel, "analyse", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for sub in [alerts] + [[a for a in alerts if a.country == c] for c in sorted({a.country for a in alerts})]:
+        plain = IncidentStore(build_briefing(group_alerts(sub))).to_state()
+        assert json.dumps(srv.make_store(sub).to_state(), sort_keys=True) == json.dumps(plain, sort_keys=True)
+    assert calls  # the analysis really ran

@@ -47,7 +47,7 @@ from importlib import resources
 from typing import Any
 from urllib.parse import parse_qs, unquote
 
-from cmon.briefing import build_briefing
+from cmon.briefing import Briefing, build_briefing
 from cmon.grouping import group_alerts
 from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
@@ -82,8 +82,24 @@ def load_alerts(dataset: str, seed: int = 42, incidents: int = 40, related_ratio
     raise ValueError(f"unknown dataset: {dataset}")
 
 
+def raw_briefing(alerts: list[Alert]) -> Briefing:
+    """The briefing of a raw-alert dataset (shift, demo, synthetic) from ``analyse()`` with no reference
+    data (EX-3, P2-3): per country, then in the briefing order (recommendation, first seen, group ID).
+    Its groups, IDs, lead alerts and recommendations equal ``build_briefing(group_alerts(alerts))``
+    (tests/test_progressive.py)."""
+    from cmon.intelligence import analyse
+    if not alerts:
+        return build_briefing(group_alerts(alerts))
+    reports = analyse(alerts)
+    items = sorted((i for r in reports.values() for i in r.briefing.items),
+                   key=lambda i: (i.recommendation.priority, i.group.first_seen, i.group.group_id))
+    first = next(iter(reports.values())).briefing
+    return Briefing(items=tuple(items), total_alerts=sum(r.briefing.total_alerts for r in reports.values()),
+                    config=first.config)
+
+
 def make_store(alerts: list[Alert], **kwargs: Any) -> IncidentStore:
-    return IncidentStore(build_briefing(group_alerts(alerts)), **kwargs)
+    return IncidentStore(raw_briefing(alerts), **kwargs)
 
 
 def load_mobile(snapshot: str = "T2", variant: str = "base") -> dict[str, Any]:
