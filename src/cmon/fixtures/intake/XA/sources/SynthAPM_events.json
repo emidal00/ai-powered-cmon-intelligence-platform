@@ -1,0 +1,7 @@
+[
+  {"eventId": "77120", "ts": 1767060600000, "host": "mb-api-01", "app": "MB", "sev": "major", "msg": "Login API latency high", "status": "open", "ruleRef": "apm-lat-3"},
+  {"eventId": "77121", "ts": 1767060660000, "host": "mb-auth-01", "app": "MB", "sev": "critical", "msg": "Auth service error rate high", "status": "open", "ruleRef": "apm-err-1"},
+  {"eventId": "77122", "ts": 1767060720000, "host": "mb-auth-01", "app": "MB", "sev": "fatal", "msg": "Auth service down", "status": "open", "ruleRef": "apm-avail-1"},
+  {"eventId": "77123", "ts": 1767060780000, "host": "", "app": "MB", "sev": "warning", "msg": "Session count rising", "status": "open", "ruleRef": "apm-sess-2"},
+  {"eventId": "77124", "ts": 1767061200000, "host": "mb-api-01", "app": "MB", "sev": "major", "msg": "Login API latency normal", "status": "closed", "ruleRef": "apm-lat-3"}
+]

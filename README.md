@@ -416,6 +416,25 @@ The read-only **Situations** view in `web/index.html` (between the `SITUATIONS` 
 renders `intelligence.situations_view(report)` from the page's boot data. It holds no
 decision logic.
 
+## Knowledge Base intake and view (Sprint 1, Dev-2)
+
+- `src/cmon/intake.py`: a mapping (`cmon.mapping/1`, one JSON, or Abd's three template CSVs) is applied to a CSV
+  or JSON source; `dry_run()` returns a `cmon.intake-report/1` draft report (rows read = loaded + refused, refused
+  rows with reasons, unlisted values, absent fields, MISSING edges). It writes nothing and never guesses.
+  `draft_catalogue()` builds a DRAFT `cmon.catalogue/1`, which loads only with `allow_draft=True`.
+- `src/cmon/kb.py`: `kb_view(reference, proposals)` returns `cmon.kb/1` (applications, components, edges
+  DOCUMENTED / INFERRED / MISSING with provenance, gaps). INFERRED edges come only from an optional
+  `proposals.json` that no loader or rule reads.
+- Samples (synthetic, documentation IPs only): `src/cmon/fixtures/intake/XA/`, `src/cmon/fixtures/kb/XA/`.
+
+```bash
+python -m cmon.intake src/cmon/fixtures/intake/XA/mappings/MAP-XA-ARCH-1.json \
+    src/cmon/fixtures/intake/XA/sources/MB_Architecture.Interactions.csv
+```
+
+Expected: a JSON report with `rows_read` 7, `rows_loaded` 5, two refused rows, and the MISSING edge
+"unmapped interaction type 'SAML redirect' (document v3.2 §4.3)".
+
 ## Analyst web app
 
 ```bash

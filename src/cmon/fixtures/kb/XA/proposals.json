@@ -1,0 +1,12 @@
+{
+ "schema": "cmon.proposals/1",
+ "country": "XA",
+ "note": "Synthetic proposals for the KB browser demo. Never read by the reference loaders or any rule.",
+ "proposals": [
+  {"from": "mb-svc-auth", "to": "mb-db-01", "type": "stores_in",
+   "evidence": "Alerts on both resources co-occurred within 10 minutes in 3 synthetic episodes",
+   "document": null, "section": null},
+  {"from": "mb-gw-01", "to": "mb-svc-accounts", "type": "calls",
+   "evidence": "Already documented; shown once as DOCUMENTED", "document": null, "section": null}
+ ]
+}
