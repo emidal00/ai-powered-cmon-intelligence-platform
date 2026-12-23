@@ -22,7 +22,8 @@ from cmon.web import server as srv
 from cmon.web.portal import (LABELS, PortalData, export_portal, reconciliation, render_portal,
                              storage_namespace)
 
-NONE = {k: None for k in ("progressive_view", "kb_view", "load_proposals", "dry_run_request", "intake_samples")}
+NONE = {k: None for k in ("progressive_view", "kb_comparison", "kb_view", "load_proposals", "dry_run_request",
+                          "intake_samples")}
 
 
 def portal(snapshot="T2", variant="base", country="XA", **providers):
@@ -129,17 +130,36 @@ def test_s1_5_call_card_lists_suggested_contacts():
 # ---- S1-17 with and without the Knowledge Base ------------------------------------------------
 
 def test_s1_17_same_alerts_with_and_without_kb_as_counts():
-    cmp = portal().boot()["comparison"]
+    from cmon.progressive import kb_comparison
+    cmp = portal(kb_comparison=kb_comparison).boot()["comparison"]
     assert cmp["available"] and cmp["tag"] == "synthetic test result"
-    w, wo = cmp["with_kb"], cmp["without_kb"]
-    assert w["situations"] < wo["situations"] and wo["linked_groups"] == 0 and wo["ranked_candidates"] == 0
-    assert wo["affected_applications"] == 0 < w["affected_applications"]
+    rows = {r["name"]: (r["without"], r["with"]) for r in cmp["rows"]}
+    assert rows["situations"][1] < rows["situations"][0]
+    assert rows["linked_groups"][0] == 0 == rows["ranked_candidates"][0] == rows["affected_applications"][0]
+    assert rows["affected_applications"][1] > 0
 
 
 def test_s1_17_raw_alerts_have_only_the_without_kb_column():
-    p = PortalData.from_alerts(srv.load_alerts("shift"), "shift", "JO", providers=dict(NONE))
+    from cmon.progressive import kb_comparison
+    p = PortalData.from_alerts(srv.load_alerts("shift"), "shift", "JO", providers={**NONE, "kb_comparison": kb_comparison})
     cmp = p.boot()["comparison"]
-    assert not cmp["available"] and cmp["with_kb"] is None and cmp["without_kb"]["affected_applications"] == 0
+    assert not cmp["available"] and {r["name"]: r["without"] for r in cmp["rows"]}["affected_applications"] == 0
+
+
+def test_lara_s4_counts_and_headline_have_no_parenthesised_plurals():
+    b = portal().boot()
+    texts = [b["reconciliation"]["text"], b["reconciliation"]["legend"]] + \
+        [c["counts_text"] for c in b["cards"]] + [c["headline"]["text"] for c in b["cards"]]
+    assert not any("(s)" in t or re.search(r"\b1 \w+s\b", t) for t in texts), texts
+    assert b["cards"][0]["counts_text"].endswith("recovery alerts, 17 groups")
+    assert re.fullmatch(r"\d+ problem groups?: \d+ call administrator, \d+ monitor, \d+ no action \u00b7 "
+                        r"\d+ recovery groups? \(no recommendation\)", b["reconciliation"]["legend"])
+
+
+def test_lara_m1_headline_is_plain_language_and_derived():
+    h = portal().boot()["cards"][0]["headline"]
+    assert h["label"] == "DERIVED" and h["method"] == "RULE-BASED"
+    assert re.match(r"\d+ problem alerts on \d+ components across \d+ layers \(", h["text"]) and "group(s)" not in h["text"]
 
 
 # ---- providers: contract views pass through; absent modules are said to be absent -------------
@@ -151,7 +171,7 @@ def test_absent_modules_are_reported_not_invented():
 
 
 def test_contract_views_pass_through_with_operator_labels():
-    stub = lambda report, ref: {"schema": "cmon.progressive/1", "country": report.country,  # noqa: E731
+    stub = lambda report, ref, heartbeats=(): {"schema": "cmon.progressive/1", "country": report.country,  # noqa: E731
                                 "overview": [{"situation_key": "k", "what_happened": {"label": "DERIVED", "text": "t",
                                                                                      "refs": [], "code": "X"}}]}
     p = portal(progressive_view=stub, kb_view=lambda ref, props, alert_resources=(): {"schema": "cmon.kb/1", "country": ref.country})
@@ -207,21 +227,10 @@ def test_s1_11_portal_page_makes_no_external_requests():
     assert "fonts.googleapis.com" not in html
 
 
-def test_s1_36_storage_namespace_differs_per_page_dataset_country_snapshot_variant():
-    a = boot_of(srv.export_preview(srv.make_country_store(srv.load_mobile("T1"), "XA"), "mobile", country="XA",
-                                   snapshot="T1", variant="base"))
-    b = boot_of(srv.export_preview(srv.make_country_store(srv.load_mobile("T1", "V-IMPACT-HI"), "XA"), "mobile",
-                                   country="XA", snapshot="T1", variant="V-IMPACT-HI"))
-    assert a["storage_ns"] == "cmon:app:mobile:XA:T1:base" and b["storage_ns"] == "cmon:app:mobile:XA:T1:V-IMPACT-HI"
-    assert storage_namespace("portal", "mobile", "XA", "T1", "base") != a["storage_ns"]
+def test_s1_36_portal_storage_namespace_follows_ex_1():
+    assert storage_namespace("portal", "mobile", "XA", "T1", "base") == "cmon:portal:mobile:XA:T1:base"
     assert boot_of(export_portal(portal("T1")))["storage_ns"] == "cmon:portal:mobile:XA:T1:base"
-
-
-def test_s1_36_index_ledger_and_drafts_keys_use_the_namespace():
-    from importlib import resources
-    page = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
-    assert "boot.storage_ns ? boot.storage_ns + ':ledger:'" in page
-    assert "boot.storage_ns ? boot.storage_ns + ':drafts'" in page
+    assert boot_of(export_portal(portal("T1", "V-IMPACT-HI")))["storage_ns"] == "cmon:portal:mobile:XA:T1:V-IMPACT-HI"
 
 
 # ---- routes (contracts sections 0 and 4) ------------------------------------------------------
@@ -253,7 +262,7 @@ def test_portal_routes_are_country_scoped_and_read_only(portal_server):
     base, store = portal_server
     status, page = _req(base + "/portal")
     assert status == 200 and b'id="portal-js"' in page
-    for path in ("/api/progressive", "/api/kb", "/api/intake/samples"):
+    for path in ("/api/kb", "/api/intake/samples"):
         assert _req(base + path)[0] == 400
         assert _req(base + path + "?country=XA")[0] == 200
         assert _req(base + path + "?country=ZZ")[0] == 404

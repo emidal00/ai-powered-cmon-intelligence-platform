@@ -43,6 +43,10 @@ live from the database. It shows no number while the store cannot be reached.
    appeared in `submissions` or `page_events` since step 2, write nothing and
    go back to step 2. Arrays are replaced on update, so write `history` as the
    full re-read array plus the new entry.
+   After writing, re-read once more: any submission timed between the
+   previous history entry and the new one that is not the decision just
+   recorded is raised to Owner in chat (it would otherwise fall outside later
+   round checks).
 4. A **Request clarification** is relayed to the person who can answer it.
    The answer is added to the item, which goes back to Pending CEO Decision
    for Owner's final call.

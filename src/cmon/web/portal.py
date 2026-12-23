@@ -46,6 +46,7 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
     """Contract functions, resolved when the data is built, so a merged module is picked up unchanged."""
     return {
         "progressive_view": _provider("cmon.progressive", "progressive_view"),
+        "kb_comparison": _provider("cmon.progressive", "kb_comparison"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
         "dry_run_request": _provider("cmon.intake", "dry_run_request"),
@@ -71,6 +72,11 @@ def storage_namespace(page: str, dataset: str, country: str | None, snapshot: st
     return ":".join(["cmon", page, dataset or "-", country or "-", snapshot or "-", variant or "-"])
 
 
+def _n(count: int, noun: str) -> str:
+    """'1 alert', '2 alerts': no "(s)" on the portal (Lara S-4)."""
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
 def reconciliation(totals: Mapping[str, int]) -> dict[str, Any]:
     """S1-10: problem alerts -> groups -> situations, and the two identities it must satisfy."""
     t = dict(totals)
@@ -82,9 +88,11 @@ def reconciliation(totals: Mapping[str, int]) -> dict[str, Any]:
         "recovery_groups": recovery, "situations": t.get("situations", 0),
         "call": call, "monitor": mon, "no_action": none,
         "groups_add_up": groups == problem + recovery, "recommendations_add_up": call + mon + none == problem,
-        "text": f"{t.get('problem_alerts', 0)} problem alerts \u2192 {groups} groups ({problem} problem + "
-                f"{recovery} recovery) \u2192 {t.get('situations', 0)} situations",
-        "check": f"Problem groups: CALL {call} + MONITOR {mon} + NO ACTION {none} = {problem}",
+        "text": f"{_n(t.get('problem_alerts', 0), 'problem alert')} \u2192 {_n(groups, 'group')} ({problem} problem + "
+                f"{recovery} recovery) \u2192 {_n(t.get('situations', 0), 'situation')}",
+        # Omar's EX-2 legend wording (index.html header): problem groups by recommendation, recovery apart.
+        "legend": f"{_n(problem, 'problem group')}: {call} call administrator, {mon} monitor, {none} no action "
+                  f"\u00b7 {_n(recovery, 'recovery group')} (no recommendation)",
         "tag": t.get("tag", "synthetic test result"),
     }
 
@@ -127,6 +135,42 @@ def _answers(s: Mapping[str, Any], v: Mapping[str, Any]) -> dict[str, Any]:
         "monitoring_gaps": [st for st in _heading(v, "Missing information") if st.get("code") in ("M2", "M3")],
         "missing_knowledge": [st for st in _heading(v, "Missing information") if st.get("code") not in ("M2", "M3")],
     }
+
+
+def _hm(dt: datetime) -> str:
+    return dt.strftime("%H:%M")
+
+
+def _headline(groups: list) -> dict[str, Any]:
+    """A plain-language "what happened" line from the situation's groups (DERIVED, rule-based): how many
+    problem alerts on which components and layers, when, where it started, and how many recovered.
+    Used on the card until the progressive view's ``what_happened`` is plain language (it is the
+    report's group-count line today); the report's own line stays in Evidence."""
+    problem = [g for g in groups if not g.is_recovery]
+    if not problem:
+        rec = [g for g in groups if g.is_recovery]
+        text = (f"Only recovery messages: {_n(sum(len(g.alerts) for g in rec), 'recovery alert')} on "
+                f"{', '.join(sorted({g.resource_id for g in rec}))}, with no matching problem in this input.")
+        return {"label": "OBSERVED", "text": text, "refs": [], "code": "HEADLINE", "method": "RULE-BASED",
+                "operator_label": LABELS["OBSERVED"]}
+    alerts = sorted((a for g in problem for a in g.problem_alerts), key=lambda a: (a.timestamp, a.alert_id))
+    resources = sorted({g.resource_id for g in problem})
+    layers = sorted({g.category.value for g in problem})
+    first = alerts[0]
+    span = _hm(first.timestamp) if alerts[-1].timestamp == first.timestamp else \
+        f"{_hm(first.timestamp)}\u2013{_hm(alerts[-1].timestamp)}"
+    where = (f"on {resources[0]}" if len(resources) == 1
+             else f"on {len(resources)} components across {_n(len(layers), 'layer')} ({', '.join(layers)})")
+    text = f"{_n(len(alerts), 'problem alert')} {where}, {span} UTC."
+    if len(resources) > 1:
+        text += f" It started on {first.resource_id}: \u201c{first.title}\u201d."
+    else:
+        text += f" \u201c{first.title}\u201d."
+    recovered = sum(1 for g in groups if g.is_recovery)
+    if recovered:
+        text += f" {_n(recovered, 'recovery message')} since."
+    return {"label": "DERIVED", "text": text, "refs": [], "code": "HEADLINE", "method": "RULE-BASED",
+            "operator_label": LABELS["DERIVED"]}
 
 
 @dataclass
@@ -180,7 +224,8 @@ class PortalData:
         fn = self.providers.get("progressive_view")
         if fn is None:
             return self._unavailable("cmon.progressive/1", "cmon.progressive")
-        return {**with_operator_labels(fn(self.report, self.reference)), "available": True}
+        view = fn(self.report, self.reference, heartbeats=self.heartbeats)
+        return {**with_operator_labels(view), "available": True}
 
     def kb(self) -> dict[str, Any]:
         fn, props = self.providers.get("kb_view"), self.providers.get("load_proposals")
@@ -213,16 +258,23 @@ class PortalData:
         view = {s["situation_key"]: s for s in situations_view(self.report)["situations"]}
         alerts = {a.alert_id: a for g in self.report.groups for a in g.alerts}
         problem = {g.group_id for g in self.report.groups if not getattr(g, "is_recovery", False)}
+        groups = {g.group_id: g for g in self.report.groups}
         out = []
         for s in d["situations"]:
             ids = [i for i in s["snapshot"]["alert_ids"] if i in alerts]
             first = min((alerts[i].timestamp for i in ids), default=None)
+            sgroups = [groups[g] for g in s["group_ids"] if g in groups]
+            n_problem = sum(len(g.problem_alerts) for g in sgroups)
             out.append({
                 "situation_key": s["situation_key"], "situation_id": s["situation_id"],
                 "recommendation": s["recommendation"],
                 "first_alert": first.isoformat() if first else None,
                 "critical": any(alerts[i].severity.name == "CRITICAL" for i in ids),
                 "alerts": len(ids), "groups": len(s["group_ids"]),
+                "counts_text": f"{n_problem} problem + {len(ids) - n_problem} recovery alerts, "
+                               f"{_n(len(s['group_ids']), 'group')}" if len(ids) > n_problem
+                else f"{_n(n_problem, 'problem alert')}, {_n(len(s['group_ids']), 'group')}",
+                "headline": _headline(sgroups),
                 "contacts": [{k: c.get(k) for k in ("resource_id", "role", "owner_team", "oncall_ref", "label")}
                              for c in s["contacts"]],
                 "evidence": view[s["situation_key"]]["headings"],
@@ -237,17 +289,18 @@ class PortalData:
         return out
 
     def comparison(self) -> dict[str, Any]:
-        """S1-17: the same alerts analysed with this Knowledge Base and with none, as counts."""
-        from cmon.intelligence import analyse, report_to_dict
-        mine = _report_counts(report_to_dict(self.report))
+        """S1-17: the same alerts with this Knowledge Base and with none, as counts (Omar's ``kb_comparison``)."""
+        from cmon.intelligence import analyse
+        fn = self.providers.get("kb_comparison")
+        if fn is None:
+            return {"available": False, "reason": NOT_MERGED.format(module="cmon.progressive")}
         has_kb = getattr(self.reference, "catalogue", None) is not None
         if not has_kb or not self.alerts or self.as_of is None:
-            return {"available": False, "with_kb": None, "without_kb": mine, "tag": "synthetic test result",
+            return {**fn(self.report, self.report), "available": False,
                     "reason": "No Knowledge Base is loaded for this dataset, so only the without-KB column applies."}
         cov = {self.country: self.coverage_start} if self.coverage_start else None
         bare = analyse(self.alerts, self.heartbeats, None, {self.country: self.as_of}, coverage_start=cov)
-        return {"available": True, "with_kb": mine, "without_kb": _report_counts(report_to_dict(bare[self.country])),
-                "tag": "synthetic test result"}
+        return {**fn(bare[self.country], self.report), "available": True}
 
     def boot(self, mode: str = "server", app_href: str = "/") -> dict[str, Any]:
         """Boot payload of portal.html. A preview (``mode="preview"``) also embeds the sample dry runs."""

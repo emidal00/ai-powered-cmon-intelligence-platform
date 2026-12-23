@@ -25,6 +25,8 @@ const assert = require('assert');
   assert.strictEqual(inA, 'Incidents (1)');
   assert.strictEqual(inB, 'Incidents (0)', 'an incident from preview A appears in preview B');
   assert.strictEqual(inA2, 'Incidents (1)');
+  // EX-1 key scheme: cmon:analyst:<dataset>:<country>:<snapshot>:<variant>[:ledger:<hash>|:drafts|:prefs]
+  assert(keys.length && keys.every(k => /^cmon:analyst:[^:]+:[A-Z]{2}:[^:]+:[^:]+:(ledger:[0-9A-F]+|drafts|prefs)$/.test(k)), `keys: ${keys}`);
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('PASS');

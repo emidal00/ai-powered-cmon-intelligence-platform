@@ -255,5 +255,7 @@ def test_o_10_blocker_time_shows_full_iso_utc_date_when_not_the_as_of_date():
     as_of = alerts[-1].timestamp + timedelta(minutes=10)  # 00:02 on the 16th
     ep = build_episodes(group_alerts(alerts), late, Reference(), as_of)[0]
     texts = " | ".join(b.text for b in ep.blockers)
-    assert "since 2026-01-15T23:40:00Z" in texts
+    # VD-F1 (Abd, R1.17 V2): A1 (apm, 23:50, a problem alert) is apm's last liveness report, later than
+    # the 23:40 heartbeat; the time is still on another date than as_of, so it carries its date (O-10).
+    assert "apm not reporting since 2026-01-15T23:50:00Z" in texts
     assert "runs until 00:07:00 UTC (15 min after the recovery at 2026-01-15T23:52:00Z)" in texts

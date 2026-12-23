@@ -432,6 +432,8 @@ class IncidentStore:
                  ledger: Ledger | None = None, roles: Mapping[str, frozenset[str]] | None = None) -> None:
         # Situation data (from_report); empty for briefing-only datasets.
         self.report: "CountryReport | None" = None
+        # The scenario this store was built from (snapshot, variant), for the page's storage scope (S1-36).
+        self.scenario: dict[str, str] = {}
         self._assessments: dict[str, "SituationAssessment"] = {}
         self._situation_of: dict[str, str] = {}
         self.roles = _normalise_roles(roles)

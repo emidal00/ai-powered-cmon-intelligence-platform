@@ -97,6 +97,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 select,textarea{font:inherit;color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:8px;padding:8px;width:100%}
 select{min-height:44px}textarea{min-height:140px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
 .err{color:var(--crit)}
+.sum{margin:0 0 6px;font-weight:650;font-size:14.5px}
+.hint{margin-top:4px;color:var(--ev-unknown)}
+details.kbd{margin-top:0}details.kbd>summary{font-size:13.5px;font-weight:600}
 footer{max-width:1100px;margin:0 auto;padding:0 14px 16px;color:var(--muted);font-size:12.5px}
 </style>
 </head>
@@ -140,27 +143,35 @@ function nav(){
   $('bnav').innerHTML = items.map(x => x.replace('Noise and patterns', 'Noise').replace('Knowledge Base', 'Knowledge')).join('') + wf;
 }
 
-function basisLine(){
+function basisLine(){  // Lara M-2: one short line; identifiers and missing knowledge one tap away
   const k = P.available ? P.knowledge || {} : null;
-  if (!k) return `<div class="kb-line"><span class="muted">Knowledge used: ${esc((B.reference_versions || []).filter(v => /^(catalogue|dictionary|sources)/.test(v)).map(v => v.split(' (')[0]).join('; ') || 'none')}</span></div>`;
-  const miss = (P.missing_knowledge || []);
-  return `<div class="kb-line"><span class="basis ${esc(k.basis)}">KNOWLEDGE ${esc(k.basis)}</span>
-    <span class="muted">${esc(k.mapped_problem_groups)} mapped, ${esc(k.unmapped_problem_groups)} unmapped problem groups</span></div>
-    ${k.basis !== 'FULL' && miss.length ? `<details class="ev"><summary>Knowledge missing (${miss.length})</summary><div class="ev-b"><ul class="l">${miss.map(s => `<li>${meth(s.method)}${stmt(s)}</li>`).join('')}</ul></div></details>` : ''}`;
+  const used = (B.reference_versions || []).filter(v => /^(catalogue|dictionary|sources|aliases)/.test(v) && !/^catalogue none/.test(v));
+  const basis = k ? k.basis : (used.some(v => v.startsWith('catalogue')) ? 'LOADED' : 'NONE');
+  const word = {FULL: 'loaded', PARTIAL: 'partly loaded', NONE: 'not loaded', LOADED: 'loaded'}[basis] || basis;
+  const miss = k ? (P.missing_knowledge || []) : [];
+  return `<details class="ev kbd"><summary><span class="basis ${esc(basis)}">KNOWLEDGE BASE</span>&nbsp;${esc(word)}${miss.length ? ` \u00B7 ${miss.length} missing` : ''}</summary><div class="ev-b">
+    <p class="small">${used.length ? 'Used: ' + esc(used.map(v => v.split(' (')[0]).join('; ')) : 'No reference data: grouping, episodes and timing come from the alerts alone.'}</p>
+    ${k ? `<p class="small muted" style="margin-top:4px">${esc(k.mapped_problem_groups)} mapped and ${esc(k.unmapped_problem_groups)} unmapped problem groups.</p>` : ''}
+    ${miss.length ? `<h3>${esc(P.missing_knowledge_title || 'Knowledge missing')}</h3><ul class="l">${miss.map(s => `<li>${meth(s.method)}${stmt(s)}</li>`).join('')}</ul>` : ''}
+  </div></details>`;
 }
 
 // The six answers, in S1-1 order. Values come from the progressive view when installed, else from
 // the report's own statements (card.answers); no rule, policy, feature or M-code is shown here (S1-6).
 function answers(c){
   const o = overview.get(c.situation_key), a = c.answers;
-  const what = o?.what_happened || a.what_happened;
+  // Plain language (Lara M-1): the progressive line when it is not the group-count line, else the headline.
+  const what = o?.what_happened && o.what_happened.code !== 'GROUPS' ? o.what_happened : c.headline;
   const aff = o ? o.affected : a.affected;
   const affHtml = aff && aff.length
     ? `<ul class="l">${aff.map(x => `<li><b>${esc(x.name || x.id)}</b> <span class="muted">${esc(x.criticality || '')}${x.customer_facing ? ', customer-facing' : ''}</span></li>`).join('')}</ul>`
     : `${lab({label: 'UNKNOWN'})}Not in the Knowledge Base, so applications and services are unknown.`;
+  const um = (aff || []).filter(x => x.kind === 'component' && x.criticality === 'UNKNOWN').map(x => x.id)
+    .concat(o ? [] : c.answers.unmapped.map(s => s.text.split(':')[0]));
+  const hint = um.length ? `<p class="small hint">Knowledge gap: add ${esc(um.join(', '))} to the catalogue to name its application and link it.</p>` : '';
   const rc = o ? o.root_cause : a.root_cause;
   const rcHtml = rc && rc.resource_id
-    ? `<b>${esc(rc.resource_id)}</b> <span class="nv">INFERRED, not a verified cause</span><br>${meth(rc.method || 'RULE-BASED')}${stmt(rc.statement)}`
+    ? `<b>${esc(rc.resource_id)}</b> <span class="nv">INFERRED, not a verified cause</span><br>${meth(rc.method || 'RULE-BASED')}${stmt(plainMargin(rc.statement))}`
     : `${lab({label: 'UNKNOWN'})}${esc(rc?.statement?.text || 'No candidate ranked')}`;
   const ci = o ? o.customer_impact : a.customer_impact;
   const ciHtml = ci && ci.state === 'OBSERVED' ? `${lab(ci.statement)}<b>Observed</b>: ${esc(ci.statement.text)}`
@@ -170,9 +181,29 @@ function answers(c){
   const contacts = c.contacts.filter(x => x.owner_team || x.oncall_ref);
   const recHtml = `<span class="rec ${esc(c.recommendation)}">${esc(REC[c.recommendation])}</span> <span class="muted">${esc(c.review_tier_text)}</span>
     ${contacts.length ? `<ul class="l" style="margin-top:6px">${contacts.map(x => `<li>Contact <b>${esc(x.owner_team || 'owner unknown')}</b>${x.oncall_ref ? ` (${esc(x.oncall_ref)})` : ''} <span class="muted">for ${esc(x.resource_id)}, ${esc(x.role)}</span></li>`).join('')}</ul>` : ''}`;
-  const rows = [['What happened', stmt(what)], ['Affected applications and services', affHtml], ['Probable root cause', rcHtml],
+  const rows = [['What happened', stmt(what)], ['Affected applications and services', affHtml + hint], ['Probable root cause', rcHtml],
                 ['Customer impact', ciHtml], ['Monitoring gaps', gapHtml], ['Recommended action', recHtml]];
   return `<dl class="ans">${rows.map(([t, h], i) => `<div><dt><span class="n">${i + 1}</span>${t}</dt><dd>${h}</dd></div>`).join('')}</dl>`;
+}
+
+// Lara C-1: "Margin 2 point(s) over X." reads as "Leads the next candidate, X, by 2 points."; the exact
+// wording stays in Evidence.
+function plainMargin(st){
+  if (!st) return st;
+  const text = st.text.replace(/ ?Margin (\d+) point\(s\) over (\S+?)\.$/, (m, n, x) => ` Leads the next candidate, ${x}, by ${n} point${n === '1' ? '' : 's'}.`);
+  return {...st, text};
+}
+
+// Lara S-3: the whole answer in one line at the top of the card.
+function summary(c){
+  const o = overview.get(c.situation_key), a = c.answers;
+  const rc = o ? o.root_cause : a.root_cause, ci = o ? o.customer_impact : a.customer_impact;
+  const gaps = (o ? o.monitoring_gaps : a.monitoring_gaps) || [];
+  const parts = [REC[c.recommendation],
+    rc && rc.resource_id ? `leading cause ${rc.resource_id} (inferred)` : 'cause unknown',
+    ci && ci.state === 'OBSERVED' ? 'customer impact observed' : 'customer impact unknown',
+    gaps.length ? `${gaps.length} monitoring gap${gaps.length === 1 ? '' : 's'}` : 'no monitoring gap detected'];
+  return `<p class="sum">${esc(parts.join(' \u00B7 '))}</p>`;
 }
 
 function title(c){
@@ -193,12 +224,13 @@ function viewOverview(){
   const r = B.reconciliation || {};
   const ok = r.groups_add_up && r.recommendations_add_up;
   const head = `<section aria-label="Totals"><div class="recon"><span><b>${esc(r.text)}</b></span>
-      <span>${esc(r.check)} \u00B7 ${esc(r.tag)}</span>${ok ? '' : '<span class="bad">Totals do not reconcile: report this to QA.</span>'}</div></section>
+      <span>${esc(r.legend)}</span>${ok ? '' : '<span class="bad">Totals do not reconcile: report this to QA.</span>'}</div></section>
     <section>${basisLine()}</section>`;
   const cards = (B.cards || []).map(c => `<article class="card ${c.recommendation === 'call_administrator' ? 'call' : ''}" id="card-${esc(c.situation_id)}" data-key="${esc(c.situation_key)}">
       <div class="card-h"><span class="rec ${esc(c.recommendation)}">${esc(REC[c.recommendation])}</span>${c.critical ? '<span class="crit">CRITICAL</span>' : ''}
-        <span class="small muted">${esc(c.alerts)} alerts, ${esc(c.groups)} groups, from ${esc(hm(c.first_alert))} UTC</span>
+        <span class="small muted">${esc(c.counts_text)}, from ${esc(hm(c.first_alert))} UTC</span>
         <h2>${esc(title(c))}</h2></div>
+      ${summary(c)}
       ${answers(c)}
       <div class="acts"><a class="btn primary" href="${esc(appHref(c.workflow_hash.startsWith('situations/') ? 'situations/' + encodeURIComponent(c.situation_key) : c.workflow_hash))}">Open in incident workflow</a></div>
       ${evidence(c)}
@@ -214,16 +246,16 @@ function viewNoise(){
   const extra = n ? `<table><tbody>${[['Duplicates collapsed', n.duplicates_collapsed], ['Cross-source groups', n.cross_source_groups],
       ['Repetitive episodes', n.repetitive_episodes], ['Flapping episodes', n.flapping_episodes], ['Situations with several components', n.multi_component_situations]]
       .map(([t, v]) => `<tr><td>${t}</td><td class="num">${esc(v)}</td></tr>`).join('')}</tbody></table><p class="small muted">${meth(n.method)}Counted by the grouping, episode and correlation rules.</p>` : na(P);
-  const rows = [['Situations to review', 'situations'], ['Groups linked into a situation', 'linked_groups'], ['Ranked cause candidates', 'ranked_candidates'],
-                ['Affected applications named', 'affected_applications'], ['Missing-information items', 'missing_information_items']];
-  const comp = `<div class="scroll-x"><table><thead><tr><th>Same alerts</th><th>Without KB</th><th>With KB</th></tr></thead><tbody>
-      ${rows.map(([t, k]) => `<tr><td>${t}</td><td class="num">${esc(cmp.without_kb?.[k])}</td><td class="num">${cmp.available ? esc(cmp.with_kb?.[k]) : '\u2014'}</td></tr>`).join('')}
-    </tbody></table></div><p class="small muted">${esc(cmp.tag)}.${cmp.available ? '' : ' ' + esc(cmp.reason)}</p>`;
+  const NAMES = {situations: 'Situations to review', linked_groups: 'Groups linked into a situation', ranked_candidates: 'Ranked cause candidates',
+                 affected_applications: 'Affected applications named', missing_information_items: 'Missing-information items'};
+  const comp = cmp.rows ? `<div class="scroll-x"><table><thead><tr><th>Same alerts</th><th>Without KB</th><th>With KB</th></tr></thead><tbody>
+      ${cmp.rows.map(x => `<tr><td>${esc(NAMES[x.name] || x.name)}</td><td class="num">${esc(x.without)}</td><td class="num">${cmp.available ? esc(x.with) : '\u2014'}</td></tr>`).join('')}
+    </tbody></table></div><p class="small muted">${meth(cmp.method)}${esc(cmp.tag)}.${cmp.available ? '' : ' ' + esc(cmp.reason)}</p>` : na(cmp);
   const co = P.available ? (P.co_occurrence || []) : null;
   const coHtml = co === null ? na(P) : co.length ? `<div class="rows">${co.map(x => `<div>${meth(x.method)}${lab(x)}${esc(x.text)}<br><span class="small muted">${esc(x.resource_ids.join(', '))} \u00B7 ${esc(hm(x.first))}\u2013${esc(hm(x.last))} UTC \u00B7 not linked</span></div>`).join('')}</div>` : '<p class="muted">None in this input.</p>';
   const rec = P.available ? (P.recurrence || []) : null;
   const recHtml = rec === null ? na(P) : rec.length ? `<div class="rows">${rec.map(x => `<div>${meth(x.method)}${stmt(x.statement)}</div>`).join('')}</div>` : '<p class="muted">No recurring condition in this input.</p>';
-  return `<section class="card"><h2>Noise reduction</h2><p class="small muted" style="margin:4px 0 10px">${esc(r.text)}</p>${funnel}<div style="margin-top:10px">${extra}</div></section>
+  return `<section class="card"><h2>Noise reduction</h2><p class="small muted" style="margin:4px 0 10px">${esc(r.text)}. ${esc(r.legend)}.</p>${funnel}<div style="margin-top:10px">${extra}</div></section>
     <section class="card"><h2>What the Knowledge Base adds</h2><p class="small muted" style="margin:4px 0 10px">The same alerts analysed with and without the Knowledge Base.</p>${comp}</section>
     <section class="card"><h2>Occurring at the same time, not linked</h2><p class="small muted" style="margin:4px 0 10px">Alerts close in time with no documented dependency. Shown for context only; never linked or ranked as each other's cause.</p>${coHtml}</section>
     <section class="card"><h2>Recurring patterns</h2>${recHtml}</section>`;
@@ -255,6 +287,7 @@ function report(rep){
 function viewIntake(){
   const live = B.mode === 'server';
   if (!SM.available) return `<section class="card"><h2>Intake (dry run)</h2>${na(SM)}</section>`;
+  if (!(SM.samples || []).length) return `<section class="card"><h2>Intake (dry run)</h2><p class="muted" style="margin-top:6px">No bundled sample source for ${esc(B.country)}.</p></section>`;
   const opts = (SM.samples || []).map((s, i) => `<option value="${i}">${esc(s.title || s.mapping?.header?.mapping_id || 'sample ' + (i + 1))}</option>`).join('');
   return `<section class="card"><h2>Intake (dry run)</h2><p class="small muted" style="margin:4px 0 10px">Apply a source mapping to a sample source. The result is a draft proposal only: nothing is stored, and nothing is used before approval.</p>
       <label class="small" for="smp">Sample source</label><select id="smp">${opts}</select>
