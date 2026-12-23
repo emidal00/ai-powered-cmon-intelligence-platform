@@ -70,7 +70,9 @@ def test_s1_30_missing_for_edgeless_component_and_unmapped_alerting_resource(ref
 def test_kb_gaps_and_no_catalogue(refs):
     v = kb_view(refs["XA"])
     assert [(g["code"], g["subject"]) for g in v["gaps"]] == [("APP_NO_DICTIONARY", "APP-XA-BKP"),
+                                                              ("COMPONENT_CONTACT_FROM_APPLICATION", "mb-svc-accounts"),
                                                               ("COMPONENT_UNMONITORED", "mb-svc-auth")]
+    assert not [g for g in v["gaps"] if g["code"] in ("COMPONENT_NO_OWNER", "COMPONENT_NO_ONCALL")]
     none = kb_view(empty_reference("XC"))
     assert none["catalogue_ref"] is None and none["edges"] == []
     assert [g["code"] for g in none["gaps"]] == ["NO_CATALOGUE"]

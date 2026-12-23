@@ -38,6 +38,14 @@ Only the following changes are allowed in existing outputs:
 | **EX-2 (REC-1, S1-10)** | The header and legend reconcile: problem groups plus recovery groups equal the stated total, and recovery groups are named | `index.html` display text only | An Owner-reported defect | No change to the counts' source (`/api/state`) and no change to any recommendation. Nour's REC-1 test passes. |
 | **EX-3 (P2-3)** | Raw-alert datasets analysed by `analyse()` without knowledge (Owner-approved progressive analysis) | `server.py` dataset loading | Owner approval ("full applicable analysis for raw alerts without a Knowledge Base") | Groups, group IDs, lead alerts and recommendations for those datasets stay identical. Only added fields may differ. |
 
+**Additions to the exceptions (2026-12-23, Omar's hand-back):**
+- **EX-1 also covers the live `/` boot gaining `snapshot` and `variant`.**
+  The same shared-state defect exists on live servers.
+  - Key scheme: `cmon:<page>:<dataset>:<country>:<snapshot>:<variant>[:ledger:<hash> | :drafts | :prefs]`.
+  - `page` is `analyst` for `index.html` and `portal` for the portal.
+- **EX-4 (VD-F1, a Low defect, rule by Abd):** wording of the M6 "not
+  reporting since" line only. The blocker logic is unchanged.
+
 **Not allowed:** new panels or features in `index.html`, including the
 knowledge panel in the existing Situations view (Omar's WIP 4c487fa). That
 content belongs in the portal, through `progressive_view` (§1).
@@ -223,6 +231,39 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict  # sch
 - `GET /api/intake/samples?country=CC`
   - Lists the bundled synthetic sample mappings (for the portal demo), with
     their contents.
+
+### 3.5 Rulings on Dev-2's hand-back (ca7d991)
+
+- **Ordering, MR-7.**
+  - `records_preview` is sorted by record key, not by row order. This
+    replaces the row-order wording in §3.3.
+  - `rows_refused` is sorted by `(reasons, row_ref)`.
+  - `source_sha256` is the hash of the row set, independent of order.
+  - A shuffle gives an identical report except for `row_ref` values.
+- **Additions accepted** (additive):
+  - in the report: `draft`, `mapping_status`, per-row `codes`,
+    `fallbacks_used`, `missing_edges`, `checks.cross_country_refused`;
+  - in the KB view: `edge_class`, `read_only`, and the `alert_resources`
+    keyword, which yields MISSING edges for unmapped resources.
+- **Value maps:**
+  - one field per map;
+  - a `*` row declares the rule for unlisted values; with no `*` row,
+    unlisted values are refused;
+  - an unknown category is refused;
+  - severity maps always refuse (MR-5).
+- **Ownership gap.** An owner or on-call on the application suppresses the
+  COMPONENT_NO_OWNER and COMPONENT_NO_ONCALL gaps for Sprint 1.
+  Follow-up: add an informational `COMPONENT_CONTACT_FROM_APPLICATION` gap,
+  so the KB and M9 stay consistent.
+- **Draft catalogue.**
+  - Applications with UNKNOWN criticality, customer-facing flag, owner or
+    on-call stay out, and each is listed in the notes, until BQ-30 is
+    decided.
+  - Placeholder approver names are acceptable only with status DRAFT.
+  - **A hard-coded `oncall-` prefix is not allowed,** because it silently
+    changes a value. A prefix must be declared in the mapping
+    (`prefix(oncall-)`). An undeclared value that fails the pattern is left
+    out and listed in the notes.
 
 ## 4. Portal (Tala: `src/cmon/web/portal.html` plus routes in `src/cmon/web/server.py`)
 

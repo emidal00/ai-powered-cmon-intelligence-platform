@@ -75,8 +75,7 @@
    "cmon_field": "oncall_ref",
    "required": "OPT",
    "source_field": "Apps!OnCall Rota",
-   "transform": "lower",
-   "args": [],
+   "transform": "prefix", "args": ["oncall-"],
    "value_map_id": null,
    "default": null,
    "if_absent": "UNKNOWN"
