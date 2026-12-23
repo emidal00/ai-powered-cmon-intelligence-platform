@@ -1,0 +1,60 @@
+{
+ "schema": "cmon.sources/1",
+ "country": "XC",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "sources": [
+  {
+   "source_id": "apm",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "backup-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "db-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "infra-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "log-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "mq-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "net-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "probe",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  },
+  {
+   "source_id": "stor-mon",
+   "expected_reporting_interval_minutes": 5,
+   "stateless": false
+  }
+ ]
+}
