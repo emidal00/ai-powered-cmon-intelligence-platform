@@ -104,7 +104,7 @@ def test_s1_23_application_dictionary_example_4_1():
     res = normalise(m, rows)
     mb = by_key(res, "application_id")["APP-XA-MB"]
     assert (mb["criticality"], mb["owner_team"], mb["name"]) == ("TIER1", "XA Mobile Support", "Mobile Banking (synthetic)")
-    assert mb["oncall_ref"] == "xa-mob-rota" and mb["purpose"] == "Retail mobile payments"
+    assert mb["oncall_ref"] == "oncall-xa-mob-rota" and mb["purpose"] == "Retail mobile payments"
     comps = by_key(res, "resource_id")
     roles = {k: (v["role"], v["category"]) for k, v in comps.items()}
     assert roles["mb-api-01"] == ("api_gateway", "middleware")
@@ -239,6 +239,17 @@ def test_s1_26_draft_catalogue_loads_only_as_draft():
     assert len(cat.dependencies()) == 5
     assert [a.application_id for a in cat.applications()] == ["APP-XA-MB"]
     assert "APP-XA-RPT left out: criticality unknown" in notes  # never guessed
+    assert cat.application("APP-XA-MB").oncall_ref == "oncall-xa-mob-rota"  # prefix declared in the mapping
+
+
+def test_s1_26_draft_catalogue_never_rewrites_an_undeclared_oncall_value():
+    m, rows, _ = sample("MAP-XA-APPDICT-1")
+    doc = copy.deepcopy(m.doc)
+    f = next(f for f in doc["fields"] if f["cmon_field"] == "oncall_ref")
+    f["transform"], f["args"] = "lower", []
+    draft, notes = draft_catalogue(normalise(load_mapping(doc), rows))
+    assert draft["applications"] == []
+    assert any(n.startswith("APP-XA-MB left out: oncall_ref 'xa-mob-rota' does not match") for n in notes)
 
 
 # --- S1-27 / MR-6: country fixed per mapping -------------------------------------------------------------------
