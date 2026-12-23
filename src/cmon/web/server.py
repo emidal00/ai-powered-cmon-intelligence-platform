@@ -224,6 +224,20 @@ class App:
                                                            [self.country], [])
                         return 404, {"error": "not found"}
                 return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
+            if method == "GET" and path == "/api/situations":  # R16 (G-7, sprint-plan 9.10.6)
+                if self.country is None or st.report is None:  # R10.11: country-scoped report servers only
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/situations?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                return 200, st.situations_payload()
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
                     return 404, {"error": "not found"}

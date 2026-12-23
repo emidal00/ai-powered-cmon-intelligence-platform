@@ -421,7 +421,10 @@ does not hold the other country's chain, so the attempt is logged as
 `access_denied` in its own chain under the pseudo-record `out-of-scope`, with
 the target country code and the requested ID only as a 16-hex truncated
 SHA-256 of (country, ID) (A-4). Read them with
-`GET /api/ledger/out-of-scope?country=<served country>`. `--roles FILE` (JSON
+`GET /api/ledger/out-of-scope?country=<served country>`. A mobile server also
+answers `GET /api/situations?country=<served country>` (R16) with the Situations
+view data plus every group as in `/api/state`, alerts included, under the same
+rules. `--roles FILE` (JSON
 `{"name": ["XA"]}`) sets synthetic per-person country scopes; every workflow
 action checks them. Every preview export needs `--country` and contains only
 that country.

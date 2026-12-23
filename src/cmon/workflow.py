@@ -1579,7 +1579,10 @@ class IncidentStore:
             "required": latest is not None,
             "record_id": latest["follow_up_record_id"] if latest else None,
             "triggers": [{"code": t["code"], "situation_key": t["situation_key"], "reason": t["reason"],
-                          "threshold_source": None} for t in (latest["triggers"] if latest else [])],
+                          "threshold_source": None,
+                          # 9.10.6 (Nour's Q6): from TriggerRule.direction; omitted for a code not in the table
+                          **({"direction": TRIGGER_DIRECTION[t["code"]]} if t["code"] in TRIGGER_DIRECTION else {})}
+                         for t in (latest["triggers"] if latest else [])],
             "not_comparable": list(dict.fromkeys(c for cmp in (got[0].comparisons if got else ())
                                                  for c, _ in cmp.not_comparable)),
             "reference_explained": [{"code": r["code"], "reason": r["reason"], "file": None, "old": None,
@@ -1880,11 +1883,23 @@ class IncidentStore:
 
     def to_state(self) -> dict[str, Any]:
         """Everything the web app needs, as plain JSON."""
-        groups = []
-        for item in self.briefing.items:
-            g = item.group
-            inc = self.incident_for_group(g.group_id)
-            groups.append({
+        groups = [self.group_state(item) for item in self.briefing.items]
+        incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
+        return self._state_tail(groups, incidents)
+
+    def situations_payload(self) -> dict[str, Any]:
+        """R16 ``GET /api/situations``: Dev-2's ``situations_view`` unchanged, plus ``groups`` exactly as in
+        ``/api/state`` (with ``alerts[]``, Adam's Q-U4), so the view needs no second call. Report stores only."""
+        if self.report is None:
+            raise WorkflowError("situations are only served for a report-backed store")
+        from cmon.intelligence import situations_view
+        return {**situations_view(self.report), "groups": [self.group_state(i) for i in self.briefing.items]}
+
+    def group_state(self, item: GroupBriefing) -> dict[str, Any]:
+        """One group as in ``/api/state`` (api-contracts 3.3), with ``alerts[]``."""
+        g = item.group
+        inc = self.incident_for_group(g.group_id)
+        return {
                 **g.to_dict(),
                 "recommendation": item.recommendation.value,
                 "rule": item.rule,
@@ -1901,8 +1916,9 @@ class IncidentStore:
                 "situation_key": self._situation_of.get(g.group_id),
                 **({"classes": classes_to_dict(cs)} if (cs := self.group_classes(g.group_id)) is not None
                    else {"classes": []} if self.report is not None else {}),  # G-5 (W7c)
-            })
-        incidents = sorted(self.incidents.values(), key=lambda i: (i.created_at, i.incident_id))
+        }
+
+    def _state_tail(self, groups: list[dict[str, Any]], incidents: list[Incident]) -> dict[str, Any]:
         state = {
             "total_alerts": self.briefing.total_alerts,
             "rule_set_version": self.briefing.rule_set_version,
@@ -2110,6 +2126,9 @@ def _normalise_roles(roles: Mapping[str, Iterable[str]] | None) -> dict[str, fro
         key = "*" if name == "*" else person_key(name)
         out[key] = frozenset(str(c).upper() for c in countries)
     return out
+
+
+TRIGGER_DIRECTION = {r.code: r.direction for r in TRIGGER_TABLE}  # T rows "increase", D rows "decrease"
 
 
 def _snapshot(a: "SituationAssessment") -> dict[str, Any]:
