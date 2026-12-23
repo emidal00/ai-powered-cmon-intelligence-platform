@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from cmon.models import Severity, alert_from_dict
-from cmon.reference import DEPENDENCY_TYPES, ROLES, ReferenceDataError, canonical_hash
+from cmon.reference import _ONCALL, DEPENDENCY_TYPES, ROLES, ReferenceDataError, canonical_hash
 
 SCHEMA = "cmon.mapping/1"
 REPORT_SCHEMA = "cmon.intake-report/1"
@@ -670,7 +670,10 @@ def draft_catalogue(app_result: IntakeResult, arch_result: IntakeResult | None =
             if missing:
                 notes.append(f"{aid} left out: {', '.join(missing)} unknown")
                 continue
-            oncall = rec["oncall_ref"] if rec["oncall_ref"].startswith("oncall-") else "oncall-" + rec["oncall_ref"]
+            oncall = rec["oncall_ref"]
+            if not _ONCALL.match(oncall):  # never rewritten here: declare prefix(oncall-) in the mapping (3.5)
+                notes.append(f"{aid} left out: oncall_ref {oncall!r} does not match {_ONCALL.pattern}")
+                continue
             apps[aid] = {"application_id": aid, "name": rec["name"], "criticality": rec["criticality"],
                          "customer_facing": rec["customer_facing"], "owner_team": rec["owner_team"],
                          "oncall_ref": oncall, "dictionary_id": None, "customer_impact_evidence_fields": []}

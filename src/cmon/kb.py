@@ -94,12 +94,16 @@ def kb_view(reference: ReferenceData, proposals: dict | None = None, *,
                           "application_ids": list(c.application_ids), "data_center": c.data_center,
                           "monitored_by": list(c.monitored_by), "owner_team": c.owner_team,
                           "oncall_ref": c.oncall_ref, "provenance": dict(prov)})
-            if not c.owner_team and not any(cat.application(a) and cat.application(a).owner_team
-                                            for a in c.application_ids):
+            app_owner = any(cat.application(a) and cat.application(a).owner_team for a in c.application_ids)
+            app_oncall = any(cat.application(a) and cat.application(a).oncall_ref for a in c.application_ids)
+            if not c.owner_team and not app_owner:
                 gaps.append(_gap("COMPONENT_NO_OWNER", c.resource_id, f"{c.resource_id} has no owner team"))
-            if not c.oncall_ref and not any(cat.application(a) and cat.application(a).oncall_ref
-                                            for a in c.application_ids):
+            if not c.oncall_ref and not app_oncall:
                 gaps.append(_gap("COMPONENT_NO_ONCALL", c.resource_id, f"{c.resource_id} has no on-call reference"))
+            if (not c.owner_team and app_owner) or (not c.oncall_ref and app_oncall):  # contracts 3.5, informational
+                gaps.append(_gap("COMPONENT_CONTACT_FROM_APPLICATION", c.resource_id,
+                                 f"{c.resource_id} has no contact of its own; its application's owner or on-call "
+                                 f"is used"))
             if not c.monitored_by:
                 gaps.append(_gap("COMPONENT_UNMONITORED", c.resource_id,
                                  f"{c.resource_id} names no monitoring source (monitored_by is empty)"))
