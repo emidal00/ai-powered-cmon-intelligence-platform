@@ -228,6 +228,8 @@ def test_w7c_js_mirror_matches_python_on_class_review(tmp_path):
          ["reviewClass", iid3, G_THREE, c3.class_key, 0, m3, "Ana Lee"]),
         (lambda: store.review_group(iid2, G_TWO, list(c2.member_alert_ids), "Ana Lee"),
          ["reviewGroup", iid2, G_TWO, list(c2.member_alert_ids), "Ana Lee"]),
+        (lambda: store.review_class(iid3, G_THREE, c3.class_key, 0, m3, "Ana Lee"),
+         ["reviewClass", iid3, G_THREE, c3.class_key, 0, m3, "Ana Lee"]),
     ]
     results = []
     for py, _ in plan:
@@ -236,7 +238,8 @@ def test_w7c_js_mirror_matches_python_on_class_review(tmp_path):
             results.append("ok")
         except wf.WorkflowError as e:
             results.append(f"error: {e}")
-    assert [r[:5] for r in results] == ["ok", "ok", "ok", "error", "error", "error", "ok", "error"]
+    assert [r[:5] for r in results] == ["ok", "ok", "ok", "error", "error", "error", "ok", "error", "error"]
+    assert results[-1].startswith("error: Already reviewed")
     inp = tmp_path / "in.json"
     inp.write_text(json.dumps({"state": state, "now": NOW.isoformat(), "ops": [js for _, js in plan]}))
     out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(INDEX), str(inp)],
@@ -303,3 +306,32 @@ def test_r13_8a_classes_reviewed_is_stale_when_a_new_alert_changes_the_group_id(
     (r,) = store.incident_to_dict(rec)["classes_reviewed"]
     assert r["group_id"] == G_TWO and r["stale"] is True
     assert "MB-090" in store.not_yet_reviewed(rec)
+
+
+def test_r13_7_second_identical_class_action_returns_400_and_changes_ledger_length_by_0():
+    store = _store()
+    app = srv.App(store, "mobile", "XA", {})
+    iid = app.handle("POST", "/api/incidents", {"group_ids": [G_THREE], "analyst": "Ana Lee"})[1]["incident_id"]
+    c = _cls(store, G_THREE)
+    body = {"analyst": "Ana Lee", "group_id": G_THREE, "class_key": c.class_key, "chunk_index": 0,
+            "shown_alert_ids": list(c.member_alert_ids)}
+    assert app.handle("POST", f"/api/incidents/{iid}/review-class", body)[0] == 200
+    n = _xa_len(store)
+    with pytest.raises(wf.WorkflowError) as e:  # the HTTP handler maps WorkflowError to 400
+        app.handle("POST", f"/api/incidents/{iid}/review-class", body)
+    assert str(e.value) == f"Already reviewed: class {c.class_key} covers 3 alerts"
+    assert _xa_len(store) == n
+
+
+def test_r13_10_re_review_after_a_tier_rise_to_c_stays_allowed():
+    store = _store()
+    inc = _open(store, G_THREE)
+    _tier(store, inc.incident_id, "A")
+    c = _cls(store, G_THREE)
+    store.review_class(inc.incident_id, G_THREE, c.class_key, 0, list(c.member_alert_ids), "Ana Lee")
+    _tier(store, inc.incident_id, "C")
+    n = _xa_len(store)
+    store.review_class(inc.incident_id, G_THREE, c.class_key, 0, list(c.member_alert_ids), "Ana Lee")
+    assert _xa_len(store) == n + 1
+    with pytest.raises(wf.WorkflowError, match="Already reviewed"):  # now covered in tier C: a repeat is refused
+        store.review_class(inc.incident_id, G_THREE, c.class_key, 0, list(c.member_alert_ids), "Ana Lee")

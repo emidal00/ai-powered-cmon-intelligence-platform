@@ -454,7 +454,7 @@ function projectIncident(entries){  // same rules as cmon.workflow.project_incid
       if (p.basis === 'equivalent_evidence') {  // SD-7 class review (W7c); no basis reads as whole_group (legacy)
         inc.class_covered_alert_ids = [...new Set([...inc.class_covered_alert_ids, ...p.covered_alert_ids])];
         if (!inc.class_representatives.includes(p.representative_alert_id)) inc.class_representatives.push(p.representative_alert_id);
-        inc.class_reviews.push({group_id: p.group_id, class_key: p.class_key, chunk_index: p.chunk_index, by: e.actor, at: e.at, covered: [...p.covered_alert_ids]});
+        inc.class_reviews.push({group_id: p.group_id, class_key: p.class_key, chunk_index: p.chunk_index, by: e.actor, at: e.at, covered: [...p.covered_alert_ids], tier: p.tier ?? null});
       } }
     else if (e.action === 'tier_assigned') { Object.assign(inc, {tier: p.tier, tier_reasons: p.reasons.map(r => ({...r})), highlighted_alert_ids: [...p.highlighted_alert_ids]});
       if (p.review_needed) inc.review_needed = p.review_needed; }
@@ -582,6 +582,10 @@ class LocalEngine {
     const fresh = c.member_alert_ids.filter(a => !shown.includes(a)), gone = shown.filter(a => !c.member_alert_ids.includes(a));
     if (fresh.length) throw new WorkflowError(`Group changed: ${fresh.length} new alerts`);  // R13.8 b
     if (gone.length) throw new WorkflowError(`Class changed: ${gone.length} alerts no longer in the class`);
+    const tierNow = inc.tier || 'C';
+    for (const r of inc.class_reviews)  // as review_class: a repeat adding no coverage is refused (R13.7, R13.8, R2.8); R13.10 re-review allowed
+      if (r.group_id === groupId && r.class_key === classKey && r.chunk_index === chunkIndex && c.member_alert_ids.every(a => r.covered.includes(a)) && !(tierNow === 'C' && r.tier !== 'C'))
+        throw new WorkflowError(`Already reviewed: class ${classKey} covers ${c.member_alert_ids.length} alerts`);
     this.append(id, inc.country, analyst, 'analyst', 'group_reviewed', {group_id: groupId, basis: 'equivalent_evidence', class_key: classKey, chunk_index: chunkIndex,
       representative_alert_id: c.representative_alert_id, covered_alert_ids: [...c.member_alert_ids], tier: inc.tier || 'C', shown_alert_ids: [...shown]});
     this.save(); return this.toDict(this.get(id));

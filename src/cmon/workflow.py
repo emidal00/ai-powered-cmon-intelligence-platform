@@ -377,7 +377,7 @@ def project_incident(entries: Iterable[LedgerEntry]) -> Incident:
                 inc.class_representatives.add(p["representative_alert_id"])
                 inc.class_reviews += ({"group_id": p["group_id"], "class_key": p["class_key"],
                                        "chunk_index": p["chunk_index"], "by": e.actor, "at": e.at,
-                                       "covered": tuple(p["covered_alert_ids"])},)
+                                       "covered": tuple(p["covered_alert_ids"]), "tier": p.get("tier")},)
         elif e.action == "tier_assigned":
             inc.tier = ReviewTier(p["tier"])
             inc.tier_reasons = tuple(dict(r) for r in p["reasons"])
@@ -622,6 +622,11 @@ class IncidentStore:
         if gone:
             raise WorkflowError(f"Class changed: {len(gone)} alerts no longer in the class")
         tier = inc.tier or ReviewTier.C
+        for r in inc.class_reviews:  # R13.7/R13.8/R2.8 (Abd): a repeat that adds no coverage is refused, not logged
+            if (r["group_id"], r["class_key"], r["chunk_index"]) == (group_id, class_key, chunk_index) \
+                    and set(cls.member_alert_ids) <= set(r["covered"]) \
+                    and not (tier is ReviewTier.C and r["tier"] != ReviewTier.C.value):  # R13.10 re-review allowed
+                raise WorkflowError(f"Already reviewed: class {class_key} covers {len(cls.member_alert_ids)} alerts")
         self._append(inc.incident_id, inc.country, analyst, "analyst", "group_reviewed", {
             "group_id": group_id, "basis": "equivalent_evidence", "class_key": class_key,
             "chunk_index": chunk_index, "representative_alert_id": cls.representative_alert_id,
