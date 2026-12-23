@@ -143,7 +143,8 @@ rules use them.**
 
 | Stage | Technique | Data prerequisite (minimum) | Gate | What the user sees | Earliest |
 |---|---|---|---|---|---|
-| 1 | None. Rules are reactive by design. | — | — | — | — |
+| 0, exists | Rules: PI-1 recurrence watch against the approved T8 threshold (`src/cmon/intelligence.py:477`). Statistics: PI-2 recurrence outlook, an INFERRED forecast from the key's episode history (`src/cmon/intelligence.py:522`–`557`). PI-2 is built but **hidden from analysts** until Lara's accuracy gate passes (SDN-11). | Episode history inside the run (archive for real depth) | SDN-11 accuracy gate | PI-1 note in the situation. PI-2: nothing until SDN-11. | Now |
+| 1 | No further rules planned. Escalation stays reactive. | — | — | — | — |
 | 2 | Statistics: precursor mining (lead time, support, lift against base rate), recurrence hazard, trend extrapolation on value-bearing alerts | Archive, **8–12 weeks**; predictions **logged and scored** in shadow before display | G, plus measured lead time and precision from the logged predictions | "Early warning (INFERRED): A usually precedes B within 30 min (8 of 10; base rate 5 %)". **Never** delays or replaces escalation. | Phase C (shown in Phase D) |
 | 3 | ML: boosted or hazard models (SR-4), self-labelled by observed recurrence | **8–12 weeks**, with outcomes scored | G; must beat stage 2 on the logged outcomes | Risk score with contributing factors | Phase B (synthetic), D |
 | SLM | Not needed | — | — | — | — |
