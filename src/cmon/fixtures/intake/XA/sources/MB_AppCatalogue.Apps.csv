@@ -1,0 +1,6 @@
+App Code,Application Name,Business Purpose,Tier,Support Group,OnCall Rota,Customer Facing,Country
+MB,Mobile Banking (synthetic),Retail mobile payments,Gold,XA Mobile Support,xa-mob-rota,Y,XA
+RPT,Reporting (synthetic),Internal reporting,Platinum,XA Reporting Team,xa-rpt-rota,N,XA
+,Unnamed tool (synthetic),Planned,Bronze,XA Tools Team,xa-tools-rota,N,XA
+PAY,Payments (synthetic),Card payments,Gold,XB Payments Support,xb-pay-rota,Y,XB
+HRP,HR Portal (synthetic),Staff portal,Silver,contact ops.lead@example.com,xa-hr-rota,N,XA

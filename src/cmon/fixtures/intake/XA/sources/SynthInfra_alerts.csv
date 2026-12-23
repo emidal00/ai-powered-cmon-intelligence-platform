@@ -1,0 +1,6 @@
+Alert No,Raised,Node,IP,Severity,Summary,State,Class,Country
+40551,30/12/2025 05:11,,192.0.2.21,1,Storage volume latency critical,ACTIVE,STORAGE,XA
+40552,30/12/2025 05:12,mb-db-01,192.0.2.13,2,Database connection pool exhausted,ACTIVE,LINUX,XA
+40553,30/12/2025 05:13,mb-vm-01,192.0.2.16,7,Host CPU high,ACTIVE,LINUX,XA
+40554,30/12/2025 05:14,xb-core-01,198.51.100.40,3,Core switch port flapping,ACTIVE,SWITCH,XB
+40555,30/12/2025 05:20,mb-db-01,192.0.2.13,5,Database connection pool normal,CLEARED,LINUX,XA
