@@ -1,0 +1,6 @@
+FAIL RA-26 unscoped: /api/state carries none of seq
+FAIL RA-27 unscoped: no 'Chain verified'
+FAIL Q7-11 a tampered side log
+FAIL Q7-9 record view shows
+FAIL R13.8b shown IDs missing a member
+FAIL R13.8a new same-signature alert

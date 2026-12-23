@@ -1,0 +1,6 @@
+Defect IDs for known_failures.txt (one line each, same order):
+RA-26, RA-27 -> W10b2-02 (Medium, Omar): unscoped server still serves ledger fields and the chain line (R10.11).
+Q7-11        -> Q7-11 (Low; Adam's Q7a rule at 11eea9c is now binding; Omar to implement the successor side log).
+Q7-9         -> test limitation: the record view is checked in data and template only (no rendered view in q7.py).
+R13.8b       -> W7c Low: message says "Class changed" where R13.8b requires "Group changed".
+R13.8a       -> W7c Low: classes_reviewed keeps stale=false after the group ID changes.
