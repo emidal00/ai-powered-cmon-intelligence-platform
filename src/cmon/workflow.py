@@ -1113,13 +1113,14 @@ class IncidentStore:
         system = self.system_recommendation(inc)
         direction = override_direction(system, rec)
         if direction == "down":
-            # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13).
-            done = inc.reviewed_alert_ids | self.carried_counted(inc, ReviewTier.C)
+            # A downgrade override is a full review (tier C) and needs a reason (R3.5, R3.13). As in any
+            # tier C record, an eligible class action counts (R13.4, R13.10; Abd); a whole-group review does not.
+            done = inc.reviewed_alert_ids | self.carried_counted(inc, ReviewTier.C) | inc.class_covered_alert_ids
             missing = [a for a in self.alert_ids(inc) if a not in done]
             if missing:
                 raise WorkflowError(f"recommending {rec.label} instead of the system's {system.label} is a "
-                                    f"downgrade and needs a full review (tier C); review every alert individually "
-                                    f"first; not reviewed: {', '.join(missing)}")
+                                    f"downgrade and needs a full review (tier C); review every alert first (one by one, "
+                                    f"or one class action for equivalent alerts); not reviewed: {', '.join(missing)}")
         else:
             must, uncovered = self.review_gaps(inc)
             tier = inc.tier or ReviewTier.C

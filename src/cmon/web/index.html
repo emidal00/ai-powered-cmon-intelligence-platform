@@ -721,8 +721,8 @@ class LocalEngine {
     if (!(recommendation in REC)) throw new WorkflowError(`unknown recommendation: '${recommendation}'`);
     const sys = this.system(inc), direction = overrideDirection(sys, recommendation);
     if (direction === 'down') {
-      const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a));
-      if (missing.length) throw new WorkflowError(`recommending ${REC[recommendation]} instead of the system's ${REC[sys]} is a downgrade and needs a full review (tier C); review every alert individually first; not reviewed: ${missing.join(', ')}`);
+      const missing = this.alertIds(inc).filter(a => !inc.reviewed_alert_ids.includes(a) && !inc.class_covered_alert_ids.includes(a));  // class actions count (R13.4, R13.10)
+      if (missing.length) throw new WorkflowError(`recommending ${REC[recommendation]} instead of the system's ${REC[sys]} is a downgrade and needs a full review (tier C); review every alert first (one by one, or one class action for equivalent alerts); not reviewed: ${missing.join(', ')}`);
     } else {
       const [must, uncovered] = this.reviewGaps(inc), tier = inc.tier || 'C';
       if (must.length && tier === 'C') throw new WorkflowError(`review every alert before submitting; not reviewed: ${must.join(', ')}`);
@@ -1149,7 +1149,7 @@ function viewIncident(i){
   <div class="grid2"><div>
     <div class="panel" id="evidence"><div class="row" style="justify-content:space-between"><h3 style="margin:0">1 Review the evidence</h3>
       </div>
-      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? (gs.some(g => Array.isArray(g.classes) && g.classes.length) ? ': review every alert individually, or mark one class of equivalent evidence reviewed in one action.' : ': review every alert individually.') : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
+      <p class="tier" id="inc-tier"><b>${TIER_TEXT[tier]}</b> (tier ${tier})${tier === 'C' ? (gs.some(g => Array.isArray(g.classes) && g.classes.length) ? ': review every alert. Equivalent alerts may share one class action; CRITICAL and flagged alerts are reviewed one by one.' : ': review every alert one by one.') : tier === 'B' ? ': review the highlighted alerts, then mark the group reviewed.' : ': mark the group reviewed.'}</p>
       ${i.review_needed ? `<p class="err" id="review-needed">Review needed: ${esc(i.review_needed)}</p>` : ''}
       ${i.not_yet_reviewed.length && i.group_covered_alert_ids.length ? `<p class="err" id="not-yet">${i.not_yet_reviewed.length} not yet reviewed: ${i.not_yet_reviewed.map(esc).join(', ')}</p>` : ''}
       ${gs.map(g => `<div class="ghead">${esc(g.resource_id)} · ${REC[g.recommendation]} · ${esc(g.reason)}</div>${g.observations.map(o => `<p class="rel">${esc(o)}</p>`).join('')}${alertList(g, i, editable)}
