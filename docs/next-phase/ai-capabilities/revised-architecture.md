@@ -96,7 +96,7 @@ assessment.md §2–7, and the operator view is in business-view.md §2.
 | **P2 Administrator feedback** | Ledger records decisions, overrides, accept/reject and calls; feedback actions reserved (`src/cmon/ledger.py:42`–`54`) | Metrics show NOT_AVAILABLE without feedback (`src/cmon/metrics.py:102`) | Feedback capture (B-11) |
 | **P3 Change calendar** | — | — | All (no maintenance or change data anywhere in `src/cmon`) |
 | **P3 Runbooks and SOPs** | — | — | All (B-10, R-KB corpus) |
-| **P4 Inventory, EOL, versions** | — | Component category and role only | All (deferred, CH-2) |
+| **P4 Inventory, EOL, versions** | — | Component category and role only | All. Inventory identity moved to P1 (K-7a, Owner decision 3); EOL and versions stay P4 (K-7b) |
 
 **Status by capability (summary; detail in assessment.md §1):**
 
@@ -311,7 +311,7 @@ reconciliations:
 | **L5 Intelligence side-car `cmon_ai/`** | Offline: **discovery miner** (SR-1), **pattern miner** (SR-3), **baselines and anomaly** (SR-4), **precursor miner** (SR-4), **proposal miner and replay** (SR-2). Online read-only: **case similarity** (SR-6), **forecast scorer** (PI-2 exists in the core, hidden). | AI (statistical, then ML) |
 | **L4 Workflow and ledger** | Open, review, submit, four-eyes approve/return, follow-up, record call (exists); append-only per-country ledger (exists); **feedback capture B-11** (new, uses reserved actions) | Rules |
 | **L3 Deterministic decision core** | Grouping, classify, lifecycle, recovery checks, correlation and rank, briefing rules 1–4/1R, review tiers and SD-10 limits, follow-up triggers, customer-impact gate (all exist) | Rules |
-| **L2 Knowledge layer** (logical graph, per country, versioned, three-person approval) | P1: dictionaries, catalogue, aliases (exist) plus **servers/IPs, flows, integrations, redundancy** (new). P2: **alert archive, incident outcomes, feedback** (new; ledger exists). P3: **change calendar, runbooks and SOPs** (new). P4: **EOL, versions, inventory** (new, last). **Proposals store** (new: discovered edges, patterns, rules, model cards; never read by L3). | Rules (data) |
+| **L2 Knowledge layer** (logical graph, per country, versioned, three-person approval) | P1: dictionaries, catalogue, aliases (exist) plus **servers/IPs, flows, integrations, redundancy** (new). P2: **alert archive, incident outcomes, feedback** (new; ledger exists). P3: **change calendar, runbooks and SOPs** (new). P4: **EOL, versions** (new, last; inventory identity moved to P1 as K-7a). **Proposals store** (new: discovered edges, patterns, rules, model cards; never read by L3). | Rules (data) |
 | **L1 Ingestion and normalisation** | Alert model and validation, alias resolution (exist); **address-to-component resolution** (new, exact match) | Rules |
 | **L0 Sources** | Synthetic generators (exist); approved connectors (PR-05, pilot) | — |
 
@@ -357,7 +357,7 @@ flowchart TB
     P1N[P1 servers/IPs, flows, integrations, redundancy]:::new
     P2[P2 alert archive, incident outcomes, feedback]:::new
     P3[P3 change calendar, runbooks/SOPs]:::new
-    P4[P4 EOL, versions, inventory]:::new
+    P4[P4 EOL and versions, inventory identity in P1]:::new
     PROP[Proposals store: not read by rules]:::new
   end
   subgraph L3[Deterministic core: rules decide]
@@ -501,8 +501,9 @@ windows" (D-7 / C1); see §10 RQ-2.
 
 ### 8.4 P4 Technology Risk Intelligence
 
-- **Content:** inventory, EOL and versions, from the bank's single EOL and
-  versions source. That source already includes the inventory.
+- **Content:** EOL and versions, from the bank's single EOL and versions
+  source. That source already includes the inventory, whose **identity**
+  columns are read earlier, in P1 (K-7a, Owner decision 3, 2026-12-23).
 - **Links:** joined to components through the application dictionary. The
   join order is `cmdb_id`, then `hostname`, then IP address (§10 RQ-1). An
   ambiguous join, or none, reads UNKNOWN with a lint warning, and is never
@@ -544,7 +545,12 @@ Targets marked "proposed" in RBI still need Lara's adoption (RQ-6).
 | K-4 | K1 retrieval plus AS-0 over P1 KB text | P1 | K-1 | Lara's labelled set, at least 100 questions: recall@5 reported as the baseline. AS-0 answers match report fields 100 %. No network imports. |
 | K-5 | Change calendar, with runbooks and SOPs as corpus | P3 | K-3; Owner approval of P3 | AC-KI-8 and AC-KI-9 pass. Runbook links resolve to existing conditions and applications, with failures named at load. KG-Q4 and KG-Q6 are answered in 2 s or less. |
 | K-6 | A1 embeddings and SLM A2/A4/Q&A, synthetic, shadow | P1/P3 | K-4, SDN-5 | Roadmap §3.5: citations 100 %, value fidelity 100 %, injection suite 100 %, refusal ≥ 95 %. A1 must beat K1 recall@5 by the margin agreed in advance. |
-| K-7 | Inventory, EOL, versions | P4 | Bank source format; Owner approval | Business-fields KB-8 and KB-10 pass; context only; no duplicate inventory list. |
+| K-7a | Inventory **identity** view (hostname, IP, type, environment, status, `cmdb_id` link); the home for hostname and IP when a component has a `cmdb_id` (vision-alignment architecture-alignment.md §2.4, BQ-29) | P1 (sub-phase M-P1b) | Owner decision 3 (2026-12-23); bank source format | MI §4.1 and AC-MI for MC-14/MC-15 pass; lifecycle and EOL columns are not read; existing pytest, demo and harness byte-identical with the inventory absent. |
+| K-7b | EOL and versions | P4 | K-7a; Owner approval | Business-fields KB-8 and KB-10 pass; context only; no duplicate inventory list. |
+
+*K-7 was split on 2026-12-23 to align with Owner decision 3. Earlier text that
+placed inventory wholly in P4 is superseded; see
+[../vision-alignment/architecture-alignment.md](../vision-alignment/architecture-alignment.md) §2.1.*
 
 ### 9.2 Workstream O: Operational Intelligence (synthetic and available data; no labels needed)
 
@@ -575,7 +581,7 @@ Targets marked "proposed" in RBI still need Lara's adoption (RQ-6).
 | IC-1 | K-1 to K-4, O-1 to O-5 synthetic, L-1 to L-2 | All acceptance criteria above pass in **Lara's** run. Regression guard (validation-scenarios §(d)) is 100 %. |
 | IC-2 | K-5 (P3), O-6, L-3 to L-4 | As above. Feedback volume is reported. KG-1 to KG-4 are re-checked. |
 | IC-3 | One-country pilot in shadow (SDN-8). K-6 on real data only after D7 / SDN-9. | TD-1, TD-2 and PR-01 to PR-06 closed. D10 baseline measured. |
-| IC-4 | O-7 and L-5 shown, if they pass. K-7 (P4). | Label minimums met; Owner approval per capability. |
+| IC-4 | O-7 and L-5 shown, if they pass. K-7b (P4). | Label minimums met; Owner approval per capability. |
 
 **Parallelism.**
 - K, O and L have no blocking links before IC-1. The only cross-stream inputs
