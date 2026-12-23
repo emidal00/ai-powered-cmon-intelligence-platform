@@ -214,6 +214,25 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
   <p id="reset-row" hidden><button class="btn" id="reset-btn">Reset preview</button> <span class="muted">Clears the incidents this browser has stored.</span></p>
 </div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
+<script id="portal-hash-js">
+// Portal links (contracts section 4): #situations/<key> shows that situation in the Situations view;
+// #incidents/<INC-id> opens the existing incident screen. Selection only: no workflow rule or API here.
+{
+  const go = () => {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h.startsWith('incidents/')) { location.replace('#inc-' + h.slice(10)); return; }
+    if (!h.startsWith('situations/')) return;
+    const key = h.slice(11);
+    const btn = [...document.querySelectorAll('.sit-open')].find(b => b.dataset.key === key);
+    const card = btn && btn.closest('details');
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({block: 'start'});
+  };
+  addEventListener('hashchange', () => setTimeout(go, 0));
+  addEventListener('load', () => setTimeout(go, 0));
+}
+</script>
 <script>
 {
 const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{"mode":"server"}');
@@ -499,7 +518,8 @@ class LocalEngine {
     this.isReport = Array.isArray(state.situations);
     this.episodes = state.episodes || [];
     this.alertTime = new Map(state.groups.flatMap(g => g.alerts.map(a => [a.alert_id, Date.parse(a.timestamp)])));
-    this.key = 'cmon-preview-ledger-' + incidentId(state.groups.map(g => g.group_id)).slice(4);  // one ledger per exported briefing
+    // One ledger per exported briefing; namespaced per page, dataset, country, snapshot and variant (S1-36).
+    this.key = (boot.storage_ns ? boot.storage_ns + ':ledger:' : 'cmon-preview-ledger-') + incidentId(state.groups.map(g => g.group_id)).slice(4);
     this.ledger = new LocalLedger(store.get(this.key));
     this.index = new Map();  // incident_id -> country, from the 'opened' entries
     this.cache = new Map();  // incident_id -> last good projection
@@ -993,9 +1013,10 @@ window.cmonOpenSituation = async (key, accepted) => {
 // ---- UI state ----
 let S = null;
 const prefs = Object.assign({analyst:'Analyst A', approver:'Shift lead B', country:'', rec:''}, store.get('cmon-prefs') || {});
-let drafts = store.get('cmon-drafts') || {};
+const DRAFTS_KEY = boot.storage_ns ? boot.storage_ns + ':drafts' : 'cmon-drafts';  // S1-36
+let drafts = store.get(DRAFTS_KEY) || {};
 const savePrefs = () => store.set('cmon-prefs', prefs);
-const saveDrafts = () => store.set('cmon-drafts', drafts);
+const saveDrafts = () => store.set(DRAFTS_KEY, drafts);
 window.claude?.hot?.snapshot?.(() => ({drafts, prefs}));
 const G = id => S.groups.find(g => g.group_id === id);
 const I = id => S.incidents.find(i => i.incident_id === id);

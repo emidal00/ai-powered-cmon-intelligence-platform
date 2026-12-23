@@ -64,6 +64,9 @@ _LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1
 # Any route under one incident: a change attempt here is recorded before it is refused.
 _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
 MUTATING = ("PUT", "PATCH", "DELETE")
+# Sprint 1 portal routes and their one allowed method (contracts sections 1-4).
+PORTAL_ROUTES = {"/api/progressive": "GET", "/api/kb": "GET", "/api/intake/samples": "GET",
+                 "/api/intake/dry-run": "POST"}
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=Schibsted+Grotesk:wght@400;500;700&display=swap">')
@@ -130,7 +133,8 @@ def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     return html
 
 
-def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, country: str | None = None) -> str:
+def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, country: str | None = None,
+                   snapshot: str | None = None, variant: str | None = None) -> str:
     """Self-contained preview. With ``web_fonts`` it loads the typeface from Google Fonts
     (a third-party request); without it, it uses the system font and calls nothing.
     Every export is country-scoped and contains only that country (R10.3 d)."""
@@ -139,18 +143,22 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, 
     foreign = sorted({i.group.country for i in store.briefing.items} - {country})
     if foreign:
         raise ValueError(f"the store holds other countries ({', '.join(foreign)}); build it with --country")
+    from cmon.web.portal import storage_namespace
+    # S1-36: browser storage is namespaced per page, dataset, country, snapshot and variant (contracts 4).
     return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
+                        "storage_ns": storage_namespace("app", dataset, country, snapshot, variant),
                         **situations_boot(store)}, external_fonts=web_fonts)
 
 
 class App:
     def __init__(self, store: IncidentStore, dataset: str, country: str | None = None,
-                 other_ids: dict[str, str] | None = None) -> None:
+                 other_ids: dict[str, str] | None = None, portal: Any = None) -> None:
         """``country``: the one country served (None for a legacy multi-country view).
         ``other_ids``: group, situation and record IDs of the other countries -> country,
         so attempts on them can be logged in the owner's chain (W5b-3)."""
         self.store, self.dataset, self.lock = store, dataset, threading.Lock()
         self.country, self.other_ids = country, dict(other_ids or {})
+        self.portal = portal  # cmon.web.portal.PortalData for this country, or None (contracts section 4)
         self.countries = sorted(set(self.other_ids.values()) | ({country} if country else set()))
         if country is None and store.report is not None:
             raise ValueError("intelligence data is served only by country-scoped servers (R10.11); add --country")
@@ -211,6 +219,8 @@ class App:
             if self.country is None and (_LEDGER_PATH.match(path) or _SITUATION_PATH.match(path)):
                 # R10.11: no ledger reads, situations or intelligence-record routes without --country.
                 return 404, {"error": "not found"}
+            if path in PORTAL_ROUTES:  # Sprint 1 portal views (contracts sections 1-4), read-only
+                return self._portal_route(method, path, body, query)
             if method == "GET" and path == "/api/state":
                 if self.country is not None:
                     want = query.get("country", "").upper()
@@ -326,6 +336,32 @@ class App:
                                 body.get("comment", ""))
             return 200, st.incident_to_dict(inc)
 
+    def _portal_route(self, method: str, path: str, body: dict[str, Any] | None,
+                      query: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        """GET /api/progressive, /api/kb, /api/intake/samples; POST /api/intake/dry-run. Country-scoped
+        servers only (R10.11); another country's code is logged and gets the same 404 as /api/situations."""
+        if self.country is None or self.portal is None:
+            return 404, {"error": "not found"}
+        if method != PORTAL_ROUTES[path]:  # S1-32: the views are read-only; a write attempt changes nothing
+            return 405, {"error": "method not allowed"}
+        want = query.get("country", "").upper()
+        if not want:
+            return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+        if want != self.country:
+            if want in self.countries:
+                self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                               f"{method} {path}?country={want}",
+                                               f"outside this server's country scope ({self.country})",
+                                               [self.country], [])
+            return 404, {"error": "not found"}
+        if path == "/api/progressive":
+            return 200, self.portal.progressive()
+        if path == "/api/kb":
+            return 200, self.portal.kb()
+        if path == "/api/intake/samples":
+            return 200, self.portal.samples()
+        return self.portal.dry_run(body or {})
+
     def _refuse(self, method: str, path: str, incident_id: str,
                 ledger: re.Match[str] | None) -> tuple[int, dict[str, Any]]:
         if not self.store.has_incident(incident_id):
@@ -341,6 +377,10 @@ class App:
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     page = render_page(page_boot(app))
+    portal_page = None
+    if app.portal is not None:
+        from cmon.web.portal import render_portal
+        portal_page = render_portal(app.portal.boot(mode="server", app_href="/"))
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CMON"
@@ -367,6 +407,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             path, _, qs = self.path.partition("?")
             if path in ("/", "/index.html"):
                 self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/portal" and portal_page is not None:
+                self._send(200, portal_page.encode("utf-8"), "text/html; charset=utf-8")
             else:
                 query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
                 self._json(*app.handle("GET", path, None, query))
@@ -384,7 +426,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._write("POST")
 
         def _write(self, method: str) -> None:
-            path = self.path.split("?", 1)[0]
+            path, _, qs = self.path.partition("?")
+            query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
             # JSON only, on every write route including the always-refused ones: a
             # cross-site form post cannot set this without a CORS preflight. Requests
             # rejected here are not logged, so other sites cannot fill the ledger.
@@ -396,7 +439,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._json(400, {"error": "invalid Content-Length"})
             if length < 0:
                 return self._json(400, {"error": "invalid Content-Length"})
-            if length > MAX_BODY:
+            from cmon.web.portal import INTAKE_MAX_BODY
+            if length > (INTAKE_MAX_BODY if path == "/api/intake/dry-run" else MAX_BODY):
                 return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
@@ -405,7 +449,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 return self._json(400, {"error": f"invalid JSON: {exc}"})
             try:
-                self._json(*app.handle(method, path, body))
+                self._json(*app.handle(method, path, body, query))
             except WorkflowError as exc:
                 self._json(400, {"error": str(exc)})
 
@@ -413,8 +457,20 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(store: IncidentStore, dataset: str, host: str = "127.0.0.1", port: int = 8765,
-          country: str | None = None, other_ids: dict[str, str] | None = None) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset, country, other_ids)))
+          country: str | None = None, other_ids: dict[str, str] | None = None,
+          portal: Any = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset, country, other_ids, portal)))
+
+
+def build_portal(args: argparse.Namespace, store: IncidentStore) -> Any:
+    """The portal data for a country-scoped server or export (None without --country, R10.11)."""
+    from cmon.web.portal import PortalData
+    country = args.country.upper() if args.country else None
+    if country is None:
+        return None
+    if args.dataset == "mobile":
+        return PortalData.from_mobile(args.snapshot, args.variant, country, store.report)
+    return PortalData.from_alerts(load_alerts(args.dataset, args.seed, args.incidents), args.dataset, country)
 
 
 def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
@@ -461,24 +517,40 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--export", metavar="FILE", help="write a self-contained HTML preview and exit")
+    p.add_argument("--page", choices=["app", "portal"], default="app",
+                   help="with --export: the app (default) or the intelligence portal")
+    p.add_argument("--app-href", default="",
+                   help="with --export --page portal: file name of the matching app preview, for workflow links")
     p.add_argument("--web-fonts", action="store_true",
                    help="with --export: load the typeface from Google Fonts (a third-party request)")
     args = p.parse_args(argv)
 
     store, others = build(args)
     country = args.country.upper() if args.country else None
+    mobile = args.dataset == "mobile"
     if args.export:
         try:
-            html = export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country)
+            if args.page == "portal":
+                from cmon.web.portal import export_portal
+                if not country:
+                    raise ValueError("the portal export needs --country (exports are country-scoped, R10.3)")
+                html = export_portal(build_portal(args, store), app_href=args.app_href)
+            else:
+                html = export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country,
+                                      snapshot=args.snapshot if mobile else None,
+                                      variant=args.variant if mobile else None)
         except ValueError as exc:  # a clean one-line message, not a traceback (W10b2-05)
             raise SystemExit(str(exc)) from None
         with open(args.export, "w", encoding="utf-8") as fh:
             fh.write(html)
         print(f"Wrote preview to {args.export}")
         return
-    httpd = serve(store, args.dataset, args.host, args.port, country, others)
+    portal = build_portal(args, store)
+    httpd = serve(store, args.dataset, args.host, args.port, country, others, portal)
     scope = f", country {country}" if country else ""
     print(f"CMON analyst app ({args.dataset} data{scope}): http://{args.host}:{httpd.server_port}/")
+    if portal is not None:
+        print(f"Intelligence portal: http://{args.host}:{httpd.server_port}/portal")
     if args.host not in ("127.0.0.1", "localhost"):
         print("Warning: reachable from other devices, with no login. Synthetic data only.")
     print("Press Ctrl+C to stop.")

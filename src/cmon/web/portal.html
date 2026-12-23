@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CMON Intelligence</title>
+<!--CMON_BOOT-->
+<style>
+/* Tokens from Nour's platform proposal (docs/design/platform/prototype.html), light and dark. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#F4F6FA,#0B1220);--surface:light-dark(#FFFFFF,#121B2E);--surface-2:light-dark(#EEF2F7,#18243B);
+ --surface-3:light-dark(#E3E9F2,#1F2D48);--border:light-dark(#D5DCE7,#26354F);--border-strong:light-dark(#B8C3D4,#36486A);
+ --text:light-dark(#0E1726,#E7EDF6);--muted:light-dark(#4A5870,#A3B1C6);--accent:light-dark(#0F766E,#2DD4BF);
+ --on-accent:light-dark(#FFFFFF,#0B1220);--focus:light-dark(#1D5FB8,#7CC0FF);
+ --crit:light-dark(#B42318,#FF7A7A);--warn:light-dark(#8A4B00,#FFC86B);--ok:light-dark(#05603A,#5EE0A0);
+ --ev-observed:light-dark(#1D5FB8,#7CC0FF);--ev-derived:light-dark(#0B6560,#4FE0C8);
+ --ev-inferred:light-dark(#6D28D9,#C9B6FF);--ev-unknown:light-dark(#8A4B00,#FFC86B);
+ --m-rule:light-dark(#0B6560,#4FE0C8);--m-stat:light-dark(#1D4ED8,#8FB8FF);--tint:14%}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:hidden;
+ padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+h1,h2,h3{margin:0;line-height:1.25}h1{font-size:17px}h2{font-size:18px}h3{font-size:14px}p{margin:0}
+a{color:var(--accent)}:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
+.muted{color:var(--muted)}.small{font-size:13px}
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(8px);
+ border-bottom:1px solid var(--border);padding:max(8px,env(safe-area-inset-top,0px)) 14px 8px}
+.top .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:1100px;margin:0 auto}
+.mark{width:26px;height:26px;border-radius:7px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;
+ font-weight:800;font-size:11px;flex:none}
+.chip{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--border-strong);white-space:nowrap}
+.chip.syn{border-style:dashed}
+nav.tabs{display:none;gap:4px;max-width:1100px;margin:6px auto 0}
+nav.tabs a,.bnav a{text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;min-height:44px;display:flex;
+ align-items:center;justify-content:center;padding:0 12px;border-radius:8px}
+nav.tabs a[aria-current=page]{color:var(--text);background:var(--surface-2)}
+.bnav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);background:var(--surface);
+ border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}
+.bnav a{flex-direction:column;font-size:11.5px;gap:2px;padding:4px 2px;border-radius:0}
+.bnav a[aria-current=page]{color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+.bnav i{font-style:normal;font-size:16px;line-height:1}
+@media(min-width:760px){nav.tabs{display:flex}.bnav{display:none}body{padding-bottom:24px}}
+main{max-width:1100px;margin:0 auto;padding:10px 14px 24px;display:grid;gap:12px}
+.recon{font-size:13.5px;color:var(--muted);display:grid;gap:2px}
+.recon b{color:var(--text);font-weight:650}
+.bad{color:var(--crit);font-weight:700}
+.kb-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px}
+.basis{font-size:11px;font-weight:800;letter-spacing:.05em;padding:2px 7px;border-radius:5px;border:1.5px solid var(--border-strong)}
+.basis.FULL{color:var(--ok);border-color:var(--ok)}.basis.PARTIAL{color:var(--warn);border-color:var(--warn);border-style:dashed}
+.basis.NONE{color:var(--ev-unknown);border-color:var(--ev-unknown);border-style:dotted}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card.call{border-color:var(--crit);box-shadow:0 0 0 1px var(--crit) inset}
+.card-h{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.card-h h2{font-size:16px;flex-basis:100%;overflow-wrap:anywhere}
+.rec{font-size:12px;font-weight:800;padding:3px 9px;border-radius:6px;white-space:nowrap}
+.rec.call_administrator{background:var(--crit);color:var(--on-accent)}
+.rec.monitor{border:1px solid var(--warn);color:var(--warn)}.rec.no_action{border:1px solid var(--border-strong);color:var(--muted)}
+.crit{font-size:12px;font-weight:800;color:var(--crit);border:1.5px solid var(--crit);padding:2px 7px;border-radius:6px}
+dl.ans{margin:0;display:grid;gap:0}
+dl.ans>div{display:grid;grid-template-columns:1fr;gap:2px;padding:9px 0;border-top:1px dashed var(--border)}
+dl.ans dt{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);display:flex;gap:6px;align-items:center}
+dl.ans dt .n{width:18px;height:18px;border-radius:50%;background:var(--surface-3);color:var(--text);display:grid;place-items:center;font-size:10.5px}
+dl.ans dd{margin:0;overflow-wrap:anywhere}
+@media(min-width:760px){dl.ans>div{grid-template-columns:220px 1fr;gap:12px}}
+.lbl{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.lbl.OBSERVED{color:var(--ev-observed);background:color-mix(in srgb,var(--ev-observed) var(--tint),var(--surface))}
+.lbl.DERIVED{color:var(--ev-derived);background:color-mix(in srgb,var(--ev-derived) var(--tint),var(--surface))}
+.lbl.INFERRED{color:var(--ev-inferred);background:color-mix(in srgb,var(--ev-inferred) var(--tint),var(--surface));border:1px dashed var(--ev-inferred)}
+.lbl.UNKNOWN{color:var(--ev-unknown);background:color-mix(in srgb,var(--ev-unknown) var(--tint),var(--surface));border:1px dotted var(--ev-unknown)}
+.m{font-size:10.5px;font-weight:800;letter-spacing:.04em;padding:2px 7px;border-radius:999px;white-space:nowrap;margin-right:6px;vertical-align:1px}
+.m.RULE-BASED{color:var(--m-rule);background:color-mix(in srgb,var(--m-rule) var(--tint),var(--surface))}
+.m.STATISTICAL{color:var(--m-stat);background:color-mix(in srgb,var(--m-stat) var(--tint),var(--surface))}
+.nv{font-weight:700;color:var(--ev-inferred)}
+ul.l{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border-radius:10px;
+ border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);font:inherit;font-weight:650;cursor:pointer;text-decoration:none}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+details.ev{margin-top:10px;border:1px solid var(--border);border-radius:10px}
+details.ev>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;padding:0 12px;font-weight:650}
+.ev-b{padding:0 12px 12px}.ev-b h3{margin:12px 0 6px;font-size:13px;color:var(--muted)}
+.refs{color:var(--muted);font-size:12.5px}
+.funnel{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+@media(min-width:760px){.funnel{grid-template-columns:repeat(4,1fr)}}
+.funnel div{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px}
+.funnel b{font-size:24px;display:block;font-variant-numeric:tabular-nums}
+.scroll-x{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:6px;border-bottom:1px solid var(--border)}
+td{padding:7px 6px;border-bottom:1px solid var(--border);vertical-align:top;overflow-wrap:anywhere}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.st{font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:2px 7px;border-radius:5px;white-space:nowrap}
+.st.DOCUMENTED{color:var(--ok);border:1.5px solid var(--ok)}.st.INFERRED{color:var(--ev-inferred);border:1.5px dashed var(--ev-inferred)}
+.st.MISSING{color:var(--ev-unknown);border:1.5px dotted var(--ev-unknown)}
+.rows{display:grid;gap:6px}.rows>div{padding:8px 0;border-bottom:1px solid var(--border)}
+.na{border:1.5px dashed var(--border-strong);border-radius:12px;padding:12px;color:var(--muted)}
+select,textarea{font:inherit;color:var(--text);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:8px;padding:8px;width:100%}
+select{min-height:44px}textarea{min-height:140px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.err{color:var(--crit)}
+footer{max-width:1100px;margin:0 auto;padding:0 14px 16px;color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <span class="mark" aria-hidden="true">CM</span><h1>CMON Intelligence</h1>
+    <span class="chip" id="h-country"></span><span class="chip syn">Synthetic data</span>
+    <span class="small muted" id="h-asof"></span>
+  </div>
+  <nav class="tabs" aria-label="Portal sections" id="tabs"></nav>
+</header>
+<main id="view" tabindex="-1"></main>
+<footer><p id="foot"></p></footer>
+<nav class="bnav" aria-label="Portal sections" id="bnav"></nav>
+<script id="portal-js">
+{
+const B = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{}');
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REC = {call_administrator: 'CALL ADMINISTRATOR', monitor: 'MONITOR', no_action: 'NO ACTION'};
+const METHOD = {'RULE-BASED': 'Rule-based', STATISTICAL: 'Statistical'};
+const L = B.labels || {};
+const NS = B.storage_ns || 'cmon:portal:-:-:-:-';  // cmon:<page>:<dataset>:<country>:<snapshot>:<variant>
+const P = B.progressive || {}, KB = B.kb || {}, SM = B.samples || {};
+const overview = new Map((P.available ? P.overview || [] : []).map(o => [o.situation_key, o]));
+const SECTIONS = [['overview', 'Overview', '\u25A6'], ['noise', 'Noise and patterns', '\u2261'],
+                  ['kb', 'Knowledge Base', '\u25C8'], ['intake', 'Intake', '\u21E9']];
+const appHref = h => (B.app_href ?? '/') + '#' + h;
+const lab = s => s && s.label ? `<span class="lbl ${esc(s.label)}">${esc(L[s.label] || s.label)}</span>` : '';
+const meth = m => m ? `<span class="m ${esc(m)}">${esc(METHOD[m] || m)}</span>` : '';
+const stmt = s => s ? `${lab(s)}${esc(s.text)}` : '';
+const na = d => `<div class="na">${esc(d.reason || 'Not available in this build.')}</div>`;
+const hm = iso => iso ? iso.slice(11, 16) : '';
+
+function nav(){
+  const cur = (location.hash.slice(1) || 'overview').split('/')[0];
+  const items = SECTIONS.map(([id, t, ic]) => `<a href="#${id}" ${cur === id ? 'aria-current="page"' : ''}><i aria-hidden="true">${ic}</i>${esc(t)}</a>`);
+  const wf = `<a href="${esc(appHref('incidents'))}"><i aria-hidden="true">\u2713</i>Incidents</a>`;
+  $('tabs').innerHTML = items.map(x => x.replace(/<i[^>]*>.*?<\/i>/, '')).join('') + wf.replace(/<i[^>]*>.*?<\/i>/, '');
+  $('bnav').innerHTML = items.map(x => x.replace('Noise and patterns', 'Noise').replace('Knowledge Base', 'Knowledge')).join('') + wf;
+}
+
+function basisLine(){
+  const k = P.available ? P.knowledge || {} : null;
+  if (!k) return `<div class="kb-line"><span class="muted">Knowledge used: ${esc((B.reference_versions || []).filter(v => /^(catalogue|dictionary|sources)/.test(v)).map(v => v.split(' (')[0]).join('; ') || 'none')}</span></div>`;
+  const miss = (P.missing_knowledge || []);
+  return `<div class="kb-line"><span class="basis ${esc(k.basis)}">KNOWLEDGE ${esc(k.basis)}</span>
+    <span class="muted">${esc(k.mapped_problem_groups)} mapped, ${esc(k.unmapped_problem_groups)} unmapped problem groups</span></div>
+    ${k.basis !== 'FULL' && miss.length ? `<details class="ev"><summary>Knowledge missing (${miss.length})</summary><div class="ev-b"><ul class="l">${miss.map(s => `<li>${meth(s.method)}${stmt(s)}</li>`).join('')}</ul></div></details>` : ''}`;
+}
+
+// The six answers, in S1-1 order. Values come from the progressive view when installed, else from
+// the report's own statements (card.answers); no rule, policy, feature or M-code is shown here (S1-6).
+function answers(c){
+  const o = overview.get(c.situation_key), a = c.answers;
+  const what = o?.what_happened || a.what_happened;
+  const aff = o ? o.affected : a.affected;
+  const affHtml = aff && aff.length
+    ? `<ul class="l">${aff.map(x => `<li><b>${esc(x.name || x.id)}</b> <span class="muted">${esc(x.criticality || '')}${x.customer_facing ? ', customer-facing' : ''}</span></li>`).join('')}</ul>`
+    : `${lab({label: 'UNKNOWN'})}Not in the Knowledge Base, so applications and services are unknown.`;
+  const rc = o ? o.root_cause : a.root_cause;
+  const rcHtml = rc && rc.resource_id
+    ? `<b>${esc(rc.resource_id)}</b> <span class="nv">INFERRED, not a verified cause</span><br>${meth(rc.method || 'RULE-BASED')}${stmt(rc.statement)}`
+    : `${lab({label: 'UNKNOWN'})}${esc(rc?.statement?.text || 'No candidate ranked')}`;
+  const ci = o ? o.customer_impact : a.customer_impact;
+  const ciHtml = ci && ci.state === 'OBSERVED' ? `${lab(ci.statement)}<b>Observed</b>: ${esc(ci.statement.text)}`
+    : `${lab({label: 'UNKNOWN'})}${esc(ci?.statement?.text || '')}`;
+  const gaps = o ? o.monitoring_gaps : a.monitoring_gaps;
+  const gapHtml = gaps && gaps.length ? `<ul class="l">${gaps.map(s => `<li>${stmt(s)}</li>`).join('')}</ul>` : 'None detected';
+  const contacts = c.contacts.filter(x => x.owner_team || x.oncall_ref);
+  const recHtml = `<span class="rec ${esc(c.recommendation)}">${esc(REC[c.recommendation])}</span> <span class="muted">${esc(c.review_tier_text)}</span>
+    ${contacts.length ? `<ul class="l" style="margin-top:6px">${contacts.map(x => `<li>Contact <b>${esc(x.owner_team || 'owner unknown')}</b>${x.oncall_ref ? ` (${esc(x.oncall_ref)})` : ''} <span class="muted">for ${esc(x.resource_id)}, ${esc(x.role)}</span></li>`).join('')}</ul>` : ''}`;
+  const rows = [['What happened', stmt(what)], ['Affected applications and services', affHtml], ['Probable root cause', rcHtml],
+                ['Customer impact', ciHtml], ['Monitoring gaps', gapHtml], ['Recommended action', recHtml]];
+  return `<dl class="ans">${rows.map(([t, h], i) => `<div><dt><span class="n">${i + 1}</span>${t}</dt><dd>${h}</dd></div>`).join('')}</dl>`;
+}
+
+function title(c){
+  const o = overview.get(c.situation_key), aff = (o ? o.affected : c.answers.affected) || [];
+  const apps = aff.filter(x => x.kind !== 'component').map(x => x.name || x.id);
+  if (apps.length) return apps.join(', ');
+  const um = c.answers.unmapped.map(s => s.text.split(':')[0]);
+  return um.length ? `Unmapped: ${um.join(', ')}` : c.situation_key;
+}
+
+function evidence(c){
+  return `<details class="ev"><summary>Evidence (full report, rules and policies)</summary><div class="ev-b">
+    ${c.evidence.map(h => `<h3>${esc(h.title)}</h3><ul class="l">${h.statements.map(s => `<li>${stmt(s)}${s.refs && s.refs.length ? ` <span class="refs">(${esc(s.refs.join(', '))})</span>` : ''}</li>`).join('')}</ul>`).join('')}
+  </div></details>`;
+}
+
+function viewOverview(){
+  const r = B.reconciliation || {};
+  const ok = r.groups_add_up && r.recommendations_add_up;
+  const head = `<section aria-label="Totals"><div class="recon"><span><b>${esc(r.text)}</b></span>
+      <span>${esc(r.check)} \u00B7 ${esc(r.tag)}</span>${ok ? '' : '<span class="bad">Totals do not reconcile: report this to QA.</span>'}</div></section>
+    <section>${basisLine()}</section>`;
+  const cards = (B.cards || []).map(c => `<article class="card ${c.recommendation === 'call_administrator' ? 'call' : ''}" id="card-${esc(c.situation_id)}" data-key="${esc(c.situation_key)}">
+      <div class="card-h"><span class="rec ${esc(c.recommendation)}">${esc(REC[c.recommendation])}</span>${c.critical ? '<span class="crit">CRITICAL</span>' : ''}
+        <span class="small muted">${esc(c.alerts)} alerts, ${esc(c.groups)} groups, from ${esc(hm(c.first_alert))} UTC</span>
+        <h2>${esc(title(c))}</h2></div>
+      ${answers(c)}
+      <div class="acts"><a class="btn primary" href="${esc(appHref('situations/' + encodeURIComponent(c.situation_key)))}">Open in incident workflow</a></div>
+      ${evidence(c)}
+    </article>`).join('');
+  return head + (cards || '<div class="na">No situations in this input.</div>');
+}
+
+function viewNoise(){
+  const n = P.available ? P.noise : null, cmp = B.comparison || {}, r = B.reconciliation || {};
+  const f = n || {alerts: r.alerts, problem_groups: r.problem_groups, episodes: r.episodes, situations: r.situations};
+  const funnel = `<div class="funnel">${[['Alerts in', f.alerts], ['Problem groups', f.problem_groups], ['Episodes', f.episodes], ['Situations', f.situations]]
+    .map(([t, v]) => `<div><b>${esc(v)}</b><span class="small muted">${t}</span></div>`).join('')}</div>`;
+  const extra = n ? `<table><tbody>${[['Duplicates collapsed', n.duplicates_collapsed], ['Cross-source groups', n.cross_source_groups],
+      ['Repetitive episodes', n.repetitive_episodes], ['Flapping episodes', n.flapping_episodes], ['Situations with several components', n.multi_component_situations]]
+      .map(([t, v]) => `<tr><td>${t}</td><td class="num">${esc(v)}</td></tr>`).join('')}</tbody></table><p class="small muted">${meth(n.method)}Counted by the grouping, episode and correlation rules.</p>` : na(P);
+  const rows = [['Situations to review', 'situations'], ['Groups linked into a situation', 'linked_groups'], ['Ranked cause candidates', 'ranked_candidates'],
+                ['Affected applications named', 'affected_applications'], ['Missing-information items', 'missing_information_items']];
+  const comp = `<div class="scroll-x"><table><thead><tr><th>Same alerts</th><th>Without KB</th><th>With KB</th></tr></thead><tbody>
+      ${rows.map(([t, k]) => `<tr><td>${t}</td><td class="num">${esc(cmp.without_kb?.[k])}</td><td class="num">${cmp.available ? esc(cmp.with_kb?.[k]) : '\u2014'}</td></tr>`).join('')}
+    </tbody></table></div><p class="small muted">${esc(cmp.tag)}.${cmp.available ? '' : ' ' + esc(cmp.reason)}</p>`;
+  const co = P.available ? (P.co_occurrence || []) : null;
+  const coHtml = co === null ? na(P) : co.length ? `<div class="rows">${co.map(x => `<div>${meth(x.method)}${lab(x)}${esc(x.text)}<br><span class="small muted">${esc(x.resource_ids.join(', '))} \u00B7 ${esc(hm(x.first))}\u2013${esc(hm(x.last))} UTC \u00B7 not linked</span></div>`).join('')}</div>` : '<p class="muted">None in this input.</p>';
+  const rec = P.available ? (P.recurrence || []) : null;
+  const recHtml = rec === null ? na(P) : rec.length ? `<div class="rows">${rec.map(x => `<div>${meth(x.method)}${stmt(x.statement)}</div>`).join('')}</div>` : '<p class="muted">No recurring condition in this input.</p>';
+  return `<section class="card"><h2>Noise reduction</h2><p class="small muted" style="margin:4px 0 10px">${esc(r.text)}</p>${funnel}<div style="margin-top:10px">${extra}</div></section>
+    <section class="card"><h2>What the Knowledge Base adds</h2><p class="small muted" style="margin:4px 0 10px">The same alerts analysed with and without the Knowledge Base.</p>${comp}</section>
+    <section class="card"><h2>Occurring at the same time, not linked</h2><p class="small muted" style="margin:4px 0 10px">Alerts close in time with no documented dependency. Shown for context only; never linked or ranked as each other's cause.</p>${coHtml}</section>
+    <section class="card"><h2>Recurring patterns</h2>${recHtml}</section>`;
+}
+
+function viewKb(){
+  if (!KB.available) return `<section class="card"><h2>Knowledge Base</h2>${na(KB)}</section>`;
+  const prov = p => p ? `<span class="refs">${esc(p.source)}${p.ref ? ' ' + esc(p.ref) : ''}${p.section ? ', ' + esc(p.section) : ''}</span>` : '';
+  const c = KB.counts || {};
+  return `<section class="card"><h2>Knowledge Base</h2><p class="small muted" style="margin:4px 0 8px">Read-only. ${esc((KB.versions || []).join('; ') || 'no reference data')}</p>
+      <div class="funnel">${[['Applications', c.applications], ['Components', c.components], ['Documented links', c.documented], ['Missing', c.missing]].map(([t, v]) => `<div><b>${esc(v)}</b><span class="small muted">${t}</span></div>`).join('')}</div></section>
+    <section class="card"><h2>Applications</h2><div class="rows">${(KB.applications || []).map(a => `<div><b>${esc(a.name)}</b> <span class="muted">${esc(a.application_id)} \u00B7 ${esc(a.criticality)}${a.customer_facing ? ' \u00B7 customer-facing' : ''}</span><br><span class="small">Owner ${esc(a.owner_team || 'unknown')} \u00B7 dictionary ${esc(a.dictionary_id || 'none')}</span> ${prov(a.provenance)}</div>`).join('') || '<p class="muted">None.</p>'}</div></section>
+    <section class="card"><h2>Components</h2><div class="rows">${(KB.components || []).map(x => `<div><b>${esc(x.resource_id)}</b> <span class="muted">${esc(x.category)} \u00B7 ${esc(x.role)}</span><br><span class="small">Monitored by ${esc((x.monitored_by || []).join(', ') || 'nothing')} \u00B7 owner ${esc(x.owner_team || 'unknown')}</span> ${prov(x.provenance)}</div>`).join('') || '<p class="muted">None.</p>'}</div></section>
+    <section class="card"><h2>Relationships</h2><p class="small muted" style="margin:4px 0 8px">INFERRED proposals are not used until approved.</p><div class="rows">${(KB.edges || []).map(e => `<div><span class="st ${esc(e.status)}">${esc(e.status)}</span> <b>${esc(e.from)}</b>${e.to ? ` \u2192 ${esc(e.type || '')} \u2192 <b>${esc(e.to)}</b>` : ''}${e.status === 'INFERRED' ? ' <span class="nv">not used until approved</span>' : ''}${e.evidence ? `<br><span class="small muted">${esc(e.evidence)}</span>` : ''} ${prov(e.provenance)}</div>`).join('') || '<p class="muted">None.</p>'}</div></section>
+    <section class="card"><h2>Knowledge gaps</h2><div class="rows">${(KB.gaps || []).map(g => `<div>${lab(g)}${esc(g.text)}</div>`).join('') || '<p class="muted">None detected.</p>'}</div></section>`;
+}
+
+function report(rep){
+  if (!rep) return '';
+  const ck = rep.checks || {};
+  return `<div class="funnel" style="margin-top:10px">${[['Rows read', rep.rows_read], ['Loaded', rep.rows_loaded], ['Refused', (rep.rows_refused || []).length], ['Cross-country', ck.cross_country_rows]].map(([t, v]) => `<div><b>${esc(v)}</b><span class="small muted">${t}</span></div>`).join('')}</div>
+    <p class="small ${ck.rows_add_up ? 'muted' : 'bad'}" style="margin-top:6px">${ck.rows_add_up ? 'Rows add up (read = loaded + refused).' : 'Rows do not add up.'} Dry run: nothing was stored. Mapping ${esc(rep.mapping_id)} v${esc(rep.mapping_version)}, ${esc(rep.source_kind)}.</p>
+    ${(rep.rows_refused || []).length ? `<h3 style="margin-top:10px">Refused rows</h3><ul class="l">${rep.rows_refused.map(r => `<li><b>${esc(r.row_ref)}</b>: ${esc(r.reasons.join('; '))}</li>`).join('')}</ul>` : ''}
+    ${(rep.unlisted_values || []).length ? `<h3 style="margin-top:10px">Values not in the value map</h3><ul class="l">${rep.unlisted_values.map(u => `<li>${esc(u.field)} = "${esc(u.value)}" \u00D7${esc(u.count)} \u2192 ${esc(u.rule)}</li>`).join('')}</ul>` : ''}
+    ${(rep.absent_fields || []).length ? `<h3 style="margin-top:10px">Absent fields</h3><ul class="l">${rep.absent_fields.map(u => `<li>${esc(u.field)} \u00D7${esc(u.count)} \u2192 ${esc(u.if_absent)}</li>`).join('')}</ul>` : ''}
+    ${(rep.records_preview || []).length ? `<details class="ev"><summary>Draft records (first ${rep.records_preview.length})</summary><div class="ev-b scroll-x"><pre class="small">${esc(rep.records_preview.map(r => JSON.stringify(r.record)).join('\n'))}</pre></div></details>` : ''}`;
+}
+
+function viewIntake(){
+  const live = B.mode === 'server';
+  if (!SM.available) return `<section class="card"><h2>Intake (dry run)</h2>${na(SM)}</section>`;
+  const opts = (SM.samples || []).map((s, i) => `<option value="${i}">${esc(s.title || s.mapping?.header?.mapping_id || 'sample ' + (i + 1))}</option>`).join('');
+  return `<section class="card"><h2>Intake (dry run)</h2><p class="small muted" style="margin:4px 0 10px">Apply a source mapping to a sample source. The result is a draft proposal only: nothing is stored, and nothing is used before approval.</p>
+      <label class="small" for="smp">Sample source</label><select id="smp">${opts}</select>
+      <div class="acts"><button class="btn primary" id="run">Run dry run</button></div><div id="out"></div></section>
+    ${live ? `<section class="card"><h2>Try a mapping</h2><p class="small muted" style="margin:4px 0 8px">JSON: {"mapping": {...}, "rows": [...]} or {"mapping": {...}, "csv": "..."}. Synthetic data only.</p>
+      <textarea id="paste" aria-label="Mapping and rows as JSON"></textarea><div class="acts"><button class="btn" id="run-paste">Dry run</button></div><div id="out2"></div></section>` : ''}`;
+}
+
+async function dryRun(body, outId){
+  const out = $(outId);
+  try {
+    const r = await fetch(`/api/intake/dry-run?country=${encodeURIComponent(B.country)}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    out.innerHTML = r.ok ? report(j) : `<p class="err">${esc(j.error || r.status)}</p>`;
+  } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+
+function render(){
+  nav();
+  const h = (location.hash.slice(1) || 'overview').split('/')[0];
+  const html = h === 'noise' ? viewNoise() : h === 'kb' ? viewKb() : h === 'intake' ? viewIntake() : viewOverview();
+  $('view').innerHTML = html;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'run') {
+    const s = SM.samples[Number($('smp').value)];
+    if (B.mode === 'server') dryRun({mapping: s.mapping, rows: s.rows, csv: s.csv, source_name: s.source_name}, 'out');
+    else $('out').innerHTML = s.report ? report(s.report) : `<p class="err">${esc(s.error || 'No report embedded')}</p>`;
+  } else if (t.id === 'run-paste') {
+    let body; try { body = JSON.parse($('paste').value); } catch (err) { $('out2').innerHTML = `<p class="err">Not valid JSON: ${esc(err.message)}</p>`; return; }
+    dryRun(body, 'out2');
+  }
+});
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); try { sessionStorage.setItem(NS + ':section', location.hash); } catch {} });
+$('h-country').textContent = B.country || '';
+$('h-asof').textContent = B.as_of ? `as of ${B.as_of.slice(0, 16).replace('T', ' ')} UTC` : '';
+$('foot').textContent = `${B.mode === 'preview' ? 'Preview file: everything shown is embedded; nothing is fetched. ' : ''}All data is synthetic. Rule-based and statistical analysis only, no AI model. Customer impact stays Unknown unless an evidence field supports it. ${(B.reference_versions || []).join('; ')}`;
+render();
+}
+</script>
+</body>
+</html>
