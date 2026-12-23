@@ -38,6 +38,14 @@ Only the following changes are allowed in existing outputs:
 | **EX-2 (REC-1, S1-10)** | The header and legend reconcile: problem groups plus recovery groups equal the stated total, and recovery groups are named | `index.html` display text only | An Owner-reported defect | No change to the counts' source (`/api/state`) and no change to any recommendation. Nour's REC-1 test passes. |
 | **EX-3 (P2-3)** | Raw-alert datasets analysed by `analyse()` without knowledge (Owner-approved progressive analysis) | `server.py` dataset loading | Owner approval ("full applicable analysis for raw alerts without a Knowledge Base") | Groups, group IDs, lead alerts and recommendations for those datasets stay identical. Only added fields may differ. |
 
+**Additions to the exceptions (2026-12-23, Omar's hand-back):**
+- **EX-1 also covers the live `/` boot gaining `snapshot` and `variant`.**
+  The same shared-state defect exists on live servers.
+  - Key scheme: `cmon:<page>:<dataset>:<country>:<snapshot>:<variant>[:ledger:<hash> | :drafts | :prefs]`.
+  - `page` is `analyst` for `index.html` and `portal` for the portal.
+- **EX-4 (VD-F1, a Low defect, rule by Abd):** wording of the M6 "not
+  reporting since" line only. The blocker logic is unchanged.
+
 **Not allowed:** new panels or features in `index.html`, including the
 knowledge panel in the existing Situations view (Omar's WIP 4c487fa). That
 content belongs in the portal, through `progressive_view` (§1).
