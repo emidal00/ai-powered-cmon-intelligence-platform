@@ -69,12 +69,29 @@ def test_r13_class_action_covers_every_member_with_the_contract_payload():
         is wf.Status.PENDING_APPROVAL
 
 
-def test_r13_mark_group_reviewed_on_a_one_class_group_is_the_class_action_in_tier_c():
+def _tier(store, iid, tier):
+    """Test-only: give the record another tier (as a tier_assigned entry would)."""
+    store._append(iid, "XA", wf.SYSTEM_ACTOR, "system", "tier_assigned",
+                  {"tier": tier, "reasons": [], "highlighted_alert_ids": []})
+
+
+def test_w7c_q1_r3_4_mark_group_reviewed_is_refused_in_tier_c_and_not_logged():
     store = _store()
     inc = _open(store, G_TWO)
+    n = _xa_len(store)
+    with pytest.raises(wf.WorkflowError, match='tier C.*"Mark group reviewed" is not available'):
+        store.review_group(inc.incident_id, G_TWO, list(store.items[G_TWO].group.alert_ids), "Ana Lee")
+    assert _xa_len(store) == n
+
+
+def test_r13_mark_group_reviewed_on_a_one_class_group_is_the_class_action_in_tier_a():
+    store = _store()
+    inc = _open(store, G_TWO)
+    _tier(store, inc.incident_id, "A")
     store.review_group(inc.incident_id, G_TWO, list(store.items[G_TWO].group.alert_ids), "Ana Lee")
     p = store.ledger.entries("XA", inc.incident_id)[-1].payload
     assert p["basis"] == "equivalent_evidence" and list(p["covered_alert_ids"]) == ["MB-001", "MB-002"]
+    assert p["tier"] == "A"
 
 
 def test_q2_ineligible_class_is_refused_and_not_logged():
@@ -96,7 +113,7 @@ def test_q2_stale_or_unknown_class_key_and_changed_members_are_refused_and_not_l
         store.review_class(inc.incident_id, G_THREE, c.class_key + "x", 0, list(c.member_alert_ids), "Ana Lee")
     with pytest.raises(wf.WorkflowError, match="no longer exists"):
         store.review_class(inc.incident_id, G_THREE, c.class_key, 1, list(c.member_alert_ids), "Ana Lee")
-    with pytest.raises(wf.WorkflowError, match="Class changed: 1 new alerts"):
+    with pytest.raises(wf.WorkflowError, match="Group changed: 1 new alerts"):  # R13.8 b
         store.review_class(inc.incident_id, G_THREE, c.class_key, 0, list(c.member_alert_ids[:2]), "Ana Lee")
     with pytest.raises(wf.WorkflowError, match="Class changed: 1 alerts no longer in the class"):
         store.review_class(inc.incident_id, G_THREE, c.class_key, 0, list(c.member_alert_ids) + ["MB-999"],
@@ -117,6 +134,7 @@ def _split(store, gid):
 def test_q2_mark_group_reviewed_on_a_multi_class_group_is_refused_and_not_logged():
     store = _store()
     inc = _open(store, G_TWO)
+    _tier(store, inc.incident_id, "B")  # tiers A and B; in tier C the group action is refused outright
     parts = _split(store, G_TWO)
     n = _xa_len(store)
     with pytest.raises(wf.WorkflowError, match="has 2 evidence classes; review each class"):
@@ -218,7 +236,7 @@ def test_w7c_js_mirror_matches_python_on_class_review(tmp_path):
             results.append("ok")
         except wf.WorkflowError as e:
             results.append(f"error: {e}")
-    assert [r[:5] for r in results] == ["ok", "ok", "ok", "error", "error", "error", "ok", "ok"]
+    assert [r[:5] for r in results] == ["ok", "ok", "ok", "error", "error", "error", "ok", "error"]
     inp = tmp_path / "in.json"
     inp.write_text(json.dumps({"state": state, "now": NOW.isoformat(), "ops": [js for _, js in plan]}))
     out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"), str(INDEX), str(inp)],
@@ -253,10 +271,35 @@ def test_r13_real_http_400_is_not_logged_and_200_covers():
         n = _xa_len(store)
         code, body = post(f"/api/incidents/{iid}/review-class", {"analyst": "Ana Lee", "group_id": G_TWO,
                           "class_key": c.class_key, "chunk_index": 0, "shown_alert_ids": ["MB-001"]})
-        assert code == 400 and body["error"] == "Class changed: 1 new alerts" and _xa_len(store) == n
+        assert code == 400 and body["error"] == "Group changed: 1 new alerts" and _xa_len(store) == n
+        code, body = post(f"/api/incidents/{iid}/review-group", {"analyst": "Ana Lee", "group_id": G_TWO,
+                          "shown_alert_ids": ["MB-001", "MB-002"]})
+        assert code == 400 and "not available" in body["error"] and _xa_len(store) == n  # W7c-Q1
         code, body = post(f"/api/incidents/{iid}/review-class", {"analyst": "Ana Lee", "group_id": G_TWO,
                           "class_key": c.class_key, "chunk_index": 0, "shown_alert_ids": ["MB-001", "MB-002"]})
         assert code == 200 and body["not_yet_reviewed"] == [] and _xa_len(store) == n + 1
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_r13_8a_classes_reviewed_is_stale_when_a_new_alert_changes_the_group_id():
+    import dataclasses as dc
+    from datetime import timedelta
+    from cmon.intelligence import analyse
+    from cmon.mobile_scenario import load_bundle
+    store = _store()
+    inc = _open(store, G_TWO)
+    c = _cls(store, G_TWO)
+    store.review_class(inc.incident_id, G_TWO, c.class_key, 0, list(c.member_alert_ids), "Ana Lee")
+    b = load_bundle("T1", "base")
+    mb2 = next(a for a in b.alerts if a.alert_id == "MB-002")
+    extra = dc.replace(mb2, alert_id="MB-090", timestamp=mb2.timestamp + timedelta(seconds=30))
+    rep = analyse(list(b.alerts) + [extra], b.heartbeats, reference=b.reference, as_of=b.as_of,
+                  coverage_start=getattr(b, "coverage_start", None))["XA"]
+    store.update_report(rep)
+    rec = store.get(inc.incident_id)
+    assert G_TWO not in rec.group_ids and "MB-090" in store.alert_ids(rec)  # new group ID, record follows
+    (r,) = store.incident_to_dict(rec)["classes_reviewed"]
+    assert r["group_id"] == G_TWO and r["stale"] is True
+    assert "MB-090" in store.not_yet_reviewed(rec)

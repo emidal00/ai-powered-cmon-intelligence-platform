@@ -573,11 +573,12 @@ class IncidentStore:
         has members the action did not cover, or no longer exists (R3.11 per class)."""
         out = []
         for r in inc.class_reviews:
-            cur = self.group_classes(r["group_id"])
             stale = False
-            if cur is not None:
-                now = next((c for c in cur if c.class_key == r["class_key"] and c.chunk_index == r["chunk_index"]),
-                           None)
+            if self.report is not None:
+                # A reviewed group whose ID is gone (its members changed, so a new group ID) is stale too.
+                cur = self.group_classes(r["group_id"])
+                now = next((c for c in cur or () if c.class_key == r["class_key"]
+                            and c.chunk_index == r["chunk_index"]), None)
                 stale = now is None or bool(set(now.member_alert_ids) - set(r["covered"]))
             out.append({"group_id": r["group_id"], "class_key": r["class_key"], "chunk_index": r["chunk_index"],
                         "by": r["by"], "at": r["at"], "stale": stale})
@@ -617,7 +618,7 @@ class IncidentStore:
         new = [a for a in cls.member_alert_ids if a not in shown]
         gone = [a for a in shown if a not in cls.member_alert_ids]
         if new:
-            raise WorkflowError(f"Class changed: {len(new)} new alerts")
+            raise WorkflowError(f"Group changed: {len(new)} new alerts")  # the R3.11 message (R13.8 b)
         if gone:
             raise WorkflowError(f"Class changed: {len(gone)} alerts no longer in the class")
         tier = inc.tier or ReviewTier.C
@@ -1185,7 +1186,11 @@ class IncidentStore:
         if gone:
             raise WorkflowError(f"Group changed: {len(gone)} alerts no longer in the group")
         classes = self.group_classes(group_id)
-        if classes is not None:  # SD-7 (W7c): "Mark group reviewed" is the action for a one-class group
+        if classes is not None and (inc.tier or ReviewTier.C) is ReviewTier.C:
+            # R3.4, R13.4 (W7c-Q1): the plain group action stays refused in tier C; use review_class
+            raise WorkflowError('Full review (tier C): "Mark group reviewed" is not available; review each '
+                                'alert, or one class of equivalent alerts with a class action')
+        if classes is not None:  # SD-7 (W7c): in tiers A and B, "Mark group reviewed" is the one-class action
             if len(classes) > 1:
                 raise WorkflowError(f"group {group_id} has {len(classes)} evidence classes; review each class "
                                     "(or alert) separately")
