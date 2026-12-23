@@ -2,7 +2,8 @@
 
 Each section skips until its module lands (progressive.py, kb.py, intake.py, portal routes).
 The frozen-output gate (§0) runs now: existing outputs must stay byte-identical to e23cbd6.
-Regenerate the golden file ONLY with Adam's approval:  python tests/test_s1_qa_contracts.py --write
+Before regenerating, list changed vs unchanged hashes for Adam:  python tests/test_s1_qa_contracts.py --diff
+Regenerate the golden file ONLY with Adam's approval (contracts §0.1):  python tests/test_s1_qa_contracts.py --write
 Synthetic data only; no network.
 """
 from __future__ import annotations
@@ -249,3 +250,11 @@ def test_dry_run_route_limits_and_no_store():
 if __name__ == "__main__" and "--write" in sys.argv:
     GOLDEN.write_text(json.dumps(frozen_outputs(), indent=1, sort_keys=True) + "\n")
     print("wrote", GOLDEN)
+
+if __name__ == "__main__" and "--diff" in sys.argv:
+    want, got = json.loads(GOLDEN.read_text()), frozen_outputs()
+    changed = sorted(k for k in want if got.get(k) != want[k])
+    for k in changed:
+        print("CHANGED", k)
+    print(f"{len(changed)} changed, {sum(got.get(k) == want[k] for k in want)} unchanged, "
+          f"{len(set(got) - set(want))} new: {sorted(set(got) - set(want))}")
