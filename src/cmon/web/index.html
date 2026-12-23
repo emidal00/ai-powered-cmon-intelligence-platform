@@ -339,12 +339,22 @@ class LocalLedger {
       const v = this.verify(country);
       if (!v.ok) {
         if (!SIDE_LOG_ACTIONS.includes(action)) throw new Error(`the ${country} chain failed verification at seq ${v.first_bad_seq}; nothing is appended to it`);
-        const name = `side-${v.first_bad_seq}`, logs = this.sides[country] ||= {};
+        const base = `side-${v.first_bad_seq}`, logs = this.sides[country] ||= {};
+        const names = Object.keys(logs).filter(k => k === base || k.startsWith(base + '-'));
+        let name = names.length ? names[names.length - 1] : base;  // the newest side log of this break is the active one
+        let genesis = {side_log: name, first_bad_seq: v.first_bad_seq, reason: v.reason, last_good_hash: v.head_hash,
+                       stored_head_hash: this.chains[country][this.chains[country].length - 1][1], detected_at: at};
+        if (logs[name]) {
+          const sv = this.verifyRows(country, logs[name]);
+          if (!sv.ok) {  // Q7a, as Ledger._side_append: never append to a broken side log; open side-<n>-<k>
+            const prev = name; name = `${base}-${names.length + 1}`;
+            genesis = {...genesis, side_log: name, predecessor: prev, predecessor_first_bad_seq: sv.first_bad_seq,
+                       predecessor_sha256: sha256hex(logs[prev].map(([b]) => b + '\n').join('')), predecessor_last_verified_seq: sv.first_bad_seq - 1};
+          }
+        }
         if (!logs[name]) {
           logs[name] = [];
-          this.push(logs[name], {country, incident_id: 'side-log', actor: SYSTEM_ACTOR, actor_role: 'system', action: 'side_log_opened', at,
-            payload: {side_log: name, first_bad_seq: v.first_bad_seq, reason: v.reason, last_good_hash: v.head_hash,
-                      stored_head_hash: this.chains[country][this.chains[country].length - 1][1], detected_at: at}});
+          this.push(logs[name], {country, incident_id: 'side-log', actor: SYSTEM_ACTOR, actor_role: 'system', action: 'side_log_opened', at, payload: genesis});
         }
         this.push(logs[name], {country, incident_id, actor, actor_role, action, at, payload: {...payload, side_log: name}});
         return;
@@ -371,8 +381,10 @@ class LocalLedger {
       return {...d, hash: h}; } catch { return null; } };
     return rows.map(view);
   }
-  verify(country){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
-    const chain = this.chains[country] || [];
+  verifySide(country, name){ return this.verifyRows(country, (this.sides[country] || {})[name] || []); }
+  sideLogs(country){ return Object.keys(this.sides[country] || {}); }
+  verify(country){ return this.verifyRows(country, this.chains[country] || []); }
+  verifyRows(country, chain){  // same checks, in the same order, as Ledger.verify in cmon/ledger.py
     let prev = GENESIS;
     for (let n = 1; n <= chain.length; n++) {
       const [body, digest] = chain[n - 1];
@@ -501,7 +513,12 @@ class LocalEngine {
   append(id, country, actor, role, action, payload){ this.ledger.append({country, incident_id: id, actor, actor_role: role, action, payload, at: this.now()}); }
   get(id){
     const c = this.index.get(id); if (!c) throw new WorkflowError(`unknown incident: ${id}`);
-    try { const inc = {...projectIncident([...this.ledger.entries(c, id), ...this.ledger.sideEntries(c, id)]), integrity_error: ''}; this.cache.set(id, inc); return inc; }
+    try { const inc = {...projectIncident([...this.ledger.entries(c, id), ...this.ledger.sideEntries(c, id)]), integrity_error: ''};
+      if (inc.calls.length && this.ledger.sideLogs(c).length) {  // Q7a item 4, as IncidentStore._project
+        const bad = Object.fromEntries(this.ledger.sideLogs(c).map(n => [n, this.ledger.verifySide(c, n)]).filter(([, v]) => !v.ok).map(([n, v]) => [n, v.first_bad_seq]));
+        inc.calls = inc.calls.map(k => k.side_log in bad ? {...k, side_log_failed_at: bad[k.side_log]} : k);
+      }
+      this.cache.set(id, inc); return inc; }
     catch {  // damaged ledger: keep the last good state, flag it, never throw on read
       const v = this.ledger.verify(c);
       const prev = this.cache.get(id) || {incident_id: id, country: c, group_ids: [], created_by: '', created_at: '1970-01-01T00:00:00+00:00', status: 'draft',
@@ -890,7 +907,8 @@ class LocalEngine {
       `${inc.group_ids.length} of ${inc.group_ids.length + inc.rejected_group_ids.length} groups of this situation are in this record`);  // O-3
     for (const c of inc.calls) L.push(`Call already placed at ${histTime(c.at).slice(11, 16)} by ${oneLine(c.actor)}` + (c.note ? ` (${oneLine(c.note)})` : '')
       + (c.chain_broken_at ? `; recorded on a broken chain (first bad seq ${c.chain_broken_at})` : '')
-      + (c.side_log ? ` in side log ${c.side_log}` : ''));
+      + (c.side_log ? ` in side log ${c.side_log}` : '')
+      + (c.side_log_failed_at ? ` (side log ${c.side_log} failed verification at seq ${c.side_log_failed_at}; not verifiable)` : ''));
     if (inc.follow_up) L.push(`CMON follow-up complete: ${oneLine(inc.follow_up.external_ref)} by ${oneLine(inc.follow_up.actor)}`);
     const missing = this.alertsNotLoaded(inc);  // same as IncidentStore.alerts_not_loaded / briefing line
     if (missing.length) L.push(`Alerts not loaded in this view (rebuilt from the ledger without alert data): ${missing.length} approval-time alert(s) ${missing.join(', ')}; alerts after approval cannot be shown`);

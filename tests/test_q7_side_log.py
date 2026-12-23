@@ -4,6 +4,7 @@ its genesis entry records the first bad seq, the broken head and the detection t
 limit and count rule still apply, and a call is never lost."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -147,3 +148,106 @@ def test_q7_empty_or_intact_chain_appends_normally():
     e = led.append(country="JO", incident_id="X", actor="a", actor_role="analyst", action="opened",
                    payload={"group_ids": [], "alert_ids": []}, at=T0)
     assert e.seq == 1 and led.side_logs("JO") == []
+
+
+# --- Q7a (Adam, W5h, answering Lara's Q7-11): a side log that itself fails verification ---------------
+
+def _calls(store, iid, n, clock):
+    for k in range(n):
+        clock.t += timedelta(minutes=2)
+        store.record_call(iid, "Ana", note=f"call {k}")
+
+
+def test_q7a_tampered_side_log_opens_a_successor_and_no_call_is_lost():
+    from cmon.ledger import side_file_sha256
+    store, clock = _store()
+    inc = _broken_pending(store)
+    _calls(store, inc.incident_id, 35, clock)            # side-4: genesis + 35 calls
+    side = store.ledger._side["JO"]["side-4"]
+    body, digest = side[4]                               # side seq 5 (a call) is changed
+    side[4] = (body.replace("call 3", "call X"), digest)
+    before = list(side)
+    v = store.ledger.verify_side("JO", "side-4")
+    assert not v.ok and v.first_bad_seq == 5
+    _calls(store, inc.incident_id, 1, clock)            # the next call goes to the successor
+    assert store.ledger.side_logs("JO") == ["side-4", "side-4-2"]
+    assert store.ledger._side["JO"]["side-4"] == before  # the broken side log stays unchanged (evidence)
+    g, call = store.ledger._side["JO"]["side-4-2"][0], store.ledger._side["JO"]["side-4-2"][1]
+    gen = json.loads(g[0])["payload"]
+    assert gen["side_log"] == "side-4-2" and gen["predecessor"] == "side-4"
+    assert gen["predecessor_first_bad_seq"] == 5 and gen["predecessor_last_verified_seq"] == 4
+    assert gen["predecessor_sha256"] == side_file_sha256(before) and gen["first_bad_seq"] == 4
+    assert json.loads(call[0])["payload"]["side_log"] == "side-4-2"
+    assert store.ledger.verify_side("JO", "side-4-2").ok
+    rec = store.get(inc.incident_id)
+    assert len(rec.calls) == 36                          # every call shown
+    text = store.incident_to_dict(rec)["briefing_text"]
+    assert text.count("(side log side-4 failed verification at seq 5; not verifiable)") == 35
+    calls = [ln for ln in text.splitlines() if ln.startswith("Call already placed")]
+    assert len(calls) == 36 and sum("in side log side-4-2" in ln for ln in calls) == 1
+    _calls(store, inc.incident_id, 1, clock)            # later calls keep going to the newest verified log
+    assert store.ledger.side_logs("JO") == ["side-4", "side-4-2"]
+    assert len(store.ledger._side["JO"]["side-4-2"]) == 3
+
+
+def test_q7a_a_broken_successor_opens_the_next_one():
+    store, clock = _store()
+    inc = _broken_pending(store)
+    _calls(store, inc.incident_id, 2, clock)
+    s1 = store.ledger._side["JO"]["side-4"]
+    s1[1] = (s1[1][0].replace("call 0", "call Y"), s1[1][1])
+    _calls(store, inc.incident_id, 2, clock)
+    s2 = store.ledger._side["JO"]["side-4-2"]
+    s2[1] = (s2[1][0].replace("call 0", "call Z"), s2[1][1])
+    _calls(store, inc.incident_id, 1, clock)
+    assert store.ledger.side_logs("JO") == ["side-4", "side-4-2", "side-4-3"]
+    assert json.loads(store.ledger._side["JO"]["side-4-3"][0][0])["payload"]["predecessor"] == "side-4-2"
+    assert len(store.get(inc.incident_id).calls) == 5
+
+
+def test_q7a_js_mirror_matches_python_on_a_broken_side_log(tmp_path):
+    import subprocess
+    from pathlib import Path
+    import cmon.web.server as srv
+    from cmon.workflow import incident_id_for
+    from test_web import NODE, wf_render
+    if NODE is None:
+        pytest.skip("node is not installed")
+    store, clock = _store()
+    state = store.to_state()
+    g = _gid(store, "JO", "jo-amm-db01")
+    iid = incident_id_for((g,))
+    alerts = list(store.items[g].group.alert_ids)
+    rec = store.items[g].recommendation.value
+    store.open_incident([g], "Ana")
+    review_each(store, iid, alerts, "Ana")
+    store.submit(iid, "Ana", rec)
+    ops = [["open", [g], "Ana"], ["__reviewEach", iid, alerts, "Ana"],
+           ["submit", iid, {"analyst": "Ana", "recommendation": rec, "justification": "", "note": ""}],
+           ["__damage", "JO", 3, 2]]
+    body, digest = store.ledger._chains["JO"][3]
+    store.ledger._chains["JO"][3] = (body[:-2], digest)
+    for k in range(2):
+        clock.t += timedelta(minutes=2)
+        ops.append(["__advance", 120])
+        store.record_call(iid, "Ana", note=f"call {k}")
+        ops.append(["recordCall", iid, "Ana", None, f"call {k}"])
+    side = store.ledger._side["JO"]["side-4"]
+    side[1] = (side[1][0].replace("call 0", "call Y"), side[1][1])
+    ops.append(["__damageSide", "JO", "side-4", 1, "call 0", "call Y"])
+    clock.t += timedelta(minutes=2)
+    ops.append(["__advance", 120])
+    store.record_call(iid, "Ana", note="call 2")
+    ops.append(["recordCall", iid, "Ana", None, "call 2"])
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"state": state, "now": T0.isoformat(), "ops": ops}))
+    out = subprocess.run([NODE, str(Path(__file__).parent / "e2e" / "mirror_parity.js"),
+                          str(Path(srv.__file__).with_name("index.html")), str(inp)],
+                         capture_output=True, text=True, timeout=60, check=True)
+    js = json.loads(out.stdout)
+    assert set(js["results"]) == {"ok"}
+    assert js["chains"] == {c: [list(x) for x in chain] for c, chain in store.ledger._chains.items()}
+    assert js["sides"] == {c: {k: [list(x) for x in rows] for k, rows in logs.items()}
+                           for c, logs in store.ledger._side.items()}
+    assert list(js["sides"]["JO"]) == ["side-4", "side-4-2"]
+    assert js["briefings"][iid] == wf_render(store, iid)

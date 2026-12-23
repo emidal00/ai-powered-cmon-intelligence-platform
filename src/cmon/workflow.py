@@ -821,8 +821,14 @@ class IncidentStore:
     def _project(self, incident_id: str, country: str) -> Incident:
         # Refusals and calls made while the chain is broken live in its side log (9.8 Q7); they
         # are shown on the record after the readable chain entries.
-        return project_incident(self.ledger.entries(country=country, incident_id=incident_id)
-                                + self.ledger.side_entries(country, incident_id))
+        inc = project_incident(self.ledger.entries(country=country, incident_id=incident_id)
+                               + self.ledger.side_entries(country, incident_id))
+        if inc.calls and self.ledger.side_logs(country):  # Q7a item 4: calls in a broken side log are marked
+            bad = {n: v.first_bad_seq for n in self.ledger.side_logs(country)
+                   if not (v := self.ledger.verify_side(country, n)).ok}
+            inc.calls = tuple({**c, "side_log_failed_at": bad[c["side_log"]]} if c.get("side_log") in bad else c
+                              for c in inc.calls)
+        return inc
 
     def _placeholder(self, opened: LedgerEntry) -> Incident:
         gids = opened.payload.get("group_ids")
@@ -2089,7 +2095,9 @@ def render_incident_briefing(store: IncidentStore, inc: Incident) -> str:
                      + (f" ({one_line(c['note'])})" if c["note"] else "")
                      + (f"; recorded on a broken chain (first bad seq {c['chain_broken_at']})"
                         if c.get("chain_broken_at") else "")
-                     + (f" in side log {c['side_log']}" if c.get("side_log") else ""))
+                     + (f" in side log {c['side_log']}" if c.get("side_log") else "")
+                     + (f" (side log {c['side_log']} failed verification at seq {c['side_log_failed_at']}; "
+                        "not verifiable)" if c.get("side_log_failed_at") else ""))
     if inc.follow_up:
         lines.append(f"CMON follow-up complete: {one_line(inc.follow_up['external_ref'])} "
                      f"by {one_line(inc.follow_up['actor'])}")
