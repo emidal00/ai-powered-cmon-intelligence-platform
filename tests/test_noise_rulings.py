@@ -48,3 +48,37 @@ def test_br_v2_flapping_episode_is_never_a_false_positive_candidate_sc02():
     fps = [f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"]
     assert [f["scope"]["resource_ids"] for f in fps] == [["xa-nw-sw08"]]  # the non-flapping switch only
     assert by_type(v) == {**d["expected"]["noise"]["2h"]["by_type_business"]}
+
+
+def test_br_v5_no_kb_withholds_fp_near_a_critical_or_call_episode_sc08a():
+    """SC-08 a: SC-01 alerts without the catalogue. svc-acct, svc-txn and gw01 overlap the CRITICAL db01
+    episode within 10 min and must not be flagged (Abd's must_not_flag). As the ruling is worded, hr-app01
+    (08:03-08:09, WARNING, at the correlation minimum) also overlaps db01 (08:00-08:12), so it is withheld
+    too; Abd's business count of 1 FP (hr-app01) is raised with Adam and Abd."""
+    v, _ = scenario("sc-01", kb=False)
+    assert v["knowledge_basis"] == "NONE"
+    assert [f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"] == []
+    held = {w["resource_id"]: w for w in v["fp_withheld"]}
+    assert {"xa-cb-svc-acct", "xa-cb-svc-txn", "xa-cb-gw01"} <= set(held)
+    for w in held.values():
+        assert w["near_resource_id"] == "xa-cb-db01" and w["linked"] is False and w["label"] == "FP label withheld"
+        assert w["reason"].startswith("within 10 min of ") and w["reason"].endswith("no KB to rule out a link")
+    assert v["summary"]["fp_withheld"] == len(held) and v["config"]["fp_link_guard_minutes"] == 10
+    assert v["summary"]["situations"] == 5  # nothing is linked
+    k, _ = scenario("sc-01")  # with the KB the topology decides; SC-01 keeps its 1 FP
+    assert k["fp_withheld"] == [] and k["summary"]["by_type"]["FALSE_POSITIVE_CANDIDATE"] == 1
+
+
+def test_br_v5_guard_is_configurable_and_echoed():
+    from datetime import timedelta
+
+    from cmon.noise import NoiseConfig
+    d = json.loads(next(SC.glob("sc-01*.json")).read_text())
+    alerts = [alert_from_dict(a) for a in d["alerts"] if a["country"] == "XA"]
+    rep = analyse(alerts)["XA"]
+    far = assess(rep, config=NoiseConfig(fp_link_guard=timedelta(0)))
+    near = assess(rep)
+    assert far["config"]["fp_link_guard_minutes"] == 0 and near["config"]["fp_link_guard_minutes"] == 10
+    assert near["summary"]["fp_withheld"] >= 3
+    # a zero guard still withholds episodes that overlap the CRITICAL one (gap 0), and never more than 10 min
+    assert far["summary"]["fp_withheld"] <= near["summary"]["fp_withheld"]

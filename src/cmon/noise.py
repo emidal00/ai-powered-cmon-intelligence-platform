@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable, Mapping
 
 from cmon import findings as F
+from cmon.models import Severity
 
 SCHEMA = "cmon.noise/1"
 RULE_VERSION = "noise-v1"
@@ -40,11 +41,13 @@ class NoiseConfig:
     storm_min_alerts: int = 20
     storm_span: timedelta = timedelta(minutes=5)
     fp_transient_max: timedelta = timedelta(minutes=15)
+    fp_link_guard: timedelta = timedelta(minutes=10)  # BR-V5: no KB, FP withheld this close to CRITICAL/CALL
 
     def to_dict(self) -> dict[str, Any]:
         return {"storm_min_alerts": self.storm_min_alerts,
                 "storm_span_minutes": self.storm_span.total_seconds() / 60,
-                "fp_transient_max_minutes": self.fp_transient_max.total_seconds() / 60}
+                "fp_transient_max_minutes": self.fp_transient_max.total_seconds() / 60,
+                "fp_link_guard_minutes": self.fp_link_guard.total_seconds() / 60}
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -88,6 +91,7 @@ class _Ctx:
             for gid in s["group_ids"]:
                 self.sit_of[gid] = s
         self.mandatory = {a.situation.situation_key for a in report.assessments if a.mandatory_call}
+        self.withheld: list[dict] = []  # BR-V5 FP labels withheld, with the reason
 
     def protected(self, gids: Iterable[str]) -> str | None:
         """Why these groups may never be noise-actioned (None: they may): CRITICAL, mandatory, CALL."""
@@ -363,8 +367,17 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
         k = (e["resource_id"], e["condition_id"])
         per_key[k] = per_key.get(k, 0) + 1
     out = []
+    guards = _fp_guards(x) if x.cat is None else []
     for e in eps:
         gids = sorted(e["problem_group_ids"])
+        near = _near_guard(x, e, guards)
+        if near is not None:  # BR-V5: nothing is linked; the label is withheld and the reason recorded
+            x.withheld.append({"episode_id": e["episode_id"], "resource_id": e["resource_id"], "group_ids": gids,
+                               "near_episode_id": near["episode_id"], "near_resource_id": near["resource_id"],
+                               "reason": f"within {_mins(x.cfg.fp_link_guard)} of {near['episode_id']} on "
+                                         f"{near['resource_id']} ({near['why']}); no KB to rule out a link",
+                               "label": "FP label withheld", "linked": False, "method": "RULE-BASED"})
+            continue
         cond = e["condition_id"] or "the condition"
         on_key = per_key[(e["resource_id"], e["condition_id"])]
         text = (f"Potentially non-actionable: {cond} on {e['resource_id']} ({e['max_severity']}) recovered each "
@@ -376,6 +389,41 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
                              value=sum(x.groups[g]["problem_count"] for g in gids),
                              label="potentially non-actionable", episodes_on_key=on_key))
     return out
+
+
+def _span(e: Mapping[str, Any]) -> tuple[datetime, datetime]:
+    return _ts(e["first_problem_at"]), _ts(e["recovery_at"] or e["last_problem_at"])
+
+
+def _fp_guards(x: _Ctx) -> list[dict]:
+    """Episodes that are CRITICAL or in a CALL situation (BR-V5), in this country's report."""
+    out = []
+    for e in sorted(x.d["episodes"], key=lambda e: e["episode_id"]):
+        if e["max_severity"].upper() == "CRITICAL":
+            out.append({**e, "why": "CRITICAL"})
+        elif any((x.sit_of.get(g) or {}).get("recommendation") == "call_administrator" for g in e["problem_group_ids"]):
+            out.append({**e, "why": "CALL"})
+    return out
+
+
+def _near_guard(x: _Ctx, e: Mapping[str, Any], guards: list[dict]) -> dict | None:
+    """The nearest CRITICAL/CALL episode within ``fp_link_guard``, for an episode that is a possible
+    symptom: at or above the correlation minimum severity, so the topology rule could have linked it
+    had the KB been supplied. Lower severities are never linked, so the guard does not apply to them."""
+    cfg = x.report.correlation_config
+    min_sev = getattr(cfg, "min_severity", None)
+    if min_sev is not None and Severity[e["max_severity"].upper()] < min_sev:
+        return None
+    a0, a1 = _span(e)
+    best = None
+    for gd in guards:
+        if gd["episode_id"] == e["episode_id"]:
+            continue
+        b0, b1 = _span(gd)
+        gap = max(b0 - a1, a0 - b1, timedelta(0))
+        if gap <= x.cfg.fp_link_guard and (best is None or (gap, gd["episode_id"]) < best[0]):
+            best = ((gap, gd["episode_id"]), gd)
+    return None if best is None else best[1]
 
 
 # --- capabilities, ratios, entry point ----------------------------------------------------------------
@@ -454,6 +502,7 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
         "self_recovered": {"total": sum(1 for f in found if f["type"] == "SELF_RECOVERED"),
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
+        "fp_withheld": len(x.withheld),
         "alerts": t["alerts"], "problem_alerts": p, "recovery_alerts": r, "problem_groups": g,
         "recovery_groups": t["recovery_groups"], "duplicates": p - g, "episodes": len(d["episodes"]),
         "situations": s, "line": f"{p} problem alerts -> {g} groups -> {s} situations",
@@ -464,7 +513,8 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     return {"schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
             "window": dict(window) if window else None, "knowledge_basis": x.basis, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": capabilities(view, window), "summary": summary,
-            "breakdowns": {}, "findings": found, "missing_knowledge": view["missing_knowledge"],
+            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld,
+            "missing_knowledge": view["missing_knowledge"],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
 
 
@@ -477,10 +527,11 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "config": cfg.to_dict(), "capabilities": [],
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
-                        "self_recovered": {"total": 0, "within_call_or_protected": 0}, "alerts": 0, "problem_alerts": 0,
+                        "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
+                        "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
-            "breakdowns": {}, "findings": [], "missing_knowledge": [],
+            "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": [],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
