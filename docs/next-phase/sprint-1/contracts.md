@@ -529,7 +529,7 @@ calculation.
 | Savings estimator | `cmon.savings.estimate(counts, assumptions)` | Tala | §7.4 |
 | CSV export | `cmon.export.csv(findings)` | Tala | §7.4 |
 | KB lookups | `kb.kb_view(reference, enrichment=…)`, `kb.build_enrichment` (assets, locations, Defined Alerts) | Dev-2 | The single way both modules read knowledge. Nothing re-parses KB files. |
-| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step |
+| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window, telemetry=None)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step. `telemetry`: `{target_id: [{metric, ts (UTC), value}]}`, in-window readings only. With `None`, `CONFIRMED_GAP` is never given for `RULE_SILENT` or `THRESHOLD_SUSPECT`; the finding lists "telemetry for <target>/<metric>" in `missing_information`. Field names are as in §7.1: `potential_impact`, `missing_information`. |
 
 ### 7.4 Savings and export rules
 

@@ -44,7 +44,7 @@ HAND = {
     "threshold_suspect": {"stor-pct"},                       # > 150 on a percentage
     "disabled_only": {"mb-net-sw01"},                        # alerts observed; its only rule is Active=N
     "unmonitored": {"bk-stor-02", "mb-svc-accounts", "mb-svc-payments", "rp-batch-07"},  # catalogue, no loaded rule
-    "blind_spot": {"xa-lab-srv99"},                          # alerting, not in catalogue, no rule
+    "enhancement_mc10": {"xa-lab-srv99"},                    # alerting, not in catalogue, no definition (ML-0 -> MC-10)
     "potential": "dbhost-cpu",                               # silent; related alerts (Disk I/O wait) on mb-dbhost-01
     "confirmed": "dbhost-mem",                               # silent; telemetry shows > 90 for 8 min (planted)
     "unparsed": {"app-crash": "threshold", "swap-nodur": "duration"},
@@ -52,15 +52,22 @@ HAND = {
 }
 AS_OF = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
 # Planted telemetry for the CONFIRMED case: mem.used.pct on mb-dbhost-01, 96% each minute 09:10-09:17 (8 samples).
-# Dev-2 (spec section 1, 9d6b340): CONFIRMED needs a named, versioned telemetry source with a stated sample interval
-# (60 s: 7 min observed >= 5 min + 1 min) and evidence that os-agent reported on mb-dbhost-01 during the breach.
+# Shape as contracts §7.3: {target_id: [{metric, ts (UTC), value}]}, in-window readings only (caller filters).
+# Telemetry document (Dev-2 b61caeb, spec §1): a named, versioned source with a stated sample interval, and
+# reporting evidence for the rule's tool (os-agent). 60 s samples: 7 min observed >= 5 min duration + 1 interval.
+# NOTE: contracts §7.3 still shows {target_id: [{metric, ts, value}]}; Adam to amend to this document.
+_T0 = datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
 TELEMETRY = {"source": "qa-synth-metrics", "version": "v1", "interval_seconds": 60,
              "readings": [{"resource_id": "mb-dbhost-01", "metric": "mem.used.pct", "value": 96.0,
-                           "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
-                                         + timedelta(minutes=k)).isoformat()} for k in range(8)],
+                           "timestamp": (_T0 + timedelta(minutes=k)).isoformat()} for k in range(8)],
              "reporting": [{"source": "os-agent", "resource_id": "mb-dbhost-01", "interval_minutes": 1,
-                            "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
-                                          + timedelta(minutes=k)).isoformat()} for k in range(8)]}
+                            "timestamp": (_T0 + timedelta(minutes=k)).isoformat()} for k in range(8)]}
+
+
+def _in_window(tel, minutes):
+    start = AS_OF - timedelta(minutes=minutes)
+    keep = lambda rs: [r for r in rs if start <= datetime.fromisoformat(r["timestamp"]) <= AS_OF]
+    return {**tel, "readings": keep(tel["readings"]), "reporting": keep(tel["reporting"])}
 
 
 def _mapping():
@@ -88,8 +95,8 @@ def test_intake_thresholds_parsed_as_planned():
     recs = {r["record"]["tool_rule_id"]: r["record"] for r in intake.dry_run(_mapping(), _rows(), "p")["records_preview"]}
     assert recs["dbhost-mem"]["threshold"] == {"operator": "gt", "value": "90", "duration_minutes": 5}
     assert recs["app-crash"]["threshold"] is None, "unparsable condition -> MISSING_KNOWLEDGE, never invented"
-    # Dev-2 fix (coordinator, 2026-12-24): a condition without "for N" keeps operator and value and says the duration
-    # is missing, so it is told apart from an unparsable condition.
+    # Intake fix (Dev-2, confirmed by Nour): a condition without "for N" keeps operator and value and flags the
+    # missing duration, so it is told apart from an unparsable condition.
     assert recs["swap-nodur"]["threshold"] == {"operator": "gt", "value": "80", "duration_minutes": None,
                                                "duration_missing": True}
     assert recs["net-port"]["enabled"] is False and recs["stor-lat"]["enabled"] == "UNKNOWN"
@@ -108,12 +115,12 @@ def test_observed_data_matches_the_planted_story():
     b = load_bundle("T2")
     xa = [a for a in b.alerts if a.country == "XA"]
     res = {a.resource_id for a in xa}
-    assert HAND["unmonitored"] <= res and HAND["blind_spot"] <= res and "mb-svc-auth" not in res
+    assert HAND["unmonitored"] <= res and HAND["enhancement_mc10"] <= res and "mb-svc-auth" not in res
     titles = {a.title for a in xa if a.resource_id == "mb-dbhost-01"}
     assert titles == {"Disk I/O wait high"}, "related alerts on mb-dbhost-01 are not cpu/mem/swap"
     assert max(a.timestamp for a in xa) < AS_OF - timedelta(minutes=15), "the 15 min window holds no alerts"
     cat = {c.resource_id for c in b.reference["XA"].catalogue.components()}
-    assert HAND["unmonitored"] <= cat and not HAND["blind_spot"] & cat
+    assert HAND["unmonitored"] <= cat and not HAND["enhancement_mc10"] & cat
 
 
 # ---- gap engine (contracts §7.3 cmon.alert_gaps.assess), skips until it exists ---------------------------
@@ -137,10 +144,6 @@ def _assess(window="2h", defined=True, kb=True, telemetry=None):
     return gaps.assess(records, rep, kb_view(ref), window, **kw)
 
 
-def _items(f, *names):
-    return next((f[n] for n in names if n in f), KeyError)
-
-
 def _by_rule(body, rule):
     return [f for f in body["findings"] if rule in f["scope"]["rule_ids"]]
 
@@ -156,9 +159,9 @@ def test_g_every_finding_one_class_and_seven_items():
         # potential impact, recommended action, missing information (if applicable)
         assert f["title"] and f["type"] and f["evidence"] and f["confidence"] in {"HIGH", "MEDIUM", "LOW"}
         assert "application_ids" in f["scope"] and "resource_ids" in f["scope"]
-        assert _items(f, "potential_impact", "impact") is not KeyError, "potential impact field"
+        assert f["potential_impact"]["label"] in {"potential (from knowledge)", "UNKNOWN"}, "potential impact"
         assert f["recommendation"]["text"]
-        assert _items(f, "missing_information", "missing") is not KeyError, "missing information field"
+        assert isinstance(f["missing_information"], list), "missing information"
         for e in f["evidence"]:
             if e["kind"] in ("kb", "rule"):
                 assert e.get("version"), "KB and rule references carry their version"
@@ -170,15 +173,13 @@ def test_g_planted_findings():
     assert any({"pool-a", "pool-b"} <= set(f["scope"]["rule_ids"]) for f in scope("RULE_DUPLICATE"))
     assert any({"gw-a", "gw-b"} <= set(f["scope"]["rule_ids"]) for f in scope("RULE_CONFLICT"))
     assert any("stor-pct" in f["scope"]["rule_ids"] for f in scope("THRESHOLD_SUSPECT"))
-    # Abd's spec ("one finding per subject"): a component that is both unmonitored and a provider of a monitored one
-    # gets BLIND_SPOT only, so BLIND_SPOT counts as coverage here (Dev-2 adjustment, flagged for Nour).
+    # ws2 spec §2 "one finding per subject": unmonitored + provider of a monitored component gives BLIND_SPOT only.
     covered = {r for t in ("COMPONENT_UNMONITORED", "COVERAGE_MISSING", "BLIND_SPOT") for f in scope(t)
                for r in f["scope"]["resource_ids"]}
     assert HAND["unmonitored"] <= covered and HAND["disabled_only"] <= covered
-    # Abd's spec: BLIND_SPOT is MC-2 (an unmonitored provider in the catalogue); an alerting resource that is not in
-    # the catalogue and matches no definition is ENHANCEMENT MC-10 (Dev-2 adjustment, flagged for Nour).
-    assert any(HAND["blind_spot"] <= set(f["scope"]["resource_ids"]) and f.get("mc") == "MC-10"
-               for f in scope("ENHANCEMENT"))
+    # ws2 spec §2: BLIND_SPOT is MC-2 (catalogue provider); an alert matching no definition is ENHANCEMENT MC-10.
+    assert any(HAND["enhancement_mc10"] <= set(f["scope"]["resource_ids"]) for f in scope("ENHANCEMENT"))
+    assert not any(HAND["enhancement_mc10"] & set(f["scope"]["resource_ids"]) for f in scope("BLIND_SPOT"))
     assert not [f for f in body["findings"] if {"pool-a", "gw-a"} & set(f["scope"]["rule_ids"]) and f["type"] == "RULE_SILENT"], \
         "rules that fired in the window are not silent"
 
@@ -191,7 +192,7 @@ def test_g_silent_rule_classes():
     for rule, what in HAND["unparsed"].items():
         for f in _by_rule(body, rule):
             assert f["assessment_class"] != "CONFIRMED_GAP", rule
-            missing = json.dumps(_items(f, "missing_information", "missing")).lower()
+            missing = json.dumps(f["missing_information"]).lower()
             assert "threshold" in missing or what in missing, f"{rule}: missing information names {what}"
     for f in _by_rule(body, HAND["no_related"]):
         assert RANK[f["assessment_class"]] <= RANK["INSUFFICIENT_EVIDENCE"], "silent, no related alerts, 2 h"
@@ -204,18 +205,44 @@ def test_g_confirmed_only_with_validated_condition():
     assert any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(with_t, HAND["confirmed"])), \
         "telemetry meets metric, threshold and duration: CONFIRMED_GAP"
     short = {**TELEMETRY, "readings": TELEMETRY["readings"][:4]}  # 4 min < 5 min duration
+    no_meta = {"readings": TELEMETRY["readings"]}  # no named source, interval or reporting evidence
+    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=no_meta), HAND["confirmed"])), \
+        "Owner: CONFIRMED needs the available telemetry validated (source, interval, tool reporting)"
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=short), HAND["confirmed"]))
-    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(), HAND["confirmed"])), \
-        "without telemetry never CONFIRMED_GAP"
-    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _assess(window="15m", telemetry=TELEMETRY)["findings"]
-                   if HAND["confirmed"] in f["scope"]["rule_ids"]), "telemetry outside the 15 min window"
+    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(window="15m",
+                   telemetry=_in_window(TELEMETRY, 15)), HAND["confirmed"])), "no in-window telemetry in 15 min"
+
+
+def test_g_without_telemetry_never_confirmed_and_telemetry_listed_missing():
+    body = _assess()
+    for f in body["findings"]:
+        if f["type"] in {"RULE_SILENT", "THRESHOLD_SUSPECT"}:
+            # Abd ruling (a): a definition-only impossible threshold (subtype cannot_fire, e.g. > 150 %) is CONFIRMED
+            # HIGH from the definition alone. No RULE_SILENT and no behaviour-based THRESHOLD_SUSPECT is CONFIRMED
+            # without telemetry.
+            definition_only = f["type"] == "THRESHOLD_SUSPECT" and f.get("subtype") == "cannot_fire"
+            assert definition_only or f["assessment_class"] != "CONFIRMED_GAP", f["finding_key"]
+            if definition_only:
+                assert set(f["scope"]["rule_ids"]) <= HAND["threshold_suspect"] and f["evidence"], "cannot_fire cites its definition"
+            # Rules with a parseable threshold and duration need telemetry; the finding must say so (contracts §7.3).
+            if f["type"] == "RULE_SILENT" and set(f["scope"]["rule_ids"]) & {"dbhost-mem", "dbhost-cpu", "auth-lat"}:
+                assert "telemetry" in json.dumps(f["missing_information"]).lower(), \
+                    "missing_information lists 'telemetry for <target>/<metric>'"
+    mem = [f for f in _by_rule(body, HAND["confirmed"]) if f["type"] == "RULE_SILENT"]
+    assert mem and any("mb-dbhost-01/mem.used.pct" in json.dumps(f["missing_information"]) for f in mem)
+
+
+def test_g_potential_impact_only_from_documented_knowledge():
+    for f in _assess(kb=False)["findings"]:
+        assert f["potential_impact"]["label"] == "UNKNOWN", "no KB: potential impact UNKNOWN"
 
 
 def test_g_no_defined_alerts_and_capabilities():
     none = _assess(defined=False)
     assert all(f["assessment_class"] == "MISSING_KNOWLEDGE" for f in none["findings"]
                if f["type"] in {"COVERAGE_MISSING", "RULE_SILENT", "RULE_DUPLICATE", "RULE_CONFLICT", "THRESHOLD_SUSPECT"})
-    caps = lambda b: {c.get("capability", c.get("id")): c for c in b["capabilities"]}
+    caps = lambda b: {c.get("analysis", c.get("name")): c for c in b["capabilities"]}
+    assert None not in caps(none), "every capability is named"
     off = [c for c in caps(none).values() if c["status"] == "unavailable"]
     assert off and all(c.get("reason") for c in off), "unavailable with a reason"
     full, no_kb, short = caps(_assess()), caps(_assess(kb=False)), caps(_assess(window="15m"))

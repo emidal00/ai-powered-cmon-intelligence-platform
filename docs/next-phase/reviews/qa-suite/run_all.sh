@@ -56,6 +56,10 @@ if command -v node >/dev/null && NODE_PATH=$(npm root -g) node -e 'require("play
     NODE_PATH=$(npm root -g) timeout 300 node clone/tests/e2e/storage_isolation.js "file://$WORK/pv/mobile-xa-t1.html" \
       "file://$WORK/pv/mobile-xa-V-IMPACT-HI.html" > storage_isolation.out 2>&1
     row storage_isolation.js "$([ $? = 0 ] && echo PASS || echo FAIL)" "$(tail -1 storage_isolation.out | cut -c1-90)"; fi
+  # Nour HASH-1: hostile URL hashes on the analyst export (Adam's condition for Tala's portal-hash block)
+  NODE_PATH=$(npm root -g) timeout 300 node clone/tests/e2e/qa_hash_hostile.js "file://$WORK/pv/mobile-xa-t1.html" > hash_hostile.out 2>&1
+  if grep -q "^HASH-1 PASS" hash_hostile.out; then row HASH-1 PASS "hostile hashes: no error, no injection, no external request"
+  else row HASH-1 OPEN-DEFECT "$(grep -m1 '^FAIL' hash_hostile.out | cut -c1-90)"; fi
   if [ -f clone/tests/e2e/portal_flow.js ]; then
     P4=$(port); ( cd clone && exec $PY -m cmon.web --dataset mobile --country XA --snapshot T2 --port $P4 > ../srv4.log 2>&1 ) & S4=$!; sleep 8
     mkdir -p shots; NODE_PATH=$(npm root -g) timeout 300 node clone/tests/e2e/portal_flow.js "http://127.0.0.1:$P4/portal" "$WORK/shots/portal" > portal_flow.out 2>&1
