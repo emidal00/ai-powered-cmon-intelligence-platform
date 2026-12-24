@@ -80,6 +80,9 @@ class _Ctx:
         self.basis = view["knowledge"]["basis"]
         self.cat = getattr(reference, "catalogue", None)
         self.groups = {g["group_id"]: g for g in d["groups"]}
+        self.category_of: dict[str, str] = {}
+        for g in d["groups"]:  # first group per resource, as the former scan returned
+            self.category_of.setdefault(g["resource_id"], g["category"])
         self.sit_of: dict[str, dict] = {}
         for s in d["situations"]:
             for gid in s["group_ids"]:
@@ -105,7 +108,7 @@ class _Ctx:
         comps, apps = [], {}
         for rid in rids:
             c = self._comp(rid)
-            cat_name = next((g["category"] for g in self.d["groups"] if g["resource_id"] == rid), None)
+            cat_name = self.category_of.get(rid)
             comps.append({"resource_id": rid, "name": c.name if c else None, "category": cat_name,
                           "mapped": c is not None})
             if c is not None:
