@@ -349,3 +349,12 @@ class Ledger:
 
     def verify_all(self) -> dict[str, VerifyResult]:
         return {c: self.verify(c) for c in self.countries()}
+
+
+def chain_version(ledger: Ledger, country: str) -> tuple[int, int]:
+    """A cheap token that changes whenever ``country``'s chain changes (an append, or a stored entry altered
+    or replaced): its length and the hash of its stored (body, hash) pairs. Read-only, for response caches
+    only (O4); it proves nothing about integrity (use ``Ledger.verify``). Not a Ledger method, so the
+    ledger's public write/read surface stays as tested."""
+    chain = ledger._chains.get(country, [])
+    return len(chain), hash(tuple(chain))

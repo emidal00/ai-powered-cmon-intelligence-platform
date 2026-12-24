@@ -40,6 +40,7 @@ import argparse
 import json
 import re
 import threading
+from collections import OrderedDict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
@@ -52,6 +53,7 @@ from cmon.grouping import group_alerts
 from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
 from cmon.gcpause import paused
+from cmon.ledger import chain_version
 from cmon.window import wants_window
 from cmon.workflow import IncidentStore, WorkflowError
 
@@ -420,220 +422,256 @@ class App:
                 [self.country] if self.country else [],
                 [g for g in group_ids if self.other_ids.get(g) == owner], situation_key)
 
+    # O4: read-only analysis views (a valid same-country GET) run outside the request lock, so a portal poll
+    # never blocks the incident screens, and their responses are cached per query and store state: the
+    # briefing and report objects, the portal data and the country's ledger version (any workflow write
+    # changes it). Refusals, ledger reads and every write still run under the lock, unchanged.
+    ANALYSIS_ROUTES = frozenset({"/api/noise", "/api/alert-gaps", "/api/alert-gaps.csv"})
+    WINDOWED_ROUTES = frozenset({"/api/state", "/api/situations", "/api/progressive"})
+    CACHE_SIZE = 32
+
+    def _analysis_key(self, method: str, path: str, query: dict[str, str]) -> tuple | None:
+        if method != "GET" or self.country is None or query.get("country", "").upper() != self.country:
+            return None
+        if path not in self.ANALYSIS_ROUTES and not (path in self.WINDOWED_ROUTES and wants_window(query)):
+            return None
+        st = self.store
+        return (path, tuple(sorted(query.items())), id(st.briefing), id(st.report), id(self.portal),
+                chain_version(st.ledger, self.country))
+
     def handle(self, method: str, path: str, body: dict[str, Any] | None,
                query: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
-        st = self.store
         query = query or {}
-        with self.lock:
-            if self.country is None and (_LEDGER_PATH.match(path) or _SITUATION_PATH.match(path)):
-                # R10.11: no ledger reads, situations or intelligence-record routes without --country.
-                return 404, {"error": "not found"}
-            if path in PORTAL_ROUTES:  # Sprint 1 portal views (contracts sections 1-4), read-only
-                return self._portal_route(method, path, body, query)
-            if method == "GET" and path == "/api/state":
-                if self.country is not None:
-                    want = query.get("country", "").upper()
-                    if not want:
-                        return 400, {"error": "add ?country=<code>; this server holds one country's data"}
-                    if want != self.country:
-                        if want in self.countries:  # A-4: in the serving chain
-                            self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                           f"GET /api/state?country={want}",
-                                                           f"outside this server's country scope ({self.country})",
-                                                           [self.country], [])
-                        return 404, {"error": "not found"}
-                if self.country is not None and wants_window(query):  # read-only windowed view
-                    try:
-                        w = windowed(st, self.country, query)
-                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
-                        return 400, {"error": str(exc)}
-                    return 200, {**w["store"].to_state(), "dataset": self.dataset, "country": self.country,
-                                 "window": w["window"], "read_only": True}
-                return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
-            if method == "GET" and path == "/api/situations":  # R16 (G-7, sprint-plan 9.10.6)
-                if self.country is None or st.report is None:  # R10.11: country-scoped report servers only
-                    return 404, {"error": "not found"}
+        key = self._analysis_key(method, path, query)
+        if key is None:
+            with self.lock:
+                return self._route(method, path, body, query)
+        cache = self.__dict__.setdefault("_analysis_cache", OrderedDict())
+        with self.lock:  # only the cache bookkeeping is under the lock
+            hit = cache.get(key)
+            if hit is not None:
+                cache.move_to_end(key)
+                return hit[0], dict(hit[1])
+        status, data = self._route(method, path, body, query)
+        if status == 200:
+            with self.lock:
+                cache[key] = (status, data)
+                while len(cache) > self.CACHE_SIZE:
+                    cache.popitem(last=False)
+        return status, dict(data) if status == 200 else data
+
+    def _route(self, method: str, path: str, body: dict[str, Any] | None,
+               query: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        st = self.store
+        if self.country is None and (_LEDGER_PATH.match(path) or _SITUATION_PATH.match(path)):
+            # R10.11: no ledger reads, situations or intelligence-record routes without --country.
+            return 404, {"error": "not found"}
+        if path in PORTAL_ROUTES:  # Sprint 1 portal views (contracts sections 1-4), read-only
+            return self._portal_route(method, path, body, query)
+        if method == "GET" and path == "/api/state":
+            if self.country is not None:
                 want = query.get("country", "").upper()
                 if not want:
                     return 400, {"error": "add ?country=<code>; this server holds one country's data"}
                 if want != self.country:
-                    if want in self.countries:  # A-4: logged in the serving chain
+                    if want in self.countries:  # A-4: in the serving chain
                         self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                       f"GET /api/situations?country={want}",
+                                                       f"GET /api/state?country={want}",
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
-                if wants_window(query):
-                    try:
-                        w = windowed(st, self.country, query)
-                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
-                        return 400, {"error": str(exc)}
-                    if w["report"] is None:
-                        return 200, {"country": self.country, "situations": [], "groups": [], "window": w["window"]}
-                    return 200, {**w["store"].situations_payload(), "window": w["window"]}
-                return 200, st.situations_payload()
-            if method == "GET" and path == "/api/noise":  # cmon.noise/1 (contracts 7.2), read-only
-                if self.country is None:
-                    return 404, {"error": "not found"}
-                want = query.get("country", "").upper()
-                if not want:
-                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
-                if want != self.country:
-                    if want in self.countries:  # A-4: logged in the serving chain
-                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                       f"GET /api/noise?country={want}",
-                                                       f"outside this server's country scope ({self.country})",
-                                                       [self.country], [])
-                    return 404, {"error": "not found"}
-                try:  # with portal data: Omar's assess() plus breakdowns and savings (Tala, contracts 7.3)
-                    if self.portal is not None:
-                        return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"},
-                                                      ledger=st.ledger.entries(self.country))
-                    return 200, noise_payload(st, self.country, self.dataset, query)
-                except ValueError as exc:  # WindowError: a bad parameter
+            if self.country is not None and wants_window(query):  # read-only windowed view
+                try:
+                    w = windowed(st, self.country, query)
+                except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
                     return 400, {"error": str(exc)}
-            if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
-                if self.country is None:
-                    return 404, {"error": "not found"}
-                want = query.get("country", "").upper()
-                if not want:
-                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
-                if want != self.country:
-                    if want in self.countries:  # A-4: logged in the serving chain
-                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                       f"GET /api/progressive?country={want}",
-                                                       f"outside this server's country scope ({self.country})",
-                                                       [self.country], [])
-                    return 404, {"error": "not found"}
-                if wants_window(query):
-                    from cmon.progressive import progressive_view
-                    try:
-                        w = windowed(st, self.country, query)
-                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
-                        return 400, {"error": str(exc)}
-                    if w["report"] is None:
-                        return 200, {"schema": "cmon.progressive/1", "country": self.country, "overview": [],
-                                     "co_occurrence": [], "recurrence": [], "window": w["window"]}
-                    return 200, progressive_view(w["report"], w["reference"], heartbeats=w["heartbeats"],
-                                                 window=w["window"])
-                try:
-                    view = progressive_payload(st, self.country)
-                except ValueError:  # a report store built without its scenario: no reference data to show
-                    view = None
-                return (200, view) if view is not None else (404, {"error": "not found"})
-            if method == "GET" and path in ("/api/alert-gaps", "/api/alert-gaps.csv"):  # cmon.alert-gaps/1 (WS2)
-                if self.country is None:
-                    return 404, {"error": "not found"}
-                want = query.get("country", "").upper()
-                if not want:
-                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
-                if want != self.country:
-                    if want in self.countries:  # A-4: logged in the serving chain
-                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                       f"GET /api/alert-gaps?country={want}",
-                                                       f"outside this server's country scope ({self.country})",
-                                                       [self.country], [])
-                    return 404, {"error": "not found"}
-                from cmon import export
-                try:
-                    if path.endswith(".csv"):  # D-9: filters are honoured and stated; an unknown parameter is a 400
-                        export.check_params(query, ("country", "window", "from", "to", "as_of", *export.GAP_FILTERS))
-                    view = alert_gaps_payload(st, self.country, query)
-                    rows = export.gap_filter(view["findings"], query) if (view is not None and path.endswith(".csv")) else None
-                except ValueError as exc:
-                    return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
-                if view is not None and path.endswith(".csv"):  # Tala's export.py: same guard and window row
-                    from cmon.alert_gaps import to_csv
-                    note = export.filter_comment(query, export.GAP_FILTERS, len(rows), len(view["findings"]))
-                    return 200, {"_csv": to_csv({**view, "findings": rows}, note), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
-                return (200, view) if view is not None else (404, {"error": "not found"})
-            if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
-                if self.country is None:
-                    return 404, {"error": "not found"}
-                want = query.get("country", "").upper()
-                if not want:
-                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
-                if want != self.country:
-                    if want in self.countries:
-                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
-                                                       f"GET /api/ledger/out-of-scope?country={want}",
-                                                       f"outside this server's country scope ({self.country})",
-                                                       [self.country], [])
-                    return 404, {"error": "not found"}
-                return 200, st.out_of_scope_ledger(self.country)
-            ledger = _LEDGER_PATH.match(path)
-            if method == "GET" and ledger and ledger.group(2) is None:
-                if not st.has_incident(ledger.group(1)):
-                    return self._foreign(ledger.group(1), f"GET {path}") or (
-                        404, {"error": f"unknown incident: {ledger.group(1)}"})
-                return 200, st.incident_ledger(ledger.group(1))
-            target = _ANY_INCIDENT_PATH.match(path)
-            if (method in MUTATING or (method == "POST" and ledger)) and target:
-                return self._refuse(method, path, target.group(1), ledger)
-            if method in MUTATING:
-                return 405, {"error": "method not allowed"}
-            if method != "POST":
+                return 200, {**w["store"].to_state(), "dataset": self.dataset, "country": self.country,
+                             "window": w["window"], "read_only": True}
+            return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
+        if method == "GET" and path == "/api/situations":  # R16 (G-7, sprint-plan 9.10.6)
+            if self.country is None or st.report is None:  # R10.11: country-scoped report servers only
                 return 404, {"error": "not found"}
-            body = body or {}
-            if path == "/api/incidents":
-                gids = body.get("group_ids", [])
-                if isinstance(gids, list):  # logged once under "open-attempt" if foreign; same error
-                    self._foreign_open([g for g in gids if isinstance(g, str) and g not in st.items],
-                                       None, "POST /api/incidents", body.get("analyst", ""))
-                inc = st.open_incident(gids, body.get("analyst", ""))
-                return 201, st.incident_to_dict(inc)
-            sit = _SITUATION_PATH.match(path)
-            if sit:
-                key = unquote(sit.group(1), errors="replace")  # an invalid escape cannot match the key rule
-                if not _SITUATION_KEY.fullmatch(key):
-                    return 404, {"error": "not found"}
-                if not st.has_situation(key):  # same error as unknown; logged under "open-attempt"
-                    acc = body.get("accepted_group_ids", [])
-                    self._foreign_open([g for g in acc if isinstance(g, str)] if isinstance(acc, list) else [],
-                                       key, f"POST {path}", body.get("analyst", ""))
-                inc = st.open_from_situation(key, body.get("accepted_group_ids", []), body.get("analyst", ""))
-                return 201, st.incident_to_dict(inc)
-            m = _INCIDENT_PATH.match(path)
-            if not m:
+            want = query.get("country", "").upper()
+            if not want:
+                return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+            if want != self.country:
+                if want in self.countries:  # A-4: logged in the serving chain
+                    self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                   f"GET /api/situations?country={want}",
+                                                   f"outside this server's country scope ({self.country})",
+                                                   [self.country], [])
                 return 404, {"error": "not found"}
-            incident_id, action = m.groups()
-            if not st.has_incident(incident_id):
-                # Log it if another country owns the ID; the response is the same
-                # "unknown incident" either way (raised by the store below).
-                self._foreign(incident_id, f"POST {path}", body.get("approver" if action == "decision"
-                                                                     else "analyst", ""))
-            if action == "review":
-                inc = st.review(incident_id, body.get("alert_ids", []), body.get("analyst", ""),
-                                reviewed=body.get("reviewed", True))
-            elif action == "review-group":
-                inc = st.review_group(incident_id, body.get("group_id", ""), body.get("shown_alert_ids", []),
-                                      body.get("analyst", ""))
-            elif action == "review-class":  # R13 (W7c): refusals are 400 and not logged (9.7.5 Q2)
-                inc = st.review_class(incident_id, body.get("group_id", ""), body.get("class_key", ""),
-                                      body.get("chunk_index", -1), body.get("shown_alert_ids", []),
-                                      body.get("analyst", ""))
-            elif action == "submit":
-                inc = st.submit(incident_id, body.get("analyst", ""), body.get("recommendation", ""),
-                                body.get("justification", ""), body.get("note", ""))
-            elif action == "call":
-                at = body.get("at")
-                if at is not None:
-                    try:
-                        at = datetime.fromisoformat(at) if isinstance(at, str) else None
-                    except ValueError:
-                        at = None
-                    if at is None:
-                        raise WorkflowError("the call time must be an ISO 8601 time with a UTC offset")
-                inc = st.record_call(incident_id, body.get("analyst", ""), at, body.get("note", ""))
-            elif action == "remove-groups":
-                inc = st.remove_groups(incident_id, body.get("group_ids", []), body.get("analyst", ""),
-                                       body.get("reason", ""))
-            elif action == "follow-up":
-                inc = st.follow_up_complete(incident_id, body.get("analyst", ""), body.get("external_ref", ""))
-            else:
-                inc = st.decide(incident_id, body.get("approver", ""), body.get("approve"),
-                                body.get("comment", ""))
-            return 200, st.incident_to_dict(inc)
+            if wants_window(query):
+                try:
+                    w = windowed(st, self.country, query)
+                except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                    return 400, {"error": str(exc)}
+                if w["report"] is None:
+                    return 200, {"country": self.country, "situations": [], "groups": [], "window": w["window"]}
+                return 200, {**w["store"].situations_payload(), "window": w["window"]}
+            return 200, st.situations_payload()
+        if method == "GET" and path == "/api/noise":  # cmon.noise/1 (contracts 7.2), read-only
+            if self.country is None:
+                return 404, {"error": "not found"}
+            want = query.get("country", "").upper()
+            if not want:
+                return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+            if want != self.country:
+                if want in self.countries:  # A-4: logged in the serving chain
+                    self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                   f"GET /api/noise?country={want}",
+                                                   f"outside this server's country scope ({self.country})",
+                                                   [self.country], [])
+                return 404, {"error": "not found"}
+            try:  # with portal data: Omar's assess() plus breakdowns and savings (Tala, contracts 7.3)
+                if self.portal is not None:
+                    return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"},
+                                                  ledger=st.ledger.entries(self.country))
+                return 200, noise_payload(st, self.country, self.dataset, query)
+            except ValueError as exc:  # WindowError: a bad parameter
+                return 400, {"error": str(exc)}
+        if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
+            if self.country is None:
+                return 404, {"error": "not found"}
+            want = query.get("country", "").upper()
+            if not want:
+                return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+            if want != self.country:
+                if want in self.countries:  # A-4: logged in the serving chain
+                    self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                   f"GET /api/progressive?country={want}",
+                                                   f"outside this server's country scope ({self.country})",
+                                                   [self.country], [])
+                return 404, {"error": "not found"}
+            if wants_window(query):
+                from cmon.progressive import progressive_view
+                try:
+                    w = windowed(st, self.country, query)
+                except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                    return 400, {"error": str(exc)}
+                if w["report"] is None:
+                    return 200, {"schema": "cmon.progressive/1", "country": self.country, "overview": [],
+                                 "co_occurrence": [], "recurrence": [], "window": w["window"]}
+                return 200, progressive_view(w["report"], w["reference"], heartbeats=w["heartbeats"],
+                                             window=w["window"])
+            try:
+                view = progressive_payload(st, self.country)
+            except ValueError:  # a report store built without its scenario: no reference data to show
+                view = None
+            return (200, view) if view is not None else (404, {"error": "not found"})
+        if method == "GET" and path in ("/api/alert-gaps", "/api/alert-gaps.csv"):  # cmon.alert-gaps/1 (WS2)
+            if self.country is None:
+                return 404, {"error": "not found"}
+            want = query.get("country", "").upper()
+            if not want:
+                return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+            if want != self.country:
+                if want in self.countries:  # A-4: logged in the serving chain
+                    self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                   f"GET /api/alert-gaps?country={want}",
+                                                   f"outside this server's country scope ({self.country})",
+                                                   [self.country], [])
+                return 404, {"error": "not found"}
+            from cmon import export
+            try:
+                if path.endswith(".csv"):  # D-9: filters are honoured and stated; an unknown parameter is a 400
+                    export.check_params(query, ("country", "window", "from", "to", "as_of", *export.GAP_FILTERS))
+                view = alert_gaps_payload(st, self.country, query)
+                rows = export.gap_filter(view["findings"], query) if (view is not None and path.endswith(".csv")) else None
+            except ValueError as exc:
+                return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
+            if view is not None and path.endswith(".csv"):  # Tala's export.py: same guard and window row
+                from cmon.alert_gaps import to_csv
+                note = export.filter_comment(query, export.GAP_FILTERS, len(rows), len(view["findings"]))
+                return 200, {"_csv": to_csv({**view, "findings": rows}, note), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
+            return (200, view) if view is not None else (404, {"error": "not found"})
+        if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
+            if self.country is None:
+                return 404, {"error": "not found"}
+            want = query.get("country", "").upper()
+            if not want:
+                return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+            if want != self.country:
+                if want in self.countries:
+                    self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                   f"GET /api/ledger/out-of-scope?country={want}",
+                                                   f"outside this server's country scope ({self.country})",
+                                                   [self.country], [])
+                return 404, {"error": "not found"}
+            return 200, st.out_of_scope_ledger(self.country)
+        ledger = _LEDGER_PATH.match(path)
+        if method == "GET" and ledger and ledger.group(2) is None:
+            if not st.has_incident(ledger.group(1)):
+                return self._foreign(ledger.group(1), f"GET {path}") or (
+                    404, {"error": f"unknown incident: {ledger.group(1)}"})
+            return 200, st.incident_ledger(ledger.group(1))
+        target = _ANY_INCIDENT_PATH.match(path)
+        if (method in MUTATING or (method == "POST" and ledger)) and target:
+            return self._refuse(method, path, target.group(1), ledger)
+        if method in MUTATING:
+            return 405, {"error": "method not allowed"}
+        if method != "POST":
+            return 404, {"error": "not found"}
+        body = body or {}
+        if path == "/api/incidents":
+            gids = body.get("group_ids", [])
+            if isinstance(gids, list):  # logged once under "open-attempt" if foreign; same error
+                self._foreign_open([g for g in gids if isinstance(g, str) and g not in st.items],
+                                   None, "POST /api/incidents", body.get("analyst", ""))
+            inc = st.open_incident(gids, body.get("analyst", ""))
+            return 201, st.incident_to_dict(inc)
+        sit = _SITUATION_PATH.match(path)
+        if sit:
+            key = unquote(sit.group(1), errors="replace")  # an invalid escape cannot match the key rule
+            if not _SITUATION_KEY.fullmatch(key):
+                return 404, {"error": "not found"}
+            if not st.has_situation(key):  # same error as unknown; logged under "open-attempt"
+                acc = body.get("accepted_group_ids", [])
+                self._foreign_open([g for g in acc if isinstance(g, str)] if isinstance(acc, list) else [],
+                                   key, f"POST {path}", body.get("analyst", ""))
+            inc = st.open_from_situation(key, body.get("accepted_group_ids", []), body.get("analyst", ""))
+            return 201, st.incident_to_dict(inc)
+        m = _INCIDENT_PATH.match(path)
+        if not m:
+            return 404, {"error": "not found"}
+        incident_id, action = m.groups()
+        if not st.has_incident(incident_id):
+            # Log it if another country owns the ID; the response is the same
+            # "unknown incident" either way (raised by the store below).
+            self._foreign(incident_id, f"POST {path}", body.get("approver" if action == "decision"
+                                                                 else "analyst", ""))
+        if action == "review":
+            inc = st.review(incident_id, body.get("alert_ids", []), body.get("analyst", ""),
+                            reviewed=body.get("reviewed", True))
+        elif action == "review-group":
+            inc = st.review_group(incident_id, body.get("group_id", ""), body.get("shown_alert_ids", []),
+                                  body.get("analyst", ""))
+        elif action == "review-class":  # R13 (W7c): refusals are 400 and not logged (9.7.5 Q2)
+            inc = st.review_class(incident_id, body.get("group_id", ""), body.get("class_key", ""),
+                                  body.get("chunk_index", -1), body.get("shown_alert_ids", []),
+                                  body.get("analyst", ""))
+        elif action == "submit":
+            inc = st.submit(incident_id, body.get("analyst", ""), body.get("recommendation", ""),
+                            body.get("justification", ""), body.get("note", ""))
+        elif action == "call":
+            at = body.get("at")
+            if at is not None:
+                try:
+                    at = datetime.fromisoformat(at) if isinstance(at, str) else None
+                except ValueError:
+                    at = None
+                if at is None:
+                    raise WorkflowError("the call time must be an ISO 8601 time with a UTC offset")
+            inc = st.record_call(incident_id, body.get("analyst", ""), at, body.get("note", ""))
+        elif action == "remove-groups":
+            inc = st.remove_groups(incident_id, body.get("group_ids", []), body.get("analyst", ""),
+                                   body.get("reason", ""))
+        elif action == "follow-up":
+            inc = st.follow_up_complete(incident_id, body.get("analyst", ""), body.get("external_ref", ""))
+        else:
+            inc = st.decide(incident_id, body.get("approver", ""), body.get("approve"),
+                            body.get("comment", ""))
+        return 200, st.incident_to_dict(inc)
 
     def _portal_route(self, method: str, path: str, body: dict[str, Any] | None,
                       query: dict[str, str]) -> tuple[int, dict[str, Any]]:
