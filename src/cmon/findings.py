@@ -58,10 +58,10 @@ def recommendation(text: str, action_kind: str) -> dict[str, Any]:
     return {"text": text, "action_kind": action_kind, "automatic": False}
 
 
-def capability(name: str, status: str, reason: str) -> dict[str, str]:
+def capability(analysis: str, status: str, reason: str) -> dict[str, str]:
     if status not in CAPABILITY_STATUS:
         raise ValueError(f"unknown capability status {status!r}")
-    return {"name": name, "status": status, "reason": reason}
+    return {"analysis": analysis, "status": status, "reason": reason}
 
 
 def make_finding(*, module: str, type_: str, country: str, scope_: Mapping[str, Iterable[str]], title: str,

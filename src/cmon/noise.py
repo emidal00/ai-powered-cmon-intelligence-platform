@@ -405,7 +405,7 @@ def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> l
                      "catalogue criticality, labelled potential (from knowledge)" if cat else
                      "needs catalogue; reads UNKNOWN"),
     ]
-    return sorted(caps, key=lambda c: c["name"])
+    return sorted(caps, key=lambda c: c["analysis"])
 
 
 def _ratio(num: int, p: int, reason: str) -> dict[str, Any]:

@@ -47,3 +47,8 @@ def test_finding_alert_gaps_needs_assessment_class_and_sort_order():
                                                                         g["finding_key"]]
     with pytest.raises(ValueError):
         F.recommendation("x", "suppress")
+
+
+def test_capability_key_is_analysis_contracts_7_2():
+    c = F.capability("STORM", "limited", "window 15m")
+    assert c == {"analysis": "STORM", "status": "limited", "reason": "window 15m"} and "name" not in c

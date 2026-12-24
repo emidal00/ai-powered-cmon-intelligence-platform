@@ -140,7 +140,7 @@ def test_n10_n14_short_windows_and_edge_cases():
     assert v["summary"]["situation_reduction"]["text"] == "n/a"
     v, _ = _noise(spec_example(), query={"window": "30m"})
     assert v["summary"]["problem_groups"] == 1 and v["summary"]["duplicates"] == 1
-    flap = next(c for c in v["capabilities"] if c["name"] == "FLAPPING")
+    flap = next(c for c in v["capabilities"] if c["analysis"] == "FLAPPING")
     assert flap["status"] == "limited" and "exceeds analysis window 30 min" in flap["reason"]
     v, _ = _noise(spec_example(), query={"from": "2026-03-10T09:15:00Z", "to": "2026-03-10T11:00:00Z"})
     assert not any(f["type"] == "SELF_RECOVERED" and f["scope"]["resource_ids"] == ["xa-ex-db01"]
@@ -164,13 +164,14 @@ def test_n17_finding_key_stable_across_2h_and_24h_finding_id_differs():
 
 def test_n19_capabilities_block():
     v, _ = _noise(spec_example())
-    caps = {c["name"]: c for c in v["capabilities"]}
+    caps = {c["analysis"]: c for c in v["capabilities"]}
     assert all(caps[t]["status"] == "available" for t in TYPES)
     assert caps["application breakdown"]["status"] == "unavailable" and "catalogue" in caps["application breakdown"]["reason"]
     assert caps["cascading"]["status"] == "unavailable"
     assert caps["SELF_RECOVERED confirmation"]["status"] == "limited"
     assert caps["FALSE_POSITIVE_CANDIDATE at HIGH confidence"]["status"] == "unavailable"
-    assert [c["name"] for c in v["capabilities"]] == sorted(caps)
+    assert [c["analysis"] for c in v["capabilities"]] == sorted(caps)
+    assert all(set(c) == {"analysis", "status", "reason"} for c in v["capabilities"])  # key per contracts 7.2
 
 
 def _args(**k):
