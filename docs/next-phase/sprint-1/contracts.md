@@ -336,6 +336,32 @@ particular:
 **No arbitrary limits.** Any window length is accepted. Only the existing
 body and row limits apply.
 
+**Default by mode (Owner approval, 2026-12-24). This replaces "Default" for
+new routes only.**
+- *Mode* is a field each dataset declares: `"mode": "operational" | "uploaded"`.
+  It is never guessed from the file name or the data.
+  - An `operational` dataset defaults to `window=2h`, measured back from the
+    dataset's `as_of`. The wall clock is never used.
+  - An `uploaded` (historical) dataset defaults to its full range. `from`/`to`
+    are optional.
+- *New routes*: `/api/noise`, `/api/alert-gaps`, their `.csv` exports and the
+  portal. With no window parameter they apply the mode default and echo it,
+  with `"defaulted": true`.
+- *Existing routes*: `/api/state`, `/api/situations`, `/api/progressive` and
+  the `index.html` incident screens. Their no-parameter behaviour is
+  unchanged, so the golden hashes stay byte-identical. In operational mode the
+  portal sends `window=2h` explicitly.
+- *Bundled synthetic scenarios* (ruling):
+  - Mobile Banking T1 and T2 are `operational`.
+  - The shift, the demo, the customer-impact scenario and the generated
+    synthetic files are `uploaded`, so the default is their full range.
+  - The mode is set in the scenario registry, and Nour tests it.
+- *No silent loss*: when a window excludes alerts, the response states it as
+  `"excluded_outside_window": N`, and the UI shows it. The no-lost-evidence
+  check then applies to the in-window alerts. Test: for a T1/T2 run, the 2h
+  window gives N = 0. If it does not, the scenario's `as_of` is wrong.
+  Raise it with Adam; do not widen the default.
+
 ## 4. Portal (Tala: `src/cmon/web/portal.html` plus routes in `src/cmon/web/server.py`)
 
 | Route | Serves |
@@ -404,7 +430,10 @@ after both. **Nothing goes to `main`.**
  "title": "one line", "evidence": [{"kind": "alert|group|episode|rule|kb", "ref": "…", "version": "…|null",
                                    "statement": {"label": "…", "text": "…", "refs": [], "code": "…"}}],
  "method": "RULE-BASED|STATISTICAL", "confidence": "HIGH|MEDIUM|LOW",
- "assessment_class": "CONFIRMED_GAP|MISSING_KNOWLEDGE|INSUFFICIENT_EVIDENCE|null",
+ "assessment_class": "CONFIRMED_GAP|POTENTIAL_GAP|INSUFFICIENT_EVIDENCE|MISSING_KNOWLEDGE|null",
+ "affected": {"application": "id|UNMAPPED", "component": "resource id|UNMAPPED"},
+ "potential_impact": {"label": "potential (from knowledge)|UNKNOWN", "text": "…", "refs": ["kb ref@version"]},
+ "missing_information": ["statement …"],
  "recommendation": {"text": "…", "action_kind": "review|tune|add_monitoring|consolidate|investigate", "automatic": false},
  "estimate": {"…": "savings block, §7.4, or null"},
  "window": {"preset": "…|null", "from": "…Z", "to": "…Z", "as_of": "…Z"},
@@ -416,8 +445,24 @@ after both. **Nothing goes to `main`.**
   **`finding_id`** identifies one instance in one window.
 - **`evidence`:** every finding has at least one item. Every KB or rule
   reference carries its version.
-- **`assessment_class`:** required for alert-gaps findings, following BA §3
-  with its precedence; null for noise findings.
+- **`assessment_class`** (Owner clarification, 2026-12-24): required for
+  alert-gaps findings, null for noise findings. The first class that applies
+  wins, in this order:
+  - `MISSING_KNOWLEDGE`: the KB entry needed to judge the gap is absent;
+  - `INSUFFICIENT_EVIDENCE`: the knowledge exists, but the window or data
+    cannot decide;
+  - `POTENTIAL_GAP`: the evidence points to a gap that nothing independent
+    corroborates;
+  - `CONFIRMED_GAP`: the gap rests on DOCUMENTED knowledge and corroborating
+    evidence.
+- **Required on every finding (both modules):**
+  - `affected.application` and `affected.component`: `UNMAPPED` when the KB
+    has no mapping, never blank;
+  - `potential_impact`: only from KB DOCUMENTED relations, labelled
+    "potential (from knowledge)", otherwise `UNKNOWN`. Customer impact stays
+    evidence-gated;
+  - `missing_information`: what would raise the confidence or the class.
+    `[]` only when there is nothing missing.
 - **`automatic`** is always false.
 - **Sorting:** `(type, -confidence rank, finding_key)`.
 
@@ -434,8 +479,17 @@ Both module responses have this shape:
 ```json
 {"schema": "cmon.noise/1 | cmon.alert-gaps/1", "country": "XA", "window": {…}, "knowledge_basis": "…",
  "summary": {"…": "KPI counts by type; every count reconciles with the findings list"},
- "breakdowns": {"…": "§7.4 output"}, "findings": ["cmon.finding/1 …"], "missing_knowledge": ["statement …"]}
+ "breakdowns": {"…": "§7.4 output"}, "findings": ["cmon.finding/1 …"], "missing_knowledge": ["statement …"],
+ "capabilities": [{"analysis": "STORM|RULE_SILENT|…", "status": "available|limited|unavailable", "reason": "…"}]}
 ```
+
+`capabilities` lists every finding type of the module, one entry each:
+- `limited` or `unavailable` must give a reason, for example "no Defined
+  Alerts loaded" or "window shorter than the rule's expected interval";
+- `available` uses `reason: ""`;
+- the entries are sorted by `analysis`.
+
+The UI shows these instead of silently empty panels.
 
 **Finding types:**
 - **noise:** `DUPLICATE`, `REPETITIVE`, `STORM`, `FLAPPING`,
@@ -450,8 +504,15 @@ calculation.
 **Type-specific rules:**
 - `SELF_RECOVERED`: "confirmed" only when recovery validation passes
   (V1–V5). Otherwise "recovery reported, not confirmed".
-- `RULE_SILENT` in a short window: INSUFFICIENT_EVIDENCE unless the rule's
-  expected frequency makes silence meaningful.
+- `RULE_SILENT`: **silence alone is never "ineffective".**
+  - The text says "no alerts observed in window", never "ineffective" or
+    "broken".
+  - With no corroboration, the class is at most `INSUFFICIENT_EVIDENCE`.
+  - `POTENTIAL_GAP` needs corroboration: either the KB's documented expected
+    frequency is shorter than the window, or another source alerted in the
+    window on the condition the rule covers.
+  - `CONFIRMED_GAP` needs both.
+  - A short window (2h by default) never by itself raises the class.
 
 ### 7.3 Shared services (one implementation each; reuse, never copy)
 
