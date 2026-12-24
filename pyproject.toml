@@ -18,7 +18,7 @@ test = ["pytest>=7"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"cmon.web" = ["index.html"]
+"cmon.web" = ["index.html", "portal.html", "components.js"]
 # Frozen synthetic reference data and the mobile banking scenario (data files, not packages).
 "cmon" = ["reference_data/*/*.json", "reference_data/*/dictionaries/*.json",
           "scenarios/mobile_banking/*.json", "scenarios/mobile_banking/*.py",

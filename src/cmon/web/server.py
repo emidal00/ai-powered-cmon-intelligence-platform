@@ -66,7 +66,8 @@ _LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1
 _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
 MUTATING = ("PUT", "PATCH", "DELETE")
 # Sprint 1 portal routes and their one allowed method (contracts sections 2-4; /api/progressive is Omar's).
-PORTAL_ROUTES = {"/api/kb": "GET", "/api/intake/samples": "GET", "/api/intake/dry-run": "POST"}
+PORTAL_ROUTES = {"/api/kb": "GET", "/api/intake/samples": "GET", "/api/intake/dry-run": "POST",
+                 "/api/noise": "GET", "/api/noise.csv": "GET"}
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=Schibsted+Grotesk:wght@400;500;700&display=swap">')
@@ -469,6 +470,16 @@ class App:
                                                f"outside this server's country scope ({self.country})",
                                                [self.country], [])
             return 404, {"error": "not found"}
+        if path in ("/api/noise", "/api/noise.csv"):  # WS1 (contracts 7.2): read-only, country-scoped
+            try:
+                payload = self.portal.noise({k: v for k, v in query.items() if k != "country"})
+            except ValueError as exc:  # WindowError or a bad savings assumption
+                return 400, {"error": str(exc)}
+            if path == "/api/noise":
+                return 200, payload
+            from cmon.export import csv as findings_csv
+            return 200, {"_csv": findings_csv(payload["findings"], self.country, payload["window"]),
+                         "_filename": f"cmon-noise-{self.country}.csv"}
         if path == "/api/kb":
             return 200, self.portal.kb()
         if path == "/api/intake/samples":
@@ -524,7 +535,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._send(200, portal_page.encode("utf-8"), "text/html; charset=utf-8")
             else:
                 query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
-                self._json(*app.handle("GET", path, None, query))
+                status, data = app.handle("GET", path, None, query)
+                if status == 200 and isinstance(data, dict) and "_csv" in data:  # /api/noise.csv
+                    return self._send(200, data["_csv"].encode("utf-8"), "text/csv; charset=utf-8")
+                self._json(status, data)
 
         def do_PUT(self) -> None:
             self._write("PUT")

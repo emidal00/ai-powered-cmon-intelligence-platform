@@ -47,6 +47,8 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
     return {
         "progressive_view": _provider("cmon.progressive", "progressive_view"),
         "kb_comparison": _provider("cmon.progressive", "kb_comparison"),
+        # WS1: Omar's detection engine (cmon.noise/1 findings, summary, capabilities) when merged.
+        "noise_view": _provider("cmon.noise", "noise_view"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
         "sample_enrichment": _provider("cmon.kb", "sample_enrichment"),
@@ -336,8 +338,105 @@ class PortalData:
                                "episodes": len(self.report.episodes)},
             "cards": self.cards(), "comparison": self.comparison(),
             "progressive": self.progressive(), "kb": self.kb(), "samples": samples,
-            "previous": self.previous(),
+            "previous": self.previous(), "data_mode": self.mode(),
+            "noise": self.noise_presets() if mode == "preview" else None,
         }
+
+    # ---------- WS1 noise module (contracts 7, ws1-noise-spec) ----------
+    def mode(self) -> str:
+        from cmon.window import UPLOADED, scenario_mode
+        try:
+            return scenario_mode(self.dataset, self.variant)
+        except KeyError:
+            return UPLOADED
+
+    def noise(self, query: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """GET /api/noise: cmon.noise/1 over the analysis window. No window parameter applies the mode
+        default (operational 2h, uploaded the whole dataset; ``window=full`` asks for the whole dataset)
+        and says so with ``defaulted``. Findings, summary and capabilities come from Omar's engine when it
+        is merged; breakdowns (cmon.breakdown) and the savings estimate (cmon.savings) are added here.
+        Raises ValueError (WindowError) for a bad window or assumption: the route answers 400."""
+        from cmon.breakdown import aggregate
+        from cmon.intelligence import analyse
+        from cmon.savings import estimate
+        from cmon.window import apply, default_query, wants_window
+        q = dict(query or {})
+        assume = {k: q.pop(k) for k in ("minutes_per_alert_review", "cost_per_hour", "currency") if k in q}
+        defaulted = not wants_window(q)
+        if defaulted:
+            q = default_query(self.mode())
+        if q.get("window") == "full":
+            q = {}
+        win_q = {k: q[k] for k in ("window", "from", "to", "as_of") if k in q}
+        alerts, beats, echo = apply(self.alerts, self.heartbeats, win_q or None, self.as_of)
+        if echo is not None:
+            echo["defaulted"] = defaulted
+        end = datetime.fromisoformat(echo["to"].replace("Z", "+00:00")) if echo else self.as_of
+        has_kb = getattr(self.reference, "catalogue", None) is not None
+        kb = self.kb() if has_kb else None
+        report = bare = None
+        if alerts:
+            cc = self.country
+            cov = None
+            if echo:
+                start = datetime.fromisoformat(echo["from"].replace("Z", "+00:00"))
+                cov = {cc: max(self.coverage_start, start) if self.coverage_start else start}
+            elif self.coverage_start:
+                cov = {cc: self.coverage_start}
+            bare = analyse(alerts, beats, None, {cc: end}, coverage_start=cov)[cc]
+            report = analyse(alerts, beats, {cc: self.reference}, {cc: end}, coverage_start=cov)[cc] if has_kb else bare
+        engine = self.providers.get("noise_view")
+        base: dict[str, Any] = {}
+        if engine is not None and report is not None:
+            base = dict(engine(report, self.reference if has_kb else None, heartbeats=beats, window=echo))
+        prog = self.providers.get("progressive_view")
+        pv = prog(report, self.reference if has_kb else None, heartbeats=beats) if (prog and report is not None) else {}
+        findings = list(base.get("findings", []))
+        groups = list(report.groups) if report is not None else []
+        b_with = aggregate(findings, groups, kb) if has_kb else None
+        b_without = aggregate(findings, list(bare.groups) if bare is not None else [], None)
+        totals = b_without["totals"]
+        caps = base.get("capabilities") or self._noise_capabilities(engine is not None, has_kb, echo)
+        appmap = {c["resource_id"]: c.get("application_ids") or [] for c in (kb or {}).get("components", ())}
+        drill = [{"group_id": g.group_id, "kind": g.kind, "resource_id": g.resource_id, "category": g.category.value,
+                  "source": g.lead_alert.source, "severity": g.lead_alert.severity.name, "title": g.lead_alert.title,
+                  "alerts": len(g.alerts), "first": min(a.timestamp for a in g.alerts).isoformat(),
+                  "last": max(a.timestamp for a in g.alerts).isoformat(),
+                  "applications": appmap.get(g.resource_id) or ["UNMAPPED"],
+                  "alert_ids": sorted(a.alert_id for a in g.alerts)}
+                 for g in sorted(groups, key=lambda g: (min(a.timestamp for a in g.alerts), g.group_id))]
+        return {
+            "schema": "cmon.noise/1", "country": self.country, "mode": self.mode(), "window": echo,
+            "window_defaulted": defaulted,
+            "knowledge_basis": (pv.get("knowledge") or {}).get("basis", "FULL" if has_kb else "NONE"),
+            "summary": base.get("summary") or {**(pv.get("noise") or {}), "alerts": len(alerts),
+                                               "findings_by_type": {}, "source": "progressive_view noise counts"},
+            "breakdowns": {"with_kb": b_with, "without_kb": b_without},
+            "savings": estimate({"problem_alerts": totals["problem_alerts"], "problem_groups": totals["problem_groups"]}, assume),
+            "findings": findings, "engine": "merged" if engine is not None else NOT_MERGED.format(module="cmon.noise (Omar)"),
+            "capabilities": caps, "missing_knowledge": base.get("missing_knowledge", pv.get("missing_knowledge", [])),
+            "groups": drill, "empty": not alerts, "message": "No alerts in window" if not alerts else "",
+        }
+
+    @staticmethod
+    def _noise_capabilities(engine: bool, has_kb: bool, echo: Mapping[str, Any] | None) -> list[dict[str, str]]:
+        """Shown until Omar's engine supplies its own list (contracts 7.2, sorted by analysis)."""
+        why = "" if engine else "detection engine not in this build yet (Omar, cmon.noise)"
+        caps = [{"analysis": t, "status": "available" if engine else "unavailable", "reason": why}
+                for t in ("DUPLICATE", "REPETITIVE", "STORM", "FLAPPING", "SELF_RECOVERED", "FALSE_POSITIVE_CANDIDATE")]
+        caps += [{"analysis": "BREAKDOWN_APPLICATION", "status": "available" if has_kb else "unavailable",
+                  "reason": "" if has_kb else "needs catalogue (Knowledge Base)"},
+                 {"analysis": "BREAKDOWN_COUNTRY_COMPONENT_SOURCE_SEVERITY", "status": "available", "reason": ""},
+                 {"analysis": "SAVINGS_ESTIMATE", "status": "limited",
+                  "reason": "placeholder minutes per alert review; replace with the D10 baseline"}]
+        return sorted(caps, key=lambda c: c["analysis"])
+
+    def noise_presets(self) -> dict[str, Any]:
+        """Preview only: the noise payload for every preset, so the static file's selector works offline."""
+        out = {"default": self.noise({})}
+        for w in ("full", "15m", "30m", "1h", "2h", "24h"):
+            out[w] = self.noise({"window": w})
+        return out
 
     def previous(self) -> dict[str, Any] | None:
         """The earlier snapshot of the same scenario (mobile T2 -> T1), for "what changed": KPI counts and,
@@ -366,6 +465,8 @@ class PortalData:
 def render_portal(boot: Mapping[str, Any]) -> str:
     html = resources.files("cmon.web").joinpath("portal.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":"), sort_keys=True).replace("</", "<\\/")
+    comp = resources.files("cmon.web").joinpath("components.js").read_text(encoding="utf-8").replace("</", "<\\/")
+    html = html.replace("<!--CMON_COMPONENTS-->", f'<script id="cmon-components">{comp}</script>', 1)
     return html.replace("<!--CMON_BOOT-->", f'<script id="cmon-boot" type="application/json">{payload}</script>', 1)
 
 

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CMON Intelligence</title>
 <!--CMON_BOOT-->
+<!--CMON_COMPONENTS-->
 <style>
 /* Tokens from Nour's platform proposal (docs/design/platform/prototype.html), light and dark. */
 :root{color-scheme:light dark;
@@ -15,7 +16,10 @@
  --crit:light-dark(#B42318,#FF7A7A);--warn:light-dark(#8A4B00,#FFC86B);--ok:light-dark(#05603A,#5EE0A0);
  --ev-observed:light-dark(#1D5FB8,#7CC0FF);--ev-derived:light-dark(#0B6560,#4FE0C8);
  --ev-inferred:light-dark(#6D28D9,#C9B6FF);--ev-unknown:light-dark(#8A4B00,#FFC86B);
- --m-rule:light-dark(#0B6560,#4FE0C8);--m-stat:light-dark(#1D4ED8,#8FB8FF);--tint:14%}
+ --m-rule:light-dark(#0B6560,#4FE0C8);--m-stat:light-dark(#1D4ED8,#8FB8FF);--tint:14%;
+ /* component theme (components.js) mapped to these tokens */
+ --cmon-surface:var(--surface);--cmon-surface-2:var(--surface-2);--cmon-line:var(--border);--cmon-line-strong:var(--border-strong);--cmon-text:var(--text);
+ --cmon-muted:var(--muted);--cmon-accent:var(--accent);--cmon-act:var(--crit);--cmon-warn:var(--warn);--cmon-good:var(--ok);--cmon-bottom-nav:64px}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text)}
 body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:hidden;
@@ -101,6 +105,10 @@ select{min-height:44px}textarea{min-height:140px;font-family:ui-monospace,Menlo,
 .hint{margin-top:4px;color:var(--ev-unknown)}
 details.kbd{margin-top:0}details.kbd>summary{font-size:13.5px;font-weight:600}
 footer{max-width:1100px;margin:0 auto;padding:0 14px 16px;color:var(--muted);font-size:12.5px}
+.nz-dims{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.nz-dim{min-height:40px;padding:4px 12px;border-radius:20px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;cursor:pointer}
+.nz-dim[aria-selected="true"]{background:var(--accent,#2563eb);color:#fff;border-color:transparent}
+.nz-assume{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px}.nz-assume input{min-height:40px;width:9em;font:inherit;padding:0 8px}
+.nz-export{display:flex;flex-wrap:wrap;gap:8px}.nz-export button{min-height:44px;padding:0 14px;font:inherit;cursor:pointer}.nz-detail{margin-top:8px}
 </style>
 </head>
 <body>
@@ -238,7 +246,114 @@ function viewOverview(){
   return head + (cards || '<div class="na">No situations in this input.</div>');
 }
 
+/* ---------- WS1 Noise module (functional styling; Lara's mockups set the final look) ---------- */
+const UI = window.CMONUI;
+document.head.insertAdjacentHTML('beforeend', `<style id="cmon-ui-css">${UI.CSS}</style>`);
+const NZ = {data: null, win: null, filters: {application: '', source: '', severity: '', kind: 'problem'}, dim: 'source',
+            assume: {minutes_per_alert_review: '', cost_per_hour: '', currency: ''}, open: null, err: ''};
+const NZ_DIMS = [['country', 'Country'], ['application', 'Application'], ['component', 'Component'], ['source', 'Source'], ['severity', 'Severity'], ['category', 'Category']];
+const FIND_COLS = ['finding_id', 'finding_key', 'module', 'type', 'country', 'title', 'confidence', 'method', 'assessment_class',
+  'application_ids', 'resource_ids', 'sources', 'group_ids', 'rule_ids', 'recommendation', 'action_kind', 'evidence_refs', 'knowledge_basis']
+  .map(k => ({key: k, label: k, value: f => ({...f, ...(f.scope || {}), recommendation: (f.recommendation || {}).text, action_kind: (f.recommendation || {}).action_kind,
+    evidence_refs: (f.evidence || []).map(e => e.ref)})[k]}));
+async function loadNoise(query){
+  NZ.err = '';
+  if (B.mode === 'preview') {
+    const k = query ? (query.match(/^window=(\w+)$/) || [])[1] : 'default';
+    if (!k || !B.noise || !B.noise[k]) { NZ.err = 'A custom range needs the live server; this preview file holds the preset windows only.'; return; }
+    NZ.data = B.noise[k]; NZ.win = k === 'default' ? null : k; return;
+  }
+  try {
+    const r = await fetch(`/api/noise?country=${encodeURIComponent(B.country)}${query ? '&' + query : ''}`);
+    const j = await r.json();
+    if (!r.ok) { NZ.err = j.error || String(r.status); return; }
+    NZ.data = j; NZ.win = query ? (query.match(/^window=(\w+)$/) || [])[1] || 'custom' : null;
+  } catch (e) { NZ.err = e.message; }
+}
+// Same arithmetic as cmon.savings.estimate (DERIVED estimate; every assumption on screen).
+function savings(sv){
+  const a = NZ.assume, m = a.minutes_per_alert_review === '' ? sv.assumptions.minutes_per_alert_review : Number(a.minutes_per_alert_review);
+  const rate = a.cost_per_hour === '' ? null : Number(a.cost_per_hour);
+  if (!(m >= 0) || (rate !== null && !(rate >= 0))) return {error: 'Enter numbers of 0 or more.'};
+  const minutes = Math.round(sv.alerts_avoided_review * m * 100) / 100;
+  return {minutes, hours: Math.round(minutes / 60 * 100) / 100, cost: rate === null ? null : Math.round(minutes / 60 * rate * 100) / 100, m, rate,
+          source: a.minutes_per_alert_review === '' ? sv.assumptions.source : 'entered on screen'};
+}
+function groupRows(d){
+  const f = NZ.filters;
+  return (d.groups || []).filter(g => (!f.kind || g.kind === f.kind) && (!f.source || g.source === f.source) && (!f.severity || g.severity === f.severity)
+    && (!f.application || g.applications.includes(f.application)));
+}
 function viewNoise(){
+  if (!NZ.data) return `<section class="card"><h2>Noise reduction</h2><p class="muted">${esc(NZ.err || 'Loading\u2026')}</p></section>`;
+  const d = NZ.data, bw = d.breakdowns.without_kb, bk = d.breakdowns.with_kb, t = bw.totals, s = d.summary || {};
+  const sv = savings(d.savings), ratio = t.problem_alerts ? Math.round((1 - (s.situations ?? t.problem_groups) / t.problem_alerts) * 100) + '%' : 'n/a';
+  const win = UI.windowSelector({value: NZ.win || UI.defaultWindow(d.mode), echo: d.window, mode: d.mode});
+  const kpis = UI.kpiRow([
+    {id: 'n-alerts', label: 'Total alerts', value: t.problem_alerts + t.recovery_alerts, definition: 'Alerts in the analysis window.'},
+    {id: 'n-problem', label: 'Problem alerts (P)', value: t.problem_alerts, definition: 'Alerts that report a fault.'},
+    {id: 'n-groups', label: 'Problem groups (G)', value: t.problem_groups, definition: 'Repeats of one condition on one resource, merged by rule.'},
+    {id: 'n-dup', label: 'Duplicates collapsed (D)', value: t.duplicates, definition: 'D = P \u2212 G: alerts an operator no longer reviews one by one.'},
+    {id: 'n-sit', label: 'Situations', value: s.situations ?? '\u2014', tone: 'act', definition: 'Related groups combined: the number to act on.'},
+    {id: 'n-red', label: 'Noise reduced', value: ratio, tone: 'good', definition: `${t.problem_alerts} problem alerts in, ${s.situations ?? '\u2014'} situations out.`},
+    {id: 'n-save', label: 'Estimate: time saved', value: sv.error ? '\u2014' : `${sv.minutes} min`, tone: 'estimate', definition: 'Arithmetic estimate, not measured. See the assumptions below.'},
+  ]);
+  const funnel = UI.funnelStrip([{label: 'total alerts', value: t.problem_alerts + t.recovery_alerts}, {label: 'problem alerts', value: t.problem_alerts},
+    {label: 'problem groups', value: t.problem_groups}, {label: 'situations', value: s.situations ?? 0}]);
+  const opts = (dim) => [['', 'All'], ...((bk || bw).dimensions[dim].rows.map(r => [r.key, r.key]))];
+  const filters = UI.filterBar({label: 'Noise filters', filters: [
+    {name: 'country', label: 'Country', options: [[B.country, B.country]], value: B.country, disabled: true},
+    {name: 'application', label: 'Application', options: bk ? opts('application') : [['', 'Needs the Knowledge Base']], value: NZ.filters.application, disabled: !bk},
+    {name: 'source', label: 'Source', options: opts('source'), value: NZ.filters.source},
+    {name: 'severity', label: 'Severity', options: opts('severity'), value: NZ.filters.severity},
+    {name: 'kind', label: 'Groups', options: [['problem', 'Problem groups'], ['recovery', 'Recovery groups'], ['', 'All groups']], value: NZ.filters.kind}]});
+  const dimTabs = `<div class="nz-dims" role="tablist">${NZ_DIMS.map(([k, n]) => `<button type="button" role="tab" class="nz-dim" data-dim="${k}" aria-selected="${k === NZ.dim}">${n}</button>`).join('')}</div>`;
+  const dw = bw.dimensions[NZ.dim], dk = bk ? bk.dimensions[NZ.dim] : null;
+  const keys = [...new Set([...(dk ? dk.rows : []), ...dw.rows].map(r => r.key))].sort();
+  const get = (dd, k) => (dd ? dd.rows.find(r => r.key === k) : null) || null;
+  const bRows = keys.map(k => { const a = get(dw, k), b = get(dk, k); return {key: k, p0: a ? a.problem_alerts : 0, g0: a ? a.problem_groups : 0, d0: a ? a.duplicates : 0,
+    p1: b ? b.problem_alerts : (bk ? 0 : '\u2014'), g1: b ? b.problem_groups : (bk ? 0 : '\u2014'), d1: b ? b.duplicates : (bk ? 0 : '\u2014'), r0: a ? a.recovery_alerts : 0}; });
+  const chart = UI.barList((dk || dw).rows.filter(r => r.problem_alerts).map(r => ({key: r.key, label: r.key, value: r.duplicates, sub: `of ${r.problem_alerts}`})), {label: 'Duplicates collapsed by ' + NZ.dim});
+  const bTable = UI.findingsTable({columns: [{key: 'key', label: NZ_DIMS.find(x => x[0] === NZ.dim)[1]}, {key: 'p0', label: 'P without KB', num: true}, {key: 'g0', label: 'G without KB', num: true},
+    {key: 'd0', label: 'D without KB', num: true}, {key: 'p1', label: 'P with KB', num: true}, {key: 'g1', label: 'G with KB', num: true}, {key: 'd1', label: 'D with KB', num: true},
+    {key: 'r0', label: 'Recovery alerts', num: true}], rows: bRows, empty: 'No alerts in window.'});
+  const note = (dk || dw).note || (dw.additive ? 'Rows sum exactly to the totals (each group under its lead alert).' : '');
+  const caps = UI.capabilitiesPanel(d.capabilities, {title: 'Analysis available for this data', open: innerWidth > 900});
+  const finds = (d.findings || []).filter(f => !NZ.filters.source || (f.scope.sources || []).includes(NZ.filters.source));
+  const findHtml = finds.length ? finds.map(UI.findingCard).join('') : `<p class="muted">${esc(d.findings && d.findings.length ? 'No finding matches the filters.' : (d.engine === 'merged' ? 'No noise finding in this window.' : 'Findings appear here when the detection engine is merged (' + d.engine + '). Counts, breakdowns and savings above are live.'))}</p>`;
+  const rows = groupRows(d);
+  const gTable = UI.findingsTable({rowKey: 'group_id', columns: [{key: 'resource_id', label: 'Component'}, {key: 'title', label: 'Lead alert'}, {key: 'source', label: 'Source'},
+    {key: 'severity', label: 'Severity'}, {key: 'alerts', label: 'Alerts', num: true}, {key: 'applications', label: 'Application'}, {key: 'first', label: 'First (UTC)', value: g => g.first.slice(11, 16)}],
+    rows, empty: 'No group matches the filters.'});
+  const open = NZ.open && rows.find(g => g.group_id === NZ.open);
+  const detail = open ? `<div class="card nz-detail" id="nz-detail"><b>${esc(open.group_id)}</b> \u00B7 ${esc(open.kind)} group \u00B7 ${esc(open.category)}<br><span class="small">Alerts (${open.alert_ids.length}): ${esc(open.alert_ids.join(', '))}</span><br><span class="small muted">${esc(open.first.slice(0, 16).replace('T', ' '))} to ${esc(open.last.slice(0, 16).replace('T', ' '))} UTC</span></div>` : '';
+  const a = NZ.assume;
+  const save = `<form class="nz-assume" id="nz-assume"><label>Minutes of triage per alert <input name="minutes_per_alert_review" inputmode="decimal" placeholder="${esc(d.savings.assumptions.minutes_per_alert_review)}" value="${esc(a.minutes_per_alert_review)}"></label>
+      <label>Cost per hour <input name="cost_per_hour" inputmode="decimal" placeholder="not supplied" value="${esc(a.cost_per_hour)}"></label>
+      <label>Currency <input name="currency" maxlength="8" placeholder="none" value="${esc(a.currency)}"></label></form>
+    ${sv.error ? `<p class="err">${esc(sv.error)}</p>` : `<p><b>Estimate:</b> ${esc(d.savings.alerts_avoided_review)} alerts avoided review \u00D7 ${esc(sv.m)} min = <b>${esc(sv.minutes)} min</b> (${esc(sv.hours)} h)${sv.cost === null ? '. Cost: not supplied.' : `; cost ${esc(sv.minutes)} \u00F7 60 \u00D7 ${esc(sv.rate)} = <b>${esc(sv.cost)} ${esc(a.currency)}</b>.`}</p>`}
+    <p class="small muted">Formula: alerts avoided review = P \u2212 G = ${esc(t.problem_alerts)} \u2212 ${esc(t.problem_groups)}; minutes = that \u00D7 minutes per alert; cost = minutes \u00F7 60 \u00D7 cost per hour. Minutes per alert: ${esc(sv.source)}. DERIVED, rule-based; ${esc(d.savings.tag)}.</p>`;
+  const csvBtns = `<div class="nz-export"><button type="button" data-csv="findings">Export findings (CSV)</button><button type="button" data-csv="breakdown">Export breakdowns (CSV)</button><button type="button" data-csv="groups">Export groups (CSV)</button></div>`;
+  return `<section class="card nz-top"><h2>Noise reduction</h2>${win}${NZ.err ? `<p class="err">${esc(NZ.err)}</p>` : ''}${d.message ? `<p class="muted"><b>${esc(d.message)}</b></p>` : ''}
+      <p class="small muted">Knowledge Base: ${esc(d.knowledge_basis)} \u00B7 ${esc(d.mode === 'operational' ? 'operational data: default last 2 hours' : 'uploaded data: default entire dataset')}</p>${caps}</section>
+    <section class="card">${kpis}${funnel}</section>
+    <section class="card"><h2>Findings and recommendations</h2>${findHtml}</section>
+    <section class="card"><h2>Breakdowns</h2>${dimTabs}${chart}<div style="margin-top:8px">${bTable}</div><p class="small muted">${esc(note)} P problem alerts, G problem groups, D duplicates collapsed. ${bk ? '' : 'No Knowledge Base: the with-KB columns do not apply and Application is UNMAPPED.'}</p></section>
+    <section class="card"><h2>Effort and cost: estimate</h2>${save}</section>
+    <section class="card"><h2>Alerts behind the counts</h2>${filters}<div style="margin-top:8px">${gTable}</div>${detail}</section>
+    <section class="card"><h2>Export</h2>${csvBtns}<p class="small muted">Files are built in this page from the data shown; nothing is sent anywhere. Cells starting with = + \u2212 @ are prefixed with ' (formula guard).</p></section>
+    ${UI.expander({title: 'Patterns, Knowledge Base value and same-time alerts (earlier view)', body: viewPatterns()})}`;
+}
+function csvFor(kind){
+  const d = NZ.data, cmt = `country ${B.country}; window ${d.window ? (d.window.preset || 'custom') + ' ' + d.window.from + ' to ' + d.window.to : 'entire dataset'}`;
+  if (kind === 'findings') return UI.toCsv(FIND_COLS, d.findings || [], {comment: cmt});
+  if (kind === 'groups') return UI.toCsv(['group_id', 'kind', 'resource_id', 'category', 'source', 'severity', 'title', 'alerts', 'first', 'last', 'applications', 'alert_ids'].map(k => ({key: k, label: k})), groupRows(d), {comment: cmt});
+  const rows = [];
+  for (const [label, b] of [['without_kb', d.breakdowns.without_kb], ['with_kb', d.breakdowns.with_kb]]) if (b)
+    for (const [dim, dd] of Object.entries(b.dimensions)) for (const r of dd.rows) rows.push({kb: label, dimension: dim, ...r, additive: dd.additive});
+  return UI.toCsv(['kb', 'dimension', 'key', 'problem_alerts', 'problem_groups', 'duplicates', 'recovery_alerts', 'reduction', 'additive'].map(k => ({key: k, label: k})), rows, {comment: cmt});
+}
+function viewPatterns(){
   const n = P.available ? P.noise : null, cmp = B.comparison || {}, r = B.reconciliation || {};
   const f = n || {alerts: r.alerts, problem_groups: r.problem_groups, episodes: r.episodes, situations: r.situations};
   const funnel = `<div class="funnel">${[['Alerts in', f.alerts], ['Problem groups', f.problem_groups], ['Episodes', f.episodes], ['Situations', f.situations]]
@@ -312,7 +427,11 @@ function render(){
   $('view').innerHTML = html;
 }
 document.addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-row]');
+  if (tr && NZ.data) { NZ.open = NZ.open === tr.dataset.row ? null : tr.dataset.row; render(); const x = $('nz-detail'); if (x) x.scrollIntoView({block: 'nearest'}); return; }
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.dim) { NZ.dim = t.dataset.dim; render(); return; }
+  if (t.dataset.csv) { UI.downloadCsv(`cmon-noise-${B.country}-${t.dataset.csv}.csv`, csvFor(t.dataset.csv)); return; }
   if (t.id === 'run') {
     const s = SM.samples[Number($('smp').value)];
     if (B.mode === 'server') dryRun({mapping: s.mapping, rows: s.rows, source_name: (s.sources || []).map(x => x.file).join(' + ')}, 'out');
@@ -322,8 +441,25 @@ document.addEventListener('click', e => {
     dryRun(body, 'out2');
   }
 });
+document.addEventListener('change', e => {
+  const f = e.target.closest('.cmon-filters');
+  if (f && e.target.name in NZ.filters) { NZ.filters[e.target.name] = e.target.value; NZ.open = null; render(); return; }
+  if (e.target.name === 'window') { const c = document.querySelector('.cmon-window-custom'); if (c) c.hidden = e.target.value !== 'custom'; }
+});
+document.addEventListener('input', e => {
+  if (e.target.closest('#nz-assume')) { NZ.assume[e.target.name] = e.target.value; const pos = e.target.selectionStart, n = e.target.name; render();
+    const el = document.querySelector(`#nz-assume [name="${n}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch {} } }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('.cmon-window'); if (!f) return;
+  e.preventDefault();
+  const q = UI.windowQuery({window: f.window.value, from: f.from.value, to: f.to.value});
+  if (!q.ok) { f.querySelector('.cmon-window-msg').textContent = q.error; return; }
+  await loadNoise(q.query); NZ.open = null; render();
+});
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); try { sessionStorage.setItem(NS + ':section', location.hash); } catch {} });
 $('h-country').textContent = B.country || '';
+loadNoise('').then(() => { if ((location.hash.slice(1) || '').startsWith('noise')) render(); });
 $('h-asof').textContent = B.as_of ? `as of ${B.as_of.slice(0, 16).replace('T', ' ')} UTC` : '';
 $('foot').textContent = `${B.mode === 'preview' ? 'Preview file: everything shown is embedded; nothing is fetched. ' : ''}All data is synthetic. Rule-based and statistical analysis only, no AI model. Customer impact stays Unknown unless an evidence field supports it. ${(B.reference_versions || []).join('; ')}`;
 render();
