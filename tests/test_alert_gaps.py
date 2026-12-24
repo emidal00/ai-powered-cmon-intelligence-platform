@@ -437,3 +437,30 @@ def test_ag_d6_no_defined_alerts_component_with_monitored_by_and_no_alerts_is_re
     assert all(f["assessment_class"] != "CONFIRMED_GAP" for f in body["findings"])
     cap = {c["analysis"]: c for c in body["capabilities"]}["COMPONENT_UNMONITORED"]
     assert cap["status"] == "limited" and cap["reason"]
+
+
+def test_ag_b5_blind_spot_says_a_dependent_alerts_only_when_it_did():
+    """Abd B-5: "while <dependent> alerts" only when that dependent alerted in the data."""
+    import copy
+    from cmon.intelligence import analyse
+    from cmon.kb import kb_view
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    rep = analyse(b.alerts, b.heartbeats, reference=b.reference, as_of=b.as_of)["XA"]
+    kb = kb_view(b.reference["XA"])
+    base = next(c for c in kb["components"] if c["resource_id"] == "rp-batch-07")
+    dep, prov = copy.deepcopy(base), copy.deepcopy(base)
+    dep.update(resource_id="xa-quiet-app", monitored_by=[])
+    prov.update(resource_id="xa-quiet-db", monitored_by=[])
+    kb["components"] += [dep, prov]
+    kb["edges"] = kb["edges"] + [{"from": "xa-quiet-app", "to": "xa-quiet-db", "status": "DOCUMENTED"}]
+    rule = _rule("q-01", "xa-quiet-app", "cpu.used", "cpu_usage", "gt", "90", 5, "os-agent")
+    body = ag.assess([rule], rep, kb, "2h")
+    (quiet,) = [f for f in body["findings"] if f["type"] == "BLIND_SPOT" and f["affected"]["component"] == "xa-quiet-db"]
+    assert "a fault there would not be seen; dependents: xa-quiet-app" in quiet["recommendation"]["text"]
+    assert "alerts" not in quiet["recommendation"]["text"]
+    for f in body["findings"]:
+        text = f["recommendation"]["text"]
+        if f["type"] == "BLIND_SPOT" and " while " in text:
+            dependent = text.split(" while ", 1)[1].split(" alerts", 1)[0]
+            assert any(a.resource_id == dependent for a in b.alerts if a.country == "XA"), text

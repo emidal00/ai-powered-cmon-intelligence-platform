@@ -425,7 +425,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             add("BLIND_SPOT", cls, f"{p}, a provider of {via} at {d} hop(s), has no enabled Defined Alert",
                 [_kb_ev(K, p, f"{p} is a documented provider of {via} at {d} hop(s) in {K.ref}"),
                  _kb_ev(K, via, f"{via} has enabled definitions, so it is monitored")] + aev,
-                f"Add monitoring for {p}: a fault there is not seen while {via} alerts" if cls == "CONFIRMED_GAP"
+                (f"Add monitoring for {p}: a fault there is not seen while {via} alerts" if via in seen_on else
+                 f"Add monitoring for {p}: a fault there would not be seen; dependents: "
+                 f"{', '.join(sorted(d for d, ps in K.providers.items() if p in ps))}")  # Abd B-5
+                if cls == "CONFIRMED_GAP"
                 else f"Supply or refresh the Defined Alerts export covering {p}, then re-run", "add_monitoring",
                 miss, rid=p, mc="MC-2", subtype=f"hop_{d}")
             subjects.add(("component", p))
