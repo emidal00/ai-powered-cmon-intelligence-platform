@@ -108,11 +108,31 @@ def test_s1_13_no_kb_same_time_alerts_not_linked_never_one_situation_never_ranke
     assert pairs > 0  # the hand dataset has concurrent alerts (CASCADE, UNRELATED)
 
 
-def test_s1_13_two_catalogued_resources_are_left_to_the_topology_rules(nb):
-    reports, ref, beats = _reports(nb, "hand", "full")
-    for c, r in reports.items():
-        for p in progressive_view(r, ref[c])["co_occurrence"]:
-            assert not all(ref[c].is_mapped(x) for x in p["resource_ids"]), p
+def test_va_5_every_co_occurrence_pair_states_why_it_is_not_linked(nb):
+    """VA-5: "unmapped: <resource>" or "catalogued, no dependency path within 2 hops (<catalogue>)",
+    checked both ways in the catalogue; a pair with a path would contradict L1-L3 and never occurs."""
+    seen = set()
+    cases = [("hand", "full"), ("hand", "partial"), ("gen-s1", "full")]
+    for name, level in cases:
+        reports, ref, _ = _reports(nb, name, level)
+        for c, r in reports.items():
+            for p in progressive_view(r, (ref or {}).get(c))["co_occurrence"]:
+                assert p["linked"] is False
+                a, b = p["resource_ids"] + p["resource_ids"][:1] if len(p["resource_ids"]) == 1 else p["resource_ids"]
+                if p["catalogued"]:
+                    cat = ref[c].catalogue
+                    assert cat.path(a, b, 2) is None and cat.path(b, a, 2) is None
+                    assert p["reason"] == f"catalogued, no dependency path within 2 hops ({cat.ref})"
+                    assert p["title"] == "Occurring at the same time, not linked (no dependency path)"
+                    assert p["reason"] in p["text"]
+                else:
+                    off = [x for x in p["resource_ids"] if not (ref and c in ref and ref[c].is_mapped(x))]
+                    assert off and p["reason"] == "unmapped: " + ", ".join(off)
+                seen.add(p["catalogued"])
+    reps, b, views = _mobile_view()
+    reasons = {p["reason"] for p in views["XA"]["co_occurrence"]}
+    assert reasons == {"unmapped: xa-lab-srv99", "catalogued, no dependency path within 2 hops (XA-CAT-1)"}
+    assert seen == {True, False}
 
 
 # --- S1-14: "Knowledge missing" lists what each absent source would add -----------------------

@@ -8,8 +8,8 @@ output stay byte-identical.
 It works at every knowledge level:
 
 - **NONE** (no catalogue): raw alerts give duplicates, groups, episodes, flapping, recurrence (PI-1)
-  and alerts occurring at the same time. Those carry ``linked: false`` and are never put in one
-  situation, ranked or given an affected application (R7.11, R8.7).
+  and alerts occurring at the same time. Those carry ``linked: false`` and a reason (VA-5) and are
+  never put in one situation, ranked or given an affected application (R7.11, R8.7).
 - **PARTIAL / FULL**: the catalogue adds application context, dependencies, ranked candidates and
   impact, exactly as the existing report does. What is absent is listed ("Knowledge missing").
 
@@ -289,7 +289,8 @@ def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: lis
                    key=lambda e: (e["from"], e["to"], e["type"] or ""))
     mine = set(sit.group_ids)
     time_only = [{"resource_ids": p["resource_ids"], "group_ids": p["group_ids"], "first": p["first"],
-                  "last": p["last"], "linked": False, "method": RULE_BASED, "text": p["text"]}
+                  "last": p["last"], "linked": False, "method": RULE_BASED, "reason": p["reason"],
+                  "text": p["text"]}
                  for p in co_pairs if mine & set(p["group_ids"])]
     names = feature_names(report.correlation_config) if report.correlation_config is not None else {}
     ranked = [{"rank": c.rank, "resource_id": c.resource_id, "role": c.role, "score": c.score,
@@ -308,14 +309,22 @@ def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: lis
     }
 
 
+CO_OCCURRENCE_TITLE_CATALOGUED = "Occurring at the same time, not linked (no dependency path)"  # VA-5
+
+
 def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
     """Pairs of problem groups at or above the correlation minimum severity, in different situations,
-    whose time spans overlap within the correlation window, where at least one of the two resources is
-    not in the catalogue (a pair of two catalogued resources was decided by the topology rules).
-    Display only: ``linked`` is always false and no situation changes. Sorted by (first, group_ids)."""
+    whose time spans overlap within the correlation window. Display only: ``linked`` is always false
+    and no situation changes. Sorted by (first, group_ids).
+
+    Each pair states why it is not linked (VA-5): ``unmapped`` when a resource has no catalogue entry,
+    or, for two catalogued resources, ``no dependency path within <max_hops> hops (<catalogue>)``,
+    checked against the catalogue in both directions as the topology rule (L1-L3) does."""
     cfg = report.correlation_config
     window = getattr(cfg, "correlation_window", None) or timedelta(minutes=10)
     min_sev = getattr(cfg, "min_severity", None)
+    hops = getattr(cfg, "max_hops", 2)
+    cat = getattr(reference, "catalogue", None)
     sit_of = {g: a.situation.situation_key for a in report.assessments for g in a.situation.group_ids}
     problem = sorted((g for g in report.groups if not g.is_recovery and g.group_id in sit_of
                       and (min_sev is None or max(x.severity for x in g.alerts) >= min_sev)),
@@ -327,18 +336,28 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
         for gb in problem[i + 1:]:
             if sit_of[ga.group_id] == sit_of[gb.group_id]:
                 continue
-            if _mapped(reference, ga.resource_id) and _mapped(reference, gb.resource_id):
-                continue
             (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
             if a0 - window > b1 or b0 - window > a1:
                 continue
-            out.append({"group_ids": [ga.group_id, gb.group_id],
-                        "resource_ids": sorted({ga.resource_id, gb.resource_id}),
-                        "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
-                        "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
-                        "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
-                        "method": RULE_BASED, "confidence": "LOW", "title": CO_OCCURRENCE_TITLE,
-                        "text": f"Occurred within {mins} min; no documented dependency; not linked"})
+            off = sorted({r for r in (ga.resource_id, gb.resource_id) if not _mapped(reference, r)})
+            row = {"group_ids": [ga.group_id, gb.group_id],
+                   "resource_ids": sorted({ga.resource_id, gb.resource_id}),
+                   "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
+                   "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
+                   "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
+                   "method": RULE_BASED, "confidence": "LOW"}
+            if off:
+                row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
+                           text=f"Occurred within {mins} min; no documented dependency; not linked")
+            else:
+                if ga.resource_id == gb.resource_id or cat.path(ga.resource_id, gb.resource_id, hops) is not None \
+                        or cat.path(gb.resource_id, ga.resource_id, hops) is not None:
+                    reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
+                else:
+                    reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
+                row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED,
+                           text=f"Occurred within {mins} min; {reason}; not linked")
+            out.append(row)
     return sorted(out, key=lambda r: (r["first"], r["group_ids"]))
 
 
