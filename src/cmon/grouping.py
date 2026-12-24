@@ -247,6 +247,9 @@ def group_alerts(alerts: Iterable[Alert], config: GroupingConfig | None = None,
     cls = {a.alert_id: classify(a, vocabs[a.alert_id]) for a in ordered}
 
     by_key: dict[GroupKey, list[_OpenGroup]] = {}
+    # O2: alerts arrive in time order and groups are opened in anchor order, so the groups whose anchor is
+    # outside the window form a prefix of each key's list that stays expired; skip it instead of rescanning.
+    live_from: dict[GroupKey, int] = {}
     for alert in ordered:
         if cls[alert.alert_id].event_type is EventType.RECOVERY:
             continue
@@ -254,12 +257,14 @@ def group_alerts(alerts: Iterable[Alert], config: GroupingConfig | None = None,
         vocab = vocabs[alert.alert_id]
         tokens = condition_tokens(alert.title, alert.resource_id, None if vocab is BASE_VOCABULARY else vocab)
         candidates = by_key.setdefault(key, [])
+        start = live_from.get(key, 0)
+        while start < len(candidates) and alert.timestamp - candidates[start].anchor.timestamp > config.window:
+            start += 1
+        live_from[key] = start
 
         best: _OpenGroup | None = None
         best_rank: tuple[float, datetime, str] | None = None
-        for group in candidates:
-            if alert.timestamp - group.anchor.timestamp > config.window:
-                continue
+        for group in candidates[start:]:
             score = jaccard(tokens, group.anchor_tokens)
             if score < config.similarity_threshold:
                 continue
@@ -298,6 +303,13 @@ def _recovery_groups(ordered: list[Alert], cls: dict[str, Classification], probl
     by_key: dict[GroupKey, list[AlertGroup]] = {}
     for g in problems:
         by_key.setdefault((g.country, g.resource_id, g.category), []).append(g)
+    # O2: each key's problems ordered by last problem time; recoveries arrive in time order, so those whose
+    # last problem is beyond the link horizon form a prefix that stays expired. The best-match rank is a
+    # total order (it ends in the unique alert ID), so the scan order does not change which problem wins.
+    for lst in by_key.values():
+        lst.sort(key=lambda g: (g.problem_last_seen, g.group_id))
+    live_p: dict[GroupKey, int] = {}
+    live_u: dict[GroupKey, int] = {}
     linked: dict[str, _OpenRecovery] = {}
     unlinked: dict[GroupKey, list[_OpenRecovery]] = {}
     opened: list[_OpenRecovery] = []
@@ -307,7 +319,13 @@ def _recovery_groups(ordered: list[Alert], cls: dict[str, Classification], probl
             continue
         key: GroupKey = (alert.country, alert.resource_id, alert.category)
         best, best_rank, best_basis = None, None, None
-        for p in by_key.get(key, []):
+        plist = by_key.get(key, [])
+        i = live_p.get(key, 0)
+        while i < len(plist) and alert.timestamp - plist[i].problem_last_seen > config.recovery_link_horizon:
+            i += 1
+        live_p[key] = i
+        plist = plist[i:]
+        for p in plist:
             if not (p.problem_first_seen <= alert.timestamp
                     and alert.timestamp - p.problem_last_seen <= config.recovery_link_horizon):
                 continue
@@ -318,7 +336,7 @@ def _recovery_groups(ordered: list[Alert], cls: dict[str, Classification], probl
             if best_rank is None or rank < best_rank:
                 best, best_rank, best_basis = p, rank, basis
         if best is None:  # D-8: only when no problem matched as before, so existing links never change
-            for p in by_key.get(key, []):
+            for p in plist:
                 if not (p.problem_first_seen <= alert.timestamp
                         and alert.timestamp - p.problem_last_seen <= config.recovery_link_horizon):
                     continue
@@ -335,7 +353,12 @@ def _recovery_groups(ordered: list[Alert], cls: dict[str, Classification], probl
                 opened.append(rec)
         else:
             rec = None
-            for r in unlinked.get(key, []):
+            ulist = unlinked.get(key, [])
+            j = live_u.get(key, 0)
+            while j < len(ulist) and alert.timestamp - ulist[j].first_ts > config.window:
+                j += 1
+            live_u[key] = j
+            for r in ulist[j:]:
                 if (alert.timestamp - r.first_ts <= config.window
                         and same_condition(c, r.anchor, config.similarity_threshold)[0]):
                     rec = r
