@@ -41,3 +41,10 @@ def test_br_v1_flapping_episode_is_never_also_repetitive_sc02():
     assert by_type(v)["REPETITIVE"] == d["expected"]["noise"]["2h"]["by_type_business"]["REPETITIVE"] == 0
     flap_alerts = {r for e in flap[0]["evidence"] if e["kind"] == "episode" for r in e["statement"]["refs"]}
     assert flap_alerts, "its groups stay in the FLAPPING evidence"
+
+
+def test_br_v2_flapping_episode_is_never_a_false_positive_candidate_sc02():
+    v, d = scenario("sc-02")
+    fps = [f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"]
+    assert [f["scope"]["resource_ids"] for f in fps] == [["xa-nw-sw08"]]  # the non-flapping switch only
+    assert by_type(v) == {**d["expected"]["noise"]["2h"]["by_type_business"]}

@@ -337,6 +337,8 @@ def _fp_episode(x: _Ctx, e: Mapping[str, Any], rec_first: Mapping[str, datetime]
     gids = e["problem_group_ids"]
     if not gids or e["max_severity"].upper() == "CRITICAL":
         return False
+    if e["flapping"]:  # BR-V2: flapping is an unstable condition or threshold to review, not a false alert
+        return False
     for gid in gids:
         if gid not in rec_first or rec_first[gid] - _ts(x.groups[gid]["first_seen"]) > x.cfg.fp_transient_max:
             return False

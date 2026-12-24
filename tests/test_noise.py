@@ -67,7 +67,7 @@ def test_n1_worked_example_counts_findings_and_ratios():
     assert (s["alerts"], s["problem_alerts"], s["recovery_alerts"], s["problem_groups"], s["duplicates"]) == (12, 8, 4, 5, 3)
     by = s["by_type"]
     assert by["DUPLICATE"] == 2 and by["FLAPPING"] == 1 and by["STORM"] == 0
-    assert by["SELF_RECOVERED"] == 1 and by["FALSE_POSITIVE_CANDIDATE"] == 1
+    assert by["SELF_RECOVERED"] == 1 and by["FALSE_POSITIVE_CANDIDATE"] == 0  # BR-V2: web01 is flapping
     dup = {f["scope"]["resource_ids"][0]: f for f in v["findings"] if f["type"] == "DUPLICATE"}
     assert dup["xa-ex-db01"]["value"] == 2 and dup["xa-ex-db01"]["cross_source"] is True
     assert dup["xa-ex-pay01"]["value"] == 1
@@ -75,8 +75,6 @@ def test_n1_worked_example_counts_findings_and_ratios():
     assert rep_f == []  # BR-V1 (Adam): web01 is flapping, so it is reported once, as FLAPPING
     sr = next(f for f in v["findings"] if f["type"] == "SELF_RECOVERED")
     assert sr["scope"]["resource_ids"] == ["xa-ex-db01"] and sr["status"] == "recovery reported, not confirmed"
-    fp = next(f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE")
-    assert fp["scope"]["resource_ids"] == ["xa-ex-web01"] and fp["confidence"] == "LOW"
     assert s["situations"] == 3 and s["grouping_reduction"]["text"] == "37.5%"
     assert s["situation_reduction"]["text"] == "62.5%" and s["alerts_per_situation"] == 4.0
     xb, _ = _noise(spec_example(), "XB")
