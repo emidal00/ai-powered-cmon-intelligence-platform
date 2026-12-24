@@ -949,7 +949,8 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
             [{"check": "MC-11", "status": "unavailable", "reason": "needs severity standards"}]),
         cap("RULE_DUPLICATE", "limited" if has_defs else "unavailable",
             "behavioural co-firing (MC-7) not run in v1; structural duplicates only" if has_defs else needs_da),
-        cap("RULE_SILENT", "limited" if has_defs else "unavailable",
+        cap("RULE_SILENT", "unavailable" if not has_defs or not has_cat else "limited",
+            needs_cat if has_defs and not has_cat else  # Nour D-5: targets cannot resolve, nothing is assessed
             (f"window of {_dur(span)}: silence alone stays INSUFFICIENT_EVIDENCE; CONFIRMED needs telemetry on the "
              f"rule's target" if short else "CONFIRMED needs telemetry on the rule's target")
             + ("" if exported else "; definitions name no source, so tool reporting cannot be checked")

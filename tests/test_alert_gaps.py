@@ -394,3 +394,19 @@ def test_ag_d1_empty_window_value_is_400_as_noise():
         gaps = app.handle("GET", "/api/alert-gaps", None, {"country": "XA", **q})
         noise = app.handle("GET", "/api/noise", None, {"country": "XA", **q})
         assert gaps[0] == noise[0] == 400 and gaps[1] == noise[1], q
+
+
+def _run_nocat(items, window="2h"):
+    from cmon.mobile_scenario import load_bundle
+    from cmon.reference import empty_reference
+    b = load_bundle("T2")
+    return ag.alert_gaps_for("XA", empty_reference("XA"), b.alerts, b.heartbeats, b.as_of["XA"], window,
+                             defined_alerts=items)
+
+
+def test_ag_d5_no_catalogue_silent_rule_capability_unavailable():
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    body = _run_nocat(intake.normalise(m, rows, name))
+    assert not [f for f in body["findings"] if f["type"] == "RULE_SILENT"]
+    cap = {c["analysis"]: c for c in body["capabilities"]}["RULE_SILENT"]
+    assert (cap["status"], cap["reason"]) == ("unavailable", "needs an approved catalogue")
