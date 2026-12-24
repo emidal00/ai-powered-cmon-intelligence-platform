@@ -1,0 +1,252 @@
+"""WS1 Noise Reduction: QA suite (Nour), from contracts §7.5 and §3.6, with a planted synthetic dataset.
+
+Expected values were hand-counted before any run. Tests of today's engine run now ("base"); tests of the
+noise module (GET /api/noise, contracts §7.2) skip until the route exists. Abd's N-* criterion IDs are added
+when his spec lands; exact per-type counts that depend on his calculation rules are marked PENDING-N.
+Synthetic data only (fictional countries XA, XB; synthetic hosts); no network.
+"""
+from __future__ import annotations
+
+import json
+import random
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from cmon.intelligence import analyse, report_to_dict
+from cmon.models import Alert, Category as C, Severity as S, SourceState as ST
+from cmon.progressive import progressive_view
+from cmon.web.server import App, make_store
+
+AS_OF = datetime(2026, 5, 4, 12, 0, tzinfo=timezone.utc)
+NOISE_TYPES = {"DUPLICATE", "REPETITIVE", "STORM", "FLAPPING", "SELF_RECOVERED", "FALSE_POSITIVE_CANDIDATE"}
+
+
+def _t(minutes, seconds=0):
+    return AS_OF - timedelta(minutes=minutes, seconds=seconds)
+
+
+def _a(i, ts, c, r, src, cat, sev, title, st=None):
+    return Alert(alert_id=i, timestamp=ts, country=c, resource_id=r, source=src, category=cat, severity=sev,
+                 title=title, state=st)
+
+
+def planted() -> list[Alert]:
+    """30 XA alerts and 3 XB alerts, all synthetic. Layout (age before AS_OF):
+    DUP   4 x 'Response time high' on xa-app-01, 2 sources, 90 min, 40 s apart  -> 1 group (duplicates)
+    STM  12 resources xa-web-00..11, 'HTTP 5xx rate high', 60 min, 10 s apart    -> storm across 12 resources
+    FLP   4 PROBLEM/OK cycles on xa-net-sw01, 50..20 min                          -> 1 flapping resource
+    SR    PROBLEM at 30 min, OK at 24 min on xa-db-01                             -> self-recovered (reported)
+    CRIT  CRITICAL on xa-stor-01 at 20 min                                        -> CALL; never a FP candidate
+    RONLY recovery with no problem on xa-mq-01 at exactly 15 min                  -> kept, unlinked
+    OLD   2 x 'CPU usage high' on xa-old-01 at 180 min                            -> outside the 2 h default window
+    XB    3 resources, same storm title, 60 min                                   -> XB only, never joins XA"""
+    a = [_a(f"DUP-{k}", _t(90, -40 * k), "XA", "xa-app-01", ("SynthAPM", "SynthMon")[k % 2], C.APPLICATION, S.MAJOR,
+            "Response time high on checkout") for k in range(4)]
+    a += [_a(f"STM-{k:02d}", _t(60, -10 * k), "XA", f"xa-web-{k:02d}", "SynthMon", C.APPLICATION, S.MINOR,
+             "HTTP 5xx rate high") for k in range(12)]
+    for k in range(4):
+        a += [_a(f"FLP-P{k}", _t(50 - 10 * k), "XA", "xa-net-sw01", "SynthNet", C.NETWORK, S.MAJOR,
+                 "Interface Gi0/1 down", ST.PROBLEM),
+              _a(f"FLP-O{k}", _t(50 - 10 * k, -120), "XA", "xa-net-sw01", "SynthNet", C.NETWORK, S.MAJOR,
+                 "Interface Gi0/1 down", ST.OK)]
+    a += [_a("SR-P", _t(30), "XA", "xa-db-01", "SynthDB", C.DATABASE, S.MAJOR, "Tablespace usage above threshold", ST.PROBLEM),
+          _a("SR-O", _t(24), "XA", "xa-db-01", "SynthDB", C.DATABASE, S.MAJOR, "Tablespace usage above threshold", ST.OK)]
+    a += [_a("CRIT-1", _t(20), "XA", "xa-stor-01", "SynthStor", C.STORAGE, S.CRITICAL, "Storage array controller failed")]
+    a += [_a("RONLY-1", _t(15), "XA", "xa-mq-01", "SynthMQ", C.MIDDLEWARE, S.MINOR, "Queue depth high", ST.OK)]
+    a += [_a(f"OLD-{k}", _t(180, -60 * k), "XA", "xa-old-01", "SynthMon", C.SERVER, S.MINOR, "CPU usage high")
+          for k in range(2)]
+    a += [_a(f"XB-STM-{k}", _t(60, -10 * k), "XB", f"xb-web-{k:02d}", "SynthMon", C.APPLICATION, S.MINOR,
+             "HTTP 5xx rate high") for k in range(3)]
+    return a
+
+
+# Hand counts (Nour, before any run). Alert-level breakdowns for the full XA input:
+HAND = {
+    "XA_alerts": 30, "XA_alerts_2h": 28, "XA_alerts_15m": ["RONLY-1"],
+    "severity": {"MAJOR": 14, "MINOR": 15, "CRITICAL": 1},
+    "source": {"SynthAPM": 2, "SynthMon": 16, "SynthNet": 8, "SynthDB": 2, "SynthStor": 1, "SynthMQ": 1},
+    "category": {"application": 16, "network": 8, "database": 2, "storage": 1, "middleware": 1, "server": 2},
+    "storm_resources": {f"xa-web-{k:02d}" for k in range(12)},
+    "flapping_resources": {"xa-net-sw01"}, "self_recovered_resources": {"xa-db-01"},
+}
+
+
+def _xa():
+    return [a for a in planted() if a.country == "XA"]
+
+
+# ---- base: today's engine on the planted set (runs now) ------------------------------------------------
+def test_base_hand_counts_match_the_planted_layout():
+    al = _xa()
+    assert len(al) == HAND["XA_alerts"]
+    for dim, key in (("severity", lambda a: a.severity.name), ("source", lambda a: a.source),
+                     ("category", lambda a: a.category.value)):
+        got = {}
+        for a in al:
+            got[key(a)] = got.get(key(a), 0) + 1
+        assert got == HAND[dim], dim
+    assert len([a for a in al if a.timestamp >= AS_OF - timedelta(hours=2)]) == HAND["XA_alerts_2h"]
+    assert [a.alert_id for a in al if a.timestamp >= AS_OF - timedelta(minutes=15)] == HAND["XA_alerts_15m"]
+
+
+def test_base_engine_detects_what_it_already_can():
+    """Groups, duplicates, flapping, self-recovery pairing, CRITICAL CALL, recovery-only kept, country separation."""
+    reports = analyse(planted(), as_of={"XA": AS_OF, "XB": AS_OF})
+    d = {c: report_to_dict(r) for c, r in reports.items()}
+    xa = d["XA"]
+    ids = [i for g in xa["groups"] for i in g["alert_ids"]]
+    assert sorted(ids) == sorted(a.alert_id for a in _xa()), "every XA alert in exactly one group"
+    assert all(g["country"] == "XB" for g in d["XB"]["groups"]) and len(d["XB"]["groups"]) == 3
+    by_res = {}
+    for g in xa["groups"]:
+        by_res.setdefault(g["resource_id"], []).append(g)
+    assert [g["count"] for g in by_res["xa-app-01"]] == [4], "4 duplicates -> 1 group"
+    assert all(len(by_res[r]) == 1 for r in HAND["storm_resources"]), "storm: one group per resource today"
+    assert by_res["xa-stor-01"][0]["recommendation"] == "call_administrator"
+    ronly = by_res["xa-mq-01"][0]
+    assert ronly["kind"] == "recovery" and ronly["linked_group_id"] is None, "recovery without problem kept"
+    sr = {g["kind"]: g for g in by_res["xa-db-01"]}
+    assert sr["recovery"]["linked_group_id"] == sr["problem"]["group_id"], "self-recovery paired"
+    n = progressive_view(reports["XA"], None)["noise"]
+    assert n["flapping_episodes"] == 1 and n["duplicates_collapsed"] == 4  # DUP 4->1 (3) + OLD 2->1 (1)
+    assert n["problem_groups"] + n["recovery_groups"] == len(xa["groups"])
+
+
+def test_base_empty_input():
+    assert analyse([]) == {}
+
+
+# ---- module: GET /api/noise (contracts §7.2), skips until it exists --------------------------------------
+def _app(alerts=None):
+    al = alerts if alerts is not None else _xa()
+    return App(make_store(al, roles={"*": {"XA"}}), "qa-ws1", country="XA", other_ids={"xb-web-00": "XB"})
+
+
+def _noise(query, alerts=None):
+    status, body = _app(alerts).handle("GET", "/api/noise", None, {"country": "XA", **query})
+    if status == 404 and body.get("error") == "not found":
+        pytest.skip("GET /api/noise not on this branch yet (Omar)")
+    assert status == 200, body
+    return body
+
+
+def _check_finding(f):
+    assert set(f) >= {"finding_key", "finding_id", "module", "type", "country", "scope", "title", "evidence",
+                      "method", "confidence", "recommendation", "window", "knowledge_basis"}
+    assert f["module"] == "noise" and f["type"] in NOISE_TYPES and f["country"] == "XA"
+    assert f["evidence"], "every finding has evidence"
+    assert f["method"] in {"RULE-BASED", "STATISTICAL"} and f["confidence"] in {"HIGH", "MEDIUM", "LOW"}
+    assert f["recommendation"]["automatic"] is False, "recommendations only"
+    assert f["assessment_class"] is None, "null for noise findings"
+
+
+def _flat(body):
+    return {r for f in body["findings"] for r in f["scope"]["resource_ids"]}
+
+
+def test_m_schema_summary_breakdowns_and_sorting():
+    body = _noise({"window": "24h"})
+    assert body["schema"] == "cmon.noise/1" and body["country"] == "XA"
+    for f in body["findings"]:
+        _check_finding(f)
+    by_type = {}
+    for f in body["findings"]:
+        by_type[f["type"]] = by_type.get(f["type"], 0) + 1
+    for t, n in body["summary"].get("by_type", by_type).items():
+        assert by_type.get(t, 0) == n, f"summary {t}"
+    for dim, counts in body["breakdowns"].items():
+        if isinstance(counts, dict) and "total" in counts:
+            assert sum(v for k, v in counts.items() if k != "total") == counts["total"], f"breakdown {dim} sums"
+    rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+    keys = [(f["type"], rank[f["confidence"]], f["finding_key"]) for f in body["findings"]]
+    assert keys == sorted(keys), "sorted by (type, -confidence, finding_key)"
+
+
+def test_m_planted_accuracy():
+    """PENDING-N exact counts; the scope facts below follow from the layout."""
+    body = _noise({"window": "24h"})
+    scopes = {t: [set(f["scope"]["resource_ids"]) for f in body["findings"] if f["type"] == t] for t in NOISE_TYPES}
+    assert any(HAND["storm_resources"] <= s for s in scopes["STORM"]), "storm covers the 12 web resources"
+    assert any(HAND["flapping_resources"] <= s for s in scopes["FLAPPING"])
+    assert any(HAND["self_recovered_resources"] <= s for s in scopes["SELF_RECOVERED"])
+    for f in body["findings"]:
+        if f["type"] == "SELF_RECOVERED":
+            low = f["title"].lower()
+            assert "confirmed" not in low or "not confirmed" in low, "recovery reported, not confirmed, without V1-V5"
+    fp = [f for f in body["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"]
+    assert not [f for f in fp if "xa-stor-01" in f["scope"]["resource_ids"]], "0 CRITICAL in FALSE_POSITIVE_CANDIDATE"
+    assert not [r for r in _flat(body) if r.startswith("xb-")], "no XB resource in XA findings"
+
+
+def test_m_default_window_is_2h_and_boundaries():
+    default = _noise({})
+    assert default["window"]["preset"] == "2h", "Owner default: last 2 hours in operational mode"
+    assert "xa-old-01" not in _flat(default), "180-min-old alerts are outside the 2 h default"
+    w15 = _noise({"window": "15m"})
+    assert w15["window"]["preset"] == "15m" and _flat(w15) <= {"xa-mq-01"}, "15 min holds only RONLY-1 (inclusive edge)"
+    custom = _noise({"from": "2026-05-04T10:55:00Z", "to": "2026-05-04T11:05:00Z"})
+    assert custom["window"]["as_of"].startswith("2026-05-04T11:05:00"), "custom range: as_of = to"
+    app = _app()
+    assert app.handle("GET", "/api/noise", None, {"country": "XA", "window": "2h", "from": "x", "to": "y"})[0] == 400
+    assert app.handle("GET", "/api/noise", None, {"country": "XA", "window": "7q"})[0] == 400
+
+
+def test_m_capabilities_follow_the_data():
+    """Owner: each module states which capabilities are available from the supplied data."""
+    short, long_ = _noise({"window": "15m"}), _noise({"window": "24h"})
+    for b in (short, long_):
+        assert b.get("capabilities"), "capabilities list present"
+        for c in b["capabilities"]:
+            assert c.get("status") in {"available", "unavailable", "limited"}, c
+            if c["status"] != "available":
+                assert c.get("reason"), f"unavailable capability needs a reason: {c}"
+    st = lambda b: {c.get("capability", c.get("id")): c["status"] for c in b["capabilities"]}
+    kb_dependent = {k for k, v in st(long_).items() if "application" in str(k).lower() or "impact" in str(k).lower()}
+    assert all(st(long_)[k] != "available" for k in kb_dependent), "no KB: application/impact capabilities unavailable"
+
+
+def test_m_shuffle_identical_and_country_scope():
+    a = _noise({"window": "24h"})
+    sh = _xa()
+    random.Random(3).shuffle(sh)
+    assert json.dumps(_noise({"window": "24h"}, sh), sort_keys=True) == json.dumps(a, sort_keys=True)
+    app = _app()
+    assert app.handle("GET", "/api/noise", None, {"country": "XB"})[0] == 404
+    assert app.handle("GET", "/api/noise", None, {})[0] in (400, 404)
+
+
+def test_m_savings_assumptions_echoed():
+    body = _noise({"window": "24h"})
+    est = [f["estimate"] for f in body["findings"] if f.get("estimate")]
+    if isinstance(body["summary"].get("estimate"), dict):
+        est.append(body["summary"]["estimate"])
+    assert est, "a savings estimate is present"
+    for e in est:
+        assert set(e["assumptions"]) >= {"minutes_per_alert_review", "cost_per_hour", "currency", "source"}
+        assert e.get("tag", "synthetic test result") == "synthetic test result"
+
+
+def test_m_no_write_routes():
+    app = _app()
+    _noise({})
+    _, before = app.handle("GET", "/api/state", None, {"country": "XA"})
+    for m in ("POST", "PUT", "PATCH", "DELETE"):
+        assert app.handle(m, "/api/noise", {}, {"country": "XA"})[0] in (404, 405), m
+    assert app.handle("GET", "/api/state", None, {"country": "XA"})[1] == before
+
+
+def test_m_csv_injection_guard():
+    export = pytest.importorskip("cmon.export", reason="cmon.export not on this branch yet (Tala)")
+    f = {"finding_key": "k", "finding_id": "k1", "module": "noise", "type": "DUPLICATE", "country": "XA",
+         "scope": {"application_ids": [], "resource_ids": ["=cmd|' /C calc'!A0"], "sources": ["+SUM(1)"],
+                   "rule_ids": [], "group_ids": ["@x", "-1"]},
+         "title": "=HYPERLINK(\"http://203.0.113.9\")", "evidence": [], "method": "RULE-BASED", "confidence": "LOW",
+         "assessment_class": None, "recommendation": {"text": "\tx", "action_kind": "review", "automatic": False},
+         "estimate": None, "window": {"preset": "2h", "from": "", "to": "", "as_of": ""}, "knowledge_basis": "NONE"}
+    import csv as _csv
+    import io
+    rows = [r for r in _csv.reader(io.StringIO(export.csv([f]))) if r and not r[0].startswith("#")]
+    for row in rows[1:]:
+        for cell in row:
+            assert cell[:1] not in ("=", "+", "-", "@", "\t", "\r"), f"unguarded cell {cell!r}"
