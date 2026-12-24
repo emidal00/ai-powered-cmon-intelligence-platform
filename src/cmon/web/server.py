@@ -51,6 +51,7 @@ from cmon.briefing import Briefing, build_briefing
 from cmon.grouping import group_alerts
 from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
+from cmon.gcpause import paused
 from cmon.window import wants_window
 from cmon.workflow import IncidentStore, WorkflowError
 
@@ -86,6 +87,7 @@ def load_alerts(dataset: str, seed: int = 42, incidents: int = 40, related_ratio
     raise ValueError(f"unknown dataset: {dataset}")
 
 
+@paused
 def raw_briefing(alerts: list[Alert]) -> Briefing:
     """The briefing of a raw-alert dataset (shift, demo, synthetic) from ``analyse()`` with no reference
     data (EX-3, P2-3): per country, then in the briefing order (recommendation, first seen, group ID).
@@ -106,6 +108,7 @@ def make_store(alerts: list[Alert], **kwargs: Any) -> IncidentStore:
     return IncidentStore(raw_briefing(alerts), **kwargs)
 
 
+@paused
 def load_mobile(snapshot: str = "T2", variant: str = "base") -> dict[str, Any]:
     """The mobile-banking scenario analysed per country (Dev-2's load_bundle and analyse, I-11, I-15)."""
     from cmon.intelligence import analyse
@@ -191,6 +194,7 @@ class CountryIndex:
         self.by_resource: dict[str, list[Alert]] = {}
         for a in self.alerts:
             self.by_resource.setdefault(a.resource_id, []).append(a)
+        self.resource_times = {r: [a.timestamp for a in v] for r, v in self.by_resource.items()}
 
     def _span(self, times: list, start: datetime, end: datetime) -> tuple[int, int]:
         return self._bisect.bisect_left(times, start), self._bisect.bisect_right(times, end)
@@ -201,10 +205,21 @@ class CountryIndex:
         return self.alerts[lo:hi], self.heartbeats[blo:bhi]
 
     def before(self, start: datetime, resources: set) -> list[Alert]:
-        """Alerts earlier than ``start`` on the given (country, resource) pairs."""
+        """For S2-10: the alerts earlier than ``start`` on the given (country, resource) pairs, walking back
+        from ``start`` and stopping at the first one the engine reads as a problem (BASE vocabulary, as
+        outside_window_recoveries groups them). That alert alone decides whether the resource had a problem
+        before the window, so older history is never read."""
+        from cmon.classify import EventType, classify
+        from cmon.vocabulary import BASE_VOCABULARY
         out: list[Alert] = []
         for _, rid in sorted(resources):
-            out.extend(a for a in self.by_resource.get(rid, ()) if a.timestamp < start)
+            mine = self.by_resource.get(rid)
+            if not mine:
+                continue
+            for i in range(self._bisect.bisect_left(self.resource_times[rid], start) - 1, -1, -1):
+                out.append(mine[i])
+                if classify(mine[i], BASE_VOCABULARY).event_type is not EventType.RECOVERY:
+                    break
         return out
 
 
@@ -229,6 +244,7 @@ def _as_of_source(store: IncidentStore, query: Mapping[str, str]) -> str:
     return "scenario as_of" if store.report is not None else "latest alert in the dataset"
 
 
+@paused
 def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any]:
     """The analysis of one country restricted to the requested window (cmon.window): alerts are filtered
     by timestamp before analyse(), which runs as of the window end. Read-only: the result never touches
@@ -259,6 +275,7 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
             "store": view_store}
 
 
+@paused
 def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[str, str]) -> dict[str, Any]:
     """cmon.noise/1 (contracts 7.2). With no window parameter the dataset's declared mode applies
     (operational: last 2 h before as_of; uploaded: the whole dataset) and the echo says ``defaulted``."""

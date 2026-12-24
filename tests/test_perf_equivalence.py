@@ -116,7 +116,7 @@ def test_o3_windowed_route_bisects_the_index_and_matches_a_full_scan():
     assert json.dumps(report_to_dict(got["report"]), sort_keys=True, default=str) == \
         json.dumps(report_to_dict(want), sort_keys=True, default=str)
     rows = outside_window_recoveries(want.groups, [a for a in jo if not win.contains(a.timestamp)], win)
-    assert got["window"]["recoveries_problem_outside_window"] == rows
+    assert rows and got["window"]["recoveries_problem_outside_window"] == rows
     assert got["window"]["alerts_total"] == len(jo) and got["window"]["alerts_in_window"] == len(kept)
     idx = country_index(store, "JO")
     assert country_index(store, "JO") is idx  # cached for the next poll
