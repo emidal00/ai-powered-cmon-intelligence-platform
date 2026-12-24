@@ -483,7 +483,8 @@ Both module responses have this shape:
  "capabilities": [{"analysis": "STORM|RULE_SILENT|…", "status": "available|limited|unavailable", "reason": "…"}]}
 ```
 
-`capabilities` lists every finding type of the module, one entry each:
+`capabilities` lists every finding type of the module, one entry each. The
+key is `analysis` in both modules (ruling, 2026-12-24); noise renames `name`.
 - `limited` or `unavailable` must give a reason, for example "no Defined
   Alerts loaded" or "window shorter than the rule's expected interval";
 - `available` uses `reason: ""`;
@@ -529,7 +530,7 @@ calculation.
 | Savings estimator | `cmon.savings.estimate(counts, assumptions)` | Tala | §7.4 |
 | CSV export | `cmon.export.csv(findings)` | Tala | §7.4 |
 | KB lookups | `kb.kb_view(reference, enrichment=…)`, `kb.build_enrichment` (assets, locations, Defined Alerts) | Dev-2 | The single way both modules read knowledge. Nothing re-parses KB files. |
-| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window, telemetry=None)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step. `telemetry`: `{target_id: [{metric, ts (UTC), value}]}`, in-window readings only. With `None`, `CONFIRMED_GAP` is never given for `RULE_SILENT` or for a behaviour-based `THRESHOLD_SUSPECT` (rate, firing pattern). A definition-only `THRESHOLD_SUSPECT` needs no telemetry and may be `CONFIRMED_GAP` HIGH (ws2 spec §2 ruling (a)). Definition-only means the threshold or operator cannot be reached against the metric's documented range, for example > 150 on a 0–100 % metric. For the others, the finding lists "telemetry for <target>/<metric>" in `missing_information`. Field names are as in §7.1: `potential_impact`, `missing_information`. |
+| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window, telemetry=None)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step. `telemetry` (amended 2026-12-24, matches Dev-2's `_telemetry`): `{source, version, interval_seconds, readings: [{resource_id, metric, timestamp (UTC), value}], reporting: [{source, resource_id, timestamp, interval_minutes}]}`, or a bare `readings` list. The engine keeps only in-window readings. A missing `interval_seconds` or `version` goes into `missing_information`. The old `{target_id: […]}` shape is withdrawn. With `None`, `CONFIRMED_GAP` is never given for `RULE_SILENT` or for a behaviour-based `THRESHOLD_SUSPECT` (rate, firing pattern). A definition-only `THRESHOLD_SUSPECT` needs no telemetry and may be `CONFIRMED_GAP` HIGH (ws2 spec §2 ruling (a)). Definition-only means the threshold or operator cannot be reached against the metric's documented range, for example > 150 on a 0–100 % metric. For the others, the finding lists "telemetry for <target>/<metric>" in `missing_information`. Field names are as in §7.1: `potential_impact`, `missing_information`. |
 
 ### 7.4 Savings and export rules
 
