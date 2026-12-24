@@ -27,6 +27,7 @@ Two safeguards keep unrelated alerts apart:
 
 from __future__ import annotations
 
+import functools
 import re
 
 from cmon.vocabulary import (
@@ -180,8 +181,13 @@ def _remove_resource_id(text: str, resource_id: str) -> str:
     rid = resource_id.strip().lower()
     if not rid:
         return text
-    pattern = r"(?<![a-z0-9])" + re.escape(rid) + r"(?![a-z0-9])"
-    return re.sub(pattern, " ", text)
+    return _resource_id_pattern(rid).sub(" ", text)
+
+
+@functools.lru_cache(maxsize=8192)
+def _resource_id_pattern(rid: str) -> "re.Pattern[str]":
+    """Compiled once per resource ID (performance: re's own cache holds 512 and thrashes at scale)."""
+    return re.compile(r"(?<![a-z0-9])" + re.escape(rid) + r"(?![a-z0-9])")
 
 
 # D-8: state antonyms for recovery pairing only (deterministic word lists, no model). Tokens are in

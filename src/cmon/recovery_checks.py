@@ -199,12 +199,30 @@ def k2(crit: Sequence[Any], transient_max: timedelta) -> Check:
 # --- K3 ------------------------------------------------------------------------------
 
 
+# Performance: the checklist runs once per situation with the same country episode list, so the
+# (resource, category, condition) index is kept for the last list seen (identity and length checked).
+# Hits are sorted afterwards, so the index order does not change the result.
+_K3_INDEX: list = [None, -1, {}]
+
+
+def _episodes_by_key(country_episodes: Iterable[Any]) -> dict:
+    if isinstance(country_episodes, (list, tuple)) and _K3_INDEX[0] is country_episodes \
+            and _K3_INDEX[1] == len(country_episodes):
+        return _K3_INDEX[2]
+    index: dict[tuple, list[Any]] = {}
+    for o in country_episodes:
+        index.setdefault((o.resource_id, o.category, o.condition_id), []).append(o)
+    if isinstance(country_episodes, (list, tuple)):
+        _K3_INDEX[:] = [country_episodes, len(country_episodes), index]
+    return index
+
+
 def k3(crit: Sequence[Any], country_episodes: Iterable[Any], as_of: datetime, window: timedelta,
        data_start: datetime | None) -> Check:
     """Recurrence (R14.7 with W6d-Q7): flap count 0 and no other episode of the same key and
     condition with a problem in [as_of - window, as_of]; UNKNOWN when the data starts later."""
     start = as_of - window
-    others = list(country_episodes)
+    by_key = _episodes_by_key(country_episodes)
     items = []
     for e in crit:
         if e.flap_count > 0:
@@ -212,8 +230,7 @@ def k3(crit: Sequence[Any], country_episodes: Iterable[Any], as_of: datetime, wi
                           tuple(e.recovery_alert_ids)))
             continue
         key = (e.resource_id, e.category, e.condition_id)
-        hits = sorted((o for o in others if o.episode_id != e.episode_id
-                       and (o.resource_id, o.category, o.condition_id) == key
+        hits = sorted((o for o in by_key.get(key, ()) if o.episode_id != e.episode_id
                        and o.first_problem_at <= as_of and o.last_problem_at >= start),
                       key=lambda o: (o.last_problem_at, o.episode_id))
         if hits:
