@@ -210,3 +210,26 @@ def test_b7_same_identifier_still_groups_and_recovery_links_to_its_own_port():
     by = {tuple(a.alert_id for a in g.alerts): g for g in gs}
     assert set(by) == {("P1", "P3"), ("P2",), ("R1",), ("P4", "P5")}
     assert by[("R1",)].linked_group_id == by[("P2",)].group_id
+
+
+def test_flap_text_counts_a_recovery_exactly_at_the_60_minute_edge():
+    """Nour's pre-check: 3 cycles, the first recovery at exactly as_of - 60 min (inclusive, R1.20), must be
+    stated as 3 cycles, the same count the engine used to decide FLAPPING (never 2)."""
+    from datetime import datetime, timedelta, timezone
+    from cmon.noise import assess as noise_assess
+    as_of = datetime(2026, 4, 23, 10, 0, tzinfo=timezone.utc)
+    rows, n = [], 0
+    for rec in (as_of - timedelta(minutes=60), as_of - timedelta(minutes=35), as_of - timedelta(minutes=10)):
+        for t, title, state, sev in ((rec - timedelta(minutes=4), "Interface Gi0/3 down", "PROBLEM", "major"),
+                                     (rec, "Interface Gi0/3 up", "OK", "info")):
+            n += 1
+            rows.append(alert_from_dict({"alert_id": f"F-{n:02d}", "timestamp": t.isoformat(), "country": "XA",
+                                         "resource_id": "xa-nw-sw09", "source": "net-mon", "category": "network",
+                                         "severity": sev, "title": title, "state": state}))
+    w = parse_window({"window": "2h"}, as_of)
+    rep = analyse(rows, (), None, {"XA": as_of}, coverage_start={"XA": w.start})["XA"]
+    ep = [e for e in rep.episodes if e.flapping]
+    assert len(ep) == 1 and ep[0].flap_cycles == 3
+    v = noise_assess(rep, None, window=w.to_dict(len(rows), len(rows)))
+    flap = [f for f in v["findings"] if f["type"] == "FLAPPING"]
+    assert len(flap) == 1 and flap[0]["value"] == 3 and "3 problem-recovery cycles" in flap[0]["title"]
