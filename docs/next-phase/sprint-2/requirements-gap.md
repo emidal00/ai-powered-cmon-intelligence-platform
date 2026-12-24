@@ -1,6 +1,6 @@
 # Sprint 2: requirements gap, demo priorities and AI business gap
 
-Abd (Business Analyst), 2026-12-23. Code baseline: team branch `claude/gracious-ride-srn1fm` at 9f13594.
+Abd (Business Analyst), 2026-12-23, revised 2026-12-24 (no history prerequisite; day-one window analysis). Code baseline: team branch `claude/gracious-ride-srn1fm` at 9f13594.
 Synthetic data only. The AI method and tier of each capability are not repeated here; they are in
 [../sprint-1/capability-classification.md](../sprint-1/capability-classification.md) (CC).
 Demo numbers come from Lara's run in [../reviews/qa-vision-demo-result.md](../reviews/qa-vision-demo-result.md) (QA-VD).
@@ -71,9 +71,9 @@ The full design is in FA §7 (LC-1..LC-5) and the SR-1..SR-6 business view. Tier
 | Requirement | Exists | Partial | Missing | Data and approval needed | One-line acceptance criterion |
 |---|---|---|---|---|---|
 | Learning from approved administrator decisions (SR-2, LC-1) | Append-only ledger with approved decisions and overrides. Feedback actions are reserved | Override direction is recorded, but not as structured feedback | Feedback form (MI and alert), outcome rates, approved rule-change proposals, learned weights | Feedback validated by the owner and independently approved. At least 10 records over 5 days per pattern before showing a rate; at least 50 for ML. Never on CRITICAL. Owner approves each rule change | An approved feedback record yields a draft rule proposal citing its record IDs. Nothing changes until a second person approves it |
-| Discovering undefined relationships (SR-1, LC-2) | Time co-occurrence without a KB, never linked (`progressive.py`). INFERRED status in `kb.py` | INFERRED proposals only from a supplied file | Co-occurrence strength from history; proposal review screen; link prediction | 90-day alert archive; at least 50 decided proposals for ML; three-person approval before any proposal becomes DOCUMENTED | A planted undocumented pair appears as INFERRED with its evidence counts and is used by correlation 0 times until approved |
-| Recurring failure patterns (SR-3, LC-3) | PI-1 recurrence watch (same day) | — | Multi-day patterns, clustering across different wording | 90-day archive and labelled titles | A pattern planted on 3 different days is reported with all its alert IDs. An unplanted set gives 0 patterns |
-| Predictive analytics (SR-4, LC-4) | — | PI-2 outlook built but hidden (SDN-11) | Precursor statistics, scored predictions | 8–12 weeks of archive, Lara's accuracy gate, Owner approval to show | Each prediction is logged with time and later scored. It is shown only after precision ≥ the gate on unseen synthetic sets |
+| Discovering undefined relationships (SR-1, LC-2) | Time co-occurrence without a KB, never linked (`progressive.py`). INFERRED status in `kb.py` | INFERRED proposals only from a supplied file | Co-occurrence strength across whatever history is held; proposal review screen; link prediction | Works on any held history (no fixed period). The evidence count is shown with each proposal. Three-person approval before any proposal becomes DOCUMENTED | A planted undocumented pair appears as INFERRED with its evidence counts and is used by correlation 0 times until approved |
+| Recurring failure patterns (SR-3, LC-3) | PI-1 recurrence watch (same day) | — | Multi-day patterns, clustering across different wording | Any held history; more history gives more patterns. Labelled titles for clustering | A pattern planted on 3 different days is reported with all its alert IDs. An unplanted set gives 0 patterns |
+| Predictive analytics (SR-4, LC-4) | — | PI-2 outlook built but hidden (SDN-11) | Precursor statistics, scored predictions | Any held history, Lara's accuracy gate, Owner approval to show | Each prediction is logged with time and later scored. It is shown only after precision ≥ the gate on unseen synthetic sets |
 | Natural-language interaction (SR-5, LC-5) | — | — | Rule-based assistant (top-10 #3); local SLM | Rule-based version: none beyond this sprint. SLM: SDN-5 synthetic shadow, D7 on-premises hosting, 100% citation and ≥95% refusal gates, Owner approval. No external calls ever | Every answer cites CMON result IDs. Questions outside CMON data are refused |
 
 **Measurable business value: proposed KPIs.** Report every figure as a synthetic test result until the pilot. Targets are for the Owner to set.
@@ -89,6 +89,27 @@ The full design is in FA §7 (LC-1..LC-5) and the SR-1..SR-6 business view. Tier
 | Recommendation agreement | VK-5: approved decision equals CMON recommendation | ledger | PARTIAL | Computed only from approved records, per rule |
 | KB coverage | alerting resources mapped ÷ alerting resources | `kb.py` MISSING edges | PARTIAL (no screen) | Equals 1 − the M1 count share on the VD fixture |
 
-**Open questions (for the Owner):** OQ-1: KPI targets. OQ-2: is a "false CALL" defined by the administrator's outcome or by the approver's override? OQ-3: may the rule-based assistant ship before any SLM decision?
+**History principle (Owner, 2026-12-24).** No fixed history period is a prerequisite for any capability. Held history only enhances learning, patterns and prediction. Retention is a separate governance decision. Where a minimum count is stated (for example 10 records before a rate is shown), it governs confidence display, not whether analysis runs. With no history, those items read "No history held; not used", and nothing else changes. This supersedes the "90 days" wording in FA §7.7 (LC-3).
+
+## 5. Day-one analysis on a configurable window (new requirement)
+
+The KB is loaded, and no history exists outside the window. Worked example: VD fixture, XA, `as_of` fixed.
+
+| # | One-line acceptance criterion |
+|---|---|
+| S2-1 | The window selector offers last 15 min, 30 min, 1 h, 2 h, 24 h, and a custom from–to range. Every screen shows the active window as from–to with time zone |
+| S2-2 | Only alerts with from ≤ timestamp ≤ to are analysed. Every in-window alert ID is in exactly one group, 0 out-of-window IDs appear, and each group holds one country only |
+| S2-3 | With KB and zero history, all six outputs below appear. None of them reads "insufficient history" |
+| S2-4 | Root-cause inference: a 2 h window covering all VD alerts gives stor01 leading with the same 9 points as the full run, labelled "INFERRED, not a verified cause" |
+| S2-5 | Cross-layer correlation: the same window gives S-MAIN with the same 15 alerts across 5 layers |
+| S2-6 | Noise reduction: duplicate, flapping and cascading counts and the "n → g → s" line are computed over in-window alerts only |
+| S2-7 | Dependency analysis: every path edge shown is DOCUMENTED. 0 invented edges, 0 INFERRED edges used |
+| S2-8 | Potential business impact: affected applications and business services from the KB are labelled "potential (from knowledge)". Customer impact stays UNKNOWN unless a named evidence field supports it |
+| S2-9 | Recommended actions: S-MAIN is CALL, every CRITICAL stays CALL, and recovery groups are NO ACTION and excluded from counts |
+| S2-10 | A recovery in the window whose problem alert is before `from` reads "problem outside window" and is never shown as a confirmed recovery |
+| S2-11 | A narrower window that excludes part of the fixture changes only counts and membership. Nothing outside the window is inferred |
+| S2-12 | A custom range with from > to is refused with a message. The same window with alerts in any order gives identical output |
+
+**Open questions (for the Owner):** OQ-4: which window is the default, and is it the same for every country? OQ-1: KPI targets. OQ-2: is a "false CALL" defined by the administrator's outcome or by the approver's override? OQ-3: may the rule-based assistant ship before any SLM decision?
 
 *Abd (Business Analyst). Show me what the analyst sees at 3 a.m.*
