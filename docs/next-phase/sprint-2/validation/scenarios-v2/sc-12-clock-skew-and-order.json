@@ -1,0 +1,30 @@
+{
+  "scenario_id": "SC-12",
+  "title": "Out-of-order input and clock skew between tools",
+  "intent": "Input order must not matter. A recovery stamped before its problem (the reporting tool's clock is behind) must not close that problem. Small skew within the grouping window still groups the same condition.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-24T11:00:00Z",
+  "windows_to_run": ["2h"],
+  "file_order_note": "Alerts are deliberately listed out of time order. Nour also runs 3 seeded shuffles; the output must be byte-identical",
+  "alerts": [
+    {"alert_id": "K-03", "timestamp": "2026-04-24T10:03:00Z", "country": "XA", "resource_id": "xa-sk-srv01", "source": "net-mon", "category": "server", "severity": "major", "title": "Host reachable", "description": "net-mon clock about 3 min behind", "location": null, "state": "OK"},
+    {"alert_id": "K-01", "timestamp": "2026-04-24T10:05:00Z", "country": "XA", "resource_id": "xa-sk-srv01", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "K-05", "timestamp": "2026-04-24T10:20:00Z", "country": "XA", "resource_id": "xa-sk-db01", "source": "apm-agent", "category": "database", "severity": "critical", "title": "Database instance down", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "K-04", "timestamp": "2026-04-24T10:18:30Z", "country": "XA", "resource_id": "xa-sk-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance down", "description": "db-mon clock about 2 min behind", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null},
+  "expected": {
+    "noise": {
+      "summary": {"alerts": 4, "problem_alerts": 3, "recovery_alerts": 1, "problem_groups": 2, "recovery_groups": 1, "duplicates": 1},
+      "by_type": {"DUPLICATE": 1, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+      "details": {
+        "K-01 / K-03": "K-03 (10:03) precedes K-01 (10:05), so it must not pair with K-01. K-01 stays an open problem; K-03 is a recovery with no linked problem",
+        "K-04 / K-05": "one cross-source group, lead alert K-04 (earliest timestamp), CRITICAL, CALL. DUPLICATE value 1, cross_source, B-1 wording"
+      },
+      "determinism": "identical output, group IDs and lead alerts for file order, time order and 3 shuffles"
+    },
+    "must_not_flag": ["xa-sk-srv01 as SELF_RECOVERED or recovered", "K-03 paired with K-01", "different group IDs for different input orders"],
+    "business_challenges": ["Optional future check: a missing-knowledge line 'recovery precedes problem on <resource>; possible clock skew between net-mon and os-agent'. Not required for acceptance"]
+  }
+}

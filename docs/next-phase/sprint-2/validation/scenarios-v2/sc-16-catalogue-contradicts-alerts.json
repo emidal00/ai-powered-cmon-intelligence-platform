@@ -1,0 +1,51 @@
+{
+  "scenario_id": "SC-16",
+  "title": "Approved catalogue that contradicts the observed alerts",
+  "intent": "When the catalogue and the alerts disagree, CMON must report the contradiction as MISSING_KNOWLEDGE (catalogue may be stale), not trust either side. It must not claim a component is unmonitored when alerts prove a tool watches it, and it must never move an alert to another country or category.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-27T10:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "C-01", "timestamp": "2026-04-27T09:10:00Z", "country": "XA", "resource_id": "xa-ct-db01", "source": "db-mon", "category": "database", "severity": "major", "title": "Replication lag above threshold", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-02", "timestamp": "2026-04-27T09:20:00Z", "country": "XA", "resource_id": "xa-ct-app01", "source": "apm-agent", "category": "application", "severity": "minor", "title": "Response time degraded", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-03", "timestamp": "2026-04-27T09:30:00Z", "country": "XA", "resource_id": "xa-ct-new01", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /opt above 85%", "description": "203.0.113.61", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-04", "timestamp": "2026-04-27T09:40:00Z", "country": "XB", "resource_id": "xa-ct-mq01", "source": "mw-mon", "category": "middleware", "severity": "major", "title": "Queue depth high", "description": "same resource_id as an XA component", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {
+    "catalogue": {
+      "schema": "cmon.catalogue/1", "country": "XA", "version": 3,
+      "approval": {"status": "APPROVED", "submitted_by": "Analyst Rana (synthetic)", "validated_by": "App Owner Sami (synthetic)", "approved_by": "Knowledge Owner Lina (synthetic)", "approved_at": "2026-01-10T09:00:00Z", "change_reason": "Validation scenario SC-16"},
+      "data_centers": [{"dc_id": "XA-DC1", "name": "XA data centre 1 (synthetic)"}],
+      "applications": [{"application_id": "APP-XA-CTX", "name": "Card Services (synthetic)", "criticality": "TIER2", "customer_facing": true, "owner_team": "XA Cards Support", "oncall_ref": "oncall-xa-cards", "dictionary_id": null, "customer_impact_evidence_fields": []}],
+      "business_services": [{"service_id": "BS-XA-CARD", "name": "Card authorisation (synthetic)", "application_ids": ["APP-XA-CTX"], "customer_facing": true}],
+      "components": [
+        {"resource_id": "xa-ct-db01", "name": "Cards host", "category": "server", "role": "os_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-CTX"], "owner_team": "XA Unix Team", "oncall_ref": "oncall-xa-unix", "monitored_by": ["os-agent"]},
+        {"resource_id": "xa-ct-app01", "name": "Cards API", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-CTX"], "owner_team": "XA Cards Support", "oncall_ref": "oncall-xa-cards", "monitored_by": []},
+        {"resource_id": "xa-ct-mq01", "name": "Cards message broker", "category": "middleware", "role": "other", "data_center": "XA-DC1", "application_ids": ["APP-XA-CTX"], "owner_team": "XA Middleware Team", "oncall_ref": "oncall-xa-mw", "monitored_by": ["mw-mon"]}
+      ],
+      "dependencies": [
+        {"from": "xa-ct-app01", "to": "xa-ct-db01", "type": "stores_in"},
+        {"from": "xa-ct-app01", "to": "xa-ct-mq01", "type": "publishes_to"}
+      ]
+    },
+    "defined_alerts": null,
+    "telemetry": null
+  },
+  "expected": {
+    "noise": {"summary": {"alerts": 4, "problem_alerts": 4, "problem_groups": 4, "duplicates": 0}, "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0}, "country_note": "C-04 stays in XB; it is never grouped or correlated with XA components"},
+    "alert_gaps": {
+      "per_item": {
+        "xa-ct-db01": "MISSING_KNOWLEDGE: category mismatch, with the catalogue saying server/os_host and the alert database from db-mon, which is not in monitored_by. Recommend a catalogue review. The alert keeps category database",
+        "xa-ct-app01": "NOT COMPONENT_UNMONITORED CONFIRMED: the catalogue says monitored_by [] but apm-agent alerted (C-02). MISSING_KNOWLEDGE: 'apm-agent observed but not in monitored_by'. Without Defined Alerts, coverage is at most POTENTIAL_GAP",
+        "xa-ct-new01": "MISSING_KNOWLEDGE: resource not in the catalogue (unmapped). Impact UNKNOWN; never assigned to APP-XA-CTX",
+        "xa-ct-mq01 / C-04": "XA catalogue not applied to an XB alert. C-04 is unmapped in XB. Optional: MISSING_KNOWLEDGE 'resource_id also present in the XA catalogue'. Never treated as evidence that the XA broker is degraded",
+        "impact": "customer impact UNKNOWN for all (no customer_impact_evidence_fields)"
+      },
+      "class_counts": {"CONFIRMED_GAP": 0},
+      "catalogue_age_note": "approved 2026-01-10 (107 days before as_of). May be shown as context; not a finding by itself"
+    },
+    "must_not_flag": ["xa-ct-app01 as CONFIRMED unmonitored", "C-01 re-categorised to server", "C-04 linked to XA components or grouped across countries", "xa-ct-new01 attached to any application", "any CONFIRMED_GAP"],
+    "outcome_kind": "safe degradation with reasons; must-not-flag"
+  }
+}

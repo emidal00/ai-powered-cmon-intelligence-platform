@@ -1,0 +1,35 @@
+{
+  "scenario_id": "SC-09",
+  "title": "Raw upload with missing resource, missing or unknown severity, and IP-only rows",
+  "intent": "Incomplete rows must be refused visibly, with the row and the reason, never silently dropped. They must not stop the rest of the upload being analysed. An IP-only row is accepted and stays unmapped (M1); it is never guessed onto a component.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "run": "intake dry run and then analysis with mapping MAP-XA-SINF-1 (src/cmon/fixtures/intake/XA/mappings), source file below as CSV, as_of 2026-04-21T09:00:00Z, uploaded-file default (whole dataset)",
+  "raw_csv": [
+    "Alert No,Raised,Node,IP,Severity,Summary,State,Class,Country",
+    "50101,21/04/2026 10:00,xa-rw-srv01,192.0.2.71,2,Database connection pool exhausted,ACTIVE,LINUX,XA",
+    "50102,21/04/2026 10:01,,,2,Database connection pool exhausted,ACTIVE,LINUX,XA",
+    "50103,21/04/2026 10:02,xa-rw-srv02,192.0.2.72,,Host CPU high,ACTIVE,LINUX,XA",
+    "50104,21/04/2026 10:03,xa-rw-srv03,192.0.2.73,7,Host CPU high,ACTIVE,LINUX,XA",
+    "50105,21/04/2026 10:05,,192.0.2.74,3,Storage volume latency high,ACTIVE,STORAGE,XA",
+    "50106,21/04/2026 10:04,xa-rw-srv01,192.0.2.71,2,Database connection pool exhausted,ACTIVE,LINUX,XA",
+    "50107,21/04/2026 10:06,xa-rw-srv04,192.0.2.75,4,Backup agent heartbeat late,UNKNOWN,LINUX,XA"
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null},
+  "expected": {
+    "intake_dry_run": {
+      "rows_read": 7, "accepted": 3, "refused": 4,
+      "accepted_rows": {"50101": "xa-rw-srv01, MAJOR, 07:00Z (10:00 +03:00)", "50105": "resource_id = 192.0.2.74 (from IP), MINOR, storage, 07:05Z", "50106": "xa-rw-srv01, MAJOR, 07:04Z"},
+      "refused_rows": {"50102": "resource_id absent (Node and IP empty)", "50103": "severity absent", "50104": "severity '7' not in VM-SEV-INFRA", "50107": "state 'UNKNOWN' not in VM-STATE-INFRA"},
+      "rules": ["every refused row is listed with its row number and the field", "a refused row never appears in counts as an alert", "the dry run writes nothing"]
+    },
+    "noise_on_accepted": {
+      "summary": {"alerts": 3, "problem_alerts": 3, "problem_groups": 2, "duplicates": 1},
+      "by_type": {"DUPLICATE": 1, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+      "duplicate": "50101 + 50106 on xa-rw-srv01 (4 min apart, inside the 5 min grouping window)",
+      "unmapped": "192.0.2.74 is shown as an unmapped resource, with 'Knowledge missing: catalogue' and potential impact UNKNOWN"
+    },
+    "must_not_flag": ["50102, 50103, 50104 or 50107 counted, grouped or silently dropped", "192.0.2.74 mapped to any named component", "the whole upload refused because some rows are bad"],
+    "outcome_kind": "safe degradation with reasons"
+  }
+}

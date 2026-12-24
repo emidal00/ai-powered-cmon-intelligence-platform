@@ -1,0 +1,44 @@
+{
+  "scenario_id": "SC-15",
+  "title": "Defined Alerts with missing, malformed or non-numeric thresholds and a blank Active flag",
+  "intent": "A rule whose threshold or state is unknown can never produce a CONFIRMED threshold, conflict, duplicate or silent finding. Each must degrade to MISSING_KNOWLEDGE or INSUFFICIENT_EVIDENCE with the exact field named. A well-formed control rule shows that ordinary analysis still works.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-26T10:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "T-01", "timestamp": "2026-04-26T09:30:00Z", "country": "XA", "resource_id": "xa-th-srv02", "source": "os-agent", "category": "server", "severity": "minor", "title": "Disk usage high on /data", "description": "192.0.2.162", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {
+    "catalogue": null,
+    "defined_alerts": {
+      "format": "SynthMon_monitors.csv columns (MAP-XA-DEFALERTS-1, including 'Alert Source')",
+      "export_covers_tools": ["os-agent"],
+      "rows": [
+        {"Monitor Name": "th-mem-01", "Target": "xa-th-srv01", "Metric": "mem.used.pct", "Condition": "", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "th-mem-02", "Target": "xa-th-srv01", "Metric": "mem.used.pct", "Condition": "> 85 for 5m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "th-disk-01", "Target": "xa-th-srv02", "Metric": "disk.used.pct", "Condition": "> for 10m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "th-cpu-01", "Target": "xa-th-srv03", "Metric": "cpu.used", "Condition": "tool default", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "th-swap-01", "Target": "xa-th-srv03", "Metric": "swap.used.pct", "Condition": "> 80 for 5m", "Priority": "P3", "Active": "", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "th-pct-ctl", "Target": "xa-th-srv04", "Metric": "disk.used.pct", "Condition": "> 120 for 5m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "02/03/2026", "Country": "XA", "Alert Source": "os-agent"}
+      ]
+    },
+    "telemetry": null
+  },
+  "expected": {
+    "alert_gaps": {
+      "per_rule": {
+        "th-mem-01": "MISSING_KNOWLEDGE: 'Condition' empty (threshold and duration unknown). No THRESHOLD_SUSPECT. RULE_SILENT at most INSUFFICIENT_EVIDENCE",
+        "th-mem-01 + th-mem-02": "same target and metric, both enabled. RULE_DUPLICATE or RULE_CONFLICT at most POTENTIAL_GAP (or INSUFFICIENT_EVIDENCE), with 'th-mem-01 threshold unknown; cannot compare'. Never CONFIRMED",
+        "th-disk-01": "MISSING_KNOWLEDGE: 'Condition' unparseable '> for 10m' (no value). T-01 may match it on target, source and metric words (disk); if matched, the rule fired, so no RULE_SILENT finding at all. If not matched, the reason is stated",
+        "th-cpu-01": "MISSING_KNOWLEDGE: 'Condition' non-numeric 'tool default'. RULE_SILENT at most INSUFFICIENT_EVIDENCE (2h window, no telemetry)",
+        "th-swap-01": "MISSING_KNOWLEDGE: 'Active' blank, so whether it is enabled is unknown. Not counted as enabled or disabled, and no RULE_SILENT",
+        "th-pct-ctl": "control: THRESHOLD_SUSPECT CONFIRMED HIGH (> 120 on a percentage can never fire), definition-only. No separate RULE_SILENT finding is counted for the same rule"
+      },
+      "class_counts": {"CONFIRMED_GAP": 1, "CONFIRMED_GAP_only_from": "th-pct-ctl"},
+      "capability": "silent-rule analysis LIMITED: no telemetry and a 2h window"
+    },
+    "must_not_flag": ["any CONFIRMED finding on th-mem-01, th-disk-01, th-cpu-01 or th-swap-01", "a blank or unparseable condition read as 0 or as 'always true'", "th-swap-01 treated as enabled", "any rule row silently dropped"],
+    "outcome_kind": "safe degradation with field-level reasons; one correct finding (control)"
+  }
+}
