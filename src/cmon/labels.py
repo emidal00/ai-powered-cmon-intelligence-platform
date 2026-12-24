@@ -67,16 +67,20 @@ class Statement:
     code: str = ""
 
     def __post_init__(self) -> None:
-        try:
-            object.__setattr__(self, "label", Label(self.label))
-        except ValueError:
-            raise ValueError(f"unknown label: {self.label!r}") from None
+        # Fast paths (performance: millions of statements at 100k alerts): an exact Label and an exact
+        # tuple need no conversion; every other value is checked and converted exactly as before.
+        if type(self.label) is not Label:
+            try:
+                object.__setattr__(self, "label", Label(self.label))
+            except ValueError:
+                raise ValueError(f"unknown label: {self.label!r}") from None
         if not isinstance(self.text, str) or not self.text.strip():
             raise ValueError("statement text must be a non-empty string")
         refs = self.refs
-        if isinstance(refs, str) or not isinstance(refs, Iterable):
-            raise TypeError("refs must be a sequence of strings")
-        refs = tuple(refs)
+        if type(refs) is not tuple:
+            if isinstance(refs, str) or not isinstance(refs, Iterable):
+                raise TypeError("refs must be a sequence of strings")
+            refs = tuple(refs)
         if not all(isinstance(r, str) and r.strip() for r in refs):
             raise ValueError("every ref must be a non-empty string")
         object.__setattr__(self, "refs", refs)

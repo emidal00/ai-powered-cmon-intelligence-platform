@@ -119,6 +119,35 @@ def match_phrases(
     return tuple(out)
 
 
+# Performance: the phrase plan depends only on the vocabulary and the source, so it is built once per
+# (vocabulary object, source) instead of per alert. Entries hold the vocabulary itself, so an id is never
+# reused while cached; the cache is cleared when it grows past _PLAN_MAX entries.
+_PLAN_CACHE: dict[tuple[int, str | None], tuple[Vocabulary, tuple, frozenset]] = {}
+_PLAN_MAX = 512
+
+
+def _stripping_plan(vocab: Vocabulary, source: str | None) -> tuple[tuple[tuple[str, ...], ...], frozenset[str]]:
+    """(token phrase words, longest first then alphabetical; canonical single-word problem phrases)."""
+    hit = _PLAN_CACHE.get((id(vocab), source))
+    if hit is not None and hit[0] is vocab:
+        return hit[1], hit[2]
+    token_phrases = [
+        p
+        for p in _applicable(vocab.recovery_phrases + vocab.problem_phrases + vocab.negation_phrases, source)
+        if p.match == "tokens"
+    ]
+    words = tuple(sorted({p.words for p in token_phrases}, key=lambda w: (-len(w), w)))
+    canon = frozenset(
+        vocab.canonical(p.words[0])
+        for p in _applicable(vocab.problem_phrases, source)
+        if p.match == "tokens" and len(p.words) == 1
+    )
+    if len(_PLAN_CACHE) >= _PLAN_MAX:
+        _PLAN_CACHE.clear()
+    _PLAN_CACHE[(id(vocab), source)] = (vocab, words, canon)
+    return words, canon
+
+
 def state_stripped_tokens(
     title: str, resource_id: str, vocab: Vocabulary, *, source: str | None = None
 ) -> frozenset[str]:
@@ -142,12 +171,8 @@ def state_stripped_tokens(
         text = text[len(prefix.text) :]
     slots: list[str | None] = list(_TOKEN_RE.findall(_remove_resource_id(text, resource_id)))
 
-    token_phrases = [
-        p
-        for p in _applicable(vocab.recovery_phrases + vocab.problem_phrases + vocab.negation_phrases, source)
-        if p.match == "tokens"
-    ]
-    for words in sorted({p.words for p in token_phrases}, key=lambda w: (-len(w), w)):
+    phrase_words, problem_canon = _stripping_plan(vocab, source)
+    for words in phrase_words:
         n = len(words)
         i = 0
         while i <= len(slots) - n:
@@ -158,11 +183,6 @@ def state_stripped_tokens(
             else:
                 i += 1
 
-    problem_canon = {
-        vocab.canonical(p.words[0])
-        for p in _applicable(vocab.problem_phrases, source)
-        if p.match == "tokens" and len(p.words) == 1
-    }
     out = set()
     for raw in slots:
         if raw is None:
