@@ -464,9 +464,8 @@ class PortalData:
             return {"schema": "cmon.alert-gaps/1", "available": False, "country": self.country,
                     "reason": "No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run. "
                               "Load the Defined Alerts source (Intake) to enable it."}
-        q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to") and v}
-        if q.get("window") == "full":
-            q = {}
+        # window=full is passed through: the engine reads it as the whole dataset (Nour D-3), like noise()
+        q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of")}
         return {**fn(self.country, q, snapshot=self.snapshot, variant=self.variant), "available": True}
 
     def gaps_presets(self) -> dict[str, Any]:

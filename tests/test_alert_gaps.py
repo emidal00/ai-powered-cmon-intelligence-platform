@@ -372,3 +372,17 @@ def test_ag_d2_default_window_follows_declared_mode_like_noise():
     gaps, noise = (hi.handle("GET", p, None, {"country": "XA"})[1]["window"] for p in ("/api/alert-gaps", "/api/noise"))
     assert (gaps["from"], gaps["to"], gaps["excluded_outside_window"]) == \
         (noise["from"], noise["to"], noise["excluded_outside_window"])
+
+
+def test_ag_d3_window_full_is_the_whole_dataset_in_engine_portal_and_preview():
+    """Nour D-3: window=full means the whole dataset (as PortalData.noise), also in the embedded presets."""
+    from cmon.web.portal import PortalData
+    eng = ag.sample_alert_gaps("XA", {"window": "full"})
+    assert eng["window"]["kind"] == "full" and eng["window"]["defaulted"] is False
+    assert eng["window"]["from"] == "2026-03-10T09:00:00Z" and eng["window"]["excluded_outside_window"] == 0
+    pd = PortalData.from_mobile("T2", "base", "XA")
+    full = pd.gaps({"window": "full"})
+    assert full["window"]["kind"] == "full" and full["window"]["excluded_outside_window"] == 0
+    assert full["summary"]["alerts_in_window"] == eng["summary"]["alerts_in_window"] == 26
+    assert pd.gaps_presets()["full"]["window"]["kind"] == "full"
+    assert pd.gaps({})["window"]["preset"] == "2h"  # the operational default is unchanged

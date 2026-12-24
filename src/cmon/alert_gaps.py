@@ -95,12 +95,14 @@ def parse_window(query: Mapping[str, str] | str | None, as_of: datetime, *, mode
     if isinstance(query, str):
         query = {"window": query}
     q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of") and v not in (None, "")}
-    if W.wants_window(q):
+    full = q.get("window") == "full" and not ("from" in q or "to" in q)  # the whole dataset, as PortalData.noise
+    if W.wants_window(q) and not full:
         return {**W.parse_window(q, as_of).to_dict(), "defaulted": False}
-    if mode == W.UPLOADED:
+    if full or mode == W.UPLOADED:
         start = earliest if earliest is not None and earliest < as_of else as_of - timedelta(seconds=1)
         return {**W.AnalysisWindow(start.astimezone(timezone.utc), as_of.astimezone(timezone.utc)).to_dict(),
-                "kind": "full", "defaulted": True, "note": "whole dataset (uploaded mode)"}
+                "kind": "full", "defaulted": not full,
+                "note": "whole dataset (window=full)" if full else "whole dataset (uploaded mode)"}
     return {**W.parse_window(W.default_query(mode), as_of).to_dict(), "defaulted": True}
 
 
