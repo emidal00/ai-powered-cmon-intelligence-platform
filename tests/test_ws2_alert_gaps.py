@@ -224,7 +224,8 @@ def test_g_no_defined_alerts_and_capabilities():
     none = _assess(defined=False)
     assert all(f["assessment_class"] == "MISSING_KNOWLEDGE" for f in none["findings"]
                if f["type"] in {"COVERAGE_MISSING", "RULE_SILENT", "RULE_DUPLICATE", "RULE_CONFLICT", "THRESHOLD_SUSPECT"})
-    caps = lambda b: {c.get("capability", c.get("id")): c for c in b["capabilities"]}
+    caps = lambda b: {c.get("analysis", c.get("name")): c for c in b["capabilities"]}
+    assert None not in caps(none), "every capability is named"
     off = [c for c in caps(none).values() if c["status"] == "unavailable"]
     assert off and all(c.get("reason") for c in off), "unavailable with a reason"
     full, no_kb, short = caps(_assess()), caps(_assess(kb=False)), caps(_assess(window="15m"))

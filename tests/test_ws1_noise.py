@@ -226,9 +226,9 @@ def test_m_capabilities_follow_the_data():
             assert c.get("status") in {"available", "unavailable", "limited"}, c
             if c["status"] != "available":
                 assert c.get("reason"), f"unavailable capability needs a reason: {c}"
-    for c in short["capabilities"]:
-        assert "analysis" in c, f"contracts §7.2 names the capability key 'analysis': {sorted(c)}"
-    st = lambda b: {c["analysis"]: c["status"] for c in b["capabilities"]}
+    # contracts §7.2 key is `analysis` (Dev-2 uses it); Omar uses `name` (coordinator). Either, until Adam picks one.
+    st = lambda b: {c.get("analysis", c.get("name")): c["status"] for c in b["capabilities"]}
+    assert None not in st(short), "every capability is named"
     kb_dependent = {k for k, v in st(long_).items() if "application" in str(k).lower() or "impact" in str(k).lower()}
     assert all(st(long_)[k] != "available" for k in kb_dependent), "no KB: application/impact capabilities unavailable"
 
