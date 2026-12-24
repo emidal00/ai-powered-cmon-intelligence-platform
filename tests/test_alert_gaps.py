@@ -37,9 +37,12 @@ def _run(items, window="2h", telemetry=None):
 PLANT = _rule("ah-lat-01", "mb-stor-01", "volume.latency.ms", "storage_read_latency", "gt", "20", 5, "array-health")
 
 
-def _tele(minutes, value=35):
-    return [{"resource_id": "mb-stor-01", "metric": "volume.latency.ms", "value": value,
-             "timestamp": f"2026-03-10T09:{m:02d}:00Z"} for m in range(0, minutes + 1)]
+def _tele(minutes, value=35, **meta):
+    doc = {"source": "planted-metrics", "version": "v1", "interval_seconds": 60,
+           "readings": [{"resource_id": "mb-stor-01", "metric": "volume.latency.ms", "value": value,
+                         "timestamp": f"2026-03-10T09:{m:02d}:00Z"} for m in range(0, minutes + 1)]}
+    doc.update(meta)
+    return doc
 
 
 def _of(body, rule_id, type_="RULE_SILENT"):
@@ -76,7 +79,36 @@ def test_ag_owner_silent_rule_telemetry_validated_is_confirmed():
     body = _run([PLANT], telemetry=_tele(8))
     (f,) = _of(body, "ah-lat-01")
     assert (f["assessment_class"], f["confidence"], f["subtype"]) == ("CONFIRMED_GAP", "HIGH", "trigger_validated")
-    assert any(e["statement"]["code"] == "TELEMETRY" for e in f["evidence"])
+    codes = {e["statement"]["code"] for e in f["evidence"]}
+    assert {"TELEMETRY-1", "TELEMETRY-2", "TELEMETRY-3", "TELEMETRY-4"} <= codes, "all four conditions cited (G-5)"
+    assert f["missing_information"] == [] and "did not alert although its condition was met per" in f["title"]
+
+
+@pytest.mark.parametrize("telemetry,why", [
+    (_tele(5), "boundary"),                                  # exactly the duration
+    (_tele(8, interval_seconds=None), "boundary"),           # interval not stated: needs 2 x 5 min
+    (_tele(8, source=None), "not named and versioned"),
+])
+def test_ag_g5_boundary_or_unproven_condition_is_potential_medium(telemetry, why):
+    (f,) = _of(_run([PLANT], telemetry=telemetry), "ah-lat-01")
+    assert (f["assessment_class"], f["confidence"]) == ("POTENTIAL_GAP", "MEDIUM")
+    assert any(why in m for m in f["missing_information"])
+
+
+def test_ag_g5_tool_not_shown_reporting_is_potential():
+    r = _rule("x-lat-01", "mb-stor-01", "volume.latency.ms", "storage_read_latency", "gt", "20", 5, "no-such-tool")
+    (f,) = _of(_run([r], telemetry=_tele(8)), "x-lat-01")
+    assert f["assessment_class"] == "POTENTIAL_GAP" and any("condition 3" in m for m in f["missing_information"])
+
+
+def test_ag_relevant_tools_exported_rule_component_that_alerts_is_never_confirmed():
+    body = _xa()
+    cov = {f["affected"]["component"]: f for f in body["findings"]
+           if f["type"] in ("BLIND_SPOT", "COMPONENT_UNMONITORED", "COVERAGE_MISSING")}
+    for rid in ("mb-net-sw01", "mb-svc-auth", "rp-batch-07", "bk-stor-02"):
+        assert cov[rid]["assessment_class"] == "MISSING_KNOWLEDGE", rid
+    assert any("export out of date" in m for m in cov["mb-net-sw01"]["missing_information"])
+    assert any("svc-mon not supplied" in m for m in cov["mb-svc-auth"]["missing_information"])
 
 
 def test_ag_owner_related_alerts_only_is_potential_not_confirmed():
@@ -113,9 +145,11 @@ def test_ag_owner_silence_alone_is_one_insufficient_summary_per_source_never_ine
         assert "broken" not in text
 
 
-def test_ag_sample_confirmed_silent_rule_from_bundled_telemetry():
+def test_ag_sample_bundled_telemetry_without_interval_stays_potential():
     (f,) = _of(_xa(), "dbhost-mem-01")
-    assert f["assessment_class"] == "CONFIRMED_GAP"
+    assert (f["assessment_class"], f["confidence"]) == ("POTENTIAL_GAP", "MEDIUM")
+    assert any("sample interval not stated" in m for m in f["missing_information"])
+    assert not [x for x in _xa()["findings"] if x["type"] == "RULE_SILENT" and "stor-pct-01" in x["scope"]["rule_ids"]]
     assert not _of(_xa(telemetry=[]), "dbhost-mem-01") or all(
         x["assessment_class"] == "INSUFFICIENT_EVIDENCE" for x in _of(_xa(telemetry=[]), "dbhost-mem-01"))
 
