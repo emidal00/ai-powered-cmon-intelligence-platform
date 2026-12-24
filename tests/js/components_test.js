@@ -161,4 +161,18 @@ t('no network or storage calls in the component code', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../src/cmon/web/components.js'), 'utf8');
   assert(!/fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|https?:\/\//.test(src));
 });
+t('Nour fix: What is missing? answers on XA with citations', () => {
+  const a = ask('What is missing?', xa);
+  assert(a.answerable && /Monitoring gaps:/.test(a.text) && a.cites.includes('progressive.overview[0].monitoring_gaps') && citesResolve(a, xa), a.refused_by || a.text);
+  const b = ask('What is missing for MB-018?', xa);
+  assert(b.answerable && b.text.includes('KMISS') && b.cites.some(c => c.endsWith('.missing_knowledge')));
+});
+t('Nour fix: Show co-occurrence answers, context only, never cause', () => {
+  for (const boot of [xa, hi, jo]) {
+    const a = ask('Show co-occurrence', boot);
+    assert(a.answerable && a.intent === 'link' && a.cites.length && citesResolve(a, boot), a.refused_by || a.text);
+    assert(!/\b(caused|causes|related)\b/i.test(a.text));
+  }
+  assert(ask('Show co-occurrence', xa).text.startsWith('Occurring at the same time is context only, never a cause.'));
+});
 console.log(`${n} passed`);

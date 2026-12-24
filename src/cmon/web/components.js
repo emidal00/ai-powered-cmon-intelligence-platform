@@ -308,7 +308,7 @@
     ['predict', /\b(predict\w*|forecast\w*|next (week|month|day|hour)|tomorrow|will (fail|happen|break)|future)\b/i],
     ['counts', /\bhow many\b|\b(counts?|totals?|numbers)\b/i],
     ['changed', /\b(chang\w*|differen\w*|since|previous|last snapshot)\b/i],
-    ['link', /\b(link\w*|connect\w*|relat\w*|depend\w*|correlat\w*|same time)\b/i],
+    ['link', /\b(link\w*|connect\w*|relat\w*|depend\w*|correlat\w*|same time|co-?occurr\w*|concurrent\w*|together)\b/i],
     ['kbvalue', /\bwhat if\b|\b(knowledge base|kb)\b.*\b(load\w*|add\w*|value)\b/i],
     ['app', /\b(applications?|apps?|services?)\b/i],
     ['impact', /\b(impact\w*|customers?|affected|business)\b/i],
@@ -392,8 +392,9 @@
       const words = q.toLowerCase();
       let idx = pairs.map((p, i) => i).filter((i) => pairs[i].resource_ids.some((r) => words.includes(r.toLowerCase())));
       if (!idx.length) idx = pairs.map((p, i) => i);
-      return done(idx.slice(0, 3).map((i) => ({text: `${pairs[i].resource_ids.join(' and ')} occurred at the same time; they are not linked: ${pairs[i].text}.`,
-        cites: [`progressive.co_occurrence[${i}].resource_ids`, `progressive.co_occurrence[${i}].linked`, `progressive.co_occurrence[${i}].text`]})), null);
+      return done([{text: 'Occurring at the same time is context only, never a cause.', cites: ['progressive.co_occurrence']},
+        ...idx.slice(0, 3).map((i) => ({text: `${pairs[i].resource_ids.join(' and ')} occurred at the same time; they are not linked: ${pairs[i].text}.`,
+        cites: [`progressive.co_occurrence[${i}].resource_ids`, `progressive.co_occurrence[${i}].linked`, `progressive.co_occurrence[${i}].text`]}))], null);
     }
     if (intent === 'changed') {
       const pv = boot.previous;
@@ -465,8 +466,8 @@
       const gaps = o.monitoring_gaps || [], mk = o.missing_knowledge || [];
       if (!gaps.length && !mk.length) return done([{text: `${key}: nothing is reported missing.`, cites: [op + '.monitoring_gaps', op + '.missing_knowledge']}]);
       const L = [];
-      if (gaps.length) L.push({text: `${plural(gaps.length, 'monitoring gap')}: ${gaps.slice(0, 3).map((g) => g.text).join('; ')}${gaps.length > 3 ? '; and more under Evidence' : ''}.`, cites: [op + '.monitoring_gaps']});
-      if (mk.length) L.push({text: `${plural(mk.length, 'missing knowledge item')}: ${[...new Set(mk.map((m) => m.code))].join(', ')} (details under Evidence).`, cites: [op + '.missing_knowledge']});
+      if (gaps.length) L.push({text: `Monitoring gaps: ${gaps.slice(0, 3).map((g) => g.text).join('; ')}${gaps.length > 3 ? '; and more under Evidence' : ''}.`, cites: [op + '.monitoring_gaps']});
+      if (mk.length) L.push({text: `Missing knowledge: ${[...new Set(mk.map((m) => m.code))].join(', ')} (details under Evidence).`, cites: [op + '.missing_knowledge']});
       return done(L);
     }
     if (intent === 'happened') {
