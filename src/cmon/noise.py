@@ -185,9 +185,17 @@ def _duplicates(x: _Ctx) -> list[dict]:
                    f"re-notification", "consolidate")
         text = (f"{n} problem alerts grouped as duplicates on {g['resource_id']} from {len(srcs)} source(s) "
                 f"between {g['first_seen'][11:16]} and {g['last_seen'][11:16]}")
+        sit = x.sit_of.get(g["group_id"])
+        extra: dict[str, Any] = {}
+        if sit is not None and sit["recommendation"] == "call_administrator":
+            # B-1: still listed (no evidence lost), but not noise and not a saving
+            rec = (f"No notification change: duplicates of active CALL incident {sit['situation_key']}",
+                   "review")
+            extra = {"noise_candidate": False, "label": "duplicates of an active CALL incident; no notification change",
+                     "situation_key": sit["situation_key"]}
         out.append(x.finding("DUPLICATE", rids=[g["resource_id"]], gids=[g["group_id"]], title=text,
                              evidence=[_group_ev(g, text, "DUP")], confidence="HIGH", rec=rec, value=n - 1,
-                             cross_source=len(srcs) > 1))
+                             cross_source=len(srcs) > 1, **extra))
     return out
 
 
@@ -515,6 +523,9 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
         "fp_withheld": len(x.withheld),
+        "duplicates_within_call": {
+            "findings": sum(1 for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"]),
+            "alerts": sum(f["value"] for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"])},
         "alerts": t["alerts"], "problem_alerts": p, "recovery_alerts": r, "problem_groups": g,
         "recovery_groups": t["recovery_groups"], "duplicates": p - g, "episodes": len(d["episodes"]),
         "situations": s, "line": f"{p} problem alerts -> {g} groups -> {s} situations",
@@ -540,6 +551,7 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
                         "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
+                        "duplicates_within_call": {"findings": 0, "alerts": 0},
                         "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",

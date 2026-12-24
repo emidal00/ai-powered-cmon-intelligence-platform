@@ -96,3 +96,19 @@ def test_br_v6_no_fp_labels_while_flapping_is_limited_sc02_30m():
     two, _ = scenario("sc-02")  # 2h: flapping available, so FP labels are given again
     assert {c["analysis"]: c["status"] for c in two["capabilities"]}["FALSE_POSITIVE_CANDIDATE"] == "available"
     assert by_type(two)["FALSE_POSITIVE_CANDIDATE"] == 1
+
+
+def test_b1_duplicate_inside_active_call_is_listed_not_noise_and_summary_reconciles_sc01():
+    v, _ = scenario("sc-01")
+    dups = [f for f in v["findings"] if f["type"] == "DUPLICATE"]
+    call = [f for f in dups if not f["noise_candidate"]]
+    assert call, "SC-01 db01 duplicates sit in the CALL situation"
+    for f in call:
+        assert f["label"] == "duplicates of an active CALL incident; no notification change"
+        assert f["recommendation"]["action_kind"] == "review" and f["recommendation"]["automatic"] is False
+        assert f["situation_key"]
+    s = v["summary"]
+    assert s["duplicates"] == sum(f["value"] for f in dups)  # every duplicate still counted in D = P - G
+    assert s["duplicates_within_call"] == {"findings": len(call), "alerts": sum(f["value"] for f in call)}
+    assert s["noise_by_type"]["DUPLICATE"] == len(dups) - len(call) and s["by_type"]["DUPLICATE"] == len(dups)
+    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"])

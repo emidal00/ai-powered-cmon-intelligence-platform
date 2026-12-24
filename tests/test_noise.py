@@ -292,7 +292,8 @@ def test_self_recovered_inside_call_or_protected_is_incident_evidence_not_noise(
     s = v["summary"]
     assert s["self_recovered"] == {"total": 6, "within_call_or_protected": 6}
     assert s["noise_by_type"]["SELF_RECOVERED"] == 0 and s["by_type"]["SELF_RECOVERED"] == 6
-    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"]) == s["findings"] - 6
+    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"]) \
+        == s["findings"] - 6 - s["duplicates_within_call"]["findings"]  # B-1: CALL duplicates are not noise
     # The spec example's db01 is in CALL situation XA:A1 (engine Rule), so it is incident evidence too
     e, _ = _noise(spec_example())
     db = next(f for f in e["findings"] if f["type"] == "SELF_RECOVERED")
