@@ -259,3 +259,23 @@ def test_ag_contract_7_3_silence_summary_names_missing_telemetry_per_target_and_
     assert set(f["scope"]["rule_ids"]) == {"dbhost-cpu-01", "dbhost-mem-01", "swap-nodur-01"}
     for metric in ("cpu.used", "mem.used.pct", "swap.used.pct"):
         assert any(m.startswith(f"telemetry for mb-dbhost-01/{metric} not supplied") for m in f["missing_information"])
+
+
+def test_ag_regression_missing_information_names_the_findings_own_target():
+    """Nour S2: auth-lat (svc-mon, mb-svc-auth) was listed under svc-mon's M3 text for mb-svc-accounts."""
+    from cmon.mobile_scenario import load_bundle
+    rules = [_rule("auth-lat", "mb-svc-auth", "login.latency.ms", "login_latency", "gt", "500", 5, "svc-mon"),
+             _rule("acc-to", "mb-svc-accounts", "svc.timeout.rate", "downstream_timeout_x", "gt", "5", 5, "svc-mon")]
+    body = _run(rules)
+    others = {c.resource_id for c in load_bundle("T2").reference["XA"].catalogue.components()}
+    for f in body["findings"]:
+        if f["type"] != "RULE_SILENT":
+            continue
+        own = set(f["scope"]["resource_ids"])
+        for m in f["missing_information"] + [f["title"]]:
+            named = {r for r in others if r in m}
+            assert named <= own, (f["scope"]["rule_ids"], m)
+    (auth,) = [f for f in body["findings"] if "auth-lat" in f["scope"]["rule_ids"]]
+    assert auth["subtype"] != "tool_not_reporting" and "mb-svc-accounts" not in json.dumps(auth)
+    (acc,) = [f for f in body["findings"] if "acc-to" in f["scope"]["rule_ids"]]
+    assert acc["subtype"] == "tool_not_reporting" and "mb-svc-accounts" in acc["title"]

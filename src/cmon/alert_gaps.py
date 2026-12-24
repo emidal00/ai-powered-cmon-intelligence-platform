@@ -578,7 +578,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 continue
             if _impossible(r):
                 continue  # can never fire as configured: THRESHOLD_SUSPECT already says so, not silence
-            if src and src in not_reporting:
+            if src and (src, t) in not_reporting:  # M3 is per source and resource: only the rule's own target
                 summary.setdefault(f"not_reporting:{src}", []).append(it)
                 continue
             cond = r.get("condition_id") if r.get("condition_id") != "UNKNOWN" else None
@@ -632,9 +632,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                             or not it["record"]["threshold"].get("duration_minutes")})
             if key.startswith("not_reporting:"):
                 src = key.split(":", 1)[1]
-                add("RULE_SILENT", "INSUFFICIENT_EVIDENCE", not_reporting[src],
+                texts = sorted({not_reporting[(src, tgt[i])] for i in ids})
+                add("RULE_SILENT", "INSUFFICIENT_EVIDENCE", "; ".join(texts),
                     [_rule_ev(it) for it in group], f"Check the {src} feed; its {len(ids)} rule(s) are not assessed",
-                    "investigate", [not_reporting[src]] + notes + _telemetry_needed(group, tgt, tele), rule_ids=ids, sources=[src],
+                    "investigate", texts + notes + _telemetry_needed(group, tgt, tele), rule_ids=ids, sources=[src],
                     subtype="tool_not_reporting", mc="MC-4",
                     rids=[tgt[i] for i in ids if tgt[i]])
                 continue
@@ -914,16 +915,17 @@ def _call_groups(report: Any) -> dict[str, set[str]]:
     return out
 
 
-def _not_reporting(report: Any, start: datetime, end: datetime) -> dict[str, str]:
-    """Sources the report's M3 items say are not reporting (R1.17 wording), when the report's as_of is in the
-    window."""
-    out: dict[str, str] = {}
+def _not_reporting(report: Any, start: datetime, end: datetime) -> dict[tuple[str, str], str]:
+    """(source, resource) pairs the report's M3 items say are not reporting (R1.17 wording: "<source> not
+    reporting on <resource> since …"), when the report's as_of is in the window."""
+    out: dict[tuple[str, str], str] = {}
     if report is None or not (start <= report.as_of <= end):
         return out
     for a in report.assessments:
         for s in a.missing_information:
-            if s.code == "M3" and " not reporting " in s.text:
-                out.setdefault(s.text.split(" ", 1)[0], s.text)
+            if s.code == "M3" and " not reporting on " in s.text:
+                src, rest = s.text.split(" not reporting on ", 1)
+                out.setdefault((src.strip(), rest.split(" ", 1)[0]), s.text)
     return out
 
 
