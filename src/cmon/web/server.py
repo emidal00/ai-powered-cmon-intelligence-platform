@@ -433,7 +433,7 @@ class App:
                 except ValueError:  # a report store built without its scenario: no reference data to show
                     view = None
                 return (200, view) if view is not None else (404, {"error": "not found"})
-            if method == "GET" and path == "/api/alert-gaps":  # cmon.alert-gaps/1 (WS2, read only)
+            if method == "GET" and path in ("/api/alert-gaps", "/api/alert-gaps.csv"):  # cmon.alert-gaps/1 (WS2)
                 if self.country is None:
                     return 404, {"error": "not found"}
                 want = query.get("country", "").upper()
@@ -450,6 +450,9 @@ class App:
                     view = alert_gaps_payload(st, self.country, query)
                 except ValueError as exc:
                     return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
+                if view is not None and path.endswith(".csv"):  # Tala's export.py: same guard and window row
+                    from cmon.alert_gaps import to_csv
+                    return 200, {"_csv": to_csv(view), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
                 return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
@@ -622,17 +625,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             elif path == "/gaps":  # WS2 v1 page: fetches /api/alert-gaps (Dev-2)
                 html = resources.files("cmon.web").joinpath("gaps.html").read_text(encoding="utf-8")
                 self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
-            elif path == "/api/alert-gaps.csv":
-                query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
-                status, data = app.handle("GET", "/api/alert-gaps", None, query)
-                if status != 200:
-                    return self._json(status, data)
-                from cmon.alert_gaps import to_csv
-                self._send(200, to_csv(data).encode("utf-8"), "text/csv; charset=utf-8")
             else:
                 query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
                 status, data = app.handle("GET", path, None, query)
-                if status == 200 and isinstance(data, dict) and "_csv" in data:  # /api/noise.csv
+                if status == 200 and isinstance(data, dict) and "_csv" in data:  # /api/noise.csv, /api/alert-gaps.csv
                     return self._send(200, data["_csv"].encode("utf-8"), "text/csv; charset=utf-8")
                 self._json(status, data)
 

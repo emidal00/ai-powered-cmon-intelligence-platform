@@ -24,8 +24,6 @@ Standard library only; deterministic; no network; no clock.
 
 from __future__ import annotations
 
-import csv
-import io
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -1025,25 +1023,16 @@ def sample_telemetry(country: str) -> dict | list:
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
 
 
-def to_csv(payload: dict) -> str:
-    """RFC 4180 CSV of the findings, formula-injection guard, window in the first comment row (stop-gap until
-    cmon.export lands)."""
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\r\n")
-    win = payload["window"]
-    buf.write(f"# {SCHEMA} {payload['country']} window {win['from']} to {win['to']} as_of {win['as_of']}\r\n")
-    cols = ("finding_id", "type", "subtype", "assessment_class", "confidence", "method", "application", "component",
-            "title", "potential_impact", "recommendation", "action_kind", "missing_information", "rule_ids",
-            "evidence_refs")
+GAP_COLUMNS = ("subtype", "affected_application", "affected_component", "potential_impact", "missing_information")
 
-    def safe(v: Any) -> str:
-        s = "" if v is None else str(v)
-        return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
-    w.writerow(cols)
-    for f in payload["findings"]:
-        w.writerow([safe(x) for x in (
-            f["finding_id"], f["type"], f.get("subtype"), f["assessment_class"], f["confidence"], f["method"],
-            f["affected"]["application"], f["affected"]["component"], f["title"], f["potential_impact"]["text"],
-            f["recommendation"]["text"], f["recommendation"]["action_kind"], ";".join(f["missing_information"]),
-            ";".join(f["scope"]["rule_ids"]), ";".join(e["ref"] for e in f["evidence"]))])
-    return buf.getvalue()
+
+def to_csv(payload: dict) -> str:
+    """CSV through ``cmon.export`` (contracts 7.4): the cmon.finding/1 columns in their fixed order, then the
+    alert-gap columns; the same formula-injection guard and the same country/window comment row as
+    /api/noise.csv."""
+    from cmon import export
+    rows = (export._row(f) + [f.get("subtype"), f["affected"]["application"], f["affected"]["component"],
+                              f["potential_impact"]["text"], f["missing_information"]]
+            for f in payload["findings"])
+    return export.rows_csv(export.FINDING_COLUMNS + GAP_COLUMNS, rows,
+                           export.window_comment(payload["country"], payload["window"]))

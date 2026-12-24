@@ -227,14 +227,32 @@ def test_ag_deterministic_shuffled_and_writes_nothing():
     assert json.dumps(_xa(), sort_keys=True) == json.dumps(_xa(), sort_keys=True)
 
 
-def test_ag_csv_matches_findings_and_guards_formulas():
+def test_ag_csv_uses_export_py_guard_and_window_row():
+    """Fix 3: Tala's cmon.export (contracts 7.4): same columns first, same guard, same window comment row."""
+    import csv as _csv
+    import io
+    from cmon import export
     body = _xa()
     text = ag.to_csv(body)
-    lines = text.split("\r\n")
-    assert lines[0].startswith("# cmon.alert-gaps/1 XA window") and len([x for x in lines[2:] if x]) >= len(
-        body["findings"])
+    rows = list(_csv.reader(io.StringIO(text)))
+    assert rows[0] == ["# " + export.window_comment("XA", body["window"])]
+    assert tuple(rows[1]) == export.FINDING_COLUMNS + ag.GAP_COLUMNS
+    assert len(rows) - 2 == len(body["findings"])
+    assert [r[:len(export.FINDING_COLUMNS)] for r in rows[2:]] == list(_csv.reader(io.StringIO(
+        export.csv(body["findings"], "XA", body["window"]))))[2:]
     body["findings"][0]["title"] = "=HYPERLINK(1)"
-    assert "'=HYPERLINK(1)" in ag.to_csv(body)
+    body["findings"][0]["missing_information"] = ["@SUM(1)"]
+    out = ag.to_csv(body)
+    assert "'=HYPERLINK(1)" in out and "'@SUM(1)" in out
+
+
+def test_ag_csv_route_through_handle_like_noise():
+    srv, store, app = _app()
+    code, data = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "24h"})
+    assert code == 200 and data["_filename"] == "cmon-alert-gaps-XA.csv"
+    assert data["_csv"] == ag.to_csv(app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "window": "24h"})[1])
+    assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "9h"})[0] == 400
+    assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XB"})[0] == 404
 
 
 def test_ag_eol_hidden():
