@@ -1,0 +1,228 @@
+"""WS1 noise module cmon.noise/1 (contracts 7.2, ws1-noise-spec N-1..N-19). Synthetic data only."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import cmon.web.server as srv
+from cmon import findings as F
+from cmon.intelligence import analyse, report_to_dict
+from cmon.models import alert_from_dict
+from cmon.noise import NoiseConfig, TYPES, assess, problem_situations
+from cmon.progressive import progressive_view
+from cmon.window import apply, parse_window
+
+AS_OF = datetime(2026, 3, 10, 11, 0, tzinfo=timezone.utc)
+
+
+def _a(aid, hhmm, rid, src, title, sev, country="XA", state=None):
+    d = {"alert_id": aid, "timestamp": f"2026-03-10T{hhmm}:00Z", "country": country, "resource_id": rid,
+         "source": src, "category": "database" if "db" in rid else ("server" if "web" in rid else "application"),
+         "severity": sev, "title": title}
+    if state:
+        d["state"] = state
+    return alert_from_dict(d)
+
+
+def spec_example():
+    """ws1-noise-spec section 3 worked example (XA, preset 2h, as_of 11:00Z)."""
+    db, web, pay = "xa-ex-db01", "xa-ex-web01", "xa-ex-pay01"
+    return [
+        _a("A1", "09:00", db, "db-mon", "DB connection pool exhausted", "MAJOR"),
+        _a("A2", "09:02", db, "apm-agent", "DB connection pool exhausted", "MAJOR"),
+        _a("A3", "09:03", db, "db-mon", "DB connection pool exhausted", "MAJOR"),
+        _a("A4", "09:20", db, "db-mon", "DB connection pool OK", "INFO", state="OK"),
+        _a("A5", "10:00", web, "os-agent", "Disk /var above 90%", "WARNING"),
+        _a("A6", "10:05", web, "os-agent", "Disk /var OK", "INFO", state="OK"),
+        _a("A7", "10:10", web, "os-agent", "Disk /var above 90%", "WARNING"),
+        _a("A8", "10:15", web, "os-agent", "Disk /var OK", "INFO", state="OK"),
+        _a("A9", "10:20", web, "os-agent", "Disk /var above 90%", "WARNING"),
+        _a("A10", "10:25", web, "os-agent", "Disk /var OK", "INFO", state="OK"),
+        _a("A11", "10:40", pay, "svc-mon", "Payment API unavailable", "CRITICAL"),
+        _a("A12", "10:41", pay, "svc-mon", "Payment API unavailable", "CRITICAL"),
+        _a("B1", "10:30", "xb-ex-db01", "db-mon", "DB connection pool exhausted", "MAJOR", country="XB"),
+    ]
+
+
+def _noise(alerts, country="XA", query=None, as_of=AS_OF, cfg=None):
+    q = query if query is not None else {"window": "2h"}
+    mine = [a for a in alerts if a.country == country]
+    kept, beats, echo = apply(mine, [], q, as_of)
+    w = parse_window(q, as_of)
+    if not kept:
+        from cmon.noise import empty
+        return empty(country, echo)
+    rep = analyse(kept, (), None, {country: w.end}, coverage_start={country: w.start})[country]
+    return assess(rep, None, window=echo, config=cfg), rep
+
+
+def test_n1_worked_example_counts_findings_and_ratios():
+    v, rep = _noise(spec_example())
+    s = v["summary"]
+    assert (s["alerts"], s["problem_alerts"], s["recovery_alerts"], s["problem_groups"], s["duplicates"]) == (12, 8, 4, 5, 3)
+    by = s["by_type"]
+    assert by["DUPLICATE"] == 2 and by["FLAPPING"] == 1 and by["STORM"] == 0
+    assert by["SELF_RECOVERED"] == 1 and by["FALSE_POSITIVE_CANDIDATE"] == 1
+    dup = {f["scope"]["resource_ids"][0]: f for f in v["findings"] if f["type"] == "DUPLICATE"}
+    assert dup["xa-ex-db01"]["value"] == 2 and dup["xa-ex-db01"]["cross_source"] is True
+    assert dup["xa-ex-pay01"]["value"] == 1
+    rep_f = [f for f in v["findings"] if f["type"] == "REPETITIVE"]
+    assert [(f["scope"]["resource_ids"], f["value"]) for f in rep_f] == [(["xa-ex-web01"], 3)]
+    sr = next(f for f in v["findings"] if f["type"] == "SELF_RECOVERED")
+    assert sr["scope"]["resource_ids"] == ["xa-ex-db01"] and sr["status"] == "recovery reported, not confirmed"
+    fp = next(f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE")
+    assert fp["scope"]["resource_ids"] == ["xa-ex-web01"] and fp["confidence"] == "LOW"
+    assert s["situations"] == 3 and s["grouping_reduction"]["text"] == "37.5%"
+    assert s["situation_reduction"]["text"] == "62.5%" and s["alerts_per_situation"] == 4.0
+    xb, _ = _noise(spec_example(), "XB")
+    assert (xb["summary"]["alerts"], xb["summary"]["problem_groups"], xb["summary"]["duplicates"]) == (1, 1, 0)
+
+
+def test_n2_summary_counts_equal_findings_and_every_finding_validates():
+    v, _ = _noise(spec_example())
+    for t in TYPES:
+        assert v["summary"]["by_type"][t] == sum(1 for f in v["findings"] if f["type"] == t)
+    for f in v["findings"]:
+        F.validate(f)
+        assert f["evidence"] and f["recommendation"]["automatic"] is False  # N-12, N-13
+        assert f["method"] in ("RULE-BASED", "STATISTICAL") and "potential_impact" in f and "affected" in f
+
+
+def test_n3_duplicates_equal_p_minus_g_and_every_alert_in_one_group():
+    v, rep = _noise(spec_example())
+    ids = [i for g in rep.groups for i in g.alert_ids]
+    assert sorted(ids) == sorted(f"A{i}" for i in range(1, 13)) and len(ids) == len(set(ids))
+    assert v["summary"]["duplicates"] == sum(f["value"] for f in v["findings"] if f["type"] == "DUPLICATE")
+
+
+def test_n6_critical_and_call_are_never_false_positive_candidates():
+    v, _ = _noise(spec_example())
+    for f in v["findings"]:
+        if f["type"] == "FALSE_POSITIVE_CANDIDATE":
+            assert "xa-ex-pay01" not in f["scope"]["resource_ids"]
+    assert not any(f["type"] == "FALSE_POSITIVE_CANDIDATE" and f["scope"]["resource_ids"] == ["xa-ex-db01"]
+                   for f in v["findings"])  # 20 min recovery exceeds fp_transient_max
+
+
+def test_n7_noise_changes_nothing_in_the_report():
+    alerts = [a for a in spec_example() if a.country == "XA"]
+    rep = analyse(alerts, (), None, {"XA": AS_OF})["XA"]
+    before = json.dumps(report_to_dict(rep), sort_keys=True)
+    assess(rep)
+    assert json.dumps(report_to_dict(rep), sort_keys=True) == before
+
+
+def test_n9_storm_of_25_in_4_min_is_one_storm_and_19_is_none():
+    base = datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc)
+
+    def burst(n):
+        return [alert_from_dict({"alert_id": f"S{i:02d}", "timestamp": (base + timedelta(seconds=i * 240 // n))
+                                 .isoformat(), "country": "XA", "resource_id": f"xa-st-srv{i:02d}",
+                                 "source": "infra-mon", "category": "server", "severity": "MAJOR",
+                                 "title": "CPU above threshold"}) for i in range(n)]
+    v, _ = _noise(burst(25))
+    storms = [f for f in v["findings"] if f["type"] == "STORM"]
+    assert len(storms) == 1 and storms[0]["value"] == 25 and len(storms[0]["top_resources"]) == 3
+    v, _ = _noise(burst(19))
+    assert v["summary"]["by_type"]["STORM"] == 0
+    v, _ = _noise(burst(19), cfg=NoiseConfig(storm_min_alerts=10))
+    assert v["summary"]["by_type"]["STORM"] == 1 and v["config"]["storm_min_alerts"] == 10
+
+
+def test_n10_n14_short_windows_and_edge_cases():
+    v = _noise(spec_example(), query={"window": "15m"})
+    assert v["summary"]["message"] == "No alerts in window" and v["findings"] == []
+    assert v["summary"]["situation_reduction"]["text"] == "n/a"
+    v, _ = _noise(spec_example(), query={"window": "30m"})
+    assert v["summary"]["problem_groups"] == 1 and v["summary"]["duplicates"] == 1
+    flap = next(c for c in v["capabilities"] if c["name"] == "FLAPPING")
+    assert flap["status"] == "limited" and "exceeds analysis window 30 min" in flap["reason"]
+    v, _ = _noise(spec_example(), query={"from": "2026-03-10T09:15:00Z", "to": "2026-03-10T11:00:00Z"})
+    assert not any(f["type"] == "SELF_RECOVERED" and f["scope"]["resource_ids"] == ["xa-ex-db01"]
+                   for f in v["findings"])
+    assert v["summary"]["recovery_alerts"] == 4
+
+
+def test_n15_shuffled_input_gives_byte_identical_output():
+    first = json.dumps(_noise(spec_example())[0], sort_keys=True)
+    for seed in (1, 2, 3):
+        alerts = spec_example()
+        random.Random(seed).shuffle(alerts)
+        assert json.dumps(_noise(alerts)[0], sort_keys=True) == first
+
+
+def test_n17_finding_key_stable_across_2h_and_24h_finding_id_differs():
+    a = next(f for f in _noise(spec_example())[0]["findings"] if f["type"] == "FLAPPING")
+    b = next(f for f in _noise(spec_example(), query={"window": "24h"})[0]["findings"] if f["type"] == "FLAPPING")
+    assert a["finding_key"] == b["finding_key"] and a["finding_id"] != b["finding_id"]
+
+
+def test_n19_capabilities_block():
+    v, _ = _noise(spec_example())
+    caps = {c["name"]: c for c in v["capabilities"]}
+    assert all(caps[t]["status"] == "available" for t in TYPES)
+    assert caps["application breakdown"]["status"] == "unavailable" and "catalogue" in caps["application breakdown"]["reason"]
+    assert caps["cascading"]["status"] == "unavailable"
+    assert caps["SELF_RECOVERED confirmation"]["status"] == "limited"
+    assert caps["FALSE_POSITIVE_CANDIDATE at HIGH confidence"]["status"] == "unavailable"
+    assert [c["name"] for c in v["capabilities"]] == sorted(caps)
+
+
+def _args(**k):
+    d = dict(dataset="mobile", country="XA", snapshot="T2", variant="base", roles=None, seed=42, incidents=40)
+    d.update(k)
+    return argparse.Namespace(**d)
+
+
+def test_route_api_noise_defaults_by_mode_and_country_scope():
+    store, others = srv.build(_args())
+    app = srv.App(store, "mobile", "XA", others)
+    code, v = app.handle("GET", "/api/noise", None, {"country": "XA"})
+    assert code == 200 and v["schema"] == "cmon.noise/1" and v["window"]["preset"] == "2h"
+    assert v["window"]["defaulted"] is True and v["window"]["excluded_outside_window"] == 0
+    assert v["knowledge_basis"] in ("FULL", "PARTIAL") and v["summary"]["findings"] == len(v["findings"]) > 0
+    code, w = app.handle("GET", "/api/noise", None, {"country": "XA", "window": "2h"})
+    assert w["window"]["defaulted"] is False
+    assert [f["finding_id"] for f in w["findings"]] == [f["finding_id"] for f in v["findings"]]
+    n = len(store.ledger.entries())
+    assert app.handle("GET", "/api/noise", None, {"country": "XB"})[0] == 404
+    assert len(store.ledger.entries()) == n + 1
+    assert app.handle("GET", "/api/noise", None, {})[0] == 400
+    assert app.handle("GET", "/api/noise", None, {"country": "XA", "window": "9m"})[0] == 400
+    assert app.handle("POST", "/api/noise", {}, {"country": "XA"})[0] in (404, 405)
+    shift, so = srv.build(_args(dataset="shift", country="JO"))
+    code, s = srv.App(shift, "shift", "JO", so).handle("GET", "/api/noise", None, {"country": "JO"})
+    assert code == 200 and s["window"]["kind"] == "full" and s["knowledge_basis"] == "NONE"
+    assert s["summary"]["alerts"] == sum(1 for a in srv.load_alerts("shift") if a.country == "JO")
+
+
+def test_n5_type_counts_equal_with_and_without_kb_on_mobile():
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2", "base")
+    xa = [a for a in b.alerts if a.country == "XA"]
+    hb = [h for h in b.heartbeats if h.country == "XA"]
+    cov = {"XA": b.coverage_start["XA"]} if (b.coverage_start or {}).get("XA") else None
+    full = analyse(xa, hb, b.reference, {"XA": b.as_of["XA"]}, coverage_start=cov)["XA"]
+    none = analyse(xa, hb, None, {"XA": b.as_of["XA"]}, coverage_start=cov)["XA"]
+    vf, vn = assess(full, b.reference["XA"], heartbeats=hb), assess(none, None, heartbeats=hb)
+    assert vf["summary"]["by_type"] == vn["summary"]["by_type"]
+    assert vn["knowledge_basis"] == "NONE" and all(f["potential_impact"]["label"] == "UNKNOWN" for f in vn["findings"])
+    assert any(f["potential_impact"]["label"] == "potential (from knowledge)" for f in vf["findings"])
+
+
+def test_reduction_ratio_counts_only_situations_with_a_problem_alert():
+    """Lara: XA last 30 min had 1 problem alert and 7 situations (6 recovery-only) giving -6.0."""
+    store, others = srv.build(_args())
+    app = srv.App(store, "mobile", "XA", others)
+    for q in ({"window": "30m"}, {"from": "2026-03-10T09:20:00Z", "to": "2026-03-10T09:45:00Z"}):
+        pv = app.handle("GET", "/api/progressive", None, {"country": "XA", **q})[1]
+        nv = app.handle("GET", "/api/noise", None, {"country": "XA", **q})[1]
+        if pv.get("noise"):
+            assert pv["noise"]["reduction_ratio"] is None or pv["noise"]["reduction_ratio"] >= 0
+        r = nv["summary"]["situation_reduction"]
+        assert r["value"] is None or r["value"] >= 0

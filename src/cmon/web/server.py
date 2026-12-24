@@ -42,7 +42,7 @@ import re
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime
+from datetime import datetime, timezone
 from importlib import resources
 from typing import Any
 from urllib.parse import parse_qs, unquote
@@ -200,6 +200,42 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
             "store": view_store}
 
 
+def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[str, str]) -> dict[str, Any]:
+    """cmon.noise/1 (contracts 7.2). With no window parameter the dataset's declared mode applies
+    (operational: last 2 h before as_of; uploaded: the whole dataset) and the echo says ``defaulted``."""
+    from cmon import noise
+    from cmon.intelligence import analyse
+    from cmon.window import default_query, scenario_mode, wants_window
+    q = {k: query[k] for k in ("window", "from", "to", "as_of") if k in query}
+    defaulted = not wants_window(q)
+    if defaulted:
+        try:
+            mode = scenario_mode(dataset, (getattr(store, "scenario", None) or {}).get("variant"))
+        except KeyError:  # contracts 3.6: the mode is declared, never guessed
+            raise ValueError(f"dataset {dataset!r} declares no mode (operational or uploaded); "
+                             f"pass window=<preset> or from= and to=") from None
+        q = default_query(mode)
+    if q:
+        w = windowed(store, country, q)
+        win = {**w["window"], "defaulted": defaulted}
+        if w["report"] is None:
+            return noise.empty(country, win)
+        return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win)
+    inp = analysis_inputs(store, country)  # uploaded dataset, whole range
+    if not inp["alerts"]:
+        return noise.empty(country, None)
+    first = min(a.timestamp for a in inp["alerts"])
+    ref = {country: inp["reference"]} if inp["reference"] is not None else None
+    report = analyse(inp["alerts"], inp["heartbeats"], ref, {country: inp["as_of"]},
+                     coverage_start={country: inp["coverage_start"]} if inp["coverage_start"] else None)[country]
+    iso = lambda t: t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+    win = {"preset": None, "from": iso(first), "to": iso(inp["as_of"]), "as_of": iso(inp["as_of"]),
+           "kind": "full", "defaulted": True, "alerts_total": len(inp["alerts"]),
+           "alerts_in_window": len(inp["alerts"]), "alerts_excluded": 0, "excluded_outside_window": 0,
+           "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"}
+    return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win)
+
+
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     html = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":")).replace("</", "<\\/")
@@ -334,6 +370,23 @@ class App:
                         return 200, {"country": self.country, "situations": [], "groups": [], "window": w["window"]}
                     return 200, {**w["store"].situations_payload(), "window": w["window"]}
                 return 200, st.situations_payload()
+            if method == "GET" and path == "/api/noise":  # cmon.noise/1 (contracts 7.2), read-only
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/noise?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                try:
+                    return 200, noise_payload(st, self.country, self.dataset, query)
+                except ValueError as exc:  # WindowError: a bad parameter
+                    return 400, {"error": str(exc)}
             if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
                 if self.country is None:
                     return 404, {"error": "not found"}
