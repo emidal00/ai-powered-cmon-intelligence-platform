@@ -217,7 +217,13 @@ def test_g_without_telemetry_never_confirmed_and_telemetry_listed_missing():
     body = _assess()
     for f in body["findings"]:
         if f["type"] in {"RULE_SILENT", "THRESHOLD_SUSPECT"}:
-            assert f["assessment_class"] != "CONFIRMED_GAP", f["finding_key"]
+            # Abd ruling (a): a definition-only impossible threshold (subtype cannot_fire, e.g. > 150 %) is CONFIRMED
+            # HIGH from the definition alone. No RULE_SILENT and no behaviour-based THRESHOLD_SUSPECT is CONFIRMED
+            # without telemetry.
+            definition_only = f["type"] == "THRESHOLD_SUSPECT" and f.get("subtype") == "cannot_fire"
+            assert definition_only or f["assessment_class"] != "CONFIRMED_GAP", f["finding_key"]
+            if definition_only:
+                assert set(f["scope"]["rule_ids"]) <= HAND["threshold_suspect"] and f["evidence"], "cannot_fire cites its definition"
             # Rules with a parseable threshold and duration need telemetry; the finding must say so (contracts §7.3).
             if f["type"] == "RULE_SILENT" and set(f["scope"]["rule_ids"]) & {"dbhost-mem", "dbhost-cpu", "auth-lat"}:
                 assert "telemetry" in json.dumps(f["missing_information"]).lower(), \
