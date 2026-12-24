@@ -1,0 +1,219 @@
+"""Alert Gap Analysis v1 (Dev-2): planted cases on the XA mobile sample, the Owner's silent-rule rules, window,
+capabilities, determinism, CSV. Synthetic data only; no network."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from cmon import alert_gaps as ag
+from cmon import findings as fx
+from cmon import intake
+
+AS_OF = "2026-03-10T09:45:00Z"
+
+
+def _xa(query=None, **kw):
+    return ag.sample_alert_gaps("XA", query, **kw)
+
+
+def _rule(rule_id, target, metric, cond, op, value, minutes, source, sev="MAJOR", enabled=True):
+    thr = {"operator": op, "value": value, "duration_minutes": minutes} if op else None
+    return {"record": {"tool_rule_id": rule_id, "target": target, "metric": metric, "condition_id": cond,
+                       "threshold": thr, "severity": sev, "enabled": enabled, "source": source,
+                       "check_type": "latency", "unit": "UNKNOWN"},
+            "provenance": {"mapping_id": "MAP-XA-TEST-1", "version": 1, "source_document": "planted",
+                           "source_document_version": "1", "row_ref": "row 1", "status": "APPROVED"}}
+
+
+def _run(items, window="2h", telemetry=None):
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    return ag.alert_gaps_for("XA", b.reference["XA"], b.alerts, b.heartbeats, b.as_of["XA"], window,
+                             defined_alerts=items, telemetry=telemetry)
+
+
+# array-health reports in the window (MB-006); stor-mon reported storage_read_latency on mb-stor-01 at 09:00-09:10.
+PLANT = _rule("ah-lat-01", "mb-stor-01", "volume.latency.ms", "storage_read_latency", "gt", "20", 5, "array-health")
+
+
+def _tele(minutes, value=35):
+    return [{"resource_id": "mb-stor-01", "metric": "volume.latency.ms", "value": value,
+             "timestamp": f"2026-03-10T09:{m:02d}:00Z"} for m in range(0, minutes + 1)]
+
+
+def _of(body, rule_id, type_="RULE_SILENT"):
+    return [f for f in body["findings"] if f["type"] == type_ and rule_id in f["scope"]["rule_ids"]]
+
+
+def test_ag_xa_sample_shows_every_planted_type_except_behavioural_duplicates():
+    body = _xa()
+    assert body["schema"] == "cmon.alert-gaps/1" and body["read_only"] is True
+    seen = {f["type"] for f in body["findings"]}
+    assert {"BLIND_SPOT", "COMPONENT_UNMONITORED", "COVERAGE_MISSING", "ENHANCEMENT", "RULE_CONFLICT",
+            "RULE_SILENT", "THRESHOLD_SUSPECT"} <= seen
+    titles = " | ".join(f["title"] for f in body["findings"])
+    assert "mb-svc-auth, a provider of mb-gw-01" in titles  # catalogue: monitored_by empty
+    assert "disk-web-03" in titles and "orphan" in titles
+    assert "gw-5xx-01 (MAJOR) and gw-5xx-02 (CRITICAL)" in titles
+
+
+def test_ag_every_finding_validates_and_has_the_seven_items():
+    for body in (_xa(), _xa("15m"), _xa({"from": "2026-03-10T08:00:00Z", "to": "2026-03-10T09:45:00Z"})):
+        for f in body["findings"]:
+            fx.validate(f)  # raises on a schema break
+            assert f["assessment_class"] in ag.CLASSES
+            assert f["confidence"] == ag.CLASS_CONFIDENCE[f["assessment_class"]] or (
+                f["assessment_class"] == "POTENTIAL_GAP" and f["confidence"] == "LOW")
+            assert (f["confidence"] == "HIGH") == (f["assessment_class"] == "CONFIRMED_GAP")
+            assert f["affected"]["application"] and f["affected"]["component"]
+            assert f["potential_impact"]["customer_impact"] == "UNKNOWN"
+            assert f["potential_impact"]["label"] in ("UNKNOWN", "potential (from knowledge)")
+            assert f["recommendation"]["automatic"] is False and isinstance(f["missing_information"], list)
+
+
+def test_ag_owner_silent_rule_telemetry_validated_is_confirmed():
+    body = _run([PLANT], telemetry=_tele(8))
+    (f,) = _of(body, "ah-lat-01")
+    assert (f["assessment_class"], f["confidence"], f["subtype"]) == ("CONFIRMED_GAP", "HIGH", "trigger_validated")
+    assert any(e["statement"]["code"] == "TELEMETRY" for e in f["evidence"])
+
+
+def test_ag_owner_related_alerts_only_is_potential_not_confirmed():
+    (f,) = _of(_run([PLANT]), "ah-lat-01")
+    assert (f["assessment_class"], f["subtype"]) == ("POTENTIAL_GAP", "mc5_related_failure")
+    assert any("no telemetry" in m for m in f["missing_information"])
+    assert any("supporting evidence only" in e["statement"]["text"] for e in f["evidence"])
+
+
+@pytest.mark.parametrize("telemetry,why", [(_tele(3), "never met"), (_tele(8, value=15), "never met")])
+def test_ag_owner_telemetry_short_or_below_threshold_not_confirmed(telemetry, why):
+    (f,) = _of(_run([PLANT], telemetry=telemetry), "ah-lat-01")
+    assert f["assessment_class"] == "POTENTIAL_GAP" and any(why in m for m in f["missing_information"])
+
+
+@pytest.mark.parametrize("op,minutes,word", [(None, None, "threshold"), ("gt", None, "duration missing")])
+def test_ag_owner_unvalidatable_trigger_stays_lower_and_names_the_gap(op, minutes, word):
+    r = _rule("ah-lat-01", "mb-stor-01", "volume.latency.ms", "storage_read_latency", op, "20", minutes, "array-health")
+    (f,) = _of(_run([r], telemetry=_tele(8)), "ah-lat-01")
+    assert f["assessment_class"] == "POTENTIAL_GAP" and any(word in m for m in f["missing_information"])
+
+
+def test_ag_owner_silence_alone_is_one_insufficient_summary_per_source_never_ineffective():
+    for w in ("15m", "2h"):
+        body = _xa(w, telemetry=[])
+        silent = [f for f in body["findings"] if f["type"] == "RULE_SILENT"]
+        assert silent and all(f["assessment_class"] == "INSUFFICIENT_EVIDENCE" for f in silent)
+        sources = [tuple(f["scope"]["sources"]) for f in silent]
+        assert len(sources) == len(set(sources)), "one summary per source"
+        assert all("silence alone does not show a rule is ineffective" in f["title"] for f in silent)
+        text = json.dumps(body).lower()
+        assert "ineffective" not in text.replace("does not show a rule is ineffective", "").replace(
+            "not proven ineffective", "").replace("is not evidence that a rule is ineffective", "")
+        assert "broken" not in text
+
+
+def test_ag_sample_confirmed_silent_rule_from_bundled_telemetry():
+    (f,) = _of(_xa(), "dbhost-mem-01")
+    assert f["assessment_class"] == "CONFIRMED_GAP"
+    assert not _of(_xa(telemetry=[]), "dbhost-mem-01") or all(
+        x["assessment_class"] == "INSUFFICIENT_EVIDENCE" for x in _of(_xa(telemetry=[]), "dbhost-mem-01"))
+
+
+def test_ag_window_default_presets_custom_and_errors():
+    body = _xa()
+    assert body["window"] == {"preset": "2h", "from": "2026-03-10T07:45:00Z", "to": AS_OF, "as_of": AS_OF,
+                              "defaulted": True}
+    short = _xa("15m")
+    assert short["summary"]["alerts_in_window"] == 0 and short["excluded_outside_window"] == 26
+    assert short["window"]["defaulted"] is False
+    for bad in ({"window": "3h"}, {"window": "2h", "from": "2026-03-10T08:00:00Z", "to": AS_OF},
+                {"from": AS_OF, "to": "2026-03-10T08:00:00Z"}, {"from": "yesterday", "to": AS_OF},
+                {"from": "2026-03-10T08:00:00Z"}):
+        with pytest.raises(ValueError):
+            _xa(bad)
+
+
+def test_ag_capabilities_change_with_knowledge_and_window():
+    caps = lambda b: {c["analysis"]: (c["status"], c["reason"]) for c in b["capabilities"]}  # noqa: E731
+    full = caps(_xa())
+    assert sorted(full) == sorted(ag.TYPES)
+    assert all(r for s, r in full.values() if s != "available")
+    none = caps(_run(None))
+    assert none["RULE_SILENT"] == ("unavailable", "needs Defined Alerts")
+    assert none["COMPONENT_UNMONITORED"][0] == "limited"
+
+
+def test_ag_no_defined_alerts_reuses_m2_and_says_what_is_missing():
+    body = _run(None)
+    assert body["knowledge_basis"] == "PARTIAL" and body["missing_knowledge"][0]["code"] == "MK-DA"
+    assert any(f["type"] == "BLIND_SPOT" and f.get("mc") == "M2" and "mb-svc-auth" in f["title"]
+               for f in body["findings"])
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" for f in body["findings"])
+
+
+def test_ag_matching_never_crosses_source():
+    body = _xa()
+    # db-slowq-01 is a dba-probe rule; db-mon's slow_query alerts on mb-db-01 do not match it (ML-0)
+    assert any(f["type"] == "ENHANCEMENT" and "db-mon on mb-db-01 (slow_query)" in f["title"] for f in body["findings"])
+
+
+def test_ag_deterministic_shuffled_and_writes_nothing():
+    import random
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    a = _run(intake.normalise(m, rows, name))
+    sh = list(rows)
+    random.Random(4).shuffle(sh)
+    b = _run(intake.normalise(m, sh, name))
+    strip = lambda body: [{k: v for k, v in f.items() if k != "evidence"} for f in body["findings"]]  # noqa: E731
+    assert strip(a) == strip(b)
+    assert json.dumps(_xa(), sort_keys=True) == json.dumps(_xa(), sort_keys=True)
+
+
+def test_ag_csv_matches_findings_and_guards_formulas():
+    body = _xa()
+    text = ag.to_csv(body)
+    lines = text.split("\r\n")
+    assert lines[0].startswith("# cmon.alert-gaps/1 XA window") and len([x for x in lines[2:] if x]) >= len(
+        body["findings"])
+    body["findings"][0]["title"] = "=HYPERLINK(1)"
+    assert "'=HYPERLINK(1)" in ag.to_csv(body)
+
+
+def test_ag_eol_hidden():
+    assert "eol_date" not in json.dumps(_xa())
+
+
+def _app():
+    import argparse
+    from cmon.web import server as srv
+    args = argparse.Namespace(dataset="mobile", country="XA", snapshot="T2", variant="base", roles=None, seed=42,
+                              incidents=40)
+    store, others = srv.build(args)
+    return srv, store, srv.App(store, "mobile", "XA", {**others})
+
+
+def test_ag_route_country_scoped_window_errors_and_read_only():
+    srv, store, app = _app()
+    state = json.dumps(store.to_state(), sort_keys=True)
+    assert app.handle("GET", "/api/alert-gaps", None, {})[0] == 400
+    code, body = app.handle("GET", "/api/alert-gaps", None, {"country": "XA"})
+    assert code == 200 and body["schema"] == "cmon.alert-gaps/1" and body["window"]["defaulted"] is True
+    assert body == _xa()
+    code, short = app.handle("GET", "/api/alert-gaps", None, {"country": "xa", "window": "15m"})
+    assert code == 200 and short["window"]["preset"] == "15m"
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "window": "9h"})[0] == 400
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "from": AS_OF, "to": AS_OF})[0] == 400
+    n = len(store.ledger.entries())
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "XB"})[0] == 404
+    assert len(store.ledger.entries()) == n + 1  # another country's data: logged (A-4)
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "ZZ"})[0] == 404
+    assert json.dumps(store.to_state(), sort_keys=True) == state  # read only
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        assert app.handle(method, "/api/alert-gaps", {}, {})[0] in (404, 405)
+
+
+def test_ag_page_is_packaged_and_makes_no_external_request():
+    from importlib import resources
+    html = resources.files("cmon.web").joinpath("gaps.html").read_text(encoding="utf-8")
+    assert "/api/alert-gaps?" in html and "http://" not in html and "https://" not in html

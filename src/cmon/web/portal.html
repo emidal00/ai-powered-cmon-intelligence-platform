@@ -108,6 +108,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 14px 16px;color:var(--muted);fon
 .nz-dims{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.nz-dim{min-height:40px;padding:4px 12px;border-radius:20px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;cursor:pointer}
 .nz-dim[aria-selected="true"]{background:var(--accent,#2563eb);color:#fff;border-color:transparent}
 .nz-assume{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px}.nz-assume input{min-height:40px;width:9em;font:inherit;padding:0 8px}
+.gp-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.nz-sr{margin:4px 0 8px}
 .nz-export{display:flex;flex-wrap:wrap;gap:8px}.nz-export button{min-height:44px;padding:0 14px;font:inherit;cursor:pointer}.nz-detail{margin-top:8px}
 </style>
 </head>
@@ -135,7 +136,7 @@ const NS = B.storage_ns || 'cmon:portal:-:-:-:-';  // cmon:<page>:<dataset>:<cou
 const P = B.progressive || {}, KB = B.kb || {}, SM = B.samples || {};
 const overview = new Map((P.available ? P.overview || [] : []).map(o => [o.situation_key, o]));
 const SECTIONS = [['overview', 'Overview', '\u25A6'], ['noise', 'Noise and patterns', '\u2261'],
-                  ['kb', 'Knowledge Base', '\u25C8'], ['intake', 'Intake', '\u21E9']];
+                  ['gaps', 'Alert gaps', '\u25CE'], ['kb', 'Knowledge Base', '\u25C8'], ['intake', 'Intake', '\u21E9']];
 const appHref = h => (B.app_href ?? '/') + '#' + h;
 const lab = s => s && s.label ? `<span class="lbl ${esc(s.label)}">${esc(L[s.label] || s.label)}</span>` : '';
 const meth = m => m ? `<span class="m ${esc(m)}">${esc(METHOD[m] || m)}</span>` : '';
@@ -148,7 +149,7 @@ function nav(){
   const items = SECTIONS.map(([id, t, ic]) => `<a href="#${id}" ${cur === id ? 'aria-current="page"' : ''}><i aria-hidden="true">${ic}</i>${esc(t)}</a>`);
   const wf = `<a href="${esc(appHref('incidents'))}"><i aria-hidden="true">\u2713</i>Incidents</a>`;
   $('tabs').innerHTML = items.map(x => x.replace(/<i[^>]*>.*?<\/i>/, '')).join('') + wf.replace(/<i[^>]*>.*?<\/i>/, '');
-  $('bnav').innerHTML = items.map(x => x.replace('Noise and patterns', 'Noise').replace('Knowledge Base', 'Knowledge')).join('') + wf;
+  $('bnav').innerHTML = items.map(x => x.replace('Noise and patterns', 'Noise').replace('Knowledge Base', 'Knowledge').replace('Alert gaps', 'Gaps')).join('') + wf;
 }
 
 function basisLine(){  // Lara M-2: one short line; identifiers and missing knowledge one tap away
@@ -313,14 +314,20 @@ function viewNoise(){
   const get = (dd, k) => (dd ? dd.rows.find(r => r.key === k) : null) || null;
   const bRows = keys.map(k => { const a = get(dw, k), b = get(dk, k); return {key: k, p0: a ? a.problem_alerts : 0, g0: a ? a.problem_groups : 0, d0: a ? a.duplicates : 0,
     p1: b ? b.problem_alerts : (bk ? 0 : '\u2014'), g1: b ? b.problem_groups : (bk ? 0 : '\u2014'), d1: b ? b.duplicates : (bk ? 0 : '\u2014'), r0: a ? a.recovery_alerts : 0}; });
-  const chart = UI.barList((dk || dw).rows.filter(r => r.problem_alerts).map(r => ({key: r.key, label: r.key, value: r.duplicates, sub: `of ${r.problem_alerts}`})), {label: 'Duplicates collapsed by ' + NZ.dim});
+  const half = `<p class="small"><b>Chart: ${dk ? 'with the Knowledge Base' : 'without the Knowledge Base'}</b>. The table shows both halves side by side.</p>`;
+  const chart = half + UI.barList((dk || dw).rows.filter(r => r.problem_alerts).map(r => ({key: r.key, label: r.key, value: r.duplicates, sub: `of ${r.problem_alerts}`})), {label: 'Duplicates collapsed by ' + NZ.dim});
   const bTable = UI.findingsTable({columns: [{key: 'key', label: NZ_DIMS.find(x => x[0] === NZ.dim)[1]}, {key: 'p0', label: 'P without KB', num: true}, {key: 'g0', label: 'G without KB', num: true},
     {key: 'd0', label: 'D without KB', num: true}, {key: 'p1', label: 'P with KB', num: true}, {key: 'g1', label: 'G with KB', num: true}, {key: 'd1', label: 'D with KB', num: true},
     {key: 'r0', label: 'Recovery alerts', num: true}], rows: bRows, empty: 'No alerts in window.'});
   const note = (dk || dw).note || (dw.additive ? 'Rows sum exactly to the totals (each group under its lead alert).' : '');
   const caps = UI.capabilitiesPanel(d.capabilities, {title: 'Analysis available for this data', open: innerWidth > 900});
-  const finds = (d.findings || []).filter(f => !NZ.filters.source || (f.scope.sources || []).includes(NZ.filters.source));
-  const findHtml = finds.length ? finds.map(UI.findingCard).join('') : `<p class="muted">${esc(d.findings && d.findings.length ? 'No finding matches the filters.' : (d.engine === 'merged' ? 'No noise finding in this window.' : 'Findings appear here when the detection engine is merged (' + d.engine + '). Counts, breakdowns and savings above are live.'))}</p>`;
+  const allF = (d.findings || []).filter(f => !NZ.filters.source || (f.scope.sources || []).includes(NZ.filters.source));
+  const evid = allF.filter(f => f.noise_candidate === false), finds = allF.filter(f => f.noise_candidate !== false);
+  const selfRec = (d.findings || []).filter(f => f.type === 'SELF_RECOVERED'), selfIn = selfRec.filter(f => f.noise_candidate === false).length;
+  const srLine = selfRec.length ? `<p class="nz-sr"><b>${UI.plural(selfRec.length, 'self-recovered')}${selfIn ? `, ${selfIn} within CALL situations` : ''}</b>${selfIn ? ': shown apart as incident evidence, not noise.' : '.'}</p>` : '';
+  const evidHtml = evid.length ? UI.expander({title: 'Incident evidence, not noise', count: evid.length, open: false,
+    body: '<p class="small muted">Recoveries inside CALL or protected situations. They belong to the incident and are not noise candidates.</p>' + evid.map(UI.findingCard).join('')}) : '';
+  const findHtml = finds.length ? srLine + finds.map(UI.findingCard).join('') + evidHtml : srLine + evidHtml + `<p class="muted">${esc(d.findings && d.findings.length ? 'No finding matches the filters.' : (d.engine === 'merged' ? 'No noise finding in this window.' : 'Findings appear here when the detection engine is merged (' + d.engine + '). Counts, breakdowns and savings above are live.'))}</p>`;
   const rows = groupRows(d);
   const gTable = UI.findingsTable({rowKey: 'group_id', columns: [{key: 'resource_id', label: 'Component'}, {key: 'title', label: 'Lead alert'}, {key: 'source', label: 'Source'},
     {key: 'severity', label: 'Severity'}, {key: 'alerts', label: 'Alerts', num: true}, {key: 'applications', label: 'Application'}, {key: 'first', label: 'First (UTC)', value: g => g.first.slice(11, 16)}],
@@ -376,6 +383,52 @@ function viewPatterns(){
     <section class="card"><h2>Recurring patterns</h2>${recHtml}</section>`;
 }
 
+
+/* ---------- WS2 Alert gaps tab (Dev-2's cmon.alert-gaps/1, rendered with the shared components) ---------- */
+const GP = {data: null, win: null, err: '', filters: {cls: '', type: '', confidence: ''}};
+const CLASSES = ['CONFIRMED_GAP', 'POTENTIAL_GAP', 'INSUFFICIENT_EVIDENCE', 'MISSING_KNOWLEDGE'];
+async function loadGaps(query){
+  GP.err = '';
+  if (B.mode === 'preview') {
+    const k = query ? (query.match(/^window=(\w+)$/) || [])[1] : 'default';
+    if (!k || !B.gaps || !B.gaps[k]) { GP.err = 'A custom range needs the live server; this preview file holds the preset windows only.'; if (!GP.data && B.gaps) GP.data = B.gaps.default; return; }
+    GP.data = B.gaps[k]; GP.win = k === 'default' ? null : k; return;
+  }
+  try {
+    const r = await fetch(`/api/alert-gaps?country=${encodeURIComponent(B.country)}${query ? '&' + query : ''}`);
+    const j = await r.json();
+    if (r.status === 404 && !GP.data) { GP.data = {available: false, reason: 'No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run.'}; return; }
+    if (!r.ok) { GP.err = j.error || String(r.status); return; }
+    GP.data = {...j, available: true}; GP.win = query ? (query.match(/^window=(\w+)$/) || [])[1] || 'custom' : null;
+  } catch (e) { GP.err = e.message; }
+}
+function viewGaps(){
+  const d = GP.data;
+  if (!d) return `<section class="card"><h2>Alert gaps</h2><p class="muted">${esc(GP.err || 'Loading\u2026')}</p></section>`;
+  if (!d.available) return `<section class="card"><h2>Alert gaps</h2>${na(d)}</section>`;
+  const s = d.summary || {}, bc = s.by_class || {}, f = GP.filters;
+  const kp = UI.kpiRow([
+    {id: 'g-all', label: 'Findings', value: s.findings ?? (d.findings || []).length, definition: 'Every gap finding in this window.'},
+    ...CLASSES.map(c => ({id: 'g-' + c, label: UI.CLASS_TEXT[c], value: bc[c] ?? 0, tone: c === 'CONFIRMED_GAP' ? 'act' : 'neutral',
+      definition: {CONFIRMED_GAP: 'Documented knowledge plus corroborating evidence.', POTENTIAL_GAP: 'Evidence points to a gap; nothing independent corroborates it.',
+        INSUFFICIENT_EVIDENCE: 'Knowledge exists, but the window or data cannot decide.', MISSING_KNOWLEDGE: 'The KB entry needed to judge is absent.'}[c]})),
+    {id: 'g-defs', label: 'Defined alerts fired', value: s.definitions != null ? `${s.definitions_fired ?? 0} of ${s.definitions}` : '\u2014', definition: 'Enabled definitions that matched an alert in the window.'}]);
+  const types = Object.keys(s.by_type || {}).sort();
+  const filters = UI.filterBar({label: 'Gap filters', filters: [
+    {name: 'cls', label: 'Classification', options: [['', 'All'], ...CLASSES.map(c => [c, UI.CLASS_TEXT[c]])], value: f.cls},
+    {name: 'type', label: 'Finding', options: [['', 'All'], ...types.map(t => [t, t.replace(/_/g, ' ').toLowerCase()])], value: f.type},
+    {name: 'confidence', label: 'Confidence', options: [['', 'All'], ['HIGH', 'High'], ['MEDIUM', 'Medium'], ['LOW', 'Low']], value: f.confidence}]});
+  const rows = (d.findings || []).filter(x => (!f.cls || x.assessment_class === f.cls) && (!f.type || x.type === f.type) && (!f.confidence || x.confidence === f.confidence));
+  const bars = (obj, label) => UI.barList(Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({label: k, value: v})), {label});
+  return `<section class="card"><h2>Alert gaps</h2>${UI.windowSelector({value: GP.win || UI.defaultWindow(B.data_mode), echo: d.window, mode: B.data_mode})}
+      ${GP.err ? `<p class="err">${esc(GP.err)}</p>` : ''}<p class="small muted">Knowledge Base: ${esc(d.knowledge_basis || '\u2014')}. ${esc((d.limits || []).join('. '))}</p>
+      ${UI.capabilitiesPanel(d.capabilities, {title: 'Analysis available for this data', open: innerWidth > 900})}</section>
+    <section class="card">${kp}${UI.stackedBar(CLASSES.map((c, i) => ({label: UI.CLASS_TEXT[c], value: bc[c] || 0, tone: ['act', 'warn', 'muted', 'accent'][i]})), {label: 'Findings by classification'})}</section>
+    <section class="card"><h2>Findings</h2>${filters}<p class="small muted">${rows.length} shown. ${esc(d.method_note || '')}</p>${rows.map(UI.findingCard).join('') || '<p class="muted">No finding matches the filters.</p>'}</section>
+    <section class="card"><h2>Where the gaps are</h2><div class="gp-two"><div><h3 class="small">By application</h3>${bars((d.breakdowns || {}).by_application, 'Findings by application')}</div>
+      <div><h3 class="small">By component</h3>${bars((d.breakdowns || {}).by_component, 'Findings by component')}</div></div></section>
+    <section class="card"><h2>Export</h2><div class="nz-export"><button type="button" data-gcsv="1">Export findings (CSV)</button></div><p class="small muted">Built in this page from the data shown; nothing is sent anywhere.</p></section>`;
+}
 function viewKb(){
   if (!KB.available) return `<section class="card"><h2>Knowledge Base</h2>${na(KB)}</section>`;
   const prov = p => p ? `<span class="refs">${esc(p.source)}${p.ref ? ' ' + esc(p.ref) : ''}${p.section ? ', ' + esc(p.section) : ''}</span>` : '';
@@ -423,7 +476,7 @@ async function dryRun(body, outId){
 function render(){
   nav();
   const h = (location.hash.slice(1) || 'overview').split('/')[0];
-  const html = h === 'noise' ? viewNoise() : h === 'kb' ? viewKb() : h === 'intake' ? viewIntake() : viewOverview();
+  const html = h === 'noise' ? viewNoise() : h === 'gaps' ? viewGaps() : h === 'kb' ? viewKb() : h === 'intake' ? viewIntake() : viewOverview();
   $('view').innerHTML = html;
 }
 document.addEventListener('click', e => {
@@ -431,6 +484,7 @@ document.addEventListener('click', e => {
   if (tr && NZ.data) { NZ.open = NZ.open === tr.dataset.row ? null : tr.dataset.row; render(); const x = $('nz-detail'); if (x) x.scrollIntoView({block: 'nearest'}); return; }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.dim) { NZ.dim = t.dataset.dim; render(); return; }
+  if (t.dataset.gcsv && GP.data) { const g = GP.data; UI.downloadCsv(`cmon-alert-gaps-${B.country}.csv`, UI.toCsv(FIND_COLS.concat([{key: 'assessment_class', label: 'classification', value: f => UI.CLASS_TEXT[f.assessment_class] || ''}]), g.findings || [], {comment: `country ${B.country}; window ${g.window ? (g.window.preset || 'custom') + ' ' + g.window.from + ' to ' + g.window.to : 'entire dataset'}`})); return; }
   if (t.dataset.csv) { UI.downloadCsv(`cmon-noise-${B.country}-${t.dataset.csv}.csv`, csvFor(t.dataset.csv)); return; }
   if (t.id === 'run') {
     const s = SM.samples[Number($('smp').value)];
@@ -443,6 +497,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const f = e.target.closest('.cmon-filters');
+  if (f && f.getAttribute('aria-label') === 'Gap filters') { GP.filters[e.target.name] = e.target.value; render(); return; }
   if (f && e.target.name in NZ.filters) { NZ.filters[e.target.name] = e.target.value; NZ.open = null; render(); return; }
   if (e.target.name === 'window') { const c = document.querySelector('.cmon-window-custom'); if (c) c.hidden = e.target.value !== 'custom'; }
 });
@@ -455,11 +510,13 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const q = UI.windowQuery({window: f.window.value, from: f.from.value, to: f.to.value});
   if (!q.ok) { f.querySelector('.cmon-window-msg').textContent = q.error; return; }
-  await loadNoise(q.query); NZ.open = null; render();
+  if ((location.hash.slice(1) || '').startsWith('gaps')) await loadGaps(q.query); else { await loadNoise(q.query); NZ.open = null; }
+  render();
 });
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); try { sessionStorage.setItem(NS + ':section', location.hash); } catch {} });
 $('h-country').textContent = B.country || '';
 loadNoise('').then(() => { if ((location.hash.slice(1) || '').startsWith('noise')) render(); });
+loadGaps('').then(() => { if ((location.hash.slice(1) || '').startsWith('gaps')) render(); });
 $('h-asof').textContent = B.as_of ? `as of ${B.as_of.slice(0, 16).replace('T', ' ')} UTC` : '';
 $('foot').textContent = `${B.mode === 'preview' ? 'Preview file: everything shown is embedded; nothing is fetched. ' : ''}All data is synthetic. Rule-based and statistical analysis only, no AI model. Customer impact stays Unknown unless an evidence field supports it. ${(B.reference_versions || []).join('; ')}`;
 render();

@@ -426,6 +426,12 @@ decision logic.
   DOCUMENTED / INFERRED / MISSING with provenance, gaps). INFERRED edges come only from an optional
   `proposals.json` that no loader or rule reads.
 - Samples (synthetic, documentation IPs only): `src/cmon/fixtures/intake/XA/`, `src/cmon/fixtures/kb/XA/`.
+- More sources: Defined Alerts, Infrastructure Assets (version and EOL fields are P4: ignored unless
+  `phase="P4"`, MR-8) and Location Mapping. `kb.build_enrichment()` / `kb.sample_enrichment(country, as_of)` (inventory at P1, so lifecycle is UNKNOWN;
+  `lifecycle_preview=True` only for an explicit P4 preview) feed
+  `kb_view(..., enrichment=...)`, which then adds asset, lifecycle, location and defined-alert fields per component
+  (each with draft provenance) and gaps such as `COMPONENT_NO_ASSET`, `LIFECYCLE_EOL_PASSED`, `LIFECYCLE_EOL_NEAR`,
+  `ALERTING_RESOURCE_NO_DEFINED_ALERT` and `DEFINED_ALERT_ORPHAN`. Without `enrichment` the view is unchanged.
 
 ```bash
 python -m cmon.intake src/cmon/fixtures/intake/XA/mappings/MAP-XA-ARCH-1.json \
@@ -710,3 +716,20 @@ passes between them.
 ## License
 
 MIT
+
+## Alert Gap Analysis (WS2, v1 preview)
+
+`cmon.alert_gaps.assess(defined_alerts, report, kb, window, *, telemetry=None)` returns `cmon.alert-gaps/1`: Defined
+Alerts compared with the Knowledge Base and the alerts observed in the window. It produces recommendations only and
+changes nothing. Each finding has one class (MISSING_KNOWLEDGE, INSUFFICIENT_EVIDENCE, POTENTIAL_GAP, CONFIRMED_GAP),
+plus evidence with versions, confidence, the affected application and component, potential impact, a recommended
+action and the missing information. When the response says a silent rule had no alert in the window, that does not
+mean the rule is ineffective. A silent rule is CONFIRMED only when the telemetry shows its metric, threshold and
+duration were met on its own target.
+
+    python -m cmon.web --dataset mobile --country XA --snapshot T2   # open http://127.0.0.1:8765/gaps
+    GET /api/alert-gaps?country=XA[&window=15m|30m|1h|2h|24h | &from=…Z&to=…Z]   (default: last 2 h)
+    GET /api/alert-gaps.csv?country=XA…
+
+On the XA mobile T2 data with the bundled samples (`SynthMon_monitors.csv`, `SynthMetrics_readings.json`), the
+default window gives 29 findings: 8 CONFIRMED, 6 INSUFFICIENT_EVIDENCE, 15 MISSING_KNOWLEDGE.

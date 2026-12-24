@@ -219,7 +219,8 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
 // #incidents/<INC-id> opens the existing incident screen. Selection only: no workflow rule or API here.
 {
   const go = () => {
-    const h = decodeURIComponent(location.hash.slice(1));
+    let h;
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }  // a malformed hash such as #%ZZ
     if (h.startsWith('incidents/')) { location.replace('#inc-' + h.slice(10)); return; }
     if (!h.startsWith('situations/')) return;
     const key = h.slice(11);

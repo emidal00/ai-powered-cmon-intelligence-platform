@@ -14,6 +14,7 @@ A pure function over existing objects: it changes nothing and reads no clock. No
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -62,9 +63,12 @@ def _missing(rid: str, evidence: str, ref: str) -> dict:
 
 
 def kb_view(reference: ReferenceData, proposals: dict | None = None, *,
-            alert_resources: Iterable[str] = ()) -> dict:
+            alert_resources: Iterable[str] = (), enrichment: dict | None = None) -> dict:
     """One country's Knowledge Base as ``cmon.kb/1`` JSON. ``alert_resources``: resource IDs seen in that
-    country's alerts (optional); one that is not in the catalogue is a MISSING edge."""
+    country's alerts (optional); one that is not in the catalogue is a MISSING edge. ``enrichment``: the
+    output of :func:`build_enrichment` (draft intake of assets, locations and defined alerts); it adds fields
+    and gaps only, and without it the view is unchanged."""
+    alert_resources = sorted(set(alert_resources))
     country = reference.country
     cat = reference.catalogue
     edges: list[dict] = []
@@ -139,11 +143,182 @@ def kb_view(reference: ReferenceData, proposals: dict | None = None, *,
     for rid in sorted(set(alert_resources) - known):
         edges.append(_missing(rid, f"Alerting resource {rid} is not in the catalogue (unmapped)",
                               "KB-CHECK-UNMAPPED-RESOURCE"))
+    extra: dict[str, Any] = {}
+    if enrichment is not None:
+        extra = _enrich(enrichment, country, comps, gaps, alert_resources)
     edges.sort(key=lambda e: (e["status"], e["from"], e["to"] or "", e["type"] or ""))
     gaps.sort(key=lambda g: (g["code"], g["subject"]))
     count = {s: sum(1 for e in edges if e["status"] == s) for s in ("DOCUMENTED", "INFERRED", "MISSING")}
-    return {"schema": SCHEMA, "country": country, "catalogue_ref": cat.version_line if cat else None,
-            "versions": list(reference.versions()), "read_only": True,
-            "applications": apps, "components": comps, "edges": edges, "gaps": gaps,
-            "counts": {"applications": len(apps), "components": len(comps), "documented": count["DOCUMENTED"],
-                       "inferred": count["INFERRED"], "missing": count["MISSING"], "gaps": len(gaps)}}
+    out = {"schema": SCHEMA, "country": country, "catalogue_ref": cat.version_line if cat else None,
+           "versions": list(reference.versions()), "read_only": True,
+           "applications": apps, "components": comps, "edges": edges, "gaps": gaps,
+           "counts": {"applications": len(apps), "components": len(comps), "documented": count["DOCUMENTED"],
+                      "inferred": count["INFERRED"], "missing": count["MISSING"], "gaps": len(gaps)}}
+    if extra:
+        out["enrichment"] = extra.pop("enrichment")
+        out["counts"].update(extra)
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Enrichment from draft intakes: assets and lifecycle, hosting location, defined alerts
+# --------------------------------------------------------------------------------------
+
+LIFECYCLE_NOTE = "P4 preview: lifecycle is context only and is not used by any rule"
+NEAR_EOL_DAYS = 180
+_KINDS = {"inventory": "inventory", "location": "location_mapping", "defined_alerts": "defined_alerts"}
+
+
+def build_enrichment(country: str, as_of: date | datetime, *, inventory: Any = None, location: Any = None,
+                     defined_alerts: Any = None, near_eol_days: int = NEAR_EOL_DAYS) -> dict:
+    """JSON-ready enrichment for :func:`kb_view` from :class:`cmon.intake.IntakeResult` objects (dry-run output,
+    so DRAFT until approved). Each must be this country's and of the right source kind. ``as_of`` is passed in;
+    the clock is never read. Loaded records only; refused rows stay in the intake report."""
+    day = as_of.date() if isinstance(as_of, datetime) else as_of
+    out: dict[str, Any] = {"country": country, "as_of": day.isoformat(), "near_eol_days": near_eol_days,
+                           "sources": [], "assets": None, "locations": None, "defined_alerts": None}
+    for key, res in (("inventory", inventory), ("location", location), ("defined_alerts", defined_alerts)):
+        if res is None:
+            continue
+        m = res.mapping
+        if m.country != country:
+            raise ValueError(f"{m.mapping_id} belongs to {m.country}, not {country}")
+        if m.kind != _KINDS[key]:
+            raise ValueError(f"{m.mapping_id} is a {m.kind} mapping, not {_KINDS[key]}")
+        h = m.header
+        out["sources"].append({"kind": m.kind, "mapping_id": m.mapping_id, "version": h["version"],
+                               "status": h["status"], "document": h["source_document"],
+                               "document_version": h["source_document_version"], "phase": res.phase})
+        items = [{"record": dict(r.record),
+                  "provenance": {"source": "intake", "ref": f"{m.mapping_id} v{h['version']}",
+                                 "document": h["source_document"], "document_version": h["source_document_version"],
+                                 "row_ref": r.row_ref, "status": h["status"]}} for r in res.loaded]
+        out["assets" if key == "inventory" else "locations" if key == "location" else key] = items
+    out["sources"].sort(key=lambda s: (s["kind"], s["mapping_id"]))
+    return out
+
+
+def _index(items: list[dict], field: str) -> dict[str, list[dict]]:
+    """Name -> items, by the declared matching rule: the exact name, or the first label of a host FQDN."""
+    idx: dict[str, list[dict]] = {}
+    for it in items:
+        name = it["record"].get(field)
+        if not isinstance(name, str) or not name or name == "UNKNOWN":
+            continue
+        keys = {name, name.split(".", 1)[0]}
+        for k in keys:
+            idx.setdefault(k, []).append(it)
+    return idx
+
+
+def _lifecycle(rec: dict, phase: str, as_of: date, near: int) -> tuple[str, str]:
+    if phase < "P4":
+        return "UNKNOWN", "Lifecycle unknown: version and EOL fields are ignored before P4"
+    eol = rec.get("eol_date")
+    if not isinstance(eol, str) or eol == "UNKNOWN":
+        return "UNKNOWN", "Lifecycle unknown: no end-of-support date (never read as supported)"
+    end = date.fromisoformat(eol[:10])
+    if end < as_of:
+        return "EOL_PASSED", f"End of support {end.isoformat()} has passed"
+    if end <= as_of + timedelta(days=near):
+        return "EOL_NEAR", f"End of support {end.isoformat()} is within {near} days"
+    return "IN_SUPPORT", f"In support until {end.isoformat()}"
+
+
+def _enrich(enr: dict, country: str, comps: list[dict], gaps: list[dict], alert_resources: list[str]) -> dict:
+    if enr.get("country") != country:
+        raise ValueError(f"enrichment for {enr.get('country')} passed to the {country} view")
+    as_of = date.fromisoformat(enr["as_of"])
+    near = int(enr.get("near_eol_days", NEAR_EOL_DAYS))
+    phase = {s["kind"]: s["phase"] for s in enr["sources"]}
+    known = {c["resource_id"] for c in comps}
+    counts = {"assets": 0, "no_asset": 0, "eol_passed": 0, "eol_near": 0, "lifecycle_unknown": 0, "located": 0,
+              "alerting_no_defined_alert": 0, "defined_alert_orphans": 0}
+    extra: dict[str, Any] = {"as_of": enr["as_of"], "near_eol_days": near, "sources": list(enr["sources"]),
+                             "lifecycle_note": LIFECYCLE_NOTE}
+    assets, locs, rules = enr.get("assets"), enr.get("locations"), enr.get("defined_alerts")
+    a_idx = _index(assets or [], "hostname")
+    l_idx = _index(locs or [], "resource_id")
+    r_idx = _index(rules or [], "target")
+    for c in comps:
+        rid = c["resource_id"]
+        if assets is not None:
+            found = a_idx.get(rid, [])
+            c["asset"], c["lifecycle"] = None, None
+            if len(found) > 1:
+                gaps.append({"code": "ASSET_AMBIGUOUS", "subject": rid, "label": "UNKNOWN",
+                             "text": f"{len(found)} asset records match {rid}: "
+                                     f"{', '.join(sorted(f['record']['inventory_id'] for f in found))}"})
+            elif not found:
+                counts["no_asset"] += 1
+                gaps.append({"code": "COMPONENT_NO_ASSET", "subject": rid, "label": "UNKNOWN",
+                             "text": f"{rid} has no asset record in the inventory"})
+            else:
+                rec, prov = found[0]["record"], found[0]["provenance"]
+                counts["assets"] += 1
+                c["asset"] = {k: rec.get(k) for k in ("inventory_id", "hostname", "ip_addresses", "asset_type",
+                                                      "environment", "status", "data_center")}
+                c["asset"]["match"] = "hostname" if rec["hostname"] == rid else "fqdn first label"
+                c["asset"]["provenance"] = dict(prov)
+                state, text = _lifecycle(rec, phase.get("inventory", "P1"), as_of, near)
+                c["lifecycle"] = {"product": rec.get("product"), "version": rec.get("version"),
+                                  "eol_date": (rec.get("eol_date") or "")[:10] or None, "state": state,
+                                  "text": text, "label": "UNKNOWN" if state == "UNKNOWN" else "DERIVED",
+                                  "used_by_rules": False, "provenance": dict(prov)}
+                if c["lifecycle"]["eol_date"] == "UNKNOWN":
+                    c["lifecycle"]["eol_date"] = None
+                key = {"EOL_PASSED": "eol_passed", "EOL_NEAR": "eol_near", "UNKNOWN": "lifecycle_unknown"}.get(state)
+                if key:
+                    counts[key] += 1
+                    code = {"eol_passed": "LIFECYCLE_EOL_PASSED", "eol_near": "LIFECYCLE_EOL_NEAR",
+                            "lifecycle_unknown": "LIFECYCLE_UNKNOWN"}[key]
+                    who = f"{rid} ({rec.get('product') or 'product unknown'} {rec.get('version') or ''})".replace(" )", ")")
+                    gaps.append({"code": code, "subject": rid, "label": c["lifecycle"]["label"],
+                                 "text": f"{who}: {text}"})
+        if locs is not None:
+            found = l_idx.get(rid, [])
+            c["location"] = None
+            if len(found) == 1:
+                rec = found[0]["record"]
+                counts["located"] += 1
+                c["location"] = {k: rec.get(k) for k in ("platform_id", "platform_type", "cluster", "site")}
+                c["location"]["provenance"] = dict(found[0]["provenance"])
+        if rules is not None:
+            c["defined_alert_rules"] = sorted(r["record"]["tool_rule_id"] for r in r_idx.get(rid, []))
+    if assets is not None:
+        extra["assets_not_in_catalogue"] = sorted(
+            {a["record"]["inventory_id"]: a["record"]["hostname"] for a in assets
+             if a["record"]["hostname"] not in known and a["record"]["hostname"].split(".", 1)[0] not in known}.items())
+        extra["assets_not_in_catalogue"] = [{"inventory_id": i, "hostname": h} for i, h in extra["assets_not_in_catalogue"]]
+    if rules is not None:
+        orphans = []
+        for r in rules:
+            t = r["record"].get("target")
+            if not t or (t not in known and t.split(".", 1)[0] not in known):
+                orphans.append(r["record"]["tool_rule_id"])
+                gaps.append({"code": "DEFINED_ALERT_ORPHAN", "subject": r["record"]["tool_rule_id"],
+                             "label": "UNKNOWN", "text": f"Defined alert {r['record']['tool_rule_id']} targets "
+                                                         f"{t!r}, which is not in the catalogue (MC-9)" if t else
+                             f"Defined alert {r['record']['tool_rule_id']} has no target (MC-9)"})
+        counts["defined_alert_orphans"] = len(orphans)
+        extra["defined_alert_orphans"] = sorted(orphans)
+        for rid in alert_resources:
+            if rid not in r_idx:
+                counts["alerting_no_defined_alert"] += 1
+                gaps.append({"code": "ALERTING_RESOURCE_NO_DEFINED_ALERT", "subject": rid, "label": "UNKNOWN",
+                             "text": f"{rid} raises alerts but no defined alert rule targets it"})
+    return {"enrichment": extra, **counts}
+
+
+def sample_enrichment(country: str, as_of: date | datetime, *, lifecycle_preview: bool = False) -> dict | None:
+    """Enrichment from the bundled synthetic samples of one country, or None. The inventory is read at phase P1,
+    so lifecycle shows UNKNOWN (MR-8). ``lifecycle_preview=True`` reads it at P4 for an explicit preview only;
+    the portal must not switch it on before P4 is approved."""
+    from cmon.intake import intake_samples, load_mapping, normalise
+    found: dict[str, Any] = {}
+    for s in intake_samples(country)["samples"]:
+        m = load_mapping(s["mapping"])
+        key = {v: k for k, v in _KINDS.items()}.get(m.kind)
+        if key:
+            found[key] = normalise(m, s["rows"], phase="P4" if key == "inventory" and lifecycle_preview else "P1")
+    return build_enrichment(country, as_of, **found) if found else None

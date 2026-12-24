@@ -274,6 +274,94 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict  # sch
     (`prefix(oncall-)`). An undeclared value that fails the pattern is left
     out and listed in the notes.
 
+### 3.6 Analysis window (Owner direction, 2026-12-24)
+
+Owners: Omar (engine and API), Tala (selector), Lara (mockups).
+
+**Parameter.** `analysis_window` takes one of two forms:
+- a preset: `15m`, `30m`, `1h`, `2h` or `24h`;
+- a custom range: `from` and `to`, ISO 8601 in UTC, with `from < to`.
+
+It is always relative to an explicit `as_of`. A preset means
+`[as_of − duration, as_of]`. For a custom range, `as_of = to`. The wall clock
+is never read in the engine or in tests.
+
+**API.** Read routes `/api/state`, `/api/progressive` and `/api/situations`
+accept either `?window=2h` or `?from=…&to=…`.
+- A malformed value, or both forms at once, returns 400.
+- Every response echoes
+  `"window": {"preset": "2h|null", "from": "…Z", "to": "…Z", "as_of": "…Z"}`.
+- The server can be started with a window (`--window 2h`, or
+  `--from/--to`). The store, and so the incident and approval screens, is
+  then built over that window. **The workflow code is unchanged.**
+
+**Default.** With no window, behaviour is exactly today's: the full input,
+with today's `as_of`. All existing output and golden hashes stay
+byte-identical.
+
+**How it works.**
+- Alerts with `from ≤ timestamp ≤ to` are kept before `analyse()` runs, and
+  heartbeats likewise.
+- Determinism is unchanged: the same input, window and `as_of` give the same
+  groups, IDs, leads and situations, in any order.
+
+**What a window boundary means:**
+- Only alerts inside the window exist for that analysis. A repeat just
+  outside the window is not counted, and does not join a group.
+- A group that straddles the boundary is formed only from its in-window
+  alerts. Its group ID can therefore differ from the full-input run, because
+  IDs hash the member alert IDs.
+- Episodes, flapping counts, recovery pairing and M-items see only the
+  window. Consequences:
+  - A recovery after `to` is absent, so an M5 "no recovery" line can appear.
+  - A cause that started before `from` is not seen. The report states:
+    "analysis window starts at …; earlier events are not included".
+- Knowledge (catalogue, flows, Defined Alerts, inventory) is not windowed.
+  It applies in full from day one.
+- History-based items (PI-1, PI-2, multi-day patterns) use whatever history
+  is supplied. With none, they read "no history in scope". **They are never
+  a prerequisite** for analysis.
+
+**Acceptance criteria.** Abd's S2-1 to S2-12
+(`sprint-2/requirements-gap.md` §5) are the acceptance criteria. In
+particular:
+- only in-window alerts are counted (S2-2, S2-6);
+- a recovery in the window whose problem is before `from` reads "problem
+  outside window" and is never confirmed (S2-10);
+- `from > to` is refused with a message (400; S2-12);
+- `from == to` is also refused, because `from < to` is required;
+- potential impact from knowledge is labelled "potential (from knowledge)",
+  and customer impact stays evidence-gated (S2-8).
+
+**No arbitrary limits.** Any window length is accepted. Only the existing
+body and row limits apply.
+
+**Default by mode (Owner approval, 2026-12-24). This replaces "Default" for
+new routes only.**
+- *Mode* is a field each dataset declares: `"mode": "operational" | "uploaded"`.
+  It is never guessed from the file name or the data.
+  - An `operational` dataset defaults to `window=2h`, measured back from the
+    dataset's `as_of`. The wall clock is never used.
+  - An `uploaded` (historical) dataset defaults to its full range. `from`/`to`
+    are optional.
+- *New routes*: `/api/noise`, `/api/alert-gaps`, their `.csv` exports and the
+  portal. With no window parameter they apply the mode default and echo it,
+  with `"defaulted": true`.
+- *Existing routes*: `/api/state`, `/api/situations`, `/api/progressive` and
+  the `index.html` incident screens. Their no-parameter behaviour is
+  unchanged, so the golden hashes stay byte-identical. In operational mode the
+  portal sends `window=2h` explicitly.
+- *Bundled synthetic scenarios* (ruling):
+  - Mobile Banking T1 and T2 are `operational`.
+  - The shift, the demo, the customer-impact scenario and the generated
+    synthetic files are `uploaded`, so the default is their full range.
+  - The mode is set in the scenario registry, and Nour tests it.
+- *No silent loss*: when a window excludes alerts, the response states it as
+  `"excluded_outside_window": N`, and the UI shows it. The no-lost-evidence
+  check then applies to the in-window alerts. Test: for a T1/T2 run, the 2h
+  window gives N = 0. If it does not, the scenario's `as_of` is wrong.
+  Raise it with Adam; do not widen the default.
+
 ## 4. Portal (Tala: `src/cmon/web/portal.html` plus routes in `src/cmon/web/server.py`)
 
 | Route | Serves |
@@ -315,5 +403,164 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict  # sch
 files changed and the tests it added. Adam reviews from the diff paths; Nour
 reports the test results; Zain merges onto `claude/gracious-ride-srn1fm` only
 after both. **Nothing goes to `main`.**
+
+## 7. Workstreams WS1 Noise and WS2 Alert Gaps (2026-12-24)
+
+### 7.0 Rules carried over
+
+- Additive only. Frozen outputs are unchanged (`--diff` shows 0 changed).
+- Country-scoped routes: 404 without `--country`; another country gets a
+  logged 404.
+- **Recommendations only.** Nothing suppresses, acknowledges, closes or
+  delays an alert. Nothing changes monitoring configuration, a
+  recommendation, a tier or escalation.
+- **CRITICAL and mandatory-escalation alerts are never a false-positive or
+  non-actionable candidate.**
+- No history prerequisite. Everything runs on the analysis window (§3.6) plus
+  whatever knowledge and history are supplied.
+- Abd's business rules and acceptance criteria define the calculations.
+  This section fixes only the shapes and who owns what.
+
+### 7.1 Shared finding schema (`cmon.finding/1`, helpers in `src/cmon/findings.py`)
+
+```json
+{"finding_key": "sha256(type|country|sorted scope refs|rule version)", "finding_id": "finding_key + window hash",
+ "module": "noise|alert-gaps", "type": "…", "country": "XA",
+ "scope": {"application_ids": [], "resource_ids": [], "sources": [], "rule_ids": [], "group_ids": []},
+ "title": "one line", "evidence": [{"kind": "alert|group|episode|rule|kb", "ref": "…", "version": "…|null",
+                                   "statement": {"label": "…", "text": "…", "refs": [], "code": "…"}}],
+ "method": "RULE-BASED|STATISTICAL", "confidence": "HIGH|MEDIUM|LOW",
+ "assessment_class": "CONFIRMED_GAP|POTENTIAL_GAP|INSUFFICIENT_EVIDENCE|MISSING_KNOWLEDGE|null",
+ "affected": {"application": "id|UNMAPPED", "component": "resource id|UNMAPPED"},
+ "potential_impact": {"label": "potential (from knowledge)|UNKNOWN", "text": "…", "refs": ["kb ref@version"]},
+ "missing_information": ["statement …"],
+ "recommendation": {"text": "…", "action_kind": "review|tune|add_monitoring|consolidate|investigate", "automatic": false},
+ "estimate": {"…": "savings block, §7.4, or null"},
+ "window": {"preset": "…|null", "from": "…Z", "to": "…Z", "as_of": "…Z"},
+ "knowledge_basis": "NONE|PARTIAL|FULL"}
+```
+
+**Field rules:**
+- **`finding_key`** is stable across windows, and is used for feedback.
+  **`finding_id`** identifies one instance in one window.
+- **`evidence`:** every finding has at least one item. Every KB or rule
+  reference carries its version.
+- **`assessment_class`** (Owner clarification, 2026-12-24): required for
+  alert-gaps findings, null for noise findings. The first class that applies
+  wins, in this order:
+  - `MISSING_KNOWLEDGE`: the KB entry needed to judge the gap is absent;
+  - `INSUFFICIENT_EVIDENCE`: the knowledge exists, but the window or data
+    cannot decide;
+  - `POTENTIAL_GAP`: the evidence points to a gap that nothing independent
+    corroborates;
+  - `CONFIRMED_GAP`: the gap rests on DOCUMENTED knowledge and corroborating
+    evidence.
+- **Required on every finding (both modules):**
+  - `affected.application` and `affected.component`: `UNMAPPED` when the KB
+    has no mapping, never blank;
+  - `potential_impact`: only from KB DOCUMENTED relations, labelled
+    "potential (from knowledge)", otherwise `UNKNOWN`. Customer impact stays
+    evidence-gated;
+  - `missing_information`: what would raise the confidence or the class.
+    `[]` only when there is nothing missing.
+- **`automatic`** is always false.
+- **Sorting:** `(type, -confidence rank, finding_key)`.
+
+### 7.2 Module responses
+
+| Route | Module (owner) | Schema |
+|---|---|---|
+| `GET /api/noise?country=&window=…` (or `from`/`to`) | `src/cmon/noise.py` (Omar) | `cmon.noise/1` |
+| `GET /api/alert-gaps?country=&window=…` | `src/cmon/alert_gaps.py` (Dev-2) | `cmon.alert-gaps/1` |
+| `GET /api/noise.csv`, `GET /api/alert-gaps.csv` (same parameters) | `src/cmon/export.py` (Tala) | CSV, §7.4 |
+
+Both module responses have this shape:
+
+```json
+{"schema": "cmon.noise/1 | cmon.alert-gaps/1", "country": "XA", "window": {…}, "knowledge_basis": "…",
+ "summary": {"…": "KPI counts by type; every count reconciles with the findings list"},
+ "breakdowns": {"…": "§7.4 output"}, "findings": ["cmon.finding/1 …"], "missing_knowledge": ["statement …"],
+ "capabilities": [{"analysis": "STORM|RULE_SILENT|…", "status": "available|limited|unavailable", "reason": "…"}]}
+```
+
+`capabilities` lists every finding type of the module, one entry each:
+- `limited` or `unavailable` must give a reason, for example "no Defined
+  Alerts loaded" or "window shorter than the rule's expected interval";
+- `available` uses `reason: ""`;
+- the entries are sorted by `analysis`.
+
+The UI shows these instead of silently empty panels.
+
+**Finding types:**
+- **noise:** `DUPLICATE`, `REPETITIVE`, `STORM`, `FLAPPING`,
+  `SELF_RECOVERED`, `FALSE_POSITIVE_CANDIDATE`;
+- **alert-gaps:** `COVERAGE_MISSING`, `COMPONENT_UNMONITORED`,
+  `RULE_DUPLICATE`, `RULE_CONFLICT`, `THRESHOLD_SUSPECT`, `RULE_SILENT`,
+  `BLIND_SPOT`, `ENHANCEMENT`.
+
+These map to MC-1 to MC-15 (MI §2.2), and Abd's document holds each
+calculation.
+
+**Type-specific rules:**
+- `SELF_RECOVERED`: "confirmed" only when recovery validation passes
+  (V1–V5). Otherwise "recovery reported, not confirmed".
+- `RULE_SILENT`: **silence alone is never "ineffective".**
+  - The text says "no alerts observed in window", never "ineffective" or
+    "broken".
+  - With no corroboration, the class is at most `INSUFFICIENT_EVIDENCE`.
+  - Supporting evidence can raise the class to `POTENTIAL_GAP` at most.
+    Supporting evidence is any of: related alerts on the same component;
+    another source alerting on the same condition; the KB's expected
+    frequency being shorter than the window.
+  - `CONFIRMED_GAP` (Owner, 2026-12-24) needs the rule's trigger condition
+    (metric, threshold or operator, and duration) to be validated against
+    in-window telemetry. That telemetry must show the condition held for the
+    full duration on the rule's target. Otherwise the finding keeps the lower
+    class, and `missing_information` lists what was missing.
+  - A short window (2h by default) never by itself raises the class.
+
+### 7.3 Shared services (one implementation each; reuse, never copy)
+
+| Service | Function | Owner | Rule |
+|---|---|---|---|
+| Window filter | `cmon.window.apply(alerts, heartbeats, window, as_of)` → filtered inputs plus the window echo | Omar | §3.6; used by every route that takes a window |
+| Detection reuse | Noise reads `report_to_dict` and `progressive_view`. It does not regroup. | Omar | Groups, episodes and situations come only from `analyse()` |
+| Breakdown aggregator | `cmon.breakdown.aggregate(findings, groups, kb)` → counts by country, application, component, source, severity, category | Tala | Unmapped values go into `UNMAPPED`, never dropped. Each dimension sums to the total. |
+| Savings estimator | `cmon.savings.estimate(counts, assumptions)` | Tala | §7.4 |
+| CSV export | `cmon.export.csv(findings)` | Tala | §7.4 |
+| KB lookups | `kb.kb_view(reference, enrichment=…)`, `kb.build_enrichment` (assets, locations, Defined Alerts) | Dev-2 | The single way both modules read knowledge. Nothing re-parses KB files. |
+| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step |
+
+### 7.4 Savings and export rules
+
+**Savings:**
+- The estimate is an **arithmetic estimate**, labelled DERIVED with method
+  RULE-BASED. It is never shown as measured.
+- **Every assumption is explicit and appears in the output:**
+  `{"minutes_per_alert_review": n, "cost_per_hour": n, "currency": "…", "source": "assumption|D10 baseline"}`.
+- The defaults are placeholders, labelled "assumption — replace with the
+  D10 baseline".
+- Result: `{"alerts_avoided_review": n, "minutes_saved": n, "cost_saved": n, "assumptions": {…}, "tag": "synthetic test result"}`.
+- Synthetic and operational figures are never mixed (ADR-009).
+
+**CSV:**
+- RFC 4180, UTF-8, with a fixed column order taken from the finding schema.
+- Lists are joined with `;`.
+- **Formula-injection guard:** a cell starting with `=`, `+`, `-`, `@`, a tab
+  or a carriage return is prefixed with `'`.
+- Country-scoped, with the window in the first comment row.
+
+### 7.5 Tests (Nour)
+
+- The schema validates every finding.
+- Summary counts equal the findings, and breakdowns sum to the totals.
+- 0 CRITICAL in `FALSE_POSITIVE_CANDIDATE`.
+- Window boundaries follow S2-1 to S2-12.
+- Shuffled input gives identical output.
+- Output with no KB and with full KB.
+- Frozen hashes unchanged.
+- The CSV injection guard works.
+- Savings assumptions are echoed.
+- There are no write routes.
 
 *Adam (Lead AI Architect). If it isn't in an ADR, it wasn't decided.*

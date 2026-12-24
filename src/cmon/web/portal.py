@@ -49,6 +49,8 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
         "kb_comparison": _provider("cmon.progressive", "kb_comparison"),
         # WS1: Omar's detection engine (cmon.noise/1 findings, summary, capabilities) when merged.
         "noise_view": _provider("cmon.noise", "assess"),
+        # WS2: Dev-2's Alert Gap engine over the bundled Defined Alerts (mobile datasets).
+        "sample_alert_gaps": _provider("cmon.alert_gaps", "sample_alert_gaps"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
         "sample_enrichment": _provider("cmon.kb", "sample_enrichment"),
@@ -352,6 +354,7 @@ class PortalData:
             "progressive": self.progressive(), "kb": self.kb(), "samples": samples,
             "previous": self.previous(), "data_mode": self.mode(),
             "noise": self.noise_presets() if mode == "preview" else None,
+            "gaps": self.gaps_presets() if mode == "preview" else None,
         }
 
     # ---------- WS1 noise module (contracts 7, ws1-noise-spec) ----------
@@ -362,7 +365,7 @@ class PortalData:
         except KeyError:
             return UPLOADED
 
-    def noise(self, query: Mapping[str, str] | None = None) -> dict[str, Any]:
+    def noise(self, query: Mapping[str, str] | None = None, ledger: Any = None) -> dict[str, Any]:
         """GET /api/noise: cmon.noise/1 over the analysis window. No window parameter applies the mode
         default (operational 2h, uploaded the whole dataset; ``window=full`` asks for the whole dataset)
         and says so with ``defaulted``. Findings, summary and capabilities come from Omar's engine when it
@@ -386,7 +389,7 @@ class PortalData:
         end = datetime.fromisoformat(echo["to"].replace("Z", "+00:00")) if echo else self.as_of
         has_kb = getattr(self.reference, "catalogue", None) is not None
         kb = self.kb() if has_kb else None
-        report = bare = None
+        report = None
         if alerts:
             cc = self.country
             cov = None
@@ -395,18 +398,20 @@ class PortalData:
                 cov = {cc: max(self.coverage_start, start) if self.coverage_start else start}
             elif self.coverage_start:
                 cov = {cc: self.coverage_start}
-            bare = analyse(alerts, beats, None, {cc: end}, coverage_start=cov)[cc]
-            report = analyse(alerts, beats, {cc: self.reference}, {cc: end}, coverage_start=cov)[cc] if has_kb else bare
+            report = analyse(alerts, beats, {cc: self.reference} if has_kb else None, {cc: end}, coverage_start=cov)[cc]
         engine = self.providers.get("noise_view")
         base: dict[str, Any] = {}
         if engine is not None and report is not None:
-            base = dict(engine(report, self.reference if has_kb else None, heartbeats=beats, window=echo))
+            kw = {"ledger": ledger} if ledger is not None else {}
+            base = dict(engine(report, self.reference if has_kb else None, heartbeats=beats, window=echo, **kw))
         prog = self.providers.get("progressive_view")
         pv = prog(report, self.reference if has_kb else None, heartbeats=beats) if (prog and report is not None) else {}
         findings = list(base.get("findings", []))
         groups = list(report.groups) if report is not None else []
-        b_with = aggregate(findings, groups, kb) if has_kb else None
-        b_without = aggregate(findings, list(bare.groups) if bare is not None else [], None)
+        basis = (pv.get("knowledge") or {}).get("basis", "FULL" if has_kb else "NONE")
+        # Adam: both halves from one aggregate over the same groups, with the KB and with kb=None.
+        b_with = aggregate(findings, groups, kb) if (has_kb and basis != "NONE") else None
+        b_without = aggregate(findings, groups, None)
         totals = b_without["totals"]
         caps = list(base.get("capabilities") or self._noise_capabilities(engine is not None, has_kb, echo))
         have = {str(c.get("name") or c.get("analysis")).lower() for c in caps}
@@ -425,7 +430,7 @@ class PortalData:
         return {
             "schema": "cmon.noise/1", "country": self.country, "mode": self.mode(), "window": echo,
             "window_defaulted": defaulted,
-            "knowledge_basis": (pv.get("knowledge") or {}).get("basis", "FULL" if has_kb else "NONE"),
+            "knowledge_basis": basis,
             "summary": base.get("summary") or {**(pv.get("noise") or {}), "alerts": len(alerts),
                                                "findings_by_type": {}, "source": "progressive_view noise counts"},
             "breakdowns": {"with_kb": b_with, "without_kb": b_without},
@@ -447,6 +452,28 @@ class PortalData:
                  {"analysis": "SAVINGS_ESTIMATE", "status": "limited",
                   "reason": "placeholder minutes per alert review; replace with the D10 baseline"}]
         return sorted(caps, key=lambda c: c["analysis"])
+
+    def gaps(self, query: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """cmon.alert-gaps/1 from Dev-2's engine (the same call as /api/alert-gaps); unavailable, with the
+        reason, for a dataset that has no Defined Alerts sample. ``window=full`` asks for the whole dataset."""
+        fn = self.providers.get("sample_alert_gaps")
+        if fn is None:
+            return self._unavailable("cmon.alert-gaps/1", "cmon.alert_gaps")
+        if self.dataset != "mobile":
+            return {"schema": "cmon.alert-gaps/1", "available": False, "country": self.country,
+                    "reason": "No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run. "
+                              "Load the Defined Alerts source (Intake) to enable it."}
+        q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to") and v}
+        if q.get("window") == "full":
+            q = {}
+        return {**fn(self.country, q, snapshot=self.snapshot, variant=self.variant), "available": True}
+
+    def gaps_presets(self) -> dict[str, Any]:
+        out = {"default": self.gaps({})}
+        if out["default"].get("available"):
+            for w in ("full", "15m", "30m", "1h", "2h", "24h"):
+                out[w] = self.gaps({"window": w})
+        return out
 
     def noise_presets(self) -> dict[str, Any]:
         """Preview only: the noise payload for every preset, so the static file's selector works offline."""

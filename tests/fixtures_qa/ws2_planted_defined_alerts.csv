@@ -1,0 +1,16 @@
+Monitor Name,Target,Metric,Condition,Priority,Active,Maint Window,Owner Group,Last Edit,Country
+pool-a,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XA DBA Team,02/02/2026,XA
+pool-b,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XA DBA Team,03/02/2026,XA
+gw-a,mb-gw-01,http.5xx.rate,> 5 for 3m,P2,Y,,XA Middleware Team,20/01/2026,XA
+gw-b,mb-gw-01,http.5xx.rate,> 5 for 3m,P4,Y,,XA Middleware Team,21/01/2026,XA
+stor-pct,mb-stor-01,volume.used.pct,> 150 for 5m,P2,Y,,XA Storage Team,05/01/2026,XA
+net-port,mb-net-sw01,port.errors,> 100 for 5m,P3,N,,XA Network Team,30/09/2025,XA
+dbhost-cpu,mb-dbhost-01,cpu.used,>= 95 for 10m,P3,Y,,XA Unix Team,11/12/2025,XA
+svc-err,mb-svc-payments,error.rate,> 2 for 5m,P9,Y,,XA Payments Support,10/02/2026,XA
+,mb-svc-auth,login.fail.rate,> 10 for 5m,P2,Y,,XA Identity Team,10/02/2026,XA
+xb-pool,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XB DBA Team,02/02/2026,XB
+stor-lat,mb-stor-01,volume.latency.ms,> 20 for 5m,P2,maybe,,XA Storage Team,05/01/2026,XA
+app-crash,mb-app-mobile,crash.rate,rises sharply,P2,Y,,XA Mobile App Support,14/02/2026,XA
+dbhost-mem,mb-dbhost-01,mem.used.pct,> 90 for 5m,P3,Y,,XA Unix Team,11/12/2025,XA
+swap-nodur,mb-dbhost-01,swap.used.pct,> 80,P3,Y,,XA Unix Team,11/12/2025,XA
+auth-lat,mb-svc-auth,login.latency.ms,> 500 for 5m,P3,Y,,XA Identity Team,10/02/2026,XA

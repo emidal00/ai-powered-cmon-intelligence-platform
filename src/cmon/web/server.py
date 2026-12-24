@@ -239,6 +239,17 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
                         ledger=store.ledger.entries(country))
 
 
+def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any] | None:
+    """cmon.alert-gaps/1 for a mobile store: the scenario's alerts, reference data, heartbeats and the bundled
+    Defined Alerts / location samples (Dev-2, alert_gaps.sample_alert_gaps). None for a raw-alert store.
+    Raises ValueError for a malformed window (400)."""
+    if store.report is None or not getattr(store, "scenario", None):
+        return None
+    from cmon.alert_gaps import sample_alert_gaps
+    q = {k: query[k] for k in ("window", "from", "to") if query.get(k)}
+    return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
+
+
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     html = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":")).replace("</", "<\\/")
@@ -388,7 +399,8 @@ class App:
                     return 404, {"error": "not found"}
                 try:  # with portal data: Omar's assess() plus breakdowns and savings (Tala, contracts 7.3)
                     if self.portal is not None:
-                        return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"})
+                        return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"},
+                                                      ledger=st.ledger.entries(self.country))
                     return 200, noise_payload(st, self.country, self.dataset, query)
                 except ValueError as exc:  # WindowError: a bad parameter
                     return 400, {"error": str(exc)}
@@ -420,6 +432,24 @@ class App:
                     view = progressive_payload(st, self.country)
                 except ValueError:  # a report store built without its scenario: no reference data to show
                     view = None
+                return (200, view) if view is not None else (404, {"error": "not found"})
+            if method == "GET" and path == "/api/alert-gaps":  # cmon.alert-gaps/1 (WS2, read only)
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/alert-gaps?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                try:
+                    view = alert_gaps_payload(st, self.country, query)
+                except ValueError as exc:
+                    return 400, {"error": f"invalid window: {exc}"}
                 return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
@@ -529,7 +559,8 @@ class App:
             return 404, {"error": "not found"}
         if path == "/api/noise.csv":  # WS1 (contracts 7.2, 7.4): read-only, country-scoped
             try:
-                payload = self.portal.noise({k: v for k, v in query.items() if k != "country"})
+                payload = self.portal.noise({k: v for k, v in query.items() if k != "country"},
+                                            ledger=self.store.ledger.entries(self.country))
             except ValueError as exc:  # WindowError or a bad savings assumption
                 return 400, {"error": str(exc)}
             from cmon.export import csv as findings_csv
@@ -588,6 +619,16 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/portal" and portal_page is not None:
                 self._send(200, portal_page.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/gaps":  # WS2 v1 page: fetches /api/alert-gaps (Dev-2)
+                html = resources.files("cmon.web").joinpath("gaps.html").read_text(encoding="utf-8")
+                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/api/alert-gaps.csv":
+                query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
+                status, data = app.handle("GET", "/api/alert-gaps", None, query)
+                if status != 200:
+                    return self._json(status, data)
+                from cmon.alert_gaps import to_csv
+                self._send(200, to_csv(data).encode("utf-8"), "text/csv; charset=utf-8")
             else:
                 query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
                 status, data = app.handle("GET", path, None, query)
