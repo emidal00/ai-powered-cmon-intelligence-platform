@@ -49,6 +49,7 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
         "kb_comparison": _provider("cmon.progressive", "kb_comparison"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
+        "sample_enrichment": _provider("cmon.kb", "sample_enrichment"),
         "dry_run_request": _provider("cmon.intake", "dry_run_request"),
         "intake_samples": _provider("cmon.intake", "intake_samples"),
     }
@@ -232,8 +233,15 @@ class PortalData:
         if fn is None:
             return self._unavailable("cmon.kb/1", "cmon.kb")
         proposals = props(KB_FIXTURES, self.country) if props is not None else None
-        return {**fn(self.reference, proposals, alert_resources=sorted({a.resource_id for a in self.alerts})),
-                "available": True}
+        kw: dict[str, Any] = {"alert_resources": sorted({a.resource_id for a in self.alerts})}
+        # Dev-2's enrichment (assets, locations, defined alerts) at its default phase. lifecycle_preview is
+        # never passed: the EOL preview is not approved by the Owner.
+        enrich = self.providers.get("sample_enrichment")
+        if enrich is not None and self.as_of is not None:
+            extra = enrich(self.country, self.as_of)
+            if extra is not None:
+                kw["enrichment"] = extra
+        return {**fn(self.reference, proposals, **kw), "available": True}
 
     def samples(self) -> dict[str, Any]:
         fn = self.providers.get("intake_samples")
@@ -275,6 +283,11 @@ class PortalData:
                                f"{_n(len(s['group_ids']), 'group')}" if len(ids) > n_problem
                 else f"{_n(n_problem, 'problem alert')}, {_n(len(s['group_ids']), 'group')}",
                 "headline": _headline(sgroups),
+                # Presentation inputs for the components (timeline, layer lanes); copies, nothing recomputed.
+                "times": {"problem": sorted(a.timestamp.isoformat() for g in sgroups for a in g.problem_alerts),
+                          "recovery": sorted(a.timestamp.isoformat() for g in sgroups if g.is_recovery
+                                             for a in g.alerts)},
+                "graph": view[s["situation_key"]].get("dependency_graph"),
                 "contacts": [{k: c.get(k) for k in ("resource_id", "role", "owner_team", "oncall_ref", "label")}
                              for c in s["contacts"]],
                 "evidence": view[s["situation_key"]]["headings"],
@@ -323,7 +336,31 @@ class PortalData:
                                "episodes": len(self.report.episodes)},
             "cards": self.cards(), "comparison": self.comparison(),
             "progressive": self.progressive(), "kb": self.kb(), "samples": samples,
+            "previous": self.previous(),
         }
+
+    def previous(self) -> dict[str, Any] | None:
+        """The earlier snapshot of the same scenario (mobile T2 -> T1), for "what changed": KPI counts and,
+        per situation, recommendation, leading candidate, impact state and alert count. None otherwise."""
+        if self.dataset != "mobile" or self.snapshot != "T2":
+            return None
+        try:
+            old = PortalData.from_mobile("T1", self.variant, self.country, providers=self.providers)
+        except Exception:  # no such variant at T1
+            return None
+        prog = old.progressive()
+        n = prog.get("noise") or {}
+        r = reconciliation(old.report.totals)
+        kpis = {"alerts": n.get("alerts", old.report.totals.get("alerts", 0)),
+                "problem": n.get("problem_alerts", r.get("problem_alerts")),
+                "situations": n.get("situations", r.get("situations"))}
+        sits = {}
+        for c in old.cards():
+            o = next((x for x in prog.get("overview", []) if x["situation_key"] == c["situation_key"]), {})
+            sits[c["situation_key"]] = {"recommendation": c["recommendation"], "alerts": c["alerts"],
+                                        "leading": (o.get("root_cause") or {}).get("resource_id"),
+                                        "impact": (o.get("customer_impact") or {}).get("state")}
+        return {"snapshot": "T1", "as_of": old.report.as_of.isoformat(), "kpis": kpis, "situations": sits}
 
 
 def render_portal(boot: Mapping[str, Any]) -> str:
