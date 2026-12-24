@@ -345,3 +345,38 @@ def test_item6_empty_window_states_the_supplied_knowledge_like_any_other_window(
     assert {c["analysis"] for c in e["capabilities"]} >= length
     from cmon import noise
     assert noise.empty("XA", None)["knowledge_basis"] is None  # direct call without supplied: not stated
+
+
+def test_item5_trend_buckets_on_api_noise_are_deterministic_per_window_and_add_up():
+    """Item 5: trend {bucket_minutes, buckets[{start, problem, recovery, noise_candidate, critical}]}."""
+    store, others = srv.build(_args())
+    app = srv.App(store, "mobile", "XA", others)
+    widths = {"15m": (1, 15), "30m": (1, 30), "1h": (2, 30), "2h": (5, 24), "24h": (30, 48)}
+    for w, (minutes, n) in widths.items():
+        v = app.handle("GET", "/api/noise", None, {"country": "XA", "window": w})[1]
+        t = v["trend"]
+        assert (t["bucket_minutes"], len(t["buckets"])) == (minutes, n), w
+        assert t["buckets"][0]["start"] == v["window"]["from"]
+        assert sum(b["problem"] for b in t["buckets"]) == v["summary"]["problem_alerts"]
+        assert sum(b["recovery"] for b in t["buckets"]) == v["summary"]["recovery_alerts"]
+        assert all(0 <= b["noise_candidate"] <= b["problem"] and 0 <= b["critical"] <= b["problem"]
+                   for b in t["buckets"])
+    empty = app.handle("GET", "/api/noise", None, {"country": "XA", "window": "15m"})[1]["trend"]
+    assert not any(b["problem"] or b["recovery"] for b in empty["buckets"])
+
+
+def test_item5_trend_bucket_edges_and_input_order():
+    from datetime import datetime, timezone
+    from cmon.grouping import group_alerts
+    from cmon.noise import trend
+    start, end = datetime(2026, 3, 10, 8, 0, tzinfo=timezone.utc), datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc)
+    rows = [_a("E1", "08:00", "xa-a", "apm", "Queue depth high", "CRITICAL"),  # first bucket, inclusive
+            _a("E2", "08:05", "xa-b", "apm", "Queue depth high", "MAJOR"),     # boundary: second bucket
+            _a("E3", "10:00", "xa-c", "apm", "Queue depth high", "MAJOR"),     # window end: last bucket
+            _a("E4", "09:30", "xa-c", "apm", "Queue depth normal", "INFO", state="OK")]
+    a = trend(group_alerts(rows), start, end)
+    b = trend(group_alerts(list(reversed(rows))), start, end)
+    assert a == b and a["bucket_minutes"] == 5 and len(a["buckets"]) == 24
+    by = {x["start"][11:16]: x for x in a["buckets"]}
+    assert by["08:00"]["problem"] == by["08:00"]["critical"] == 1 and by["08:05"]["problem"] == 1
+    assert by["09:55"]["problem"] == 1 and by["09:30"]["recovery"] == 1

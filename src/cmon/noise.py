@@ -495,6 +495,56 @@ def _window_minutes(window: Mapping[str, Any] | None) -> float | None:
     return (_ts(window["to"]) - _ts(window["from"])).total_seconds() / 60
 
 
+# Item 5: trend buckets. The width is the first step that gives at most TREND_MAX_BUCKETS buckets over the
+# span, so it depends only on the window (15m, 30m: 1 min; 1h: 2 min; 2h: 5 min; 24h: 30 min).
+TREND_STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720, 1440, 2880, 10080)
+TREND_MAX_BUCKETS = 48
+
+
+def _iso_z(t: datetime) -> str:
+    return t.isoformat().replace("+00:00", "Z")
+
+
+def trend(groups: Iterable[Any], start: datetime | None, end: datetime | None,
+          noise_groups: Iterable[str] = ()) -> dict[str, Any]:
+    """``{bucket_minutes, buckets[{start, problem, recovery, noise_candidate, critical}]}`` over [start, end].
+    Bucket i covers [start + i*w, start + (i+1)*w); the last one also holds ``end``. ``problem`` and
+    ``recovery`` count alerts; ``noise_candidate`` counts problem alerts of groups named by a finding with
+    noise_candidate true; ``critical`` counts CRITICAL problem alerts. Deterministic for the same window."""
+    if start is None or end is None or end < start:
+        return {"bucket_minutes": None, "buckets": []}
+    span = max((end - start).total_seconds() / 60, 1e-9)
+    width = next((m for m in TREND_STEPS if span / m <= TREND_MAX_BUCKETS), TREND_STEPS[-1])
+    n = max(1, int(-(-span // width)))
+    step = timedelta(minutes=width)
+    rows = [{"start": _iso_z(start + i * step), "problem": 0, "recovery": 0, "noise_candidate": 0, "critical": 0}
+            for i in range(n)]
+    noisy = set(noise_groups)
+    for g in groups:
+        rec = g.is_recovery
+        for a in g.alerts:
+            if not start <= a.timestamp <= end:
+                continue
+            row = rows[min(int((a.timestamp - start) / step), n - 1)]
+            if rec:
+                row["recovery"] += 1
+                continue
+            row["problem"] += 1
+            if g.group_id in noisy:
+                row["noise_candidate"] += 1
+            if a.severity >= Severity.CRITICAL:
+                row["critical"] += 1
+    return {"bucket_minutes": width, "buckets": rows}
+
+
+def _trend_span(window: Mapping[str, Any] | None, groups: list[Any], as_of: Any) -> tuple[Any, Any]:
+    if window and window.get("from") and window.get("to"):
+        return _ts(window["from"]), _ts(window["to"])
+    first = min((a.timestamp for g in groups for a in g.alerts), default=None)
+    end = _ts(as_of) if isinstance(as_of, str) else as_of
+    return first, end
+
+
 def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> list[dict]:
     """N-19: each analysis with available / limited (reason) / unavailable (what would enable it)."""
     kb = view["knowledge"]
@@ -627,9 +677,12 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
         "situation_reduction": _ratio(s, p, "1 - situations with a problem alert / problem alerts"),
         "alerts_per_situation": None if s == 0 else round((p + r) / s, 2),
         "message": "No alerts in window" if t["alerts"] == 0 else None, "tag": "synthetic test result"}
+    groups = list(report.groups)
+    noisy = {gid for f in found if f["noise_candidate"] for gid in f["scope"]["group_ids"]}
     return {"schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
             "window": dict(window) if window else None, "knowledge_basis": x.basis, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": capabilities(view, window), "summary": summary,
+            "trend": trend(groups, *_trend_span(window, groups, d["as_of"]), noisy),
             "breakdowns": {}, "findings": found, "fp_withheld": x.withheld,
             "missing_knowledge": view["missing_knowledge"],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
@@ -662,5 +715,6 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
+            "trend": trend((), *_trend_span(window, [], None)),
             "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": missing,
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
