@@ -45,8 +45,8 @@
      "allowed": 6
     }
    },
-   "noise_s": 0.2,
-   "gaps_s": 0.07,
+   "noise_s": 0.16,
+   "gaps_s": 0.05,
    "traps": [],
    "fp_list": [],
    "missed": [],
@@ -65,12 +65,12 @@
     "problem_groups": 88,
     "duplicates": 9,
     "situations": 88,
-    "noise_findings": 6
+    "noise_findings": 3
    },
    "rco_ok": null,
    "caps_noise": {
     "DUPLICATE": "available",
-    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "limited",
     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
     "FLAPPING": "limited",
     "REPETITIVE": "available",
@@ -91,6 +91,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -121,35 +122,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 0.23,
-   "gaps_s": 0.07,
+   "noise_s": 0.2,
+   "gaps_s": 0.06,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 97,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 118,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 103,
@@ -157,12 +147,12 @@
     "problem_groups": 88,
     "duplicates": 9,
     "situations": 88,
-    "noise_findings": 6
+    "noise_findings": 3
    },
    "rco_ok": null,
    "caps_noise": {
     "DUPLICATE": "available",
-    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "limited",
     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
     "FLAPPING": "limited",
     "REPETITIVE": "available",
@@ -180,9 +170,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -191,22 +182,22 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
    "noise_s": 0.0,
-   "gaps_s": 0.07,
+   "gaps_s": 0.05,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -245,10 +236,6 @@
     "STORM": {
      "tp": 3,
      "planted": 3
-    },
-    "FALSE_POSITIVE_CANDIDATE": {
-     "allowed": 3,
-     "partial": 3
     }
    },
    "gaps": {
@@ -280,8 +267,8 @@
      "allowed": 6
     }
    },
-   "noise_s": 0.19,
-   "gaps_s": 0.07,
+   "noise_s": 0.18,
+   "gaps_s": 0.06,
    "traps": [],
    "fp_list": [],
    "missed": [],
@@ -300,12 +287,12 @@
     "problem_groups": 105,
     "duplicates": 9,
     "situations": 105,
-    "noise_findings": 18
+    "noise_findings": 9
    },
    "rco_ok": null,
    "caps_noise": {
     "DUPLICATE": "available",
-    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "limited",
     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
     "FLAPPING": "limited",
     "REPETITIVE": "available",
@@ -326,6 +313,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -344,10 +332,6 @@
     "STORM": {
      "tp": 3,
      "planted": 3
-    },
-    "FALSE_POSITIVE_CANDIDATE": {
-     "allowed": 3,
-     "partial": 3
     }
    },
    "gaps": {
@@ -365,35 +349,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 0.23,
-   "gaps_s": 0.07,
+   "noise_s": 0.19,
+   "gaps_s": 0.06,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 108,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 129,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 123,
@@ -401,12 +374,12 @@
     "problem_groups": 105,
     "duplicates": 9,
     "situations": 105,
-    "noise_findings": 18
+    "noise_findings": 9
    },
    "rco_ok": null,
    "caps_noise": {
     "DUPLICATE": "available",
-    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "limited",
     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
     "FLAPPING": "limited",
     "REPETITIVE": "available",
@@ -424,9 +397,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -435,22 +409,22 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
    "noise_s": 0.0,
-   "gaps_s": 0.06,
+   "gaps_s": 0.07,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -496,11 +470,11 @@
      "planted": 3
     },
     "FALSE_POSITIVE_CANDIDATE": {
-     "allowed": 6,
+     "allowed": 3,
      "partial": 6
     },
     "REPETITIVE": {
-     "allowed": 6
+     "allowed": 3
     }
    },
    "gaps": {
@@ -532,8 +506,8 @@
      "allowed": 6
     }
    },
-   "noise_s": 0.24,
-   "gaps_s": 0.1,
+   "noise_s": 0.27,
+   "gaps_s": 0.11,
    "traps": [],
    "fp_list": [],
    "missed": [],
@@ -552,7 +526,7 @@
     "problem_groups": 134,
     "duplicates": 15,
     "situations": 131,
-    "noise_findings": 42
+    "noise_findings": 33
    },
    "rco_ok": null,
    "caps_noise": {
@@ -578,6 +552,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -602,12 +577,11 @@
      "tp": 3,
      "planted": 3
     },
-    "FALSE_POSITIVE_CANDIDATE": {
-     "allowed": 6,
-     "partial": 6
-    },
     "REPETITIVE": {
-     "allowed": 6
+     "allowed": 3
+    },
+    "FALSE_POSITIVE_CANDIDATE": {
+     "partial": 3
     }
    },
    "gaps": {
@@ -625,35 +599,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 0.25,
-   "gaps_s": 0.09,
+   "noise_s": 0.27,
+   "gaps_s": 0.1,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 131,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 152,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 173,
@@ -661,7 +624,7 @@
     "problem_groups": 134,
     "duplicates": 15,
     "situations": 131,
-    "noise_findings": 42
+    "noise_findings": 27
    },
    "rco_ok": null,
    "caps_noise": {
@@ -684,9 +647,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -695,6 +659,8 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
@@ -704,13 +670,11 @@
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -744,7 +708,7 @@
     },
     "FALSE_POSITIVE_CANDIDATE": {
      "tp": 9,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "FLAPPING": {
@@ -753,7 +717,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -795,7 +759,7 @@
      "allowed": 6
     }
    },
-   "noise_s": 0.34,
+   "noise_s": 0.31,
    "gaps_s": 0.13,
    "traps": [],
    "fp_list": [],
@@ -815,7 +779,7 @@
     "problem_groups": 178,
     "duplicates": 15,
     "situations": 175,
-    "noise_findings": 51
+    "noise_findings": 42
    },
    "rco_ok": true,
    "caps_noise": {
@@ -841,6 +805,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -853,8 +818,7 @@
      "planted": 3
     },
     "FALSE_POSITIVE_CANDIDATE": {
-     "tp": 9,
-     "allowed": 6,
+     "tp": 6,
      "planted": 3
     },
     "FLAPPING": {
@@ -863,7 +827,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -891,35 +855,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 0.33,
-   "gaps_s": 0.12,
+   "noise_s": 0.24,
+   "gaps_s": 0.1,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 169,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 190,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 223,
@@ -927,7 +880,7 @@
     "problem_groups": 178,
     "duplicates": 15,
     "situations": 175,
-    "noise_findings": 51
+    "noise_findings": 36
    },
    "rco_ok": true,
    "caps_noise": {
@@ -950,9 +903,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -961,22 +915,22 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
    "noise_s": 0.0,
-   "gaps_s": 0.12,
+   "gaps_s": 0.09,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -1010,7 +964,7 @@
     },
     "FALSE_POSITIVE_CANDIDATE": {
      "tp": 9,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "FLAPPING": {
@@ -1019,7 +973,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -1061,8 +1015,8 @@
      "allowed": 6
     }
    },
-   "noise_s": 1.08,
-   "gaps_s": 0.62,
+   "noise_s": 1.07,
+   "gaps_s": 0.8,
    "traps": [],
    "fp_list": [],
    "missed": [],
@@ -1081,7 +1035,7 @@
     "problem_groups": 949,
     "duplicates": 21,
     "situations": 946,
-    "noise_findings": 57
+    "noise_findings": 48
    },
    "rco_ok": null,
    "caps_noise": {
@@ -1107,6 +1061,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1119,8 +1074,7 @@
      "planted": 6
     },
     "FALSE_POSITIVE_CANDIDATE": {
-     "tp": 9,
-     "allowed": 6,
+     "tp": 6,
      "planted": 3
     },
     "FLAPPING": {
@@ -1129,7 +1083,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -1157,35 +1111,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 1.55,
-   "gaps_s": 0.84,
+   "noise_s": 1.21,
+   "gaps_s": 0.76,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 937,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 958,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 1000,
@@ -1193,7 +1136,7 @@
     "problem_groups": 949,
     "duplicates": 21,
     "situations": 946,
-    "noise_findings": 57
+    "noise_findings": 42
    },
    "rco_ok": null,
    "caps_noise": {
@@ -1216,9 +1159,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1227,22 +1171,22 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
    "noise_s": 0.0,
-   "gaps_s": 0.83,
+   "gaps_s": 0.73,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -1303,7 +1247,7 @@
      "allowed": 6
     }
    },
-   "noise_s": 0.16,
+   "noise_s": 0.15,
    "gaps_s": 0.05,
    "traps": [],
    "fp_list": [],
@@ -1349,6 +1293,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1375,35 +1320,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 0.15,
+   "noise_s": 0.14,
    "gaps_s": 0.05,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 74,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 95,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 80,
@@ -1434,9 +1368,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1445,6 +1380,8 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
@@ -1454,13 +1391,11 @@
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -1494,7 +1429,7 @@
     },
     "FALSE_POSITIVE_CANDIDATE": {
      "tp": 9,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "FLAPPING": {
@@ -1503,7 +1438,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -1545,8 +1480,8 @@
      "allowed": 6
     }
    },
-   "noise_s": 1.55,
-   "gaps_s": 0.86,
+   "noise_s": 1.18,
+   "gaps_s": 0.77,
    "traps": [],
    "fp_list": [],
    "missed": [],
@@ -1565,7 +1500,7 @@
     "problem_groups": 949,
     "duplicates": 21,
     "situations": 946,
-    "noise_findings": 57
+    "noise_findings": 48
    },
    "rco_ok": null,
    "caps_noise": {
@@ -1591,6 +1526,7 @@
     "RULE_SILENT": "limited",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1603,8 +1539,7 @@
      "planted": 6
     },
     "FALSE_POSITIVE_CANDIDATE": {
-     "tp": 9,
-     "allowed": 6,
+     "tp": 6,
      "planted": 3
     },
     "FLAPPING": {
@@ -1613,7 +1548,7 @@
     },
     "REPETITIVE": {
      "tp": 3,
-     "allowed": 6,
+     "allowed": 3,
      "planted": 3
     },
     "SELF_RECOVERED": {
@@ -1641,35 +1576,24 @@
     },
     "ENHANCEMENT": {
      "allowed": 21
-    },
-    "RULE_SILENT_CONFIRMED": {
-     "planted": 3
-    },
-    "RULE_SILENT_NO_TELEMETRY": {
-     "planted": 3
     }
    },
-   "noise_s": 1.56,
-   "gaps_s": 0.79,
+   "noise_s": 1.2,
+   "gaps_s": 0.72,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: RULE_SILENT_CONFIRMED-XP-0010 gp-hst-xp-0",
-    "XP: RULE_SILENT_NO_TELEMETRY-XP-0011 gp-hsn-xp-0",
-    "XQ: RULE_SILENT_CONFIRMED-XQ-0025 gp-hst-xq-0",
-    "XQ: RULE_SILENT_NO_TELEMETRY-XQ-0026 gp-hsn-xq-0",
-    "XR: RULE_SILENT_CONFIRMED-XR-0040 gp-hst-xr-0",
-    "XR: RULE_SILENT_NO_TELEMETRY-XR-0041 gp-hsn-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 937,
    "gap_classes": {
     "MISSING_KNOWLEDGE": 958,
     "CONFIRMED_GAP": 9
    },
    "not_assessable": {
-    "COMPONENT_UNMONITORED": 3
+    "COMPONENT_UNMONITORED": 3,
+    "RULE_SILENT_CONFIRMED": 3,
+    "RULE_SILENT_NO_TELEMETRY": 3
    },
    "summary": {
     "alerts": 1000,
@@ -1677,7 +1601,7 @@
     "problem_groups": 949,
     "duplicates": 21,
     "situations": 946,
-    "noise_findings": 57
+    "noise_findings": 42
    },
    "rco_ok": null,
    "caps_noise": {
@@ -1700,9 +1624,10 @@
     "ENHANCEMENT": "available",
     "RULE_CONFLICT": "available",
     "RULE_DUPLICATE": "limited",
-    "RULE_SILENT": "limited",
+    "RULE_SILENT": "unavailable",
     "THRESHOLD_SUSPECT": "limited"
    },
+   "folded_in_storm": 0,
    "window_echo_agree": true
   },
   {
@@ -1711,22 +1636,22 @@
    "noise": {},
    "gaps": {
     "COMPONENT_UNMONITORED": {
+     "tp": 3,
+     "allowed": 15,
      "planted": 3
     }
    },
    "noise_s": 0.0,
-   "gaps_s": 0.8,
+   "gaps_s": 0.76,
    "traps": [],
    "fp_list": [],
    "missed": [],
    "gap_fp_list": [],
-   "gap_missed": [
-    "XP: COMPONENT_UNMONITORED-XP-0009 gp-unm-xp-0",
-    "XQ: COMPONENT_UNMONITORED-XQ-0024 gp-unm-xq-0",
-    "XR: COMPONENT_UNMONITORED-XR-0039 gp-unm-xr-0"
-   ],
+   "gap_missed": [],
    "bg_mc10": 0,
-   "gap_classes": {},
+   "gap_classes": {
+    "MISSING_KNOWLEDGE": 18
+   },
    "not_assessable": {
     "RULE_SILENT_CONFIRMED": 3,
     "RULE_SILENT_NO_TELEMETRY": 3,
@@ -1750,5 +1675,5 @@
    "window_echo_agree": true
   }
  ],
- "peak_rss_mb": 48.9
+ "peak_rss_mb": 43.2
 }

@@ -100,6 +100,14 @@ def score_noise(findings, items, c, win, alert_ts):
             res["fp"][t] += 1
             if len(res["fp_list"]) < 12:
                 res["fp_list"].append(f"{t} {f.get('confidence')} {sorted(rs)[:4]} value={f.get('value')}")
+    # B-4 (ruled): a duplicate group wholly inside a storm is listed under that STORM finding, not as its own
+    # DUPLICATE. A planted duplicate listed there is detected; it is counted separately as folded_in_storm.
+    folded = {d["resource_id"] for f in findings if f["type"] == "STORM" for d in f.get("duplicates", [])}
+    for it in mine:
+        if it["type"] == "DUPLICATE" and inscope(it) and it["id"] not in hit and set(it["resource_ids"]) & folded:
+            hit.add(it["id"])
+            res["tp"]["DUPLICATE"] += 1
+            res["folded"] = res.get("folded", 0) + 1
     for it in mine:
         if it["type"] in NOISE_TYPES and inscope(it) and it["id"] not in hit:
             res["missed"].append(f"{it['id']} {it['resource_ids'][:2]}")
@@ -217,6 +225,7 @@ def run(d: Path, windows, variants, http=False):
                     agg["traps"] += [f"{c}: {x}" for x in s["trap"]]
                     agg["fp_list"] += [f"{c}: {x}" for x in s["fp_list"]][:6]
                     agg["missed"] += [f"{c}: {x}" for x in s["missed"]]
+                    agg["folded_in_storm"] = agg.get("folded_in_storm", 0) + s.get("folded", 0)
                     for k in ("alerts", "problem_alerts", "problem_groups", "duplicates", "situations", "noise_findings"):
                         agg["summary"][k] += body["summary"].get(k) or 0
                     agg["caps_noise"] = {x.get("analysis", x.get("name")): x["status"] for x in body["capabilities"]}
