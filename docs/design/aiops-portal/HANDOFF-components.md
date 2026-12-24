@@ -164,3 +164,80 @@ Prototype: `alert-gaps.html`, class "Missing knowledge". Screenshots are at 1440
 - **Wording:** a component that sends alerts is never "unmonitored". The chip says "without an enabled rule" and names the tool export.
 - **Requested aggregate shape from Dev-2:** `missing_knowledge_groups:[{"tool":"os-agent","kind":"TOOL","finding_keys":[…],"components":[…],"conditions":{"alert_without_definition":3,"COMPONENT_UNMONITORED":1},"recommendation":{"text":…,"automatic":false}}]`. Findings stay in `findings[]`; groups only reference them, so exports keep all rows.
 - Page-level `missing_knowledge[]` items (MK-DA, MK-MONITORED-BY) stay in the separate "Missing knowledge sources" panel. They are not grouped with the findings.
+
+## Remaining tabs: Overview, Knowledge Base, Intake, Incidents (mockups)
+
+The files are `overview.html`, `knowledge.html`, `intake.html` and `incidents.html`. They use the same `core.css` and `core.js` as the Noise and Gaps mockups. Their data is the real tala-s3 boot for mobile T2: `PortalData.boot()`, `page_boot()`, and `POST /api/intake/dry-run` for each bundled sample. EOL and lifecycle fields are removed from that data.
+
+- **Navigation.** Six modules in one header row at desktop size. Below 760 px they move to a fixed bottom bar with icon and label: Overview, Noise, Gaps, Knowledge, Intake, Incidents. The page gets 84 px of bottom padding so the bar never covers content.
+- **Filter bar per tab.**
+  - Overview: country and analysis window. No application, source or severity filters.
+  - Knowledge Base, Intake and Incidents: country only, with a fixed line saying why the window does not apply ("Configuration data", "Dry run: nothing is stored", "Incident workflow: unchanged").
+- **Overview.**
+  - Reconciliation strip: `reconciliation.text`, `.legend`, and a "Totals reconcile" pill. If `groups_add_up` or `recommendations_add_up` is false, show the red "report this to QA" text.
+  - Six KPIs: situations, CRITICAL situations, problem alerts, alert groups, noise candidates, confirmed gaps. Confirmed gaps shows `?` when `summary.definitions==0`.
+  - Four module tiles that link to the tabs. The tiles follow the window.
+  - Situation cards: CALL first, then CRITICAL. The six answers sit in a 2-column grid (1 column on mobile). Root cause carries the INFERRED label. Customer impact is UNKNOWN unless an evidence field supports it.
+  - CALL cards also get a dependency view from `card.graph`: layers left to right, status colours, the path from the inferred lead in teal, and a legend.
+  - "Open in incident workflow" links to `incidents.html#<situation_key>`. In the app, keep the existing `appHref` link.
+- **Knowledge Base** (read-only).
+  - Six count KPIs.
+  - Topology SVG by layer. Line style and colour both carry link status: documented solid green, inferred dashed purple ("not used until approved"), missing dotted red. Box style shows rule status: solid teal means the component has a Defined Alert rule; dashed amber means monitored but no rule.
+  - Sources and mappings panel with DRAFT badges.
+  - Applications table and Components table with search and a layer filter. On mobile the secondary columns are hidden with `td.hm`.
+  - Relationships list.
+  - Knowledge gaps grouped by `code` using the standard `groupedList`.
+  - LIFECYCLE_UNKNOWN gaps are hidden (EOL stays hidden), so the count is 15, not `counts.gaps` 21. In the app, filter them the same way and label the difference.
+- **Intake.**
+  - Sample list on the left; horizontal scroll on mobile.
+  - Mapping header and a 4-step strip: Mapping (DRAFT), Dry run, Validate, Approve. The last two steps happen outside the screen.
+  - "Run dry run" shows: rows read, loaded and refused; cross-country count; a loaded-versus-refused bar (refused is hatched); the rows-add-up check; refused rows with reasons; value-map, absent-field, default and fallback notes; draft records.
+  - "Try a mapping" is shown disabled (server mode only).
+  - XB has no samples and shows an empty state.
+- **Incidents** (the workflow is unchanged; this mockup only mirrors its rules).
+  - Tabs: Situations, Incidents, Waiting for approval.
+  - Detail flow: Open incident → prepare (recommendation, justification, note) → Submit for approval → Approve or Return to analyst.
+  - Justification is required when the recommendation differs from the system's. A return requires a comment.
+  - Approval is refused when the approver opened, prepared or submitted the incident (NFKC plus lower-case compare, as `independenceGrounds`).
+  - An administrator-call panel appears for CALL situations.
+  - The append-only decision history is shown alongside. Form input is kept when a submit is refused.
+  - One pending incident is seeded and labelled ILLUSTRATIVE. Nothing is stored.
+- **Checks (my run of shootmod.js).** All six pages: 0 page errors, 0 external requests, width 1440 at 1440 px and 390 on iPhone 14. I clicked through the incidents flow in the browser:
+  - four-eyes refusal for analyst-1;
+  - Return with no comment refused, then returned with a comment;
+  - a changed recommendation refused without justification, then submitted with it;
+  - approved by approver-9.
+  The screens matched each step.
+
+### Engine fields now available (dev2-s3 c09d893)
+
+- `coverage` and `missing_knowledge_groups` now match the shapes in the specs above, so Tala can drop the client-side interim rules.
+- Note for the heatmap: XB `coverage` cells show `with_definition: 0` next to listed components, and there is no flag inside `coverage` itself. Read `summary.definitions==0` and draw `?` (dashed), never red.
+
+## Design QA: tala-ui-v2 c4c8ae8 (rebased onto D-9 14385c2), mobile T2 XA, 1440 and 390
+
+I ran this build locally (`python -m cmon.web --dataset mobile --country XA --page portal`) and drove it with Playwright.
+- Page errors: 0. Horizontal overflow: none at 1440 or 390.
+- **CSV export defect: fixed in this build.** With Classification set to Confirmed gap, the screen shows "3 shown" and the export has 3 data rows. The first line reads `# country XA; window 2h …; filter: classification=CONFIRMED_GAP type=all confidence=all; 3 of 28 findings`.
+- Before the rebase, 14e6320 and tala-s3 43059b6 exported all 28 rows with the same filter.
+
+Mismatches against the mockups. M = must fix before the Owner review; S = should fix.
+
+| # | Tab | Viewport | Mismatch | Fix |
+|---|---|---|---|---|
+| Q1 | Noise, Gaps | both | Two window controls: the segmented presets **and** the old "Analysis window" select with Apply. On a phone the window block fills the first screen. | Keep only the segmented control. Custom opens the date-time popover. Remove the select and Apply, or hide them once JS is running. (M) |
+| Q2 | Noise | both | No executive summary card. The capabilities panel takes the top of the page. | Executive summary (spec 1) on the left, capabilities on the right (collapsed on mobile), then the KPIs. (M) |
+| Q3 | Noise | both | The KPI row has no **Noise candidates** KPI (the headline number) and no per-type KPIs (storms, flapping, FP candidates, self-recovered). | Use the mockup's 10 KPIs, or at least add Noise candidates = `summary.noise_findings` beside Situations. (M) |
+| Q4 | Noise | both | "Noise reduced 79%" is rounded on the client; the engine says 78.9%. | Show `summary.situation_reduction.text` as given. (M) |
+| Q5 | Noise | both | The findings header and the "Incident evidence, not noise" subtitle say "Recoveries inside CALL…" and "6 self-recovered, 6 within CALL", but the group holds 11 findings: 5 duplicates and 6 recoveries. | Text: "{duplicates_within_call.findings} duplicate finding(s) and {self_recovered.within_call_or_protected} recoveries inside CALL or protected situations". Sub-group by type, as the mockup does. (M) |
+| Q6 | Noise | both | No trend chart. | Trend chart from spec 2. Use Omar's `trend` block once merged; until then derive it from `groups[]`. (M) |
+| Q7 | Noise | 1440 | The breakdown chart shows "x of y" with no legend. Its rows differ from the table: array-health is in the table but not the chart. | Label the measure; show the same rows in chart and table; use severity-stacked, clickable bars as in the mockup. (S) |
+| Q8 | Noise, Gaps | both | Resource IDs in the first table column are upper-cased by CSS ("MB-STOR-01"). IDs are case-sensitive. | Remove `text-transform` on ID cells. (M) |
+| Q9 | Gaps | both | No executive summary, no coverage KPI ("5 of 11 components, 45%"), and no heatmap. "Where the gaps are" is plain teal bars. | Spec 1 summary plus spec 3 heatmap from `coverage` (dev2-s3). Keep the bars as a secondary view at most. (M) |
+| Q10 | Gaps | both | Missing knowledge (19) is one flat list. | Group by `missing_knowledge_groups` (tool or export → conditions → cards), as in the `alert-gaps.html` prototype. (M) |
+| Q11 | Gaps | both | Page-level `missing_knowledge[]` (MK-MONITORED-BY) and `method_note` are not shown. There is no JSON export. | Add the "Missing knowledge sources" panel and a collapsed method note. Add an Export JSON button, which the mockup has. (S) |
+| Q12 | Gaps | both | The Confirmed-gap KPI card is filled solid red. Red fill is kept for CRITICAL severity; the class styles are solid / dashed / dotted / hatched borders. | Use a solid red **border** and a 10 % tint, as on the other class cards. (S) |
+| Q13 | Gaps | both | Potential-gap card: the impact text repeats its prefix ("potential (from knowledge): Potential (from knowledge): …"). | Show `potential_impact.text` once. The label already says POTENTIAL IMPACT. (S) |
+| Q14 | Gaps | both | No trigger-validation chart on telemetry findings (dbhost-mem-01: 7 min observed against 10 min required). | Add the mockup's `trig()` mini chart: readings, threshold line, observed span against required span. (S) |
+| Q15 | Noise, Gaps | 1440 | The header uses two rows (logo row, then tabs row), and the tab is still called "Noise and patterns". | One 56 px row as in the mockup, tab named "Noise reduction". (S) |
+| Q16 | Gaps | both | The "3 shown" counter appears twice. | Keep one counter, in the list bar. (S) |
