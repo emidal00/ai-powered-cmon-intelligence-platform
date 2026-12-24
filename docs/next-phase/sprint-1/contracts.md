@@ -46,6 +46,15 @@ Only the following changes are allowed in existing outputs:
 - **EX-4 (VD-F1, a Low defect, rule by Abd):** wording of the M6 "not
   reporting since" line only. The blocker logic is unchanged.
 
+**Incoming additions** (Omar's `correlation_graph`; Dev-2's asset, EOL and
+location sources):
+- additive fields only;
+- every item carries `label` and `method`;
+- graph edges are DOCUMENTED only, with INFERRED shown separately and never
+  linked;
+- inventory identity only; EOL columns are not read before P4 (MR-8);
+- `--diff` must show 0 changed, or come to Adam for review.
+
 **Not allowed:** new panels or features in `index.html`, including the
 knowledge panel in the existing Situations view (Omar's WIP 4c487fa). That
 content belongs in the portal, through `progressive_view` (§1).
