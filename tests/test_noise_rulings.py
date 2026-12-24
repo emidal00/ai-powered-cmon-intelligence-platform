@@ -129,3 +129,17 @@ def test_b3_titles_and_recommendations_use_the_alert_title_not_internal_keys():
         assert "grp-" not in t, t
     sc04 = views[3]
     assert any('"CPU usage above 85%"' in f["title"] for f in sc04["findings"] if f["type"] == "REPETITIVE")
+
+
+def test_b4_duplicates_inside_a_storm_are_listed_under_the_storm_sc03():
+    v, _ = scenario("sc-03")
+    storms = [f for f in v["findings"] if f["type"] == "STORM"]
+    assert len(storms) == 1 and storms[0]["value"] == 24
+    st = storms[0]
+    assert len(st["duplicates"]) == 12 and st["duplicate_alerts"] == 12
+    assert "check for a planned change" in st["recommendation"]["text"]
+    assert by_type(v)["DUPLICATE"] == 0  # not 12 identical recommendations
+    s = v["summary"]
+    dup_values = sum(f["value"] for f in v["findings"] if f["type"] == "DUPLICATE")
+    assert s["duplicates"] == dup_values + s["duplicates_in_storms"] == 12  # D = P - G reconciles
+    assert {d["group_id"] for d in st["duplicates"]} <= set(st["scope"]["group_ids"])

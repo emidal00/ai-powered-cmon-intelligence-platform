@@ -295,9 +295,30 @@ def _storms(x: _Ctx) -> list[dict]:
                              value=len(part), start=_iso(part[0][0]), end=_iso(part[-1][0]),
                              top_resources=[{"resource_id": r, "alerts": n} for r, n in top], situations=sits,
                              may_continue_before_from=edge,
-                             rec=(f"Review the storm's leading situations first: {', '.join(sits[:3]) or 'none'}",
-                                  "investigate")))
+                             rec=(f"Review the storm's leading situations first: {', '.join(sits[:3]) or 'none'}; "
+                                  f"check for a planned change", "investigate")))
     return out
+
+
+def _fold_storm_duplicates(x: _Ctx, dups: list[dict], storms: list[dict]) -> list[dict]:
+    """B-4: a duplicate group whose alerts all fall inside a storm is listed under that storm, not as its
+    own DUPLICATE finding (one recommendation for the burst, not one per resource). D = P - G still
+    reconciles: summary.duplicates = DUPLICATE values + each storm's ``duplicate_alerts``."""
+    keep = []
+    for f in dups:
+        g = x.groups[f["scope"]["group_ids"][0]]
+        home = next((st for st in storms if st["start"] <= _iso(_ts(g["first_seen"]))
+                     and _iso(_ts(g["last_seen"])) <= st["end"]), None)
+        if home is None:
+            keep.append(f)
+            continue
+        home.setdefault("duplicates", []).append({
+            "group_id": g["group_id"], "resource_id": g["resource_id"], "title": g["lead_title"],
+            "value": f["value"], "sources": g["sources"], "finding_key": f["finding_key"]})
+    for st in storms:
+        st["duplicates"] = sorted(st.get("duplicates", []), key=lambda d: (d["resource_id"], d["group_id"]))
+        st["duplicate_alerts"] = sum(d["value"] for d in st["duplicates"])
+    return keep
 
 
 def _flapping(x: _Ctx) -> list[dict]:
@@ -522,7 +543,9 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     view = progressive_view(report, reference, heartbeats=heartbeats)
     d = report_to_dict(report)
     x = _Ctx(report, reference, view, d, window, cfg, ledger)
-    found = F.sort_findings(_duplicates(x) + _repetitive(x) + _storms(x) + _flapping(x) + _self_recovered(x)
+    storms = _storms(x)
+    dups = _fold_storm_duplicates(x, _duplicates(x), storms)
+    found = F.sort_findings(dups + _repetitive(x) + storms + _flapping(x) + _self_recovered(x)
                             + _false_positive_candidates(x))
     t = d["totals"]
     p, g, r = t["problem_alerts"], t["problem_groups"], t["recovery_alerts"]
@@ -536,6 +559,7 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
         "fp_withheld": len(x.withheld),
+        "duplicates_in_storms": sum(f.get("duplicate_alerts", 0) for f in found if f["type"] == "STORM"),
         "duplicates_within_call": {
             "findings": sum(1 for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"]),
             "alerts": sum(f["value"] for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"])},
@@ -564,7 +588,7 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
                         "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
-                        "duplicates_within_call": {"findings": 0, "alerts": 0},
+                        "duplicates_in_storms": 0, "duplicates_within_call": {"findings": 0, "alerts": 0},
                         "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
