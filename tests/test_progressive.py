@@ -489,3 +489,44 @@ def test_ex_3_raw_datasets_go_through_analyse_and_api_state_is_byte_identical(da
         plain = IncidentStore(build_briefing(group_alerts(sub))).to_state()
         assert json.dumps(srv.make_store(sub).to_state(), sort_keys=True) == json.dumps(plain, sort_keys=True)
     assert calls  # the analysis really ran
+
+
+def test_d4_time_only_pairs_via_index_equal_the_full_scan_and_co_occurrence_sweep_equals_all_pairs():
+    """D-4: the per-situation pair lookup and the co-occurrence sweep give exactly the old results."""
+    from cmon.progressive import co_occurrence, co_pair_index, correlation_graph
+    reps, b, views = _mobile_view("T2")
+    for c, rep in reps.items():
+        co = co_occurrence(rep, b.reference[c])
+        groups = {g.group_id: g for g in rep.groups}
+        idx = co_pair_index(co)
+        for a in rep.assessments:
+            mine = set(a.situation.group_ids)
+            scan = [p["group_ids"] for p in co if mine & set(p["group_ids"])]
+            g = correlation_graph(rep, a, groups, co, b.reference[c], idx)
+            assert [t["group_ids"] for t in g["time_only"]] == scan
+        # brute force over all problem-group pairs, as before the sweep
+        cfg = rep.correlation_config
+        sit_of = {gid: a.situation.situation_key for a in rep.assessments for gid in a.situation.group_ids}
+        prob = sorted((g for g in rep.groups if not g.is_recovery and g.group_id in sit_of
+                       and max(x.severity for x in g.alerts) >= cfg.min_severity), key=lambda g: g.group_id)
+        span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in prob}
+        want = sorted([ga.group_id, gb.group_id] for i, ga in enumerate(prob) for gb in prob[i + 1:]
+                      if sit_of[ga.group_id] != sit_of[gb.group_id]
+                      and not (span[ga.group_id][0] - cfg.correlation_window > span[gb.group_id][1]
+                               or span[gb.group_id][0] - cfg.correlation_window > span[ga.group_id][1]))
+        assert sorted(p["group_ids"] for p in co) == want
+
+
+def test_d7_empty_monitored_by_reads_as_missing_knowledge_not_a_fact():
+    reps, b, views = _mobile_view("T2")
+    gaps = [m for o in views["XA"]["overview"] for m in o["monitoring_gaps"] if m["code"] == "M2"]
+    assert gaps, "T2 has an M2 provider without monitored_by"
+    for m in gaps:
+        assert "is not monitored" not in m["text"] and "monitored_by is empty" not in m["text"]
+        assert m["text"].endswith("monitoring not confirmed (missing knowledge)")
+        assert m["assessment"] == "MISSING_KNOWLEDGE" and m["label"] == "UNKNOWN"
+    assert any(m["text"].startswith("mb-svc-auth (provider of mb-gw-01): no monitoring recorded in catalogue "
+                                    "XA-CAT-1 and no Defined Alerts supplied for it") for m in gaps)
+    # the engine statement itself (and so report_to_dict and the frozen outputs) is unchanged
+    raw = [st.text for a in reps["XA"].assessments for st in a.missing_information if st.code == "M2"]
+    assert all("is not monitored" in t for t in raw)

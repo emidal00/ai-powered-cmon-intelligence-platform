@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable, Mapping
 
 from cmon import findings as F
+from cmon.models import Severity
 
 SCHEMA = "cmon.noise/1"
 RULE_VERSION = "noise-v1"
@@ -40,11 +41,13 @@ class NoiseConfig:
     storm_min_alerts: int = 20
     storm_span: timedelta = timedelta(minutes=5)
     fp_transient_max: timedelta = timedelta(minutes=15)
+    fp_link_guard: timedelta = timedelta(minutes=10)  # BR-V5: no KB, FP withheld this close to CRITICAL/CALL
 
     def to_dict(self) -> dict[str, Any]:
         return {"storm_min_alerts": self.storm_min_alerts,
                 "storm_span_minutes": self.storm_span.total_seconds() / 60,
-                "fp_transient_max_minutes": self.fp_transient_max.total_seconds() / 60}
+                "fp_transient_max_minutes": self.fp_transient_max.total_seconds() / 60,
+                "fp_link_guard_minutes": self.fp_link_guard.total_seconds() / 60}
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -80,22 +83,26 @@ class _Ctx:
         self.basis = view["knowledge"]["basis"]
         self.cat = getattr(reference, "catalogue", None)
         self.groups = {g["group_id"]: g for g in d["groups"]}
+        self.category_of: dict[str, str] = {}
+        for g in d["groups"]:  # first group per resource, as the former scan returned
+            self.category_of.setdefault(g["resource_id"], g["category"])
         self.sit_of: dict[str, dict] = {}
         for s in d["situations"]:
             for gid in s["group_ids"]:
                 self.sit_of[gid] = s
         self.mandatory = {a.situation.situation_key for a in report.assessments if a.mandatory_call}
+        self.withheld: list[dict] = []  # BR-V5 FP labels withheld, with the reason
 
     def protected(self, gids: Iterable[str]) -> str | None:
         """Why these groups may never be noise-actioned (None: they may): CRITICAL, mandatory, CALL."""
         for gid in sorted(gids):
             if self.groups[gid]["max_severity"].upper() == "CRITICAL":
-                return f"{gid} has a CRITICAL alert"
+                return "it has a CRITICAL alert"
             s = self.sit_of.get(gid)
             if s is not None and s["situation_key"] in self.mandatory:
-                return f"{gid} is in mandatory-escalation situation {s['situation_key']}"
+                return f"part of mandatory-escalation situation {s['situation_key']}"
             if s is not None and s["recommendation"] == "call_administrator":
-                return f"{gid} is in CALL situation {s['situation_key']}"
+                return f"part of CALL situation {s['situation_key']}"
         return None
 
     def _comp(self, rid: str) -> Any:
@@ -105,7 +112,7 @@ class _Ctx:
         comps, apps = [], {}
         for rid in rids:
             c = self._comp(rid)
-            cat_name = next((g["category"] for g in self.d["groups"] if g["resource_id"] == rid), None)
+            cat_name = self.category_of.get(rid)
             comps.append({"resource_id": rid, "name": c.name if c else None, "category": cat_name,
                           "mapped": c is not None})
             if c is not None:
@@ -159,6 +166,18 @@ def _srcs(x: _Ctx, gids: Iterable[str]) -> list[str]:
     return sorted({s for g in gids for s in x.groups[g]["sources"]})
 
 
+def _quote(title: str) -> str:
+    return f'"{title}"'
+
+
+def _alert_title(x: _Ctx, gids: Iterable[str]) -> str:
+    """B-3: the alert title operators know (the earliest problem group's lead title), never an internal
+    condition key such as "tokens:gi link"."""
+    gs = sorted((x.groups[g] for g in gids if g in x.groups and x.groups[g]["kind"] != "recovery"),
+                key=lambda g: (g["first_seen"], g["group_id"]))
+    return _quote(gs[0]["lead_title"]) if gs else "the alert"
+
+
 def _group_ev(g: Mapping[str, Any], text: str, code: str) -> dict[str, Any]:
     return F.evidence("group", g["group_id"], text=text, refs=sorted(g["alert_ids"]), code=code)
 
@@ -171,28 +190,40 @@ def _duplicates(x: _Ctx) -> list[dict]:
                     key=lambda g: g["group_id"]):
         n, srcs = g["problem_count"], g["sources"]
         if len(srcs) > 1:
-            rec = (f"{len(srcs)} sources ({', '.join(srcs)}) report the same condition on {g['resource_id']}: "
+            rec = (f"{len(srcs)} sources ({', '.join(srcs)}) report the same alert {_quote(g['lead_title'])} on "
+                   f"{g['resource_id']}: "
                    f"review for consolidation", "consolidate")
         else:
-            rec = (f"Source {srcs[0]} repeats the same condition on {g['resource_id']} {n} times: review its "
+            rec = (f"Source {srcs[0]} repeats {_quote(g['lead_title'])} on {g['resource_id']} {n} times: review its "
                    f"re-notification", "consolidate")
         text = (f"{n} problem alerts grouped as duplicates on {g['resource_id']} from {len(srcs)} source(s) "
                 f"between {g['first_seen'][11:16]} and {g['last_seen'][11:16]}")
+        sit = x.sit_of.get(g["group_id"])
+        extra: dict[str, Any] = {}
+        if sit is not None and sit["recommendation"] == "call_administrator":
+            # B-1: still listed (no evidence lost), but not noise and not a saving
+            rec = (f"No notification change: duplicates of active CALL incident {sit['situation_key']}",
+                   "review")
+            extra = {"noise_candidate": False, "label": "duplicates of an active CALL incident; no notification change",
+                     "situation_key": sit["situation_key"]}
         out.append(x.finding("DUPLICATE", rids=[g["resource_id"]], gids=[g["group_id"]], title=text,
                              evidence=[_group_ev(g, text, "DUP")], confidence="HIGH", rec=rec, value=n - 1,
-                             cross_source=len(srcs) > 1))
+                             cross_source=len(srcs) > 1, **extra))
     return out
 
 
 def _repetitive(x: _Ctx) -> list[dict]:
     """Key level first: one finding per (resource, condition key) with 2+ episodes, using the engine's
     recurrence key (progressive.episode_key_map; works with no dictionary). An episode with 2+ problem
-    groups gets its own finding only when its key has no key-level finding (one finding per episode)."""
+    groups gets its own finding only when its key has no key-level finding (one finding per episode).
+    BR-V1: flapping episodes are left to FLAPPING and never counted here."""
     from cmon.progressive import episode_key_map
     eps = {e["episode_id"]: e for e in x.d["episodes"]}
     keymap = episode_key_map(x.d)
     by_key: dict[tuple[str, str], list[dict]] = {}
     for eid, k in keymap.items():
+        if eps[eid]["flapping"]:  # BR-V1: a flapping episode is reported once, as FLAPPING
+            continue
         by_key.setdefault(k, []).append(eps[eid])
     out, covered = [], set()
     for (rid, ckey), es in sorted(by_key.items()):
@@ -201,7 +232,7 @@ def _repetitive(x: _Ctx) -> list[dict]:
         es = sorted(es, key=lambda e: (e["first_problem_at"], e["episode_id"]))
         covered |= {e["episode_id"] for e in es}
         gids = sorted({g for e in es for g in e["problem_group_ids"]})
-        cond = es[0]["condition_id"] or ckey or "this condition"
+        cond = _alert_title(x, gids)
         text = f"{cond} on {rid} raised in {len(es)} separate episodes in the window"
         ev = [F.evidence("episode", e["episode_id"], text=f"episode from {e['first_problem_at'][11:16]}",
                          refs=sorted(e["problem_group_ids"]), code="RKEY") for e in es]
@@ -209,10 +240,11 @@ def _repetitive(x: _Ctx) -> list[dict]:
                              value=len(es), basis="episodes on one key", condition_key=ckey,
                              rec=(f"Investigate the recurring {cond} on {rid}: it cleared and returned "
                                   f"{len(es) - 1} time(s)", "investigate")))
-    for e in sorted((e for e in eps.values() if len(e["problem_group_ids"]) > 1 and e["episode_id"] not in covered),
+    for e in sorted((e for e in eps.values() if len(e["problem_group_ids"]) > 1 and e["episode_id"] not in covered
+                     and not e["flapping"]),
                     key=lambda e: e["episode_id"]):
         gs = sorted(e["problem_group_ids"])
-        cond = e["condition_id"] or keymap[e["episode_id"]][1] or "this condition"
+        cond = _alert_title(x, gs)
         text = (f"{cond} on {e['resource_id']} raised {len(gs)} problem groups in one episode "
                 f"({e['first_problem_at'][11:16]}-{e['last_problem_at'][11:16]})")
         out.append(x.finding("REPETITIVE", rids=[e["resource_id"]], gids=gs, title=text,
@@ -263,16 +295,37 @@ def _storms(x: _Ctx) -> list[dict]:
                              value=len(part), start=_iso(part[0][0]), end=_iso(part[-1][0]),
                              top_resources=[{"resource_id": r, "alerts": n} for r, n in top], situations=sits,
                              may_continue_before_from=edge,
-                             rec=(f"Review the storm's leading situations first: {', '.join(sits[:3]) or 'none'}",
-                                  "investigate")))
+                             rec=(f"Review the storm's leading situations first: {', '.join(sits[:3]) or 'none'}; "
+                                  f"check for a planned change", "investigate")))
     return out
+
+
+def _fold_storm_duplicates(x: _Ctx, dups: list[dict], storms: list[dict]) -> list[dict]:
+    """B-4: a duplicate group whose alerts all fall inside a storm is listed under that storm, not as its
+    own DUPLICATE finding (one recommendation for the burst, not one per resource). D = P - G still
+    reconciles: summary.duplicates = DUPLICATE values + each storm's ``duplicate_alerts``."""
+    keep = []
+    for f in dups:
+        g = x.groups[f["scope"]["group_ids"][0]]
+        home = next((st for st in storms if st["start"] <= _iso(_ts(g["first_seen"]))
+                     and _iso(_ts(g["last_seen"])) <= st["end"]), None)
+        if home is None:
+            keep.append(f)
+            continue
+        home.setdefault("duplicates", []).append({
+            "group_id": g["group_id"], "resource_id": g["resource_id"], "title": g["lead_title"],
+            "value": f["value"], "sources": g["sources"], "finding_key": f["finding_key"]})
+    for st in storms:
+        st["duplicates"] = sorted(st.get("duplicates", []), key=lambda d: (d["resource_id"], d["group_id"]))
+        st["duplicate_alerts"] = sum(d["value"] for d in st["duplicates"])
+    return keep
 
 
 def _flapping(x: _Ctx) -> list[dict]:
     out = []
     for e in sorted((e for e in x.d["episodes"] if e["flapping"]), key=lambda e: e["episode_id"]):
         gids = sorted(e["problem_group_ids"] + e["recovery_group_ids"])
-        cond = e["condition_id"] or "this condition"
+        cond = _alert_title(x, e["problem_group_ids"])
         text = f"{cond} on {e['resource_id']} is flapping: {e['flap_count']} problem-recovery cycles"
         out.append(x.finding("FLAPPING", rids=[e["resource_id"]], gids=gids, title=text, confidence="HIGH",
                              evidence=[F.evidence("episode", e["episode_id"], text=text, refs=gids, code="FLAP")],
@@ -298,7 +351,7 @@ def _self_recovered(x: _Ctx) -> list[dict]:
             continue  # an analyst acted on it: not a self-recovery
         confirmed = e["state"] == "RECOVERY_VALIDATED"
         dur = _ts(e["recovery_at"]) - _ts(e["first_problem_at"])
-        cond = e["condition_id"] or "the condition"
+        cond = _alert_title(x, e["problem_group_ids"])
         status = "recovery confirmed" if confirmed else "recovery reported, not confirmed"
         action = "with no recorded action" if x.actioned is not None else "(no action check: ledger not read)"
         text = f"{cond} on {e['resource_id']} recovered after {_mins(dur)} {action} ({status})"
@@ -330,6 +383,8 @@ def _fp_episode(x: _Ctx, e: Mapping[str, Any], rec_first: Mapping[str, datetime]
     gids = e["problem_group_ids"]
     if not gids or e["max_severity"].upper() == "CRITICAL":
         return False
+    if e["flapping"]:  # BR-V2: flapping is an unstable condition or threshold to review, not a false alert
+        return False
     for gid in gids:
         if gid not in rec_first or rec_first[gid] - _ts(x.groups[gid]["first_seen"]) > x.cfg.fp_transient_max:
             return False
@@ -342,7 +397,14 @@ def _fp_episode(x: _Ctx, e: Mapping[str, Any], rec_first: Mapping[str, datetime]
     return x.protected(gids) is None
 
 
+def _flapping_limited(window: Mapping[str, Any] | None) -> bool:
+    mins = _window_minutes(window)
+    return mins is not None and mins < 60
+
+
 def _false_positive_candidates(x: _Ctx) -> list[dict]:
+    if _flapping_limited(x.window):  # BR-V6: see capabilities()
+        return []
     rec_first: dict[str, datetime] = {}
     for g in x.d["groups"]:
         if g["kind"] == "recovery" and g["linked_group_id"]:
@@ -354,9 +416,18 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
         k = (e["resource_id"], e["condition_id"])
         per_key[k] = per_key.get(k, 0) + 1
     out = []
+    guards = _fp_guards(x) if x.cat is None else []
     for e in eps:
         gids = sorted(e["problem_group_ids"])
-        cond = e["condition_id"] or "the condition"
+        near = _near_guard(x, e, guards)
+        if near is not None:  # BR-V5: nothing is linked; the label is withheld and the reason recorded
+            x.withheld.append({"episode_id": e["episode_id"], "resource_id": e["resource_id"], "group_ids": gids,
+                               "near_episode_id": near["episode_id"], "near_resource_id": near["resource_id"],
+                               "reason": f"within {_mins(x.cfg.fp_link_guard)} of {near['episode_id']} on "
+                                         f"{near['resource_id']} ({near['why']}); no KB to rule out a link",
+                               "label": "FP label withheld", "linked": False, "method": "RULE-BASED"})
+            continue
+        cond = _alert_title(x, e["problem_group_ids"])
         on_key = per_key[(e["resource_id"], e["condition_id"])]
         text = (f"Potentially non-actionable: {cond} on {e['resource_id']} ({e['max_severity']}) recovered each "
                 f"time within {_mins(x.cfg.fp_transient_max)}; no impact field; MONITOR or NO ACTION")
@@ -367,6 +438,41 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
                              value=sum(x.groups[g]["problem_count"] for g in gids),
                              label="potentially non-actionable", episodes_on_key=on_key))
     return out
+
+
+def _span(e: Mapping[str, Any]) -> tuple[datetime, datetime]:
+    return _ts(e["first_problem_at"]), _ts(e["recovery_at"] or e["last_problem_at"])
+
+
+def _fp_guards(x: _Ctx) -> list[dict]:
+    """Episodes that are CRITICAL or in a CALL situation (BR-V5), in this country's report."""
+    out = []
+    for e in sorted(x.d["episodes"], key=lambda e: e["episode_id"]):
+        if e["max_severity"].upper() == "CRITICAL":
+            out.append({**e, "why": "CRITICAL"})
+        elif any((x.sit_of.get(g) or {}).get("recommendation") == "call_administrator" for g in e["problem_group_ids"]):
+            out.append({**e, "why": "CALL"})
+    return out
+
+
+def _near_guard(x: _Ctx, e: Mapping[str, Any], guards: list[dict]) -> dict | None:
+    """The nearest CRITICAL/CALL episode within ``fp_link_guard``, for an episode that is a possible
+    symptom: at or above the correlation minimum severity, so the topology rule could have linked it
+    had the KB been supplied. Lower severities are never linked, so the guard does not apply to them."""
+    cfg = x.report.correlation_config
+    min_sev = getattr(cfg, "min_severity", None)
+    if min_sev is not None and Severity[e["max_severity"].upper()] < min_sev:
+        return None
+    a0, a1 = _span(e)
+    best = None
+    for gd in guards:
+        if gd["episode_id"] == e["episode_id"]:
+            continue
+        b0, b1 = _span(gd)
+        gap = max(b0 - a1, a0 - b1, timedelta(0))
+        if gap <= x.cfg.fp_link_guard and (best is None or (gap, gd["episode_id"]) < best[0]):
+            best = ((gap, gd["episode_id"]), gd)
+    return None if best is None else best[1]
 
 
 # --- capabilities, ratios, entry point ----------------------------------------------------------------
@@ -381,11 +487,16 @@ def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> l
     """N-19: each analysis with available / limited (reason) / unavailable (what would enable it)."""
     kb = view["knowledge"]
     mins = _window_minutes(window)
-    short = mins is not None and mins < 60
+    short = _flapping_limited(window)
     cat, partial = kb["catalogue_ref"] is not None, kb["basis"] == "PARTIAL"
     confirm = bool(kb["heartbeats"]) or kb["sources"]
     caps = [F.capability(t, "available", "rule-based; runs with no knowledge and no history") for t in TYPES
-            if t != "FLAPPING"]
+            if t not in ("FLAPPING", "FALSE_POSITIVE_CANDIDATE")]
+    # BR-V6: while flapping is limited by a short window, no FP labels are given (a flap may be hidden).
+    caps.append(F.capability("FALSE_POSITIVE_CANDIDATE", "limited" if short else "available",
+                             f"no FP labels while flapping is limited: flap window 60 min exceeds analysis window "
+                             f"{mins:g} min, so a flapping check cannot be ruled out" if short else
+                             "rule-based; runs with no knowledge and no history"))
     caps.append(F.capability("FLAPPING", "limited" if short else "available",
                              f"flap window 60 min exceeds analysis window {mins:g} min; counted within the window"
                              if short else "R1.20: 3+ cycles in the 60 min before as_of"))
@@ -432,7 +543,9 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     view = progressive_view(report, reference, heartbeats=heartbeats)
     d = report_to_dict(report)
     x = _Ctx(report, reference, view, d, window, cfg, ledger)
-    found = F.sort_findings(_duplicates(x) + _repetitive(x) + _storms(x) + _flapping(x) + _self_recovered(x)
+    storms = _storms(x)
+    dups = _fold_storm_duplicates(x, _duplicates(x), storms)
+    found = F.sort_findings(dups + _repetitive(x) + storms + _flapping(x) + _self_recovered(x)
                             + _false_positive_candidates(x))
     t = d["totals"]
     p, g, r = t["problem_alerts"], t["problem_groups"], t["recovery_alerts"]
@@ -445,6 +558,11 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
         "self_recovered": {"total": sum(1 for f in found if f["type"] == "SELF_RECOVERED"),
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
+        "fp_withheld": len(x.withheld),
+        "duplicates_in_storms": sum(f.get("duplicate_alerts", 0) for f in found if f["type"] == "STORM"),
+        "duplicates_within_call": {
+            "findings": sum(1 for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"]),
+            "alerts": sum(f["value"] for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"])},
         "alerts": t["alerts"], "problem_alerts": p, "recovery_alerts": r, "problem_groups": g,
         "recovery_groups": t["recovery_groups"], "duplicates": p - g, "episodes": len(d["episodes"]),
         "situations": s, "line": f"{p} problem alerts -> {g} groups -> {s} situations",
@@ -455,7 +573,8 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     return {"schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
             "window": dict(window) if window else None, "knowledge_basis": x.basis, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": capabilities(view, window), "summary": summary,
-            "breakdowns": {}, "findings": found, "missing_knowledge": view["missing_knowledge"],
+            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld,
+            "missing_knowledge": view["missing_knowledge"],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
 
 
@@ -468,10 +587,12 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "config": cfg.to_dict(), "capabilities": [],
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
-                        "self_recovered": {"total": 0, "within_call_or_protected": 0}, "alerts": 0, "problem_alerts": 0,
+                        "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
+                        "duplicates_in_storms": 0, "duplicates_within_call": {"findings": 0, "alerts": 0},
+                        "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
-            "breakdowns": {}, "findings": [], "missing_knowledge": [],
+            "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": [],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}

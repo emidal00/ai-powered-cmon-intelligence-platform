@@ -46,6 +46,29 @@ def _with_method(st: Any, method: str = RULE_BASED) -> dict[str, Any]:
     return {**st.to_dict(), "method": method}
 
 
+def _gap(st: Any) -> dict[str, Any]:
+    """D-7: an empty ``monitored_by`` is missing knowledge, not a confirmed fact that nothing monitors the
+    provider (Alert gaps reads it the same way). The engine statement is reworded for display only."""
+    d = _with_method(st)
+    m = _m2_parts(d.get("text", "")) if d.get("code") == "M2" else None
+    if m:
+        p, r, ref = m
+        d["text"] = (f"{p} (provider of {r}): no monitoring recorded in catalogue {ref} and no "
+                     f"Defined Alerts supplied for it; monitoring not confirmed (missing knowledge)")
+        d["assessment"] = "MISSING_KNOWLEDGE"
+    return d
+
+
+def _m2_parts(text: str) -> tuple[str, str, str] | None:
+    """(provider, resource, catalogue ref) from the engine's M2 wording, or None if it differs."""
+    head, sep, rest = text.partition(", a direct provider of ")
+    rid, sep2, tail = rest.partition(", is not monitored (monitored_by is empty in ")
+    ref, sep3, end = tail.partition("); its state is UNKNOWN")
+    if not (sep and sep2 and sep3) or end or " " in head or " " in rid or not ref:
+        return None
+    return head, rid, ref
+
+
 def _missing_stmt(source: str, subject: str | None = None) -> dict[str, Any]:
     adds = WOULD_ADD[source]
     return _stmt("UNKNOWN", f"{subject or _SOURCE_NAME[source]}: absent; it would add {', '.join(adds)}", (),
@@ -235,7 +258,7 @@ def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) ->
                             "statement": a.customer_impact.to_dict()},
         "recommendation": _REC.get(a.recommendation.value, a.recommendation.value),
         "rule": expl.rule if expl is not None and expl.rule else (a.situation_rule or ""),
-        "monitoring_gaps": [_with_method(st) for st in a.missing_information if st.code in _GAP_CODES],
+        "monitoring_gaps": [_gap(st) for st in a.missing_information if st.code in _GAP_CODES],
         "missing_knowledge": missing,
         "drill": {"situation_key": sit.situation_key, "group_ids": list(sit.group_ids)},
     }
@@ -244,8 +267,17 @@ def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) ->
 _ROLE = {"leading": "probable_cause", "alternative": "alternative"}
 
 
+def co_pair_index(co_pairs: list[dict[str, Any]]) -> dict[str, list[int]]:
+    """group_id -> positions in ``co_pairs`` (built once per view)."""
+    idx: dict[str, list[int]] = {}
+    for i, p in enumerate(co_pairs):
+        for g in p["group_ids"]:
+            idx.setdefault(g, []).append(i)
+    return idx
+
+
 def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: list[dict[str, Any]],
-                      reference: Any = None) -> dict[str, Any]:
+                      reference: Any = None, co_index: dict[str, list[int]] | None = None) -> dict[str, Any]:
     """Graph data for the root-cause and dependency views of one situation (additive). Built only from
     the existing ``dependency_graph`` (W8f), the situation's links and candidates, and the time-only
     pairs. Nothing is recomputed or inferred here.
@@ -298,11 +330,14 @@ def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: lis
                      "source": cref, "method": RULE_BASED}
                     for e in dg.get("edges", ()) if e.get("kind") == "dependency"),
                    key=lambda e: (e["from"], e["to"], e["type"] or ""))
-    mine = set(sit.group_ids)
+    if co_index is None:
+        co_index = co_pair_index(co_pairs)
+    # D-4: the pairs touching this situation via the group index, in co_pairs order (was a full scan).
+    hits = sorted({i for g in set(sit.group_ids) for i in co_index.get(g, ())})
     time_only = [{"resource_ids": p["resource_ids"], "group_ids": p["group_ids"], "first": p["first"],
                   "last": p["last"], "linked": False, "method": RULE_BASED, "reason": p["reason"],
                   "text": p["text"]}
-                 for p in co_pairs if mine & set(p["group_ids"])]
+                 for p in (co_pairs[i] for i in hits)]
     names = feature_names(report.correlation_config) if report.correlation_config is not None else {}
     ranked = [{"rank": c.rank, "resource_id": c.resource_id, "role": c.role, "score": c.score,
                "features": [{"code": f.code, "points": f.points, "text": f"{names.get(f.code, f.code)}: "
@@ -343,32 +378,41 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
     span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in problem}
     mins = int(window.total_seconds() // 60)
     out = []
-    for i, ga in enumerate(problem):
-        for gb in problem[i + 1:]:
-            if sit_of[ga.group_id] == sit_of[gb.group_id]:
-                continue
-            (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
-            if a0 - window > b1 or b0 - window > a1:
-                continue
-            off = sorted({r for r in (ga.resource_id, gb.resource_id) if not _mapped(reference, r)})
-            row = {"group_ids": [ga.group_id, gb.group_id],
-                   "resource_ids": sorted({ga.resource_id, gb.resource_id}),
-                   "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
-                   "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
-                   "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
-                   "method": RULE_BASED, "confidence": "LOW"}
-            if off:
-                row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
-                           text=f"Occurred within {mins} min; no documented dependency; not linked")
+    # D-4: sweep in start order; a later-starting group can only pair while it starts within the window
+    # after the earlier one ends. Each pair is still built with the lower group_id first, as before.
+    by_start = sorted(problem, key=lambda g: (span[g.group_id][0], g.group_id))
+    pairs = []
+    for i, gx in enumerate(by_start):
+        x0, x1 = span[gx.group_id]
+        for gy in by_start[i + 1:]:
+            if span[gy.group_id][0] - window > x1:
+                break
+            pairs.append((gx, gy) if gx.group_id < gy.group_id else (gy, gx))
+    for ga, gb in pairs:
+        if sit_of[ga.group_id] == sit_of[gb.group_id]:
+            continue
+        (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
+        if a0 - window > b1 or b0 - window > a1:
+            continue
+        off = sorted({r for r in (ga.resource_id, gb.resource_id) if not _mapped(reference, r)})
+        row = {"group_ids": [ga.group_id, gb.group_id],
+               "resource_ids": sorted({ga.resource_id, gb.resource_id}),
+               "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
+               "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
+               "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
+               "method": RULE_BASED, "confidence": "LOW"}
+        if off:
+            row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
+                       text=f"Occurred within {mins} min; no documented dependency; not linked")
+        else:
+            if ga.resource_id == gb.resource_id or cat.path(ga.resource_id, gb.resource_id, hops) is not None \
+                    or cat.path(gb.resource_id, ga.resource_id, hops) is not None:
+                reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
             else:
-                if ga.resource_id == gb.resource_id or cat.path(ga.resource_id, gb.resource_id, hops) is not None \
-                        or cat.path(gb.resource_id, ga.resource_id, hops) is not None:
-                    reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
-                else:
-                    reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
-                row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED,
-                           text=f"Occurred within {mins} min; {reason}; not linked")
-            out.append(row)
+                reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
+            row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED,
+                       text=f"Occurred within {mins} min; {reason}; not linked")
+        out.append(row)
     return sorted(out, key=lambda r: (r["first"], r["group_ids"]))
 
 
@@ -407,13 +451,14 @@ def progressive_view(report: Any, reference: Any = None, *,
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
     co = co_occurrence(report, reference)
+    co_idx = co_pair_index(co)
     view = {
         "schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
         "knowledge": kb,
         "noise": noise(d, kb["basis"]),
         "overview": [{**_card(by_key[s["situation_key"]], groups, reference, kb),
                       "correlation_graph": correlation_graph(report, by_key[s["situation_key"]], groups, co,
-                                                             reference)}
+                                                             reference, co_idx)}
                      for s in d["situations"]],
         "co_occurrence": co,
         "recurrence": recurrence(report, d),

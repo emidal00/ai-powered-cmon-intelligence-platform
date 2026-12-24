@@ -67,16 +67,14 @@ def test_n1_worked_example_counts_findings_and_ratios():
     assert (s["alerts"], s["problem_alerts"], s["recovery_alerts"], s["problem_groups"], s["duplicates"]) == (12, 8, 4, 5, 3)
     by = s["by_type"]
     assert by["DUPLICATE"] == 2 and by["FLAPPING"] == 1 and by["STORM"] == 0
-    assert by["SELF_RECOVERED"] == 1 and by["FALSE_POSITIVE_CANDIDATE"] == 1
+    assert by["SELF_RECOVERED"] == 1 and by["FALSE_POSITIVE_CANDIDATE"] == 0  # BR-V2: web01 is flapping
     dup = {f["scope"]["resource_ids"][0]: f for f in v["findings"] if f["type"] == "DUPLICATE"}
     assert dup["xa-ex-db01"]["value"] == 2 and dup["xa-ex-db01"]["cross_source"] is True
     assert dup["xa-ex-pay01"]["value"] == 1
     rep_f = [f for f in v["findings"] if f["type"] == "REPETITIVE"]
-    assert [(f["scope"]["resource_ids"], f["value"]) for f in rep_f] == [(["xa-ex-web01"], 3)]
+    assert rep_f == []  # BR-V1 (Adam): web01 is flapping, so it is reported once, as FLAPPING
     sr = next(f for f in v["findings"] if f["type"] == "SELF_RECOVERED")
     assert sr["scope"]["resource_ids"] == ["xa-ex-db01"] and sr["status"] == "recovery reported, not confirmed"
-    fp = next(f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE")
-    assert fp["scope"]["resource_ids"] == ["xa-ex-web01"] and fp["confidence"] == "LOW"
     assert s["situations"] == 3 and s["grouping_reduction"]["text"] == "37.5%"
     assert s["situation_reduction"]["text"] == "62.5%" and s["alerts_per_situation"] == 4.0
     xb, _ = _noise(spec_example(), "XB")
@@ -294,7 +292,8 @@ def test_self_recovered_inside_call_or_protected_is_incident_evidence_not_noise(
     s = v["summary"]
     assert s["self_recovered"] == {"total": 6, "within_call_or_protected": 6}
     assert s["noise_by_type"]["SELF_RECOVERED"] == 0 and s["by_type"]["SELF_RECOVERED"] == 6
-    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"]) == s["findings"] - 6
+    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"]) \
+        == s["findings"] - 6 - s["duplicates_within_call"]["findings"]  # B-1: CALL duplicates are not noise
     # The spec example's db01 is in CALL situation XA:A1 (engine Rule), so it is incident evidence too
     e, _ = _noise(spec_example())
     db = next(f for f in e["findings"] if f["type"] == "SELF_RECOVERED")

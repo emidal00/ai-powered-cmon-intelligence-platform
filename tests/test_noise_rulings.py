@@ -1,0 +1,145 @@
+"""Adam's noise rulings (contracts 7.2) and Abd's B-items, run against Abd's synthetic validation scenarios
+(tests/fixtures/ws1_scenarios, copied from docs/next-phase/sprint-2/validation/scenarios)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from cmon.intelligence import analyse
+from cmon.models import alert_from_dict
+from cmon.noise import assess
+from cmon.reference import reference_from_documents
+from cmon.window import apply, parse_window
+
+SC = Path(__file__).parent / "fixtures" / "ws1_scenarios"
+
+
+def scenario(name: str, window: dict | None = None, kb: bool = True, country: str = "XA"):
+    d = json.loads(next(SC.glob(f"{name}*.json")).read_text())
+    alerts = [alert_from_dict(a) for a in d["alerts"] if a["country"] == country]
+    as_of = parse_window({"window": "2h"}, __import__("datetime").datetime.fromisoformat(
+        d["as_of"].replace("Z", "+00:00"))).end
+    q = window or {"window": "2h"}
+    kept, _, echo = apply(alerts, [], q, as_of)
+    w = parse_window(q, as_of)
+    cat = (d.get("knowledge") or {}).get("catalogue")
+    ref = reference_from_documents(country, catalogue=cat) if (kb and cat) else None
+    rep = analyse(kept, (), {country: ref} if ref else None, {country: w.end}, coverage_start={country: w.start})[country]
+    return assess(rep, ref, window=echo), d
+
+
+def by_type(v):
+    return v["summary"]["by_type"]
+
+
+def test_br_v1_flapping_episode_is_never_also_repetitive_sc02():
+    v, d = scenario("sc-02")
+    flap = [f for f in v["findings"] if f["type"] == "FLAPPING"]
+    assert len(flap) == 1 and flap[0]["scope"]["resource_ids"] == ["xa-nw-sw07"]
+    assert not any(f["type"] == "REPETITIVE" and "xa-nw-sw07" in f["scope"]["resource_ids"] for f in v["findings"])
+    assert by_type(v)["REPETITIVE"] == d["expected"]["noise"]["2h"]["by_type_business"]["REPETITIVE"] == 0
+    flap_alerts = {r for e in flap[0]["evidence"] if e["kind"] == "episode" for r in e["statement"]["refs"]}
+    assert flap_alerts, "its groups stay in the FLAPPING evidence"
+
+
+def test_br_v2_flapping_episode_is_never_a_false_positive_candidate_sc02():
+    v, d = scenario("sc-02")
+    fps = [f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"]
+    assert [f["scope"]["resource_ids"] for f in fps] == [["xa-nw-sw08"]]  # the non-flapping switch only
+    assert by_type(v) == {**d["expected"]["noise"]["2h"]["by_type_business"]}
+
+
+def test_br_v5_no_kb_withholds_fp_near_a_critical_or_call_episode_sc08a():
+    """SC-08 a: SC-01 alerts without the catalogue. svc-acct, svc-txn and gw01 overlap the CRITICAL db01
+    episode within 10 min and must not be flagged (Abd's must_not_flag). As the ruling is worded, hr-app01
+    (08:03-08:09, WARNING, at the correlation minimum) also overlaps db01 (08:00-08:12), so it is withheld
+    too; Abd's business count of 1 FP (hr-app01) is raised with Adam and Abd."""
+    v, _ = scenario("sc-01", kb=False)
+    assert v["knowledge_basis"] == "NONE"
+    assert [f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE"] == []
+    held = {w["resource_id"]: w for w in v["fp_withheld"]}
+    assert {"xa-cb-svc-acct", "xa-cb-svc-txn", "xa-cb-gw01"} <= set(held)
+    for w in held.values():
+        assert w["near_resource_id"] == "xa-cb-db01" and w["linked"] is False and w["label"] == "FP label withheld"
+        assert w["reason"].startswith("within 10 min of ") and w["reason"].endswith("no KB to rule out a link")
+    assert v["summary"]["fp_withheld"] == len(held) and v["config"]["fp_link_guard_minutes"] == 10
+    assert v["summary"]["situations"] == 5  # nothing is linked
+    k, _ = scenario("sc-01")  # with the KB the topology decides; SC-01 keeps its 1 FP
+    assert k["fp_withheld"] == [] and k["summary"]["by_type"]["FALSE_POSITIVE_CANDIDATE"] == 1
+
+
+def test_br_v5_guard_is_configurable_and_echoed():
+    from datetime import timedelta
+
+    from cmon.noise import NoiseConfig
+    d = json.loads(next(SC.glob("sc-01*.json")).read_text())
+    alerts = [alert_from_dict(a) for a in d["alerts"] if a["country"] == "XA"]
+    rep = analyse(alerts)["XA"]
+    far = assess(rep, config=NoiseConfig(fp_link_guard=timedelta(0)))
+    near = assess(rep)
+    assert far["config"]["fp_link_guard_minutes"] == 0 and near["config"]["fp_link_guard_minutes"] == 10
+    assert near["summary"]["fp_withheld"] >= 3
+    # a zero guard still withholds episodes that overlap the CRITICAL one (gap 0), and never more than 10 min
+    assert far["summary"]["fp_withheld"] <= near["summary"]["fp_withheld"]
+
+
+def test_br_v6_no_fp_labels_while_flapping_is_limited_sc02_30m():
+    v, d = scenario("sc-02", window={"window": "30m"})
+    caps = {c["analysis"]: c for c in v["capabilities"]}
+    assert caps["FLAPPING"]["status"] == "limited" and "exceeds analysis window 30 min" in caps["FLAPPING"]["reason"]
+    fp = caps["FALSE_POSITIVE_CANDIDATE"]
+    assert fp["status"] == "limited" and fp["reason"].startswith("no FP labels while flapping is limited")
+    assert by_type(v)["FALSE_POSITIVE_CANDIDATE"] == 0
+    exp = d["expected"]["noise"]["30m"]["by_type_business"]
+    assert all(by_type(v)[k] == n for k, n in exp.items())
+    two, _ = scenario("sc-02")  # 2h: flapping available, so FP labels are given again
+    assert {c["analysis"]: c["status"] for c in two["capabilities"]}["FALSE_POSITIVE_CANDIDATE"] == "available"
+    assert by_type(two)["FALSE_POSITIVE_CANDIDATE"] == 1
+
+
+def test_b1_duplicate_inside_active_call_is_listed_not_noise_and_summary_reconciles_sc01():
+    v, _ = scenario("sc-01")
+    dups = [f for f in v["findings"] if f["type"] == "DUPLICATE"]
+    call = [f for f in dups if not f["noise_candidate"]]
+    assert call, "SC-01 db01 duplicates sit in the CALL situation"
+    for f in call:
+        assert f["label"] == "duplicates of an active CALL incident; no notification change"
+        assert f["recommendation"]["action_kind"] == "review" and f["recommendation"]["automatic"] is False
+        assert f["situation_key"]
+    s = v["summary"]
+    assert s["duplicates"] == sum(f["value"] for f in dups)  # every duplicate still counted in D = P - G
+    assert s["duplicates_within_call"] == {"findings": len(call), "alerts": sum(f["value"] for f in call)}
+    assert s["noise_by_type"]["DUPLICATE"] == len(dups) - len(call) and s["by_type"]["DUPLICATE"] == len(dups)
+    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"])
+
+
+def test_b3_titles_and_recommendations_use_the_alert_title_not_internal_keys():
+    import argparse
+    import cmon.web.server as srv
+    views = [scenario(n)[0] for n in ("sc-01", "sc-02", "sc-03", "sc-04", "sc-05")]
+    views.append(scenario("sc-01", kb=False)[0])
+    store, others = srv.build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T2", variant="base",
+                                                 roles=None, seed=42, incidents=40))
+    views.append(srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA"})[1])
+    texts = [t for v in views for f in v["findings"] for t in (f["title"], f["recommendation"]["text"])]
+    assert texts
+    for t in texts:
+        assert "tokens:" not in t and "the condition" not in t and "this condition" not in t, t
+        assert "grp-" not in t, t
+    sc04 = views[3]
+    assert any('"CPU usage above 85%"' in f["title"] for f in sc04["findings"] if f["type"] == "REPETITIVE")
+
+
+def test_b4_duplicates_inside_a_storm_are_listed_under_the_storm_sc03():
+    v, _ = scenario("sc-03")
+    storms = [f for f in v["findings"] if f["type"] == "STORM"]
+    assert len(storms) == 1 and storms[0]["value"] == 24
+    st = storms[0]
+    assert len(st["duplicates"]) == 12 and st["duplicate_alerts"] == 12
+    assert "check for a planned change" in st["recommendation"]["text"]
+    assert by_type(v)["DUPLICATE"] == 0  # not 12 identical recommendations
+    s = v["summary"]
+    dup_values = sum(f["value"] for f in v["findings"] if f["type"] == "DUPLICATE")
+    assert s["duplicates"] == dup_values + s["duplicates_in_storms"] == 12  # D = P - G reconciles
+    assert {d["group_id"] for d in st["duplicates"]} <= set(st["scope"]["group_ids"])
