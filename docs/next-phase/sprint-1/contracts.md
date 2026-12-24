@@ -378,4 +378,123 @@ files changed and the tests it added. Adam reviews from the diff paths; Nour
 reports the test results; Zain merges onto `claude/gracious-ride-srn1fm` only
 after both. **Nothing goes to `main`.**
 
+## 7. Workstreams WS1 Noise and WS2 Alert Gaps (2026-12-24)
+
+### 7.0 Rules carried over
+
+- Additive only. Frozen outputs are unchanged (`--diff` shows 0 changed).
+- Country-scoped routes: 404 without `--country`; another country gets a
+  logged 404.
+- **Recommendations only.** Nothing suppresses, acknowledges, closes or
+  delays an alert. Nothing changes monitoring configuration, a
+  recommendation, a tier or escalation.
+- **CRITICAL and mandatory-escalation alerts are never a false-positive or
+  non-actionable candidate.**
+- No history prerequisite. Everything runs on the analysis window (§3.6) plus
+  whatever knowledge and history are supplied.
+- Abd's business rules and acceptance criteria define the calculations.
+  This section fixes only the shapes and who owns what.
+
+### 7.1 Shared finding schema (`cmon.finding/1`, helpers in `src/cmon/findings.py`)
+
+```json
+{"finding_key": "sha256(type|country|sorted scope refs|rule version)", "finding_id": "finding_key + window hash",
+ "module": "noise|alert-gaps", "type": "…", "country": "XA",
+ "scope": {"application_ids": [], "resource_ids": [], "sources": [], "rule_ids": [], "group_ids": []},
+ "title": "one line", "evidence": [{"kind": "alert|group|episode|rule|kb", "ref": "…", "version": "…|null",
+                                   "statement": {"label": "…", "text": "…", "refs": [], "code": "…"}}],
+ "method": "RULE-BASED|STATISTICAL", "confidence": "HIGH|MEDIUM|LOW",
+ "assessment_class": "CONFIRMED_GAP|MISSING_KNOWLEDGE|INSUFFICIENT_EVIDENCE|null",
+ "recommendation": {"text": "…", "action_kind": "review|tune|add_monitoring|consolidate|investigate", "automatic": false},
+ "estimate": {"…": "savings block, §7.4, or null"},
+ "window": {"preset": "…|null", "from": "…Z", "to": "…Z", "as_of": "…Z"},
+ "knowledge_basis": "NONE|PARTIAL|FULL"}
+```
+
+**Field rules:**
+- **`finding_key`** is stable across windows, and is used for feedback.
+  **`finding_id`** identifies one instance in one window.
+- **`evidence`:** every finding has at least one item. Every KB or rule
+  reference carries its version.
+- **`assessment_class`:** required for alert-gaps findings, following BA §3
+  with its precedence; null for noise findings.
+- **`automatic`** is always false.
+- **Sorting:** `(type, -confidence rank, finding_key)`.
+
+### 7.2 Module responses
+
+| Route | Module (owner) | Schema |
+|---|---|---|
+| `GET /api/noise?country=&window=…` (or `from`/`to`) | `src/cmon/noise.py` (Omar) | `cmon.noise/1` |
+| `GET /api/alert-gaps?country=&window=…` | `src/cmon/alert_gaps.py` (Dev-2) | `cmon.alert-gaps/1` |
+| `GET /api/noise.csv`, `GET /api/alert-gaps.csv` (same parameters) | `src/cmon/export.py` (Tala) | CSV, §7.4 |
+
+Both module responses have this shape:
+
+```json
+{"schema": "cmon.noise/1 | cmon.alert-gaps/1", "country": "XA", "window": {…}, "knowledge_basis": "…",
+ "summary": {"…": "KPI counts by type; every count reconciles with the findings list"},
+ "breakdowns": {"…": "§7.4 output"}, "findings": ["cmon.finding/1 …"], "missing_knowledge": ["statement …"]}
+```
+
+**Finding types:**
+- **noise:** `DUPLICATE`, `REPETITIVE`, `STORM`, `FLAPPING`,
+  `SELF_RECOVERED`, `FALSE_POSITIVE_CANDIDATE`;
+- **alert-gaps:** `COVERAGE_MISSING`, `COMPONENT_UNMONITORED`,
+  `RULE_DUPLICATE`, `RULE_CONFLICT`, `THRESHOLD_SUSPECT`, `RULE_SILENT`,
+  `BLIND_SPOT`, `ENHANCEMENT`.
+
+These map to MC-1 to MC-15 (MI §2.2), and Abd's document holds each
+calculation.
+
+**Type-specific rules:**
+- `SELF_RECOVERED`: "confirmed" only when recovery validation passes
+  (V1–V5). Otherwise "recovery reported, not confirmed".
+- `RULE_SILENT` in a short window: INSUFFICIENT_EVIDENCE unless the rule's
+  expected frequency makes silence meaningful.
+
+### 7.3 Shared services (one implementation each; reuse, never copy)
+
+| Service | Function | Owner | Rule |
+|---|---|---|---|
+| Window filter | `cmon.window.apply(alerts, heartbeats, window, as_of)` → filtered inputs plus the window echo | Omar | §3.6; used by every route that takes a window |
+| Detection reuse | Noise reads `report_to_dict` and `progressive_view`. It does not regroup. | Omar | Groups, episodes and situations come only from `analyse()` |
+| Breakdown aggregator | `cmon.breakdown.aggregate(findings, groups, kb)` → counts by country, application, component, source, severity, category | Tala | Unmapped values go into `UNMAPPED`, never dropped. Each dimension sums to the total. |
+| Savings estimator | `cmon.savings.estimate(counts, assumptions)` | Tala | §7.4 |
+| CSV export | `cmon.export.csv(findings)` | Tala | §7.4 |
+| KB lookups | `kb.kb_view(reference, enrichment=…)`, `kb.build_enrichment` (assets, locations, Defined Alerts) | Dev-2 | The single way both modules read knowledge. Nothing re-parses KB files. |
+| Gap detection | `cmon.alert_gaps.assess(defined_alerts, report, kb, window)` | Dev-2 | Defined Alerts matching follows the MI ladder (ML-1 to ML-0), with confidence per step |
+
+### 7.4 Savings and export rules
+
+**Savings:**
+- The estimate is an **arithmetic estimate**, labelled DERIVED with method
+  RULE-BASED. It is never shown as measured.
+- **Every assumption is explicit and appears in the output:**
+  `{"minutes_per_alert_review": n, "cost_per_hour": n, "currency": "…", "source": "assumption|D10 baseline"}`.
+- The defaults are placeholders, labelled "assumption — replace with the
+  D10 baseline".
+- Result: `{"alerts_avoided_review": n, "minutes_saved": n, "cost_saved": n, "assumptions": {…}, "tag": "synthetic test result"}`.
+- Synthetic and operational figures are never mixed (ADR-009).
+
+**CSV:**
+- RFC 4180, UTF-8, with a fixed column order taken from the finding schema.
+- Lists are joined with `;`.
+- **Formula-injection guard:** a cell starting with `=`, `+`, `-`, `@`, a tab
+  or a carriage return is prefixed with `'`.
+- Country-scoped, with the window in the first comment row.
+
+### 7.5 Tests (Nour)
+
+- The schema validates every finding.
+- Summary counts equal the findings, and breakdowns sum to the totals.
+- 0 CRITICAL in `FALSE_POSITIVE_CANDIDATE`.
+- Window boundaries follow S2-1 to S2-12.
+- Shuffled input gives identical output.
+- Output with no KB and with full KB.
+- Frozen hashes unchanged.
+- The CSV injection guard works.
+- Savings assumptions are echoed.
+- There are no write routes.
+
 *Adam (Lead AI Architect). If it isn't in an ADR, it wasn't decided.*
