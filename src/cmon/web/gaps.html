@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMON - Alert Gap Analysis (v1 preview)</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0;background:#0f1720;color:#e6edf3}
+header{padding:14px 24px;background:#16212c;border-bottom:1px solid #263545;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0 16px 0 0}.tag{font-size:11px;padding:2px 6px;border-radius:4px;background:#3b2f0b;color:#f5c451}
+main{padding:16px 24px}select,input,button{background:#0f1720;color:#e6edf3;border:1px solid #33475b;border-radius:4px;padding:4px 6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.kpi{background:#16212c;border:1px solid #263545;border-radius:6px;padding:10px}.kpi b{display:block;font-size:22px}
+table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #263545;vertical-align:top}
+th{color:#9fb3c8;font-weight:600;font-size:12px}tr.f{cursor:pointer}tr.f:hover{background:#18242f}
+.c-CONFIRMED_GAP{color:#ff7b72}.c-POTENTIAL_GAP{color:#f5c451}.c-INSUFFICIENT_EVIDENCE{color:#9fb3c8}.c-MISSING_KNOWLEDGE{color:#a5d6ff}
+.detail td{background:#121b24;font-size:13px}.muted{color:#8193a6}.cap-unavailable{color:#ff7b72}.cap-limited{color:#f5c451}.cap-available{color:#7ee787}
+pre{white-space:pre-wrap;font-size:12px;max-height:400px;overflow:auto;background:#0b1118;padding:8px}
+@media (max-width:700px){td:nth-child(4),th:nth-child(4),td:nth-child(5),th:nth-child(5){display:none}}
+</style></head><body>
+<header><h1>Alert Gap Analysis</h1><span class="tag">v1 working preview: recommendations only, nothing is changed</span>
+<label>Country <input id="country" size="3" value="XA"></label>
+<label>Window <select id="window"><option value="">default (2 h)</option><option>15m</option><option>30m</option><option>1h</option><option>2h</option><option>24h</option><option value="custom">custom</option></select></label>
+<span id="custom" hidden><input id="from" placeholder="from 2026-03-10T08:00:00Z" size="22"> <input id="to" placeholder="to 2026-03-10T09:45:00Z" size="22"></span>
+<button id="run">Analyse</button><a id="csv" href="#" style="color:#a5d6ff">Export CSV</a></header>
+<main><div id="msg" class="muted"></div><div class="kpis" id="kpis"></div>
+<h3>Capabilities from the supplied data</h3><table id="caps"></table>
+<h3>Findings <select id="ftype"><option value="">all types</option></select> <select id="fclass"><option value="">all classes</option></select></h3>
+<table id="tbl"></table><h3>Missing knowledge</h3><ul id="mk"></ul>
+<details><summary>Raw JSON (cmon.alert-gaps/1)</summary><pre id="raw"></pre></details></main>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let body=null;
+function qs(){const p=new URLSearchParams({country:$("country").value.trim().toUpperCase()});const w=$("window").value;
+ if(w==="custom"){p.set("from",$("from").value.trim());p.set("to",$("to").value.trim())}else if(w)p.set("window",w);return p.toString()}
+$("window").onchange=()=>{$("custom").hidden=$("window").value!=="custom"};
+async function run(){$("msg").textContent="Loading...";const q=qs();$("csv").href="/api/alert-gaps.csv?"+q;
+ const r=await fetch("/api/alert-gaps?"+q);const d=await r.json();if(!r.ok){$("msg").textContent=d.error||r.status;return}
+ body=d;const w=d.window;$("msg").textContent=`${d.country} window ${w.from} to ${w.to}${w.defaulted?" (default)":""}; ${d.excluded_outside_window} alert(s) outside the window; knowledge ${d.knowledge_basis} (${d.knowledge.catalogue_ref||"no catalogue"}; ${d.knowledge.defined_alerts.join(", ")||"no Defined Alerts"})`;
+ const s=d.summary,k=[["Findings",s.findings],["Confirmed gaps",s.by_class.CONFIRMED_GAP],["Potential gaps",s.by_class.POTENTIAL_GAP],["Insufficient evidence",s.by_class.INSUFFICIENT_EVIDENCE],["Missing knowledge",s.by_class.MISSING_KNOWLEDGE],["Rules enabled / fired",`${s.definitions_enabled} / ${s.definitions_fired}`],["Alerts in window",s.alerts_in_window],["Components with a rule",`${s.components_with_definition} / ${s.components}`]];
+ $("kpis").innerHTML=k.map(([a,b])=>`<div class="kpi"><span class="muted">${esc(a)}</span><b>${esc(b)}</b></div>`).join("");
+ $("caps").innerHTML="<tr><th>Analysis</th><th>Status</th><th>Reason</th></tr>"+d.capabilities.map(c=>`<tr><td>${esc(c.analysis)}</td><td class="cap-${esc(c.status)}">${esc(c.status)}</td><td>${esc(c.reason)}${(c.checks||[]).map(x=>`<br><span class=muted>${esc(x.check)} ${esc(x.status)}: ${esc(x.reason)}</span>`).join("")}</td></tr>`).join("");
+ const opt=(id,vals,lbl)=>{const cur=$(id).value;$(id).innerHTML=`<option value="">${lbl}</option>`+vals.map(v=>`<option${v===cur?" selected":""}>${esc(v)}</option>`).join("")};
+ opt("ftype",Object.keys(s.by_type).filter(t=>s.by_type[t]),"all types");opt("fclass",Object.keys(s.by_class).filter(t=>s.by_class[t]),"all classes");
+ $("mk").innerHTML=d.missing_knowledge.map(m=>`<li>${esc(m.text)}</li>`).join("")||"<li class=muted>none</li>";
+ $("raw").textContent=JSON.stringify(d,null,1);table()}
+function table(){if(!body)return;const t=$("ftype").value,c=$("fclass").value;
+ const rows=body.findings.filter(f=>(!t||f.type===t)&&(!c||f.assessment_class===c));
+ $("tbl").innerHTML="<tr><th>Class</th><th>Type</th><th>Finding</th><th>Application / component</th><th>Confidence</th></tr>"+rows.map((f,i)=>`<tr class="f" data-i="${i}"><td class="c-${esc(f.assessment_class)}">${esc(f.assessment_class)}</td><td>${esc(f.type)}<br><span class=muted>${esc(f.subtype||"")} ${esc(f.mc||"")}</span></td><td>${esc(f.title)}</td><td>${esc(f.affected.application)}<br>${esc(f.affected.component)}</td><td>${esc(f.confidence)}</td></tr><tr class="detail" id="d${i}" hidden><td colspan="5">
+ <b>Recommended action</b> (${esc(f.recommendation.action_kind)}, not automatic): ${esc(f.recommendation.text)}<br>
+ <b>Potential impact</b>: ${esc(f.potential_impact.text)} <span class=muted>(customer impact ${esc(f.potential_impact.customer_impact)})</span><br>
+ <b>Missing information</b>: ${f.missing_information.length?f.missing_information.map(esc).join("; "):"none"}<br>
+ <b>Evidence</b><ul>${f.evidence.map(e=>`<li>${esc(e.kind)} ${esc(e.ref)}${e.version?` <span class=muted>[${esc(e.version)}]</span>`:""}: ${esc(e.statement.text)}</li>`).join("")}</ul>
+ <span class=muted>${esc(f.method)}; ${esc(f.finding_id)}</span></td></tr>`).join("");
+ rows.forEach((f,i)=>{document.querySelector(`tr.f[data-i="${i}"]`).onclick=()=>{const x=$("d"+i);x.hidden=!x.hidden}})}
+$("ftype").onchange=table;$("fclass").onchange=table;$("run").onclick=run;run();
+</script></body></html>
