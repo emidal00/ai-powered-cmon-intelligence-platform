@@ -82,3 +82,17 @@ def test_br_v5_guard_is_configurable_and_echoed():
     assert near["summary"]["fp_withheld"] >= 3
     # a zero guard still withholds episodes that overlap the CRITICAL one (gap 0), and never more than 10 min
     assert far["summary"]["fp_withheld"] <= near["summary"]["fp_withheld"]
+
+
+def test_br_v6_no_fp_labels_while_flapping_is_limited_sc02_30m():
+    v, d = scenario("sc-02", window={"window": "30m"})
+    caps = {c["analysis"]: c for c in v["capabilities"]}
+    assert caps["FLAPPING"]["status"] == "limited" and "exceeds analysis window 30 min" in caps["FLAPPING"]["reason"]
+    fp = caps["FALSE_POSITIVE_CANDIDATE"]
+    assert fp["status"] == "limited" and fp["reason"].startswith("no FP labels while flapping is limited")
+    assert by_type(v)["FALSE_POSITIVE_CANDIDATE"] == 0
+    exp = d["expected"]["noise"]["30m"]["by_type_business"]
+    assert all(by_type(v)[k] == n for k, n in exp.items())
+    two, _ = scenario("sc-02")  # 2h: flapping available, so FP labels are given again
+    assert {c["analysis"]: c["status"] for c in two["capabilities"]}["FALSE_POSITIVE_CANDIDATE"] == "available"
+    assert by_type(two)["FALSE_POSITIVE_CANDIDATE"] == 1

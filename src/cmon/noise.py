@@ -355,7 +355,14 @@ def _fp_episode(x: _Ctx, e: Mapping[str, Any], rec_first: Mapping[str, datetime]
     return x.protected(gids) is None
 
 
+def _flapping_limited(window: Mapping[str, Any] | None) -> bool:
+    mins = _window_minutes(window)
+    return mins is not None and mins < 60
+
+
 def _false_positive_candidates(x: _Ctx) -> list[dict]:
+    if _flapping_limited(x.window):  # BR-V6: see capabilities()
+        return []
     rec_first: dict[str, datetime] = {}
     for g in x.d["groups"]:
         if g["kind"] == "recovery" and g["linked_group_id"]:
@@ -438,11 +445,16 @@ def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> l
     """N-19: each analysis with available / limited (reason) / unavailable (what would enable it)."""
     kb = view["knowledge"]
     mins = _window_minutes(window)
-    short = mins is not None and mins < 60
+    short = _flapping_limited(window)
     cat, partial = kb["catalogue_ref"] is not None, kb["basis"] == "PARTIAL"
     confirm = bool(kb["heartbeats"]) or kb["sources"]
     caps = [F.capability(t, "available", "rule-based; runs with no knowledge and no history") for t in TYPES
-            if t != "FLAPPING"]
+            if t not in ("FLAPPING", "FALSE_POSITIVE_CANDIDATE")]
+    # BR-V6: while flapping is limited by a short window, no FP labels are given (a flap may be hidden).
+    caps.append(F.capability("FALSE_POSITIVE_CANDIDATE", "limited" if short else "available",
+                             f"no FP labels while flapping is limited: flap window 60 min exceeds analysis window "
+                             f"{mins:g} min, so a flapping check cannot be ruled out" if short else
+                             "rule-based; runs with no knowledge and no history"))
     caps.append(F.capability("FLAPPING", "limited" if short else "available",
                              f"flap window 60 min exceeds analysis window {mins:g} min; counted within the window"
                              if short else "R1.20: 3+ cycles in the 60 min before as_of"))
