@@ -919,7 +919,7 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
     needs_da, needs_cat = "needs Defined Alerts", "needs an approved catalogue"
 
     def cap(name: str, status: str, reason: str = "", checks: list | None = None) -> dict:
-        return {"analysis": name, "capability": name, "status": status, "reason": reason, "checks": checks or []}
+        return {"analysis": name, "status": status, "reason": reason, "checks": checks or []}
     short = span < timedelta(days=1)
     caps = [
         cap("BLIND_SPOT", "available" if has_defs and has_cat else "limited" if has_cat else "unavailable",

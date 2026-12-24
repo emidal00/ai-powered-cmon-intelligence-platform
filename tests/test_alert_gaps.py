@@ -328,3 +328,10 @@ def test_ag_route_window_errors_equal_api_noise():
         q = {"country": "XA", **bad}
         gaps, noise = app.handle("GET", "/api/alert-gaps", None, q), app.handle("GET", "/api/noise", None, q)
         assert gaps[0] == noise[0] == 400 and gaps[1] == noise[1], bad
+
+
+def test_ag_capabilities_key_is_analysis_only():
+    """Fix 4 (Adam, 650a528): one key, ``analysis``."""
+    for body in (_xa(), _run(None)):
+        for c in body["capabilities"]:
+            assert set(c) == {"analysis", "status", "reason", "checks"} and "capability" not in c
