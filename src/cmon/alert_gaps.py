@@ -24,8 +24,6 @@ Standard library only; deterministic; no network; no clock.
 
 from __future__ import annotations
 
-import csv
-import io
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -90,33 +88,20 @@ def _z(dt: datetime) -> str:
 
 def parse_window(query: Mapping[str, str] | str | None, as_of: datetime, *, mode: str = "operational",
                  earliest: datetime | None = None) -> dict:
-    """``window=15m|30m|1h|2h|24h`` or ``from=…&to=…`` -> the window echo; ValueError when malformed, both forms,
-    or ``from >= to``. Neither: the mode default (operational 2h back from ``as_of``; uploaded = full range)."""
+    """The window echo, parsed by ``cmon.window`` (the same presets, boundaries and error messages as
+    /api/noise; ``WindowError`` is a ValueError, so routes answer 400). No window: the mode default
+    (operational: ``window.default_query``, the last 2 h before ``as_of``; uploaded: the whole dataset)."""
+    from cmon import window as W
     if isinstance(query, str):
         query = {"window": query}
-    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to") and v not in (None, "")}
-    if "window" in q and ("from" in q or "to" in q):
-        raise ValueError("give either window= or from=/to=, not both")
-    if "window" in q:
-        if q["window"] not in PRESETS:
-            raise ValueError(f"window must be one of {', '.join(PRESETS)}")
-        return {"preset": q["window"], "from": _z(as_of - PRESETS[q["window"]]), "to": _z(as_of),
-                "as_of": _z(as_of), "defaulted": False}
-    if "from" in q or "to" in q:
-        if not ("from" in q and "to" in q):
-            raise ValueError("a custom range needs both from= and to=")
-        try:
-            start, end = _ts(q["from"]), _ts(q["to"])
-        except ValueError as exc:
-            raise ValueError(f"invalid date-time: {exc}") from None
-        if start >= end:
-            raise ValueError("from must be earlier than to")
-        return {"preset": None, "from": _z(start), "to": _z(end), "as_of": _z(end), "defaulted": False}
-    if mode == "uploaded":
+    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of") and v not in (None, "")}
+    if W.wants_window(q):
+        return {**W.parse_window(q, as_of).to_dict(), "defaulted": False}
+    if mode == W.UPLOADED:
         start = earliest if earliest is not None and earliest < as_of else as_of - timedelta(seconds=1)
-        return {"preset": None, "from": _z(start), "to": _z(as_of), "as_of": _z(as_of), "defaulted": True}
-    return {"preset": OPERATIONAL_DEFAULT, "from": _z(as_of - PRESETS[OPERATIONAL_DEFAULT]), "to": _z(as_of),
-            "as_of": _z(as_of), "defaulted": True}
+        return {**W.AnalysisWindow(start.astimezone(timezone.utc), as_of.astimezone(timezone.utc)).to_dict(),
+                "kind": "full", "defaulted": True, "note": "whole dataset (uploaded mode)"}
+    return {**W.parse_window(W.default_query(mode), as_of).to_dict(), "defaulted": True}
 
 
 def _dur(td: timedelta) -> str:
@@ -578,7 +563,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 continue
             if _impossible(r):
                 continue  # can never fire as configured: THRESHOLD_SUSPECT already says so, not silence
-            if src and src in not_reporting:
+            if src and (src, t) in not_reporting:  # M3 is per source and resource: only the rule's own target
                 summary.setdefault(f"not_reporting:{src}", []).append(it)
                 continue
             cond = r.get("condition_id") if r.get("condition_id") != "UNKNOWN" else None
@@ -599,7 +584,12 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     missing.append(f"{rid_rule}: the rule's source is not stated, so tool reporting cannot be checked")
                 elif not tool_ok:
                     missing.append(f"{src} sent no alert or heartbeat in the window")
-            if met in (True, "boundary") and not missing:
+            confirmed = met in (True, "boundary") and not missing
+            if met in (True, "boundary") and tele["interval"] is None:
+                # stated even when 2 x the duration was shown (CONFIRMED is still allowed then, spec section 1)
+                missing.append(f"{rid_rule}: telemetry sample interval not stated for {t}/{r.get('metric')}; "
+                               f"2 x the duration was required")
+            if confirmed:
                 cls, sub = "CONFIRMED_GAP", "trigger_validated"
             elif met in (True, "boundary"):
                 cls, sub = "POTENTIAL_GAP", "telemetry_unproven"
@@ -632,9 +622,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                             or not it["record"]["threshold"].get("duration_minutes")})
             if key.startswith("not_reporting:"):
                 src = key.split(":", 1)[1]
-                add("RULE_SILENT", "INSUFFICIENT_EVIDENCE", not_reporting[src],
+                texts = sorted({not_reporting[(src, tgt[i])] for i in ids})
+                add("RULE_SILENT", "INSUFFICIENT_EVIDENCE", "; ".join(texts),
                     [_rule_ev(it) for it in group], f"Check the {src} feed; its {len(ids)} rule(s) are not assessed",
-                    "investigate", [not_reporting[src]] + notes + _telemetry_needed(group, tgt, tele), rule_ids=ids, sources=[src],
+                    "investigate", texts + notes + _telemetry_needed(group, tgt, tele), rule_ids=ids, sources=[src],
                     subtype="tool_not_reporting", mc="MC-4",
                     rids=[tgt[i] for i in ids if tgt[i]])
                 continue
@@ -774,12 +765,15 @@ def _silent_proofs(r, t, src, met, why, run, tele, alerts, beats, intervals, win
     items (one per proven condition, codes TELEMETRY-1..4) and what could not be shown."""
     rid, proofs, missing = r["tool_rule_id"], [], []
     ref = f"telemetry:{t}:{r.get('metric')}"
+    # Contracts 7.3 (Adam): each missing telemetry fact is its own item
+    if not tele["source"]:
+        missing.append(f"{rid}: condition 1: telemetry source not named for {t}/{r.get('metric')}")
+    if not tele["version"]:
+        missing.append(f"{rid}: condition 1: telemetry version not stated for {t}/{r.get('metric')}")
     if met is True and tele["source"] and tele["version"]:
         proofs.append(fx.evidence("alert", ref, text=f"1. {why}; source {tele['source']} {tele['version']}",
                                   code="TELEMETRY-1"))
-    elif met is True:
-        missing.append(f"{rid}: condition 1: the telemetry source is not named and versioned ({why})")
-    else:
+    elif met is not True:
         missing.append(f"{rid}: condition 1 shown only at the boundary (at least the duration, less than the required "
                        f"span): {why}")
     if r.get("enabled") is True and not r.get("schedule") and r.get("threshold_type") != "dynamic":
@@ -914,16 +908,17 @@ def _call_groups(report: Any) -> dict[str, set[str]]:
     return out
 
 
-def _not_reporting(report: Any, start: datetime, end: datetime) -> dict[str, str]:
-    """Sources the report's M3 items say are not reporting (R1.17 wording), when the report's as_of is in the
-    window."""
-    out: dict[str, str] = {}
+def _not_reporting(report: Any, start: datetime, end: datetime) -> dict[tuple[str, str], str]:
+    """(source, resource) pairs the report's M3 items say are not reporting (R1.17 wording: "<source> not
+    reporting on <resource> since …"), when the report's as_of is in the window."""
+    out: dict[tuple[str, str], str] = {}
     if report is None or not (start <= report.as_of <= end):
         return out
     for a in report.assessments:
         for s in a.missing_information:
-            if s.code == "M3" and " not reporting " in s.text:
-                out.setdefault(s.text.split(" ", 1)[0], s.text)
+            if s.code == "M3" and " not reporting on " in s.text:
+                src, rest = s.text.split(" not reporting on ", 1)
+                out.setdefault((src.strip(), rest.split(" ", 1)[0]), s.text)
     return out
 
 
@@ -932,7 +927,7 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
     needs_da, needs_cat = "needs Defined Alerts", "needs an approved catalogue"
 
     def cap(name: str, status: str, reason: str = "", checks: list | None = None) -> dict:
-        return {"analysis": name, "capability": name, "status": status, "reason": reason, "checks": checks or []}
+        return {"analysis": name, "status": status, "reason": reason, "checks": checks or []}
     short = span < timedelta(days=1)
     caps = [
         cap("BLIND_SPOT", "available" if has_defs and has_cat else "limited" if has_cat else "unavailable",
@@ -980,10 +975,11 @@ def alert_gaps_for(country: str, reference: Any, alerts: Iterable[Any], heartbea
     alerts = [a for a in alerts if a.country == country]
     heartbeats = [h for h in heartbeats if h.country == country]
     earliest = min((a.timestamp for a in alerts), default=None)
+    from cmon import window as W
     win = parse_window(query, as_of, mode=mode, earliest=earliest)
     start, end = _ts(win["from"]), _ts(win["to"])
-    kept = [a for a in alerts if start <= a.timestamp <= end]
-    beats = [h for h in heartbeats if start <= h.timestamp <= end]
+    kept, beats, echo = W.apply(alerts, heartbeats, W.AnalysisWindow(start, end, win["preset"]), as_of)
+    win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
     w_as_of = _ts(win["as_of"])
     reports = analyse(kept, beats, reference={country: reference}, as_of={country: w_as_of},
                       coverage_start={country: start}) if kept else {}
@@ -1035,25 +1031,16 @@ def sample_telemetry(country: str) -> dict | list:
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
 
 
-def to_csv(payload: dict) -> str:
-    """RFC 4180 CSV of the findings, formula-injection guard, window in the first comment row (stop-gap until
-    cmon.export lands)."""
-    buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\r\n")
-    win = payload["window"]
-    buf.write(f"# {SCHEMA} {payload['country']} window {win['from']} to {win['to']} as_of {win['as_of']}\r\n")
-    cols = ("finding_id", "type", "subtype", "assessment_class", "confidence", "method", "application", "component",
-            "title", "potential_impact", "recommendation", "action_kind", "missing_information", "rule_ids",
-            "evidence_refs")
+GAP_COLUMNS = ("subtype", "affected_application", "affected_component", "potential_impact", "missing_information")
 
-    def safe(v: Any) -> str:
-        s = "" if v is None else str(v)
-        return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
-    w.writerow(cols)
-    for f in payload["findings"]:
-        w.writerow([safe(x) for x in (
-            f["finding_id"], f["type"], f.get("subtype"), f["assessment_class"], f["confidence"], f["method"],
-            f["affected"]["application"], f["affected"]["component"], f["title"], f["potential_impact"]["text"],
-            f["recommendation"]["text"], f["recommendation"]["action_kind"], ";".join(f["missing_information"]),
-            ";".join(f["scope"]["rule_ids"]), ";".join(e["ref"] for e in f["evidence"]))])
-    return buf.getvalue()
+
+def to_csv(payload: dict) -> str:
+    """CSV through ``cmon.export`` (contracts 7.4): the cmon.finding/1 columns in their fixed order, then the
+    alert-gap columns; the same formula-injection guard and the same country/window comment row as
+    /api/noise.csv."""
+    from cmon import export
+    rows = (export._row(f) + [f.get("subtype"), f["affected"]["application"], f["affected"]["component"],
+                              f["potential_impact"]["text"], f["missing_information"]]
+            for f in payload["findings"])
+    return export.rows_csv(export.FINDING_COLUMNS + GAP_COLUMNS, rows,
+                           export.window_comment(payload["country"], payload["window"]))

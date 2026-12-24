@@ -87,7 +87,7 @@ def test_ag_owner_silent_rule_telemetry_validated_is_confirmed():
 @pytest.mark.parametrize("telemetry,why", [
     (_tele(5), "boundary"),                                  # exactly the duration
     (_tele(8, interval_seconds=None), "boundary"),           # interval not stated: needs 2 x 5 min
-    (_tele(8, source=None), "not named and versioned"),
+    (_tele(8, source=None), "telemetry source not named"),
 ])
 def test_ag_g5_boundary_or_unproven_condition_is_potential_medium(telemetry, why):
     (f,) = _of(_run([PLANT], telemetry=telemetry), "ah-lat-01")
@@ -156,8 +156,31 @@ def test_ag_sample_bundled_telemetry_without_interval_stays_potential():
 
 def test_ag_window_default_presets_custom_and_errors():
     body = _xa()
-    assert body["window"] == {"preset": "2h", "from": "2026-03-10T07:45:00Z", "to": AS_OF, "as_of": AS_OF,
-                              "defaulted": True}
+    w = body["window"]
+    assert {k: w[k] for k in ("preset", "from", "to", "as_of", "defaulted", "kind")} == {
+        "preset": "2h", "from": "2026-03-10T07:45:00Z", "to": AS_OF, "as_of": AS_OF, "defaulted": True,
+        "kind": "preset"}
+    assert (w["alerts_total"], w["alerts_in_window"], w["excluded_outside_window"]) == (26, 26, 0)
+
+
+def test_ag_window_matches_cmon_window_and_api_noise_errors():
+    """Fix 2: windowing is cmon.window's, so presets, boundaries and error messages equal /api/noise's."""
+    from datetime import datetime, timezone
+    from cmon import window as W
+    as_of = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
+    for q in ({"window": "15m"}, {"window": "24H"}, {"from": "2026-03-10T08:00:00+01:00", "to": AS_OF}):
+        mine = ag.parse_window(q, as_of)
+        assert {k: v for k, v in mine.items() if k != "defaulted"} == W.parse_window(q, as_of).to_dict()
+    for bad in ({"window": "3h"}, {"window": "2h", "from": AS_OF, "to": AS_OF}, {"from": AS_OF},
+                {"from": "nope", "to": AS_OF}, {"from": AS_OF, "to": "2026-03-10T08:00:00Z"}):
+        with pytest.raises(W.WindowError) as mine:
+            ag.parse_window(bad, as_of)
+        with pytest.raises(W.WindowError) as theirs:
+            W.parse_window(bad, as_of)
+        assert str(mine.value) == str(theirs.value)
+    # boundary: an alert exactly at from is inside (closed interval), as in /api/noise
+    edge = _xa({"from": "2026-03-10T09:00:00Z", "to": AS_OF})
+    assert edge["window"]["alerts_in_window"] == 26
     short = _xa("15m")
     assert short["summary"]["alerts_in_window"] == 0 and short["excluded_outside_window"] == 26
     assert short["window"]["defaulted"] is False
@@ -204,14 +227,32 @@ def test_ag_deterministic_shuffled_and_writes_nothing():
     assert json.dumps(_xa(), sort_keys=True) == json.dumps(_xa(), sort_keys=True)
 
 
-def test_ag_csv_matches_findings_and_guards_formulas():
+def test_ag_csv_uses_export_py_guard_and_window_row():
+    """Fix 3: Tala's cmon.export (contracts 7.4): same columns first, same guard, same window comment row."""
+    import csv as _csv
+    import io
+    from cmon import export
     body = _xa()
     text = ag.to_csv(body)
-    lines = text.split("\r\n")
-    assert lines[0].startswith("# cmon.alert-gaps/1 XA window") and len([x for x in lines[2:] if x]) >= len(
-        body["findings"])
+    rows = list(_csv.reader(io.StringIO(text)))
+    assert rows[0] == ["# " + export.window_comment("XA", body["window"])]
+    assert tuple(rows[1]) == export.FINDING_COLUMNS + ag.GAP_COLUMNS
+    assert len(rows) - 2 == len(body["findings"])
+    assert [r[:len(export.FINDING_COLUMNS)] for r in rows[2:]] == list(_csv.reader(io.StringIO(
+        export.csv(body["findings"], "XA", body["window"]))))[2:]
     body["findings"][0]["title"] = "=HYPERLINK(1)"
-    assert "'=HYPERLINK(1)" in ag.to_csv(body)
+    body["findings"][0]["missing_information"] = ["@SUM(1)"]
+    out = ag.to_csv(body)
+    assert "'=HYPERLINK(1)" in out and "'@SUM(1)" in out
+
+
+def test_ag_csv_route_through_handle_like_noise():
+    srv, store, app = _app()
+    code, data = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "24h"})
+    assert code == 200 and data["_filename"] == "cmon-alert-gaps-XA.csv"
+    assert data["_csv"] == ag.to_csv(app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "window": "24h"})[1])
+    assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "9h"})[0] == 400
+    assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XB"})[0] == 404
 
 
 def test_ag_eol_hidden():
@@ -259,3 +300,56 @@ def test_ag_contract_7_3_silence_summary_names_missing_telemetry_per_target_and_
     assert set(f["scope"]["rule_ids"]) == {"dbhost-cpu-01", "dbhost-mem-01", "swap-nodur-01"}
     for metric in ("cpu.used", "mem.used.pct", "swap.used.pct"):
         assert any(m.startswith(f"telemetry for mb-dbhost-01/{metric} not supplied") for m in f["missing_information"])
+
+
+def test_ag_regression_missing_information_names_the_findings_own_target():
+    """Nour S2: auth-lat (svc-mon, mb-svc-auth) was listed under svc-mon's M3 text for mb-svc-accounts."""
+    from cmon.mobile_scenario import load_bundle
+    rules = [_rule("auth-lat", "mb-svc-auth", "login.latency.ms", "login_latency", "gt", "500", 5, "svc-mon"),
+             _rule("acc-to", "mb-svc-accounts", "svc.timeout.rate", "downstream_timeout_x", "gt", "5", 5, "svc-mon")]
+    body = _run(rules)
+    others = {c.resource_id for c in load_bundle("T2").reference["XA"].catalogue.components()}
+    for f in body["findings"]:
+        if f["type"] != "RULE_SILENT":
+            continue
+        own = set(f["scope"]["resource_ids"])
+        for m in f["missing_information"] + [f["title"]]:
+            named = {r for r in others if r in m}
+            assert named <= own, (f["scope"]["rule_ids"], m)
+    (auth,) = [f for f in body["findings"] if "auth-lat" in f["scope"]["rule_ids"]]
+    assert auth["subtype"] != "tool_not_reporting" and "mb-svc-accounts" not in json.dumps(auth)
+    (acc,) = [f for f in body["findings"] if "acc-to" in f["scope"]["rule_ids"]]
+    assert acc["subtype"] == "tool_not_reporting" and "mb-svc-accounts" in acc["title"]
+
+
+def test_ag_route_window_errors_equal_api_noise():
+    srv, store, app = _app()
+    for bad in ({"window": "9h"}, {"from": AS_OF, "to": AS_OF}, {"from": "x", "to": AS_OF}):
+        q = {"country": "XA", **bad}
+        gaps, noise = app.handle("GET", "/api/alert-gaps", None, q), app.handle("GET", "/api/noise", None, q)
+        assert gaps[0] == noise[0] == 400 and gaps[1] == noise[1], bad
+
+
+def test_ag_capabilities_key_is_analysis_only():
+    """Fix 4 (Adam, 650a528): one key, ``analysis``."""
+    for body in (_xa(), _run(None)):
+        for c in body["capabilities"]:
+            assert set(c) == {"analysis", "status", "reason", "checks"} and "capability" not in c
+
+
+@pytest.mark.parametrize("meta,item", [
+    ({"interval_seconds": None}, "telemetry sample interval not stated for mb-stor-01/volume.latency.ms"),
+    ({"version": None}, "telemetry version not stated for mb-stor-01/volume.latency.ms"),
+    ({"source": None}, "telemetry source not named for mb-stor-01/volume.latency.ms"),
+])
+def test_ag_contract_7_3_missing_telemetry_interval_version_listed(meta, item):
+    """Fix 5 (Adam, contracts 7.3): a missing telemetry interval, version or source is its own item."""
+    (f,) = _of(_run([PLANT], telemetry=_tele(8, **meta)), "ah-lat-01")
+    assert any(item in m for m in f["missing_information"]), f["missing_information"]
+
+
+def test_ag_interval_not_stated_but_twice_duration_shown_is_confirmed_and_says_so():
+    (f,) = _of(_run([PLANT], telemetry=_tele(11, interval_seconds=None)), "ah-lat-01")
+    assert f["assessment_class"] == "CONFIRMED_GAP"
+    assert f["missing_information"] == ["ah-lat-01: telemetry sample interval not stated for "
+                                        "mb-stor-01/volume.latency.ms; 2 x the duration was required"]
