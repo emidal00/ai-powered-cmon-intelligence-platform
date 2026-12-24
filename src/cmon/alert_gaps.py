@@ -1054,21 +1054,92 @@ def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None
         except KeyError:  # contracts 3.6: declared, never guessed
             raise ValueError(f"dataset 'mobile' variant {variant!r} declares no mode (operational or uploaded); "
                              f"pass window=<preset> or from= and to=") from None
-    from cmon.intake import intake_samples, load_mapping, normalise
     from cmon.mobile_scenario import load_bundle
     from cmon.reference import empty_reference
     b = load_bundle(snapshot, variant)
+    found = {k: v for k, v in intake_sources(country).items() if k != "telemetry"}
+    ref = (b.reference or {}).get(country) or empty_reference(country)
+    if country not in b.as_of:
+        raise ValueError(f"no data for country {country}")
+    return alert_gaps_for(country, ref, b.alerts, b.heartbeats, b.as_of[country], query, mode=mode,
+                          telemetry=sample_telemetry(country) if telemetry is None else telemetry, **found)
+
+
+NEEDS_INTAKE = "needs a catalogue, Defined Alerts or telemetry supplied through Intake"
+
+
+def intake_sources(country: str) -> dict:
+    """What Intake supplies for ``country`` today: the bundled Defined Alerts and location samples (normalised by
+    their declared mappings) and the telemetry document. Empty for a country with no Intake sources (e.g. JO)."""
+    from cmon.intake import intake_samples, load_mapping, normalise
     found: dict[str, Any] = {}
     for s in intake_samples(country)["samples"]:
         m = load_mapping(s["mapping"])
         key = {"defined_alerts": "defined_alerts", "location_mapping": "location"}.get(m.kind)
         if key:
             found[key] = normalise(m, s["rows"], s["title"])
-    ref = (b.reference or {}).get(country) or empty_reference(country)
-    if country not in b.as_of:
-        raise ValueError(f"no data for country {country}")
-    return alert_gaps_for(country, ref, b.alerts, b.heartbeats, b.as_of[country], query, mode=mode,
-                          telemetry=sample_telemetry(country) if telemetry is None else telemetry, **found)
+    tele = sample_telemetry(country)
+    if tele:
+        found["telemetry"] = tele
+    return found
+
+
+def raw_alert_gaps(country: str, alerts: Iterable[Any], heartbeats: Iterable[Any], as_of: datetime | None,
+                   query: Mapping[str, str] | str | None = None, *, reference: Any = None, mode: str = "uploaded",
+                   sources: Mapping[str, Any] | None = None) -> dict:
+    """Gap analysis for a raw uploaded alert set. ``as_of`` is the caller's reference time (the web layer passes
+    the one /api/noise uses: the last alert of the upload). Runs whenever a catalogue (``reference``), Defined
+    Alerts or telemetry are supplied (``sources``, default :func:`intake_sources`); otherwise a valid payload with
+    no findings and every capability "unavailable", with the reason."""
+    from cmon.reference import empty_reference
+    alerts = [a for a in alerts if a.country == country]
+    heartbeats = [h for h in heartbeats if h.country == country]
+    srcs = dict(intake_sources(country) if sources is None else sources)
+    has_cat = getattr(reference, "catalogue", None) is not None
+    if as_of is not None and (has_cat or srcs.get("defined_alerts") is not None or srcs.get("telemetry")):
+        return {**alert_gaps_for(country, reference if has_cat else empty_reference(country), alerts, heartbeats,
+                                 as_of, query, mode=mode, defined_alerts=srcs.get("defined_alerts"),
+                                 location=srcs.get("location"), telemetry=srcs.get("telemetry") or []),
+                "available": True}
+    return unavailable(country, alerts, as_of, query, mode=mode)
+
+
+def unavailable(country: str, alerts: list, as_of: datetime | None, query: Any = None, *,
+                mode: str = "uploaded") -> dict:
+    """``cmon.alert-gaps/1`` when nothing to compare against was supplied: no findings, every capability
+    unavailable with its reason. The window is still parsed, so a bad window is still a 400."""
+    from cmon import window as W
+    win, excluded = None, 0
+    if as_of is not None:
+        win = parse_window(query, as_of, mode=mode, earliest=min((a.timestamp for a in alerts), default=None))
+        start, end = _ts(win["from"]), _ts(win["to"])
+        kept, _, echo = W.apply(alerts, (), W.AnalysisWindow(start, end, win["preset"]), as_of)
+        win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
+        excluded = len(alerts) - len(kept)
+    elif query:
+        parse_window(query, datetime(1970, 1, 1, tzinfo=timezone.utc))  # same validation and messages
+    reason = (f"No catalogue, Defined Alerts or telemetry are supplied for {country}, so alert gap analysis cannot "
+              f"run on this upload. Load them through Intake to enable it.")
+    return {
+        "schema": SCHEMA, "country": country, "read_only": True, "available": False, "reason": reason,
+        "window": win, "excluded_outside_window": excluded, "knowledge_basis": "NONE",
+        "knowledge": {"catalogue_ref": None, "versions": [], "defined_alerts": [], "exported_tools": []},
+        "parameters": GapConfig().echo(),
+        "summary": {"findings": 0, "by_type": {t: 0 for t in TYPES}, "by_class": {c: 0 for c in CLASSES},
+                    "by_confidence": {"HIGH": 0, "MEDIUM": 0, "LOW": 0}, "definitions": 0, "definitions_enabled": 0,
+                    "definitions_fired": 0, "alerts_in_window": len(alerts) - excluded, "problem_alerts": None,
+                    "match_levels": None, "components": 0, "components_with_definition": 0},
+        "breakdowns": {"by_application": {}, "by_component": {}}, "findings": [],
+        "missing_knowledge": [
+            {"label": "UNKNOWN", "text": "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and "
+                                         "silent-rule analysis need Defined Alerts", "refs": [], "code": "MK-DA"},
+            {"label": "UNKNOWN", "text": f"No approved catalogue for {country}: coverage, blind spots and peers are "
+                                         f"unavailable", "refs": [], "code": "MK-CAT"}],
+        "capabilities": [{"analysis": t, "status": "unavailable", "reason": NEEDS_INTAKE, "checks": []}
+                         for t in TYPES],
+        "limits": [reason],
+        "method_note": "Recommendations only: nothing changes monitoring configuration, alerts or decisions.",
+    }
 
 
 def sample_telemetry(country: str) -> dict | list:

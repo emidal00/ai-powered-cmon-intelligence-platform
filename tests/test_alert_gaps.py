@@ -499,3 +499,56 @@ def test_ag_s3_ml0_grouping_keeps_all_ids_beyond_fifty():
     (f,) = [x for x in body["findings"] if x.get("mc") == "MC-10" and x["scope"]["sources"] == ["syn-tool"]]
     assert sorted(i for e in f["evidence"] for i in e["statement"]["refs"]) == sorted(a.alert_id for a in extra)
     assert f["counts"]["resources"] == 7 and "and 2 more" in f["title"]
+
+
+def test_ag_s3_raw_upload_without_sources_is_200_with_every_capability_unavailable():
+    """Owner S3 item 1: the JO shift (a raw upload, no Intake sources) gets a 200 payload, not a 404."""
+    import argparse
+    from cmon.web import server as srv
+    store, others = srv.build(argparse.Namespace(dataset="shift", country="JO", snapshot="T2", variant="base",
+                                                 roles=None, seed=42, incidents=40))
+    app = srv.App(store, "shift", "JO", {**others})
+    state = json.dumps(store.to_state(), sort_keys=True)
+    code, body = app.handle("GET", "/api/alert-gaps", None, {"country": "JO"})
+    assert code == 200 and body["schema"] == "cmon.alert-gaps/1" and body["available"] is False
+    assert body["findings"] == [] and body["reason"]
+    assert sorted(c["analysis"] for c in body["capabilities"]) == sorted(ag.TYPES)
+    assert all(c["status"] == "unavailable" and c["reason"] == ag.NEEDS_INTAKE for c in body["capabilities"])
+    noise = app.handle("GET", "/api/noise", None, {"country": "JO"})[1]
+    assert (body["window"]["from"], body["window"]["to"]) == (noise["window"]["from"], noise["window"]["to"]), \
+        "same reference time and default window as /api/noise"
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "JO", "window": "9h"})[0] == 400
+    code, csv_body = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "JO"})
+    assert code == 200 and csv_body["_csv"].count("\r\n") == 2  # comment row + header
+    assert json.dumps(store.to_state(), sort_keys=True) == state
+
+
+def test_ag_s3_raw_upload_with_intake_sources_runs_the_analysis():
+    """A raw upload of XA alerts: Intake supplies XA's Defined Alerts and telemetry, so gap analysis runs (with no
+    catalogue: no coverage or silent-rule assessment), and every rule still applies."""
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    xa = [a for a in b.alerts if a.country == "XA"]
+    as_of = max(a.timestamp for a in xa)  # the upload's reference time, as /api/noise
+    body = ag.raw_alert_gaps("XA", xa, [], as_of)
+    assert body["available"] is True and body["knowledge_basis"] == "PARTIAL"
+    assert body["window"]["kind"] == "full" and body["window"]["excluded_outside_window"] == 0
+    assert {f["type"] for f in body["findings"]} >= {"RULE_CONFLICT", "ENHANCEMENT"}
+    assert not [f for f in body["findings"] if f["type"] in ("RULE_SILENT", "COMPONENT_UNMONITORED", "BLIND_SPOT")]
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" or f["type"] in ("RULE_CONFLICT", "RULE_DUPLICATE",
+                                                                         "THRESHOLD_SUSPECT")
+               for f in body["findings"]), "definition-only facts only"
+    none = ag.raw_alert_gaps("XA", xa, [], as_of, sources={})
+    assert none["available"] is False
+
+
+def test_ag_s3_portal_raw_upload_gaps():
+    from cmon.mobile_scenario import load_bundle
+    from cmon.synthetic import generate_dataset
+    from cmon.web.portal import PortalData
+    jo = PortalData.from_alerts(list(generate_dataset(25, seed=7).alerts), "shift", "JO")
+    g = jo.gaps({})
+    assert g["available"] is False and all(c["status"] == "unavailable" for c in g["capabilities"])
+    assert jo.boot()["gaps_available"] is True
+    xa = PortalData.from_alerts(list(load_bundle("T2").alerts), "shift", "XA").gaps({})
+    assert xa["available"] is True and xa["findings"]

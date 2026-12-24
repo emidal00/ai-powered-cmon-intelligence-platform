@@ -51,6 +51,7 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
         "noise_view": _provider("cmon.noise", "assess"),
         # WS2: Dev-2's Alert Gap engine over the bundled Defined Alerts (mobile datasets).
         "sample_alert_gaps": _provider("cmon.alert_gaps", "sample_alert_gaps"),
+        "raw_alert_gaps": _provider("cmon.alert_gaps", "raw_alert_gaps"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
         "sample_enrichment": _provider("cmon.kb", "sample_enrichment"),
@@ -355,7 +356,8 @@ class PortalData:
             "previous": self.previous(), "data_mode": self.mode(),
             "noise": self.noise_presets() if mode == "preview" else None,
             "gaps": self.gaps_presets() if mode == "preview" else None,
-            "gaps_available": self.dataset == "mobile" and self.providers.get("sample_alert_gaps") is not None,
+            "gaps_available": self.providers.get("sample_alert_gaps" if self.dataset == "mobile" else
+                                                 "raw_alert_gaps") is not None,
         }
 
     # ---------- WS1 noise module (contracts 7, ws1-noise-spec) ----------
@@ -462,12 +464,14 @@ class PortalData:
         fn = self.providers.get("sample_alert_gaps")
         if fn is None:
             return self._unavailable("cmon.alert-gaps/1", "cmon.alert_gaps")
-        if self.dataset != "mobile":
-            return {"schema": "cmon.alert-gaps/1", "available": False, "country": self.country,
-                    "reason": "No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run. "
-                              "Load the Defined Alerts source (Intake) to enable it."}
         # window=full is passed through: the engine reads it as the whole dataset (Nour D-3), like noise()
         q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of")}
+        if self.dataset != "mobile":  # a raw upload (Dev-2 S3-1): runs on whatever Intake supplies, else unavailable
+            raw = self.providers.get("raw_alert_gaps")
+            if raw is None:
+                return self._unavailable("cmon.alert-gaps/1", "cmon.alert_gaps")
+            ref = self.reference if getattr(self.reference, "catalogue", None) is not None else None
+            return raw(self.country, self.alerts, self.heartbeats, self.as_of, q, reference=ref, mode=self.mode())
         return {**fn(self.country, q, snapshot=self.snapshot, variant=self.variant), "available": True}
 
     def gaps_presets(self) -> dict[str, Any]:
