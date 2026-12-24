@@ -220,24 +220,33 @@ def test_b1_savings_exclude_duplicates_inside_active_incidents():
 
 
 def test_b1_sc01_all_duplicates_inside_a_call_give_zero_minutes():
-    """Abd's SC-01 view: when every duplicate sits inside an active CALL situation, savings are 0 minutes.
-    Simulated by flagging every DUPLICATE finding noise_candidate false (Omar's flag) on the XA T2 data."""
+    """Abd's SC-01 view: every XA T2 duplicate sits inside the active CALL situation (Omar flags them
+    noise_candidate false), so savings exclude all 6 and estimate 0 minutes. Variant: unflag them and the
+    same data gives 6 alerts avoided, so the flag, not the data, drives the answer."""
     pd = PortalData.from_mobile("T2", "base", "XA")
-    base = pd.noise({"window": "full"})
-    dup = [f for f in base["findings"] if f["type"] == "DUPLICATE"]
-    assert dup and base["savings"]["excluded"]["duplicates"] == 0
+    d = pd.noise({"window": "full"})
+    dup = [f for f in d["findings"] if f["type"] == "DUPLICATE"]
+    t = d["breakdowns"]["without_kb"]["totals"]
+    assert dup and all(f["noise_candidate"] is False for f in dup) and t["duplicates"] == 6
+    assert d["savings"]["excluded"]["duplicates"] == 6 and d["savings"]["excluded"]["findings"] == len(dup)
+    assert d["savings"]["alerts_avoided_review"] == 0 and d["savings"]["minutes_saved"] == 0
+    assert d["savings"]["excluded"]["text"] == "6 duplicates inside active incidents not counted"
     engine = pd.providers["noise_view"]
 
-    def flagged(*a, **k):
+    def unflagged(*a, **k):
         out = dict(engine(*a, **k))
-        out["findings"] = [{**f, "noise_candidate": False} if f["type"] == "DUPLICATE" else f for f in out["findings"]]
+        out["findings"] = [{**f, "noise_candidate": True} if f["type"] == "DUPLICATE" else f for f in out["findings"]]
         return out
-    pd.providers["noise_view"] = flagged
-    d = pd.noise({"window": "full"})
-    t = d["breakdowns"]["without_kb"]["totals"]
-    assert d["savings"]["excluded"] == {**d["savings"]["excluded"], "duplicates": t["duplicates"], "findings": len(dup)}
-    assert d["savings"]["alerts_avoided_review"] == 0 and d["savings"]["minutes_saved"] == 0
-    assert d["savings"]["excluded"]["text"] == f"{t['duplicates']} duplicates inside active incidents not counted"
+    pd.providers["noise_view"] = unflagged
+    v = pd.noise({"window": "full"})["savings"]
+    assert v["excluded"]["duplicates"] == 0 and v["alerts_avoided_review"] == 6 and v["minutes_saved"] == 18.0
+
+
+def test_noise_capabilities_use_the_analysis_key():
+    """Contracts 7.2: every capability carries 'analysis' (never 'name'), including the ones the portal adds."""
+    caps = PortalData.from_mobile("T2", "base", "XA").noise({})["capabilities"]
+    assert caps and all("analysis" in c and "name" not in c for c in caps)
+    assert {"breakdown country component source severity", "savings estimate"} <= {c["analysis"] for c in caps}
 
 
 def test_gaps_confirmed_card_states_the_current_rule():
