@@ -322,6 +322,17 @@ byte-identical.
   is supplied. With none, they read "no history in scope". **They are never
   a prerequisite** for analysis.
 
+**Acceptance criteria.** Abd's S2-1 to S2-12
+(`sprint-2/requirements-gap.md` §5) are the acceptance criteria. In
+particular:
+- only in-window alerts are counted (S2-2, S2-6);
+- a recovery in the window whose problem is before `from` reads "problem
+  outside window" and is never confirmed (S2-10);
+- `from > to` is refused with a message (400; S2-12);
+- `from == to` is also refused, because `from < to` is required;
+- potential impact from knowledge is labelled "potential (from knowledge)",
+  and customer impact stays evidence-gated (S2-8).
+
 **No arbitrary limits.** Any window length is accepted. Only the existing
 body and row limits apply.
 

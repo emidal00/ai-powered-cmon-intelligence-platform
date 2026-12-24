@@ -50,7 +50,7 @@
 | Knowledge Base view (DOCUMENTED / INFERRED / MISSING) | `kb.py` | RULE-BASED | BUILT (routes on the portal branch, on hold) | INFERRED proposals by co-occurrence are STATISTICAL, PLANNED |
 | Review tiers, equivalence classes, follow-up, four-eyes, ledger | `review.py`, `acknowledgement.py`, `followup.py`, `workflow.py`, `ledger.py` | RULE-BASED | BUILT | Stays rules (human oversight) |
 | Learning from approved decisions | `ledger.py` (records only) | RULE-BASED | BUILT (records); learning PLANNED | First approved versioned rule changes (rules), then outcome rates (STATISTICAL, at least 10 records over at least 5 days, never on CRITICAL), then ML (at least 50 approved records) |
-| Predictive analytics | — | — | PLANNED | Precursor statistics need 8–12 weeks of archive and logged, scored predictions. ML only if it beats the statistics. |
+| Predictive analytics | — | — | PLANNED | Precursor statistics run on available history. A prediction is shown only after logged predictions have been scored (the validation gate). ML is used only if it beats the statistics. |
 | AI Assistant (portal) | Portal redesign | RULE-BASED (answers from `progressive_view` and the knowledge base) | PLANNED (Sprint 1 design); **SLM not built** | A local SLM (GENERATIVE) needs SDN-5 for synthetic shadow, then D7 hosting for real data, then gates (citations 100 %, refusal at least 95 %), then Owner approval |
 | LLM | — | GENERATIVE | **NOT PLANNED** | Only if an SLM fails its gate and the bank approves on-premises GPUs (AIR §1) |
 | External or cloud AI | — | — | **NOT PLANNED, never** | Bank data confidentiality (DLP) |

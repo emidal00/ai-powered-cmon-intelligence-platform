@@ -23,6 +23,18 @@ approved administrator decisions, discovering previously undefined
 relationships, recurring failure patterns, predictive analytics and
 natural-language interaction."
 
+**Superseding note (Owner direction, 2026-12-24).** Every history period in
+this note ("90 days", "8–12 weeks", "12 weeks") is **what improves accuracy,
+never a prerequisite**.
+- Operational analysis runs from day one on any analysis window, using
+  knowledge (contracts §3.6).
+- Statistical and ML tiers run on whatever history exists.
+- Minimum *counts* (for example n ≥ 10 records over ≥ 5 days) decide only
+  whether a rate or a confidence is **shown**. They never decide whether
+  analysis runs.
+- The validation gates are unchanged.
+- Retention is a separate governance decision.
+
 **Vocabulary** (AIR §1 tiers, in the Owner's four categories):
 - RULE-BASED = T1;
 - STATISTICAL = T2: counts, rates, baselines, lift, with no learned model;
