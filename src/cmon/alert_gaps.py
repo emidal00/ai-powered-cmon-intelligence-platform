@@ -284,6 +284,26 @@ def _validate_trigger(r: dict, readings: list, interval: timedelta | None = None
 # --------------------------------------------------------------------------------------
 
 
+def _gc_paused(fn):
+    """Pause the cyclic garbage collector while ``fn`` runs (S3 performance: the analysed report is a large live
+    heap, so the GC passes triggered by the function's own short-lived allocations dominated its run time at 30k+
+    alerts). The previous state is always restored; the signature is kept (``functools.wraps``)."""
+    import functools
+    import gc
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            if was:
+                gc.enable()
+    return run
+
+
+@_gc_paused
 def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None, *, as_of: datetime | None = None,
            telemetry: Iterable[Mapping[str, Any]] | None = None, heartbeats: Iterable[Any] = (),
            mode: str = "operational", config: GapConfig = GapConfig(), excluded_outside_window: int = 0,
@@ -310,6 +330,9 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     alerts = [(a, g) for g in groups_all for a in g.alerts if in_win(a.timestamp)]
     excluded = excluded_outside_window + sum(1 for g in groups_all for a in g.alerts if not in_win(a.timestamp))
     problem = [(a, g) for a, g in alerts if not g.is_recovery]
+    problem_by_res: dict[str, list] = {}  # indexes (S3 performance): per-rule scans become lookups
+    for a, g in problem:
+        problem_by_res.setdefault(a.resource_id, []).append((a, g))
     beats = [h for h in heartbeats if in_win(h.timestamp)]
     tele = _telemetry(telemetry, start, end)
     items = _items(defined_alerts)
@@ -532,7 +555,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             if r.get("threshold_type") == "dynamic":
                 continue
             gids = {g.group_id for a, g in fired.get(r["tool_rule_id"], []) if not g.is_recovery}
-            eps = [e for e in episodes if gids & set(e.problem_group_ids)]
+            eps = [e for e in episodes if not gids.isdisjoint(e.problem_group_ids)]
             if len(eps) < config.min_episodes:
                 continue
             mc6_ran = True
@@ -583,9 +606,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 summary.setdefault(f"not_reporting:{src}", []).append(it)
                 continue
             cond = r.get("condition_id") if r.get("condition_id") != "UNKNOWN" else None
-            related = [a for a, g in problem if a.resource_id == t and a.source != src and (
+            related_pairs = [(a, g) for a, g in problem_by_res.get(t, ()) if a.source != src and (
                 (cond and g.condition_id == cond) or (r.get("check_type") == "availability"
                                                       and g.condition_id == "host_unreachable"))]
+            related = [a for a, _ in related_pairs]
             met, why, run = _validate_trigger(r, tele["series"].get((t, r.get("metric")), []), tele["interval"])
             tool_ok = src in reporting if src else None
             interval = _dec(r.get("expected_interval"))
@@ -624,7 +648,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 f"no alerts observed in window ({span_text}); telemetry suggests its condition was met, not proven"
                 if met in (True, "boundary") else
                 f"no alerts observed in window ({span_text}) while "
-                f"{', '.join(sorted({g.condition_id or '?' for a, g in problem if a in related}))} was reported on "
+                f"{', '.join(sorted({g.condition_id or '?' for _, g in related_pairs}))} was reported on "
                 f"{t}" if related else f"no alerts observed in window ({span_text})"), ev,
                 f"Check {rid_rule} against {t}'s readings and its tool's evaluation" if cls == "CONFIRMED_GAP" else
                 f"Investigate whether {rid_rule} evaluates as defined; not proven to work, not proven ineffective",

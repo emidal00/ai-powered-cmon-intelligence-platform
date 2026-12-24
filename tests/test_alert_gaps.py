@@ -588,3 +588,38 @@ def test_ag_s3_coverage_block():
     assert {k: v["components"] for k, v in rows["APP-XA-MB"].items()} == \
         {k: v["components"] for k, v in {r["application_id"]: r["cells"] for r in empty["rows"]}["APP-XA-MB"].items()}
     assert _run_nocat(None)["coverage"] is None
+
+
+def test_ag_s3_performance_gc_restored_signature_kept_and_20k_alerts_fast():
+    """S3 item 3: per-rule scans are indexed and the cyclic GC is paused during assess (state restored)."""
+    import gc
+    import inspect
+    import random
+    import time
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from cmon.grouping import group_alerts
+    from cmon.kb import kb_view
+    from cmon.mobile_scenario import load_bundle
+    from cmon.models import Alert
+    assert {"telemetry", "as_of", "dataset_alerts"} <= set(inspect.signature(ag.assess).parameters)
+    b = load_bundle("T2")
+    base = [a for a in b.alerts if a.country == "XA"]
+    rnd, end = random.Random(5), datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
+    alerts = list(base) + [Alert(alert_id=f"P-{i:06d}", timestamp=end - timedelta(seconds=rnd.randrange(7200)),
+                                 country="XA", resource_id=a.resource_id if rnd.random() < .6 else f"xa-p-{i % 900}",
+                                 source=a.source, title=a.title, severity=a.severity, category=a.category)
+                           for i, a in enumerate(rnd.choice(base) for _ in range(20000))]
+    rep = SimpleNamespace(groups=group_alerts(alerts), episodes=[], assessments=[], as_of=end, country="XA")
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    da = intake.normalise(m, rows, name)
+    for state in (True, False):
+        (gc.enable if state else gc.disable)()
+        t = time.perf_counter()
+        body = ag.assess(da, rep, kb_view(b.reference["XA"]), "2h", as_of=end, dataset_alerts=alerts)
+        took = time.perf_counter() - t
+        assert gc.isenabled() is state
+    gc.enable()
+    assert took < 5, took
+    mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
+    assert sum(f["counts"]["alerts"] for f in mc10) == body["summary"]["match_levels"]["ML-0"]
