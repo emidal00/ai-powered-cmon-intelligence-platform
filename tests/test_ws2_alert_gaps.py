@@ -53,14 +53,21 @@ HAND = {
 AS_OF = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
 # Planted telemetry for the CONFIRMED case: mem.used.pct on mb-dbhost-01, 96% each minute 09:10-09:17 (8 samples).
 # Shape as contracts §7.3: {target_id: [{metric, ts (UTC), value}]}, in-window readings only (caller filters).
-TELEMETRY = {"mb-dbhost-01": [{"metric": "mem.used.pct", "value": 96.0,
-                               "ts": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc) + timedelta(minutes=k)).isoformat()}
-                              for k in range(8)]}
+# Telemetry document (Dev-2 b61caeb, spec §1): a named, versioned source with a stated sample interval, and
+# reporting evidence for the rule's tool (os-agent). 60 s samples: 7 min observed >= 5 min duration + 1 interval.
+# NOTE: contracts §7.3 still shows {target_id: [{metric, ts, value}]}; Adam to amend to this document.
+_T0 = datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
+TELEMETRY = {"source": "qa-synth-metrics", "version": "v1", "interval_seconds": 60,
+             "readings": [{"resource_id": "mb-dbhost-01", "metric": "mem.used.pct", "value": 96.0,
+                           "timestamp": (_T0 + timedelta(minutes=k)).isoformat()} for k in range(8)],
+             "reporting": [{"source": "os-agent", "resource_id": "mb-dbhost-01", "interval_minutes": 1,
+                            "timestamp": (_T0 + timedelta(minutes=k)).isoformat()} for k in range(8)]}
 
 
 def _in_window(tel, minutes):
     start = AS_OF - timedelta(minutes=minutes)
-    return {t: [r for r in rs if start <= datetime.fromisoformat(r["ts"]) <= AS_OF] for t, rs in tel.items()}
+    keep = lambda rs: [r for r in rs if start <= datetime.fromisoformat(r["timestamp"]) <= AS_OF]
+    return {**tel, "readings": keep(tel["readings"]), "reporting": keep(tel["reporting"])}
 
 
 def _mapping():
@@ -197,7 +204,10 @@ def test_g_confirmed_only_with_validated_condition():
     with_t = _assess(window="2h", telemetry=TELEMETRY)
     assert any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(with_t, HAND["confirmed"])), \
         "telemetry meets metric, threshold and duration: CONFIRMED_GAP"
-    short = {"mb-dbhost-01": TELEMETRY["mb-dbhost-01"][:4]}  # 4 min < 5 min duration
+    short = {**TELEMETRY, "readings": TELEMETRY["readings"][:4]}  # 4 min < 5 min duration
+    no_meta = {"readings": TELEMETRY["readings"]}  # no named source, interval or reporting evidence
+    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=no_meta), HAND["confirmed"])), \
+        "Owner: CONFIRMED needs the available telemetry validated (source, interval, tool reporting)"
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=short), HAND["confirmed"]))
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(window="15m",
                    telemetry=_in_window(TELEMETRY, 15)), HAND["confirmed"])), "no in-window telemetry in 15 min"
@@ -208,7 +218,8 @@ def test_g_without_telemetry_never_confirmed_and_telemetry_listed_missing():
     for f in body["findings"]:
         if f["type"] in {"RULE_SILENT", "THRESHOLD_SUSPECT"}:
             assert f["assessment_class"] != "CONFIRMED_GAP", f["finding_key"]
-            if f["type"] == "RULE_SILENT":
+            # Rules with a parseable threshold and duration need telemetry; the finding must say so (contracts §7.3).
+            if f["type"] == "RULE_SILENT" and set(f["scope"]["rule_ids"]) & {"dbhost-mem", "dbhost-cpu", "auth-lat"}:
                 assert "telemetry" in json.dumps(f["missing_information"]).lower(), \
                     "missing_information lists 'telemetry for <target>/<metric>'"
     mem = [f for f in _by_rule(body, HAND["confirmed"]) if f["type"] == "RULE_SILENT"]
