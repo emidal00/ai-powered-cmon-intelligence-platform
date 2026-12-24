@@ -426,6 +426,12 @@ decision logic.
   DOCUMENTED / INFERRED / MISSING with provenance, gaps). INFERRED edges come only from an optional
   `proposals.json` that no loader or rule reads.
 - Samples (synthetic, documentation IPs only): `src/cmon/fixtures/intake/XA/`, `src/cmon/fixtures/kb/XA/`.
+- More sources: Defined Alerts, Infrastructure Assets (version and EOL fields are P4: ignored unless
+  `phase="P4"`, MR-8) and Location Mapping. `kb.build_enrichment()` / `kb.sample_enrichment(country, as_of)` (inventory at P1, so lifecycle is UNKNOWN;
+  `lifecycle_preview=True` only for an explicit P4 preview) feed
+  `kb_view(..., enrichment=...)`, which then adds asset, lifecycle, location and defined-alert fields per component
+  (each with draft provenance) and gaps such as `COMPONENT_NO_ASSET`, `LIFECYCLE_EOL_PASSED`, `LIFECYCLE_EOL_NEAR`,
+  `ALERTING_RESOURCE_NO_DEFINED_ALERT` and `DEFINED_ALERT_ORPHAN`. Without `enrichment` the view is unchanged.
 
 ```bash
 python -m cmon.intake src/cmon/fixtures/intake/XA/mappings/MAP-XA-ARCH-1.json \
