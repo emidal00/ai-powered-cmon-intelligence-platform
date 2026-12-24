@@ -584,7 +584,12 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     missing.append(f"{rid_rule}: the rule's source is not stated, so tool reporting cannot be checked")
                 elif not tool_ok:
                     missing.append(f"{src} sent no alert or heartbeat in the window")
-            if met in (True, "boundary") and not missing:
+            confirmed = met in (True, "boundary") and not missing
+            if met in (True, "boundary") and tele["interval"] is None:
+                # stated even when 2 x the duration was shown (CONFIRMED is still allowed then, spec section 1)
+                missing.append(f"{rid_rule}: telemetry sample interval not stated for {t}/{r.get('metric')}; "
+                               f"2 x the duration was required")
+            if confirmed:
                 cls, sub = "CONFIRMED_GAP", "trigger_validated"
             elif met in (True, "boundary"):
                 cls, sub = "POTENTIAL_GAP", "telemetry_unproven"
@@ -760,12 +765,15 @@ def _silent_proofs(r, t, src, met, why, run, tele, alerts, beats, intervals, win
     items (one per proven condition, codes TELEMETRY-1..4) and what could not be shown."""
     rid, proofs, missing = r["tool_rule_id"], [], []
     ref = f"telemetry:{t}:{r.get('metric')}"
+    # Contracts 7.3 (Adam): each missing telemetry fact is its own item
+    if not tele["source"]:
+        missing.append(f"{rid}: condition 1: telemetry source not named for {t}/{r.get('metric')}")
+    if not tele["version"]:
+        missing.append(f"{rid}: condition 1: telemetry version not stated for {t}/{r.get('metric')}")
     if met is True and tele["source"] and tele["version"]:
         proofs.append(fx.evidence("alert", ref, text=f"1. {why}; source {tele['source']} {tele['version']}",
                                   code="TELEMETRY-1"))
-    elif met is True:
-        missing.append(f"{rid}: condition 1: the telemetry source is not named and versioned ({why})")
-    else:
+    elif met is not True:
         missing.append(f"{rid}: condition 1 shown only at the boundary (at least the duration, less than the required "
                        f"span): {why}")
     if r.get("enabled") is True and not r.get("schedule") and r.get("threshold_type") != "dynamic":

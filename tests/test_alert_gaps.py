@@ -87,7 +87,7 @@ def test_ag_owner_silent_rule_telemetry_validated_is_confirmed():
 @pytest.mark.parametrize("telemetry,why", [
     (_tele(5), "boundary"),                                  # exactly the duration
     (_tele(8, interval_seconds=None), "boundary"),           # interval not stated: needs 2 x 5 min
-    (_tele(8, source=None), "not named and versioned"),
+    (_tele(8, source=None), "telemetry source not named"),
 ])
 def test_ag_g5_boundary_or_unproven_condition_is_potential_medium(telemetry, why):
     (f,) = _of(_run([PLANT], telemetry=telemetry), "ah-lat-01")
@@ -335,3 +335,21 @@ def test_ag_capabilities_key_is_analysis_only():
     for body in (_xa(), _run(None)):
         for c in body["capabilities"]:
             assert set(c) == {"analysis", "status", "reason", "checks"} and "capability" not in c
+
+
+@pytest.mark.parametrize("meta,item", [
+    ({"interval_seconds": None}, "telemetry sample interval not stated for mb-stor-01/volume.latency.ms"),
+    ({"version": None}, "telemetry version not stated for mb-stor-01/volume.latency.ms"),
+    ({"source": None}, "telemetry source not named for mb-stor-01/volume.latency.ms"),
+])
+def test_ag_contract_7_3_missing_telemetry_interval_version_listed(meta, item):
+    """Fix 5 (Adam, contracts 7.3): a missing telemetry interval, version or source is its own item."""
+    (f,) = _of(_run([PLANT], telemetry=_tele(8, **meta)), "ah-lat-01")
+    assert any(item in m for m in f["missing_information"]), f["missing_information"]
+
+
+def test_ag_interval_not_stated_but_twice_duration_shown_is_confirmed_and_says_so():
+    (f,) = _of(_run([PLANT], telemetry=_tele(11, interval_seconds=None)), "ah-lat-01")
+    assert f["assessment_class"] == "CONFIRMED_GAP"
+    assert f["missing_information"] == ["ah-lat-01: telemetry sample interval not stated for "
+                                        "mb-stor-01/volume.latency.ms; 2 x the duration was required"]
