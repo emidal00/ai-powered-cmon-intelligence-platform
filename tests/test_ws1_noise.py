@@ -253,7 +253,11 @@ def test_m_savings_assumptions_echoed():
         assert set(e["assumptions"]) >= {"minutes_per_alert_review", "cost_per_hour", "currency", "source"}
         assert e["tag"] == "synthetic test result"
         assert ("cost_saved" in e) is has_cost, "N-11 cost only with a supplied rate"
-        assert e["alerts_avoided_review"] == e["inputs"]["problem_alerts"] - e["inputs"]["problem_groups"]
+        # B-1 (ruled): duplicates inside an active CALL or protected situation are incident evidence and are
+        # excluded from savings, so avoided = max(0, P - G - excluded duplicates).
+        ex = e["excluded"]["duplicates"]
+        assert e["alerts_avoided_review"] == max(0, e["inputs"]["problem_alerts"] - e["inputs"]["problem_groups"] - ex)
+        assert ("inside active incidents" in e["formula"]) is (ex > 0), "the formula names the exclusion when it applies"
 
 
 def test_m_breakdowns_additive_except_application():

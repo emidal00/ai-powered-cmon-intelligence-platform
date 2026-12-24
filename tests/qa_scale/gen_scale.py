@@ -70,7 +70,8 @@ class Gen:
         t1 = t0 - timedelta(minutes=11)        # for plants with a recovery 10 min later
         # DUPLICATE: 4 alerts in 90 s, same resource and title, 2 sources
         r = f"dup-{c.lower()}-{i}"
-        ids = [self.alert(c, t0 + timedelta(seconds=30 * j), r, "application", "MAJOR", "Response time high",
+        # placed after the storm ends (t0+3 min): under B-4 a duplicate wholly inside a storm is listed under it
+        ids = [self.alert(c, t0 + timedelta(minutes=5, seconds=30 * j), r, "application", "MAJOR", "Response time high",
                           src=["SynthAPM", "SynthLog"][j % 2]) for j in range(4)]
         self.item(c, "DUPLICATE", [r], ids, value=3)
         # STORM: 25 resources in 4 min (one alert each)

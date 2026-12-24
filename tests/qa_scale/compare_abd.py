@@ -19,7 +19,8 @@ def cmp(sid, label, exp, act_n, act_g):
             if isinstance(ev, str) and ev.endswith("%") and isinstance(av, (int, float)):
                 av = f"{av * 100:.1f}%"
             rows.append((sid, label, f"summary.{k}", ev, av, "OK" if str(ev) == str(av) else "DIFF"))
-    for key, tag in (("by_type", "spec+business"), ("by_type_current_spec", "spec"), ("by_type_business", "business")):
+    for key, tag in (("by_type", "spec+business"), ("by_type_current_spec", "spec"), ("by_type_business", "business"),
+                     ("by_type_ruled", "ruled")):
         if key in exp and act_n:
             for t, ev in exp[key].items():
                 av = (act_n.get("by_type") or {}).get(t, 0)
