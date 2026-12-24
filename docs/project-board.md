@@ -21,6 +21,8 @@ Each person except Owner and Zain is a separate Claude Code project agent with i
 
 ## Consolidated board (updated 2026-12-24): two functional workstreams
 
+Owner decisions (2026-12-24): operational window defaults to the last 2 hours; uploaded historical files default to the entire dataset with optional date/time filter; history optional; EOL hidden; ML study must not delay the two modules. Shared contract: contracts §7 (0f6909b).
+
 Rules: parallel work on own branches; synthetic data only; no history prerequisite (configurable window incl. last 2 h); nothing auto-suppressed or auto-changed; no merge into `main` without the Owner's approval. Team branch: `claude/gracious-ride-srn1fm`.
 
 | Owner | Workstream | Current activity | Completed deliverables | Dev status | Test status | Blockers | Next deliverable |
