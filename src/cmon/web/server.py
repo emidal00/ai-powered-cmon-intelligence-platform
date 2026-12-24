@@ -51,6 +51,7 @@ from cmon.briefing import Briefing, build_briefing
 from cmon.grouping import group_alerts
 from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
+from cmon.window import wants_window
 from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
@@ -151,6 +152,52 @@ def progressive_payload(store: IncidentStore, country: str) -> dict[str, Any] | 
         reference = (b.reference or {}).get(country)
         heartbeats = [h for h in b.heartbeats if h.country == country]
     return progressive_for_store(store, country, reference, heartbeats)
+
+
+def analysis_inputs(store: IncidentStore, country: str) -> dict[str, Any]:
+    """The inputs behind a store, for a windowed re-analysis: alerts, heartbeats, reference data,
+    as_of and coverage start. A mobile store reloads its scenario; a raw-alert store uses its briefing's
+    alerts with no reference data, as of its last alert. ValueError when they cannot be rebuilt."""
+    from cmon.progressive import briefing_alerts
+    if store.report is not None:
+        if not getattr(store, "scenario", None):
+            raise ValueError("this report store has no scenario to re-analyse")
+        from cmon.mobile_scenario import load_bundle
+        b = load_bundle(store.scenario["snapshot"], store.scenario["variant"])
+        return {"alerts": [a for a in b.alerts if a.country == country],
+                "heartbeats": [h for h in b.heartbeats if h.country == country],
+                "reference": (b.reference or {}).get(country), "as_of": b.as_of[country],
+                "coverage_start": (b.coverage_start or {}).get(country)}
+    mine = [a for a in briefing_alerts(store.briefing.items) if a.country == country]
+    return {"alerts": mine, "heartbeats": [], "reference": None,
+            "as_of": max((a.timestamp for a in mine), default=None), "coverage_start": None}
+
+
+def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any]:
+    """The analysis of one country restricted to the requested window (cmon.window): alerts are filtered
+    by timestamp before analyse(), which runs as of the window end. Read-only: the result never touches
+    the store, its incidents or its ledger. Returns {window, report or None, reference, heartbeats, store}."""
+    from cmon.intelligence import analyse
+    from cmon.window import apply, outside_window_recoveries, parse_window
+    inp = analysis_inputs(store, country)
+    if inp["as_of"] is None:
+        raise ValueError("no alerts to analyse")
+    win = parse_window(query, inp["as_of"])
+    kept, inp["heartbeats"], meta = apply(inp["alerts"], inp["heartbeats"], win, win.end)
+    meta["recoveries_problem_outside_window"] = []
+    if not kept:
+        return {"window": meta, "report": None, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+                "store": IncidentStore(build_briefing(group_alerts([])))}
+    ref = {country: inp["reference"]} if inp["reference"] is not None else None
+    cov = inp["coverage_start"]
+    report = analyse(kept, inp["heartbeats"], ref, {country: win.end},
+                     coverage_start={country: max(cov, win.start) if cov else win.start})[country]
+    out = [a for a in inp["alerts"] if not win.contains(a.timestamp)]
+    meta["recoveries_problem_outside_window"] = outside_window_recoveries(report.groups, out, win)
+    view_store = (IncidentStore.from_report(report, roles={"*": {country}}) if store.report is not None
+                  else IncidentStore(report.briefing))
+    return {"window": meta, "report": report, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+            "store": view_store}
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
@@ -257,6 +304,13 @@ class App:
                                                            f"outside this server's country scope ({self.country})",
                                                            [self.country], [])
                         return 404, {"error": "not found"}
+                if self.country is not None and wants_window(query):  # read-only windowed view
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    return 200, {**w["store"].to_state(), "dataset": self.dataset, "country": self.country,
+                                 "window": w["window"], "read_only": True}
                 return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
             if method == "GET" and path == "/api/situations":  # R16 (G-7, sprint-plan 9.10.6)
                 if self.country is None or st.report is None:  # R10.11: country-scoped report servers only
@@ -271,6 +325,14 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
+                if wants_window(query):
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    if w["report"] is None:
+                        return 200, {"country": self.country, "situations": [], "groups": [], "window": w["window"]}
+                    return 200, {**w["store"].situations_payload(), "window": w["window"]}
                 return 200, st.situations_payload()
             if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
                 if self.country is None:
@@ -285,6 +347,17 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
+                if wants_window(query):
+                    from cmon.progressive import progressive_view
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    if w["report"] is None:
+                        return 200, {"schema": "cmon.progressive/1", "country": self.country, "overview": [],
+                                     "co_occurrence": [], "recurrence": [], "window": w["window"]}
+                    return 200, progressive_view(w["report"], w["reference"], heartbeats=w["heartbeats"],
+                                                 window=w["window"])
                 try:
                     view = progressive_payload(st, self.country)
                 except ValueError:  # a report store built without its scenario: no reference data to show

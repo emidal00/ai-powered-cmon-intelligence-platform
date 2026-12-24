@@ -19,7 +19,7 @@ Method labels: ``RULE-BASED`` (AIR T1) or ``STATISTICAL`` (T2). Nothing here is 
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 SCHEMA = "cmon.progressive/1"
 RULE_BASED, STATISTICAL = "RULE-BASED", "STATISTICAL"
@@ -375,10 +375,13 @@ def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]
 
 
 def progressive_view(report: Any, reference: Any = None, *,
-                     heartbeats: Iterable[Any] | None = None) -> dict[str, Any]:
+                     heartbeats: Iterable[Any] | None = None,
+                     window: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``cmon.progressive/1`` for one country. ``reference``: the country's ReferenceData (None: no
     reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts;
-    when not given, ``knowledge.heartbeats`` is null and no heartbeat line is claimed either way."""
+    when not given, ``knowledge.heartbeats`` is null and no heartbeat line is claimed either way.
+    ``window``: the analysis window the report was built from (cmon.window); echoed as ``window``.
+    Without it the view has no ``window`` key and is unchanged."""
     from cmon.intelligence import report_to_dict
     if reference is not None and reference.country != report.country:
         raise ValueError(f"reference for {reference.country} given with the {report.country} report")
@@ -393,7 +396,7 @@ def progressive_view(report: Any, reference: Any = None, *,
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
     co = co_occurrence(report, reference)
-    return {
+    view = {
         "schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
         "knowledge": kb,
         "noise": noise(d, kb["basis"]),
@@ -406,6 +409,9 @@ def progressive_view(report: Any, reference: Any = None, *,
         "missing_knowledge_title": KNOWLEDGE_MISSING,
         "missing_knowledge": _missing_knowledge(report, reference, kb),
     }
+    if window is not None:
+        view["window"] = dict(window)
+    return view
 
 
 def kb_comparison(without: Any, with_kb: Any) -> dict[str, Any]:
