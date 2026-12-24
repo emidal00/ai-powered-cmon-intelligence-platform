@@ -1,7 +1,14 @@
 # Data readiness: history, feedback and future model training
 
 Status: **DESIGN ONLY, for the Owner's review.** This changes no product code. Author: Dev-2. Date: 2026-12-23.
-All examples are synthetic.
+All examples are synthetic. Revised 2026-12-24 after the Owner's direction on history.
+
+**History is never a prerequisite.** Operational analysis works from day one. It needs the knowledge (application
+architecture, infrastructure, dependencies and alert definitions) plus whatever alerts fall in the chosen window,
+for example the last 15 or 30 minutes, the last 1, 2 or 24 hours, or a custom range. Root-cause inference,
+cross-layer correlation, noise reduction, dependency analysis, business impact and recommended actions all run
+on that window: `intelligence.analyse()` takes any alert set and an `as_of`. History only **adds** pattern
+discovery, learning and prediction. The archive and feedback store below are enablers for those, not gates.
 
 ## 1. What CMON stores today
 
@@ -18,10 +25,10 @@ None of today's data can be used as history: it is lost when the process ends.
 
 ## 2. What is missing
 
-1. **An alert archive with retention per country.** Raw alerts need to be stored append-only, partitioned by
-   country and day. Each country needs a retention setting; the proposal is 400 days, so two seasonal cycles
-   are possible for the predictive work. The Owner decides each value, and each country can differ. Once a
-   partition is past retention it is deleted whole, and the deletion is recorded.
+1. **An alert archive per country.** Raw alerts are stored append-only, partitioned by country and day.
+   **Retention is a separate governance decision** for the Owner, per country. The design takes any value,
+   including none, and the deletion of a partition past retention is recorded. A longer retention helps
+   seasonal prediction, but no analysis waits for it.
 2. **A feedback schema.** Decisions exist only as ledger payloads, which are not linked to what the model saw.
    A feedback record needs:
    - the group and situation IDs;
@@ -39,11 +46,9 @@ None of today's data can be used as history: it is lost when the process ends.
    - a later approved decision replaces an earlier label, and both stay in the log;
    - each label records who, in which role, when, and from which ledger entry (`seq` and `hash`).
 
-   Minimum volumes before a model output may be shown, to be decided by the Owner:
-   - at least 30 approved labels per class and per country;
-   - at least 90 days of archive.
-
-   Below either minimum, a feature stays rule-based.
+   There is no fixed volume or history gate. Every learned output states its own evidence (for example "based
+   on 12 approved decisions since 2026-11-02") and is shown as a suggestion next to the rule-based result,
+   which it never replaces without human approval.
 4. **Personal-data handling.**
    - Actor names in the ledger are typed in. In the feedback and training stores they are replaced with a
      per-country **pseudonym** (a keyed hash; the key stays in the country). The role is kept.
@@ -92,7 +97,8 @@ Rules for the store:
 
 ## 4. Synthetic history for Omar's experiments
 
-**Volume needed.** These are working estimates, to confirm with Omar.
+**Volume for the offline experiments.** These are working estimates for Omar's synthetic experiments, to
+confirm with him. They size the test data only; they are not product prerequisites.
 
 | Experiment | Volume |
 |---|---|
@@ -122,9 +128,7 @@ so Omar's experiments and the future product read the same format.
 1. Feedback schema and labelling rules. This is the main source of learning, and has the smallest volume.
 2. Alert archive and run log in JSONL, per country, with a manifest.
 3. Synthetic history generator writing the §3 layout, items (a) to (d).
-4. Owner decisions:
-   - retention per country;
-   - minimum label volumes;
-   - pseudonymisation key custody.
+4. Owner governance decisions, separate from development: retention per country, and pseudonymisation key
+   custody.
 
 *Dev-2 (Backend). The history format still needs Omar's confirmation; Zain to relay.*

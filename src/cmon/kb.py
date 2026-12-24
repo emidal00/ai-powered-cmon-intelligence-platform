@@ -310,13 +310,15 @@ def _enrich(enr: dict, country: str, comps: list[dict], gaps: list[dict], alert_
     return {"enrichment": extra, **counts}
 
 
-def sample_enrichment(country: str, as_of: date | datetime) -> dict | None:
-    """Enrichment from the bundled synthetic samples of one country (inventory read at phase P4), or None."""
+def sample_enrichment(country: str, as_of: date | datetime, *, lifecycle_preview: bool = False) -> dict | None:
+    """Enrichment from the bundled synthetic samples of one country, or None. The inventory is read at phase P1,
+    so lifecycle shows UNKNOWN (MR-8). ``lifecycle_preview=True`` reads it at P4 for an explicit preview only;
+    the portal must not switch it on before P4 is approved."""
     from cmon.intake import intake_samples, load_mapping, normalise
     found: dict[str, Any] = {}
     for s in intake_samples(country)["samples"]:
         m = load_mapping(s["mapping"])
         key = {v: k for k, v in _KINDS.items()}.get(m.kind)
         if key:
-            found[key] = normalise(m, s["rows"], phase="P4" if key == "inventory" else "P1")
+            found[key] = normalise(m, s["rows"], phase="P4" if key == "inventory" and lifecycle_preview else "P1")
     return build_enrichment(country, as_of, **found) if found else None

@@ -33,7 +33,8 @@ def records(mid, phase="P1"):
 
 def view(xa, enrichment=None, resources=ALERTING):
     return kb_view(xa, alert_resources=resources,
-                   enrichment=enrichment if enrichment is not None else sample_enrichment("XA", AS_OF))
+                   enrichment=enrichment if enrichment is not None else
+                   sample_enrichment("XA", AS_OF, lifecycle_preview=True))  # explicit P4 preview in these tests
 
 
 def comp(v, rid):
@@ -182,10 +183,10 @@ def test_kb_lifecycle_before_p4_is_unknown(xa):
 
 
 def test_kb_change_the_as_of_and_the_eol_answer_changes(xa):
-    early = view(xa, sample_enrichment("XA", date(2025, 8, 1)))
+    early = view(xa, sample_enrichment("XA", date(2025, 8, 1), lifecycle_preview=True))
     assert comp(early, "mb-db-01")["lifecycle"]["state"] == "EOL_NEAR"
     assert comp(early, "mb-dbhost-01")["lifecycle"]["state"] == "IN_SUPPORT"
-    late = view(xa, sample_enrichment("XA", datetime(2027, 1, 1, tzinfo=timezone.utc)))
+    late = view(xa, sample_enrichment("XA", datetime(2027, 1, 1, tzinfo=timezone.utc), lifecycle_preview=True))
     assert comp(late, "mb-net-sw01")["lifecycle"]["state"] == "EOL_NEAR"
 
 
@@ -224,3 +225,23 @@ def test_kb_enrichment_is_deterministic_under_shuffled_sources(xa):
                 if c.get(part):
                     c[part]["provenance"].pop("row_ref")
     assert json.dumps(shuffled, sort_keys=True) == json.dumps(base, sort_keys=True)
+
+
+def test_sample_enrichment_default_is_p1_so_lifecycle_is_unknown(xa):
+    """Owner decision 3 and MR-8: no EOL before P4 unless the P4 preview is asked for explicitly."""
+    enr = sample_enrichment("XA", AS_OF)
+    assert {s["kind"]: s["phase"] for s in enr["sources"]}["inventory"] == "P1"
+    v = kb_view(xa, alert_resources=ALERTING, enrichment=enr)
+    states = {c["lifecycle"]["state"] for c in v["components"] if c["lifecycle"]}
+    assert states == {"UNKNOWN"} and v["counts"]["eol_passed"] == v["counts"]["eol_near"] == 0
+    assert all(c["lifecycle"]["version"] is None for c in v["components"] if c["lifecycle"])
+    assert not [g for g in v["gaps"] if g["code"] in ("LIFECYCLE_EOL_PASSED", "LIFECYCLE_EOL_NEAR")]
+
+
+def test_ambiguous_asset_attaches_nothing(xa):
+    m, rows, _ = load_sample("XA", "MAP-XA-INV-1")
+    rows = rows + [dict(rows[0], **{"CI ID": "CI-2001", "CI Name": "mb-dbhost-01.xa.example"})]
+    v = view(xa, build_enrichment("XA", AS_OF, inventory=normalise(m, rows, phase="P4")))
+    db = comp(v, "mb-dbhost-01")
+    assert db["asset"] is None and db["lifecycle"] is None
+    assert any(g["code"] == "ASSET_AMBIGUOUS" and g["subject"] == "mb-dbhost-01" for g in v["gaps"])
