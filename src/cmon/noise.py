@@ -502,16 +502,35 @@ def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> l
     short = _flapping_limited(window)
     cat, partial = kb["catalogue_ref"] is not None, kb["basis"] == "PARTIAL"
     confirm = bool(kb["heartbeats"]) or kb["sources"]
-    caps = [F.capability(t, "available", "rule-based; runs with no knowledge and no history") for t in TYPES
-            if t not in ("FLAPPING", "FALSE_POSITIVE_CANDIDATE")]
+    dic = bool(kb["dictionaries"])
+    # Condition matching (grouping, episodes, recovery pairing) uses dictionary condition codes when a
+    # dictionary is supplied; without one it falls back to title words, so differently worded titles of one
+    # condition stay apart and some recoveries may not pair.
+    words = ("no alert dictionary: conditions are matched from title words, so differently worded titles "
+             "of the same condition {what}")
+    caps = [
+        F.capability("DUPLICATE", "available" if dic else "limited",
+                     "rule-based; dictionary condition codes" if dic else words.format(what="are not grouped together")),
+        F.capability("REPETITIVE", "available" if dic else "limited",
+                     "rule-based; episodes on the engine's condition key" if dic else
+                     words.format(what="count as separate keys")),
+        F.capability("SELF_RECOVERED", "available" if dic else "limited",
+                     "rule-based; recoveries paired by condition" if dic else
+                     words.format(what="may leave a recovery unpaired (opposite state words are handled)")),
+        F.capability("STORM", "available", "rule-based count of problem alerts; needs no knowledge or history"),
+    ]
     # BR-V6: while flapping is limited by a short window, no FP labels are given (a flap may be hidden).
-    caps.append(F.capability("FALSE_POSITIVE_CANDIDATE", "limited" if short else "available",
+    # BR-V5: without a catalogue, FP labels near a CRITICAL or CALL episode are withheld.
+    fp_reason = ("rule-based; runs with no knowledge and no history" if cat else
+                 "no catalogue: FP labels within the link guard of a CRITICAL or CALL episode are withheld "
+                 "(BR-V5), because a link cannot be ruled out")
+    caps.append(F.capability("FALSE_POSITIVE_CANDIDATE", "limited" if short or not cat else "available",
                              f"no FP labels while flapping is limited: flap window 60 min exceeds analysis window "
-                             f"{mins:g} min, so a flapping check cannot be ruled out" if short else
-                             "rule-based; runs with no knowledge and no history"))
-    caps.append(F.capability("FLAPPING", "limited" if short else "available",
+                             f"{mins:g} min, so a flapping check cannot be ruled out" if short else fp_reason))
+    caps.append(F.capability("FLAPPING", "limited" if short or not dic else "available",
                              f"flap window 60 min exceeds analysis window {mins:g} min; counted within the window"
-                             if short else "R1.20: 3+ cycles in the 60 min before as_of"))
+                             if short else ("R1.20: 3+ cycles in the 60 min before as_of" if dic else
+                                            words.format(what="are not counted as one flapping check"))))
     caps += [
         F.capability("SELF_RECOVERED confirmation", "available" if confirm else "limited",
                      "V1-V5 validation with heartbeats or the source registry" if confirm else

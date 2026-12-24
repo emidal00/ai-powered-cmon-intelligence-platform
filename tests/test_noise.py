@@ -163,7 +163,11 @@ def test_n17_finding_key_stable_across_2h_and_24h_finding_id_differs():
 def test_n19_capabilities_block():
     v, _ = _noise(spec_example())
     caps = {c["analysis"]: c for c in v["capabilities"]}
-    assert all(caps[t]["status"] == "available" for t in TYPES)
+    # Owner (S3): a check that degrades without a dictionary or catalogue says so; the example has neither
+    assert caps["STORM"]["status"] == "available"
+    for t in ("DUPLICATE", "REPETITIVE", "SELF_RECOVERED", "FLAPPING"):
+        assert caps[t]["status"] == "limited" and caps[t]["reason"].startswith("no alert dictionary"), t
+    assert caps["FALSE_POSITIVE_CANDIDATE"]["status"] == "limited" and "BR-V5" in caps["FALSE_POSITIVE_CANDIDATE"]["reason"]
     assert caps["application breakdown"]["status"] == "unavailable" and "catalogue" in caps["application breakdown"]["reason"]
     assert caps["cascading"]["status"] == "unavailable"
     assert caps["SELF_RECOVERED confirmation"]["status"] == "limited"
@@ -305,3 +309,21 @@ def test_self_recovered_inside_call_or_protected_is_incident_evidence_not_noise(
     assert f["noise_candidate"] is True and f["protected"] is None and f["label"] == "self-recovered noise candidate"
     assert m["summary"]["self_recovered"] == {"total": 1, "within_call_or_protected": 0}
     assert m["summary"]["noise_by_type"]["SELF_RECOVERED"] == 1
+
+
+def test_raw_upload_explicit_reference_time_is_used_and_echoed():
+    shift, so = srv.build(_args(dataset="shift", country="JO"))
+    app = srv.App(shift, "shift", "JO", so)
+    d = app.handle("GET", "/api/noise", None, {"country": "JO"})[1]
+    assert d["window"]["kind"] == "full" and d["window"]["as_of_source"] == "latest alert in the dataset"
+    assert d["window"]["as_of"] == "2026-01-15T08:03:00Z" and d["window"]["excluded_outside_window"] == 0
+    e = app.handle("GET", "/api/noise", None, {"country": "JO", "as_of": "2026-01-15T08:01:30Z"})[1]
+    assert e["window"]["as_of"] == "2026-01-15T08:01:30Z" and e["window"]["as_of_source"] == "request (as_of)"
+    assert e["window"]["kind"] == "full" and 0 < e["window"]["excluded_outside_window"] < d["summary"]["alerts"]
+    assert e["summary"]["alerts"] == d["summary"]["alerts"] - e["window"]["excluded_outside_window"]
+    w = app.handle("GET", "/api/noise", None, {"country": "JO", "window": "2h", "as_of": "2026-01-15T09:00:00Z"})[1]
+    assert w["window"]["as_of"] == "2026-01-15T09:00:00Z" and w["window"]["as_of_source"] == "request (as_of)"
+    assert app.handle("GET", "/api/noise", None, {"country": "JO", "as_of": "yesterday"})[0] == 400
+    store, others = srv.build(_args())
+    m = srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA"})[1]
+    assert m["window"]["as_of_source"] == "scenario as_of" and m["window"]["preset"] == "2h"

@@ -98,6 +98,7 @@ def test_win_deterministic_in_any_input_order():
         rep = analyse(kept, [h for h in b.heartbeats if h.country == "XA" and w.contains(h.timestamp)],
                       {"XA": b.reference["XA"]}, {"XA": w.end}, coverage_start={"XA": w.start})["XA"]
         meta = w.to_dict(len(alerts), len(kept))
+        meta["as_of_source"] = "request (to)"
         meta["recoveries_problem_outside_window"] = outside_window_recoveries(
             rep.groups, [a for a in shuffled if not w.contains(a.timestamp)], w)
         view = progressive_view(rep, b.reference["XA"], heartbeats=[h for h in b.heartbeats if h.country == "XA"

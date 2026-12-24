@@ -79,6 +79,11 @@ def _parse_time(name: str, text: str) -> datetime:
     return t.astimezone(timezone.utc)
 
 
+def parse_time(name: str, text: str) -> datetime:
+    """Public form of the ISO 8601 (with offset) parser used for window parameters; WindowError if bad."""
+    return _parse_time(name, text)
+
+
 def wants_window(query: Mapping[str, str]) -> bool:
     return any(k in query for k in ("window", "from", "to"))
 

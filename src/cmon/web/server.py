@@ -44,7 +44,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 from importlib import resources
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import parse_qs, unquote
 
 from cmon.briefing import Briefing, build_briefing
@@ -174,6 +174,16 @@ def analysis_inputs(store: IncidentStore, country: str) -> dict[str, Any]:
             "as_of": max((a.timestamp for a in mine), default=None), "coverage_start": None}
 
 
+def _as_of_source(store: IncidentStore, query: Mapping[str, str]) -> str:
+    """Which reference time the analysis used (echoed): an explicit ``as_of`` or ``to`` from the request,
+    the scenario's declared as_of, or, for a raw upload, its latest alert."""
+    if "to" in query:
+        return "request (to)"
+    if "as_of" in query:
+        return "request (as_of)"
+    return "scenario as_of" if store.report is not None else "latest alert in the dataset"
+
+
 def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any]:
     """The analysis of one country restricted to the requested window (cmon.window): alerts are filtered
     by timestamp before analyse(), which runs as of the window end. Read-only: the result never touches
@@ -185,6 +195,7 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
         raise ValueError("no alerts to analyse")
     win = parse_window(query, inp["as_of"])
     kept, inp["heartbeats"], meta = apply(inp["alerts"], inp["heartbeats"], win, win.end)
+    meta["as_of_source"] = _as_of_source(store, query)
     meta["recoveries_problem_outside_window"] = []
     if not kept:
         return {"window": meta, "report": None, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
@@ -215,8 +226,13 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
         except KeyError:  # contracts 3.6: the mode is declared, never guessed
             raise ValueError(f"dataset {dataset!r} declares no mode (operational or uploaded); "
                              f"pass window=<preset> or from= and to=") from None
+        explicit = q.get("as_of")
         q = default_query(mode)
-    if q:
+        if q and explicit:  # operational default (2 h) counted back from the requested reference time
+            q["as_of"] = explicit
+        elif explicit:  # uploaded: whole dataset up to the requested reference time
+            q = {"as_of": explicit}
+    if wants_window(q):
         w = windowed(store, country, q)
         win = {**w["window"], "defaulted": defaulted}
         if w["report"] is None:
@@ -224,6 +240,12 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
         return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
                             ledger=store.ledger.entries(country))
     inp = analysis_inputs(store, country)  # uploaded dataset, whole range
+    total = len(inp["alerts"])
+    if "as_of" in q:  # explicit reference time for an upload: alerts after it do not exist yet
+        from cmon.window import parse_time
+        inp["as_of"] = parse_time("as_of", q["as_of"])
+        inp["alerts"] = [a for a in inp["alerts"] if a.timestamp <= inp["as_of"]]
+        inp["heartbeats"] = [h for h in inp["heartbeats"] if h.timestamp <= inp["as_of"]]
     if not inp["alerts"]:
         return noise.empty(country, None)
     first = min(a.timestamp for a in inp["alerts"])
@@ -232,9 +254,11 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
                      coverage_start={country: inp["coverage_start"]} if inp["coverage_start"] else None)[country]
     iso = lambda t: t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
     win = {"preset": None, "from": iso(first), "to": iso(inp["as_of"]), "as_of": iso(inp["as_of"]),
-           "kind": "full", "defaulted": True, "alerts_total": len(inp["alerts"]),
-           "alerts_in_window": len(inp["alerts"]), "alerts_excluded": 0, "excluded_outside_window": 0,
-           "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"}
+           "kind": "full", "defaulted": True, "alerts_total": total,
+           "alerts_in_window": len(inp["alerts"]), "alerts_excluded": total - len(inp["alerts"]),
+           "excluded_outside_window": total - len(inp["alerts"]), "as_of_source": _as_of_source(store, q),
+           "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"
+           + ("" if total == len(inp["alerts"]) else "; alerts after the requested as_of are not included")}
     return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win,
                         ledger=store.ledger.entries(country))
 

@@ -93,8 +93,10 @@ def test_br_v6_no_fp_labels_while_flapping_is_limited_sc02_30m():
     assert by_type(v)["FALSE_POSITIVE_CANDIDATE"] == 0
     exp = d["expected"]["noise"]["30m"]["by_type_business"]
     assert all(by_type(v)[k] == n for k, n in exp.items())
-    two, _ = scenario("sc-02")  # 2h: flapping available, so FP labels are given again
-    assert {c["analysis"]: c["status"] for c in two["capabilities"]}["FALSE_POSITIVE_CANDIDATE"] == "available"
+    two, _ = scenario("sc-02")  # 2h: the flap window is covered, so FP labels are given again
+    cap = {c["analysis"]: c for c in two["capabilities"]}["FALSE_POSITIVE_CANDIDATE"]
+    assert not cap["reason"].startswith("no FP labels while flapping is limited")
+    assert "BR-V5" in cap["reason"]  # SC-02 has no catalogue: still limited, for that reason only
     assert by_type(two)["FALSE_POSITIVE_CANDIDATE"] == 1
 
 
@@ -154,3 +156,24 @@ def test_flapping_stated_cycles_equal_the_count_used_for_the_decision_sc02():
     assert "4 problem-recovery cycles in the 60 min before as_of" in f["title"]
     assert "both ends included" in f["counting"] and "3 or more cycles is flapping" in f["counting"]
     assert "came back after recovering 3 time(s)" in f["counting"]
+
+
+
+def test_capabilities_say_why_a_check_degrades_without_dictionary_or_kb():
+    """Owner (S3): any noise check that degrades without the KB or a dictionary says why."""
+    import argparse
+
+    import cmon.web.server as srv
+    raw, _ = scenario("sc-02")
+    caps = {c["analysis"]: c for c in raw["capabilities"]}
+    for t in ("DUPLICATE", "REPETITIVE", "SELF_RECOVERED", "FLAPPING"):
+        assert caps[t]["status"] == "limited" and "no alert dictionary" in caps[t]["reason"]
+    assert caps["application breakdown"]["status"] == "unavailable" and "catalogue" in caps["application breakdown"]["reason"]
+    store, others = srv.build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T2", variant="base",
+                                                 roles=None, seed=42, incidents=40))
+    kb = srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA"})[1]
+    kcaps = {c["analysis"]: c for c in kb["capabilities"]}
+    for t in ("DUPLICATE", "REPETITIVE", "SELF_RECOVERED", "STORM", "FALSE_POSITIVE_CANDIDATE", "FLAPPING"):
+        assert kcaps[t]["status"] == "available", t  # dictionary and catalogue supplied
+    for c in raw["capabilities"] + kb["capabilities"]:
+        assert c["status"] == "available" or c["reason"]
