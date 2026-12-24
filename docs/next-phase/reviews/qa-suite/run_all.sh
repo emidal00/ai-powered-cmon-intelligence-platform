@@ -51,6 +51,15 @@ if command -v node >/dev/null && NODE_PATH=$(npm root -g) node -e 'require("play
   for id in "ISO-1" "REC-1 mobile-xa-t1" "REC-1 mobile-xa-t2"; do
     if grep -q "^PASS $id" preview_iso_rec.out; then row "$id" PASS "re-test and close the defect (qa-preview-iso-rec.md)"
     else row "$id" OPEN-DEFECT "$(grep "^FAIL $id" preview_iso_rec.out | cut -c1-90)"; fi; done
+  # Nour: Tala's portal e2e (S1-1..S1-11, S1-33, S1-36), when the branch has them
+  if [ -f clone/tests/e2e/storage_isolation.js ]; then
+    NODE_PATH=$(npm root -g) timeout 300 node clone/tests/e2e/storage_isolation.js "file://$WORK/pv/mobile-xa-t1.html" \
+      "file://$WORK/pv/mobile-xa-V-IMPACT-HI.html" > storage_isolation.out 2>&1
+    row storage_isolation.js "$([ $? = 0 ] && echo PASS || echo FAIL)" "$(tail -1 storage_isolation.out | cut -c1-90)"; fi
+  if [ -f clone/tests/e2e/portal_flow.js ]; then
+    P4=$(port); ( cd clone && exec $PY -m cmon.web --dataset mobile --country XA --snapshot T2 --port $P4 > ../srv4.log 2>&1 ) & S4=$!; sleep 8
+    mkdir -p shots; NODE_PATH=$(npm root -g) timeout 300 node clone/tests/e2e/portal_flow.js "http://127.0.0.1:$P4/portal" "$WORK/shots/portal" > portal_flow.out 2>&1
+    row portal_flow.js "$([ $? = 0 ] && echo PASS || echo FAIL)" "$(tail -1 portal_flow.out | cut -c1-90)"; kill $S4 2>/dev/null; fi
 else row "browser checks" "NOT TESTED" "node or playwright not available"; fi
 # 4. Known failures that no longer appear
 while IFS= read -r k; do [ -z "$k" ] && continue; grep -qF -- "$k" ./*.out || row "known: ${k:0:60}" KNOWN-NOW-PASSING "re-test and close the defect"; done < "$SUITE/known_failures.txt"
