@@ -118,6 +118,10 @@ class Episode:
     uncleared_sources: tuple[str, ...]
     # Recovery alert IDs and heartbeat references that cleared or confirmed it (R1.21).
     evidence_refs: tuple[str, ...] = ()
+    # The count behind ``flapping`` (R1.20): recoveries in [as_of - flap_window, as_of] over the episodes of
+    # this key and condition. Not serialised (to_dict unchanged); read by the noise module.
+    flap_cycles: int = 0
+    flap_rule: tuple[int, timedelta] = (3, timedelta(minutes=60))  # (cycles needed, window) used for flapping
 
     @property
     def display_state(self) -> str:
@@ -419,4 +423,5 @@ def _finish(ch: _Chain, rep: _Replay, drafts, heartbeats: list[Heartbeat], all_a
         flap_count=rep.flap_count, flapping=flapping, policy=policy, validated_at=validated_at,
         blockers=tuple(blockers), unhealthy_checks=tuple(unhealthy), uncleared_sources=tuple(uncleared),
         evidence_refs=tuple(evidence) if state is EpisodeState.RECOVERY_VALIDATED else (),
+        flap_cycles=cycles, flap_rule=(cfg.flap_threshold_cycles, cfg.flap_window),
     )

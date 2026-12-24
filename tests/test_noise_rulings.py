@@ -143,3 +143,14 @@ def test_b4_duplicates_inside_a_storm_are_listed_under_the_storm_sc03():
     dup_values = sum(f["value"] for f in v["findings"] if f["type"] == "DUPLICATE")
     assert s["duplicates"] == dup_values + s["duplicates_in_storms"] == 12  # D = P - G reconciles
     assert {d["group_id"] for d in st["duplicates"]} <= set(st["scope"]["group_ids"])
+
+
+def test_flapping_stated_cycles_equal_the_count_used_for_the_decision_sc02():
+    """SC-02: 4 recoveries fall in the 60 min flap window, so the decision used 4 cycles; the text must say 4,
+    not the 3 'came back after recovering' count, and say how it is counted."""
+    v, _ = scenario("sc-02")
+    f = next(f for f in v["findings"] if f["type"] == "FLAPPING")
+    assert f["cycles"] == f["value"] == 4 and f["recurrences"] == 3
+    assert "4 problem-recovery cycles in the 60 min before as_of" in f["title"]
+    assert "both ends included" in f["counting"] and "3 or more cycles is flapping" in f["counting"]
+    assert "came back after recovering 3 time(s)" in f["counting"]

@@ -322,15 +322,27 @@ def _fold_storm_duplicates(x: _Ctx, dups: list[dict], storms: list[dict]) -> lis
 
 
 def _flapping(x: _Ctx) -> list[dict]:
+    """One per flapping episode. The stated cycle count is the one the engine decided on (R1.20):
+    recoveries in the flap window before as_of, over the episodes of this key and condition."""
     out = []
+    eobj = {e.episode_id: e for e in x.report.episodes}
     for e in sorted((e for e in x.d["episodes"] if e["flapping"]), key=lambda e: e["episode_id"]):
         gids = sorted(e["problem_group_ids"] + e["recovery_group_ids"])
         cond = _alert_title(x, e["problem_group_ids"])
-        text = f"{cond} on {e['resource_id']} is flapping: {e['flap_count']} problem-recovery cycles"
+        ob = eobj[e["episode_id"]]
+        need, win = ob.flap_rule
+        mins = int(win.total_seconds() // 60)
+        text = (f"{cond} on {e['resource_id']} is flapping: {ob.flap_cycles} problem-recovery cycles in the "
+                f"{mins} min before as_of")
+        how = (f"A cycle is counted when a recovery arrives within [as_of - {mins} min, as_of], both ends included; "
+               f"{need} or more cycles is flapping (R1.20). The problem came back after recovering "
+               f"{e['flap_count']} time(s).")
         out.append(x.finding("FLAPPING", rids=[e["resource_id"]], gids=gids, title=text, confidence="HIGH",
-                             evidence=[F.evidence("episode", e["episode_id"], text=text, refs=gids, code="FLAP")],
+                             evidence=[F.evidence("episode", e["episode_id"], text=f"{text}. {how}", refs=gids,
+                                                  code="FLAP")],
                              rec=(f"Investigate the flapping check on {e['resource_id']}", "investigate"),
-                             value=e["flap_count"]))
+                             value=ob.flap_cycles, cycles=ob.flap_cycles, recurrences=e["flap_count"],
+                             counting=how))
     return out
 
 
