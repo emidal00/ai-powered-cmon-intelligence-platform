@@ -408,7 +408,12 @@ class PortalData:
         b_with = aggregate(findings, groups, kb) if has_kb else None
         b_without = aggregate(findings, list(bare.groups) if bare is not None else [], None)
         totals = b_without["totals"]
-        caps = base.get("capabilities") or self._noise_capabilities(engine is not None, has_kb, echo)
+        caps = list(base.get("capabilities") or self._noise_capabilities(engine is not None, has_kb, echo))
+        have = {str(c.get("name") or c.get("analysis")).lower() for c in caps}
+        for c in self._noise_capabilities(engine is not None, has_kb, echo):
+            if c["analysis"].startswith(("BREAKDOWN_COUNTRY", "SAVINGS")) and c["analysis"].lower() not in have:
+                caps.append({"name": c["analysis"].replace("_", " ").lower(), "status": c["status"], "reason": c["reason"]})
+        caps.sort(key=lambda c: str(c.get("name") or c.get("analysis")))
         appmap = {c["resource_id"]: c.get("application_ids") or [] for c in (kb or {}).get("components", ())}
         drill = [{"group_id": g.group_id, "kind": g.kind, "resource_id": g.resource_id, "category": g.category.value,
                   "source": g.lead_alert.source, "severity": g.lead_alert.severity.name, "title": g.lead_alert.title,

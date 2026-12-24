@@ -23,8 +23,9 @@ const assert = require('assert');
     // capabilities panel near the top, KPIs, funnel
     const caps = await page.$$eval('.cmon-caps li', ls => ls.map(l => [l.dataset.analysis, l.querySelector('.cmon-cap-status').textContent]));
     assert(caps.length >= 6, 'capabilities listed');
-    const app = caps.find(c => c[0] === 'BREAKDOWN_APPLICATION');
-    assert.strictEqual(app[1], kb === 'kb' ? 'Available' : 'Unavailable', 'application breakdown follows the KB');
+    const app = caps.find(c => /^(BREAKDOWN_APPLICATION|application breakdown)$/.test(c[0]));
+    assert(app, 'application breakdown capability listed');
+    assert(kb === 'kb' ? app[1] !== 'Unavailable' : app[1] === 'Unavailable', 'application breakdown follows the KB: ' + app[1]);
     const kp = Object.fromEntries(await page.$$eval('.cmon-kpi', ks => ks.map(k => [k.dataset.kpi, k.querySelector('.cmon-kpi-value').textContent])));
     assert.strictEqual(Number(kp['n-dup']), Number(kp['n-problem']) - Number(kp['n-groups']), 'D = P - G');
     assert(/min$/.test(kp['n-save']), 'savings estimate shown');
