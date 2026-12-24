@@ -52,9 +52,15 @@ HAND = {
 }
 AS_OF = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
 # Planted telemetry for the CONFIRMED case: mem.used.pct on mb-dbhost-01, 96% each minute 09:10-09:17 (8 samples).
-TELEMETRY = [{"resource_id": "mb-dbhost-01", "metric": "mem.used.pct", "value": 96.0,
-              "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc) + timedelta(minutes=k)).isoformat()}
-             for k in range(8)]
+# Shape as contracts §7.3: {target_id: [{metric, ts (UTC), value}]}, in-window readings only (caller filters).
+TELEMETRY = {"mb-dbhost-01": [{"metric": "mem.used.pct", "value": 96.0,
+                               "ts": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc) + timedelta(minutes=k)).isoformat()}
+                              for k in range(8)]}
+
+
+def _in_window(tel, minutes):
+    start = AS_OF - timedelta(minutes=minutes)
+    return {t: [r for r in rs if start <= datetime.fromisoformat(r["ts"]) <= AS_OF] for t, rs in tel.items()}
 
 
 def _mapping():
@@ -128,10 +134,6 @@ def _assess(window="2h", defined=True, kb=True, telemetry=None):
     return gaps.assess(records, rep, kb_view(ref), window, **kw)
 
 
-def _items(f, *names):
-    return next((f[n] for n in names if n in f), KeyError)
-
-
 def _by_rule(body, rule):
     return [f for f in body["findings"] if rule in f["scope"]["rule_ids"]]
 
@@ -147,9 +149,9 @@ def test_g_every_finding_one_class_and_seven_items():
         # potential impact, recommended action, missing information (if applicable)
         assert f["title"] and f["type"] and f["evidence"] and f["confidence"] in {"HIGH", "MEDIUM", "LOW"}
         assert "application_ids" in f["scope"] and "resource_ids" in f["scope"]
-        assert _items(f, "potential_impact", "impact") is not KeyError, "potential impact field"
+        assert f["potential_impact"]["label"] in {"potential (from knowledge)", "UNKNOWN"}, "potential impact"
         assert f["recommendation"]["text"]
-        assert _items(f, "missing_information", "missing") is not KeyError, "missing information field"
+        assert isinstance(f["missing_information"], list), "missing information"
         for e in f["evidence"]:
             if e["kind"] in ("kb", "rule"):
                 assert e.get("version"), "KB and rule references carry their version"
@@ -176,7 +178,7 @@ def test_g_silent_rule_classes():
     for rule, what in HAND["unparsed"].items():
         for f in _by_rule(body, rule):
             assert f["assessment_class"] != "CONFIRMED_GAP", rule
-            missing = json.dumps(_items(f, "missing_information", "missing")).lower()
+            missing = json.dumps(f["missing_information"]).lower()
             assert "threshold" in missing or what in missing, f"{rule}: missing information names {what}"
     for f in _by_rule(body, HAND["no_related"]):
         assert RANK[f["assessment_class"]] <= RANK["INSUFFICIENT_EVIDENCE"], "silent, no related alerts, 2 h"
@@ -188,12 +190,27 @@ def test_g_confirmed_only_with_validated_condition():
     with_t = _assess(window="2h", telemetry=TELEMETRY)
     assert any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(with_t, HAND["confirmed"])), \
         "telemetry meets metric, threshold and duration: CONFIRMED_GAP"
-    short = [dict(t) for t in TELEMETRY[:4]]  # 4 min < 5 min duration
+    short = {"mb-dbhost-01": TELEMETRY["mb-dbhost-01"][:4]}  # 4 min < 5 min duration
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=short), HAND["confirmed"]))
-    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(), HAND["confirmed"])), \
-        "without telemetry never CONFIRMED_GAP"
-    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _assess(window="15m", telemetry=TELEMETRY)["findings"]
-                   if HAND["confirmed"] in f["scope"]["rule_ids"]), "telemetry outside the 15 min window"
+    assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(window="15m",
+                   telemetry=_in_window(TELEMETRY, 15)), HAND["confirmed"])), "no in-window telemetry in 15 min"
+
+
+def test_g_without_telemetry_never_confirmed_and_telemetry_listed_missing():
+    body = _assess()
+    for f in body["findings"]:
+        if f["type"] in {"RULE_SILENT", "THRESHOLD_SUSPECT"}:
+            assert f["assessment_class"] != "CONFIRMED_GAP", f["finding_key"]
+            if f["type"] == "RULE_SILENT":
+                assert "telemetry" in json.dumps(f["missing_information"]).lower(), \
+                    "missing_information lists 'telemetry for <target>/<metric>'"
+    mem = [f for f in _by_rule(body, HAND["confirmed"]) if f["type"] == "RULE_SILENT"]
+    assert mem and any("mb-dbhost-01/mem.used.pct" in json.dumps(f["missing_information"]) for f in mem)
+
+
+def test_g_potential_impact_only_from_documented_knowledge():
+    for f in _assess(kb=False)["findings"]:
+        assert f["potential_impact"]["label"] == "UNKNOWN", "no KB: potential impact UNKNOWN"
 
 
 def test_g_no_defined_alerts_and_capabilities():
