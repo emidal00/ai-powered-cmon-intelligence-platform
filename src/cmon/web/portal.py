@@ -374,7 +374,7 @@ class PortalData:
         Raises ValueError (WindowError) for a bad window or assumption: the route answers 400."""
         from cmon.breakdown import aggregate
         from cmon.intelligence import analyse
-        from cmon.savings import estimate
+        from cmon.savings import estimate, excluded_duplicates
         from cmon.window import apply, default_query, wants_window
         q = dict(query or {})
         assume = {k: q.pop(k) for k in ("minutes_per_alert_review", "cost_per_hour", "currency") if k in q}
@@ -435,7 +435,9 @@ class PortalData:
             "summary": base.get("summary") or {**(pv.get("noise") or {}), "alerts": len(alerts),
                                                "findings_by_type": {}, "source": "progressive_view noise counts"},
             "breakdowns": {"with_kb": b_with, "without_kb": b_without},
-            "savings": estimate({"problem_alerts": totals["problem_alerts"], "problem_groups": totals["problem_groups"]}, assume),
+            "savings": estimate({"problem_alerts": totals["problem_alerts"], "problem_groups": totals["problem_groups"],
+                                 **excluded_duplicates(findings, {g.group_id: len(g.problem_alerts) for g in groups if not g.is_recovery})},
+                                assume),
             "findings": findings, "engine": "merged" if engine is not None else NOT_MERGED.format(module="cmon.noise (Omar)"),
             "capabilities": caps, "missing_knowledge": base.get("missing_knowledge", pv.get("missing_knowledge", [])),
             "groups": drill, "empty": not alerts, "message": "No alerts in window" if not alerts else "",

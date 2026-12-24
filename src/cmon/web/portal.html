@@ -336,12 +336,13 @@ function viewNoise(){
     rows, empty: 'No group matches the filters.'});
   const open = NZ.open && rows.find(g => g.group_id === NZ.open);
   const detail = open ? `<div class="card nz-detail" id="nz-detail"><b>${esc(open.group_id)}</b> \u00B7 ${esc(open.kind)} group \u00B7 ${esc(open.category)}<br><span class="small">Alerts (${open.alert_ids.length}): ${esc(open.alert_ids.join(', '))}</span><br><span class="small muted">${esc(open.first.slice(0, 16).replace('T', ' '))} to ${esc(open.last.slice(0, 16).replace('T', ' '))} UTC</span></div>` : '';
-  const a = NZ.assume;
+  const a = NZ.assume, ex = d.savings.excluded || {duplicates: 0};
   const save = `<form class="nz-assume" id="nz-assume"><label>Minutes of triage per alert <input name="minutes_per_alert_review" inputmode="decimal" placeholder="${esc(d.savings.assumptions.minutes_per_alert_review)}" value="${esc(a.minutes_per_alert_review)}"></label>
       <label>Cost per hour <input name="cost_per_hour" inputmode="decimal" placeholder="not supplied" value="${esc(a.cost_per_hour)}"></label>
       <label>Currency <input name="currency" maxlength="8" placeholder="none" value="${esc(a.currency)}"></label></form>
     ${sv.error ? `<p class="err">${esc(sv.error)}</p>` : `<p><b>Estimate:</b> ${esc(d.savings.alerts_avoided_review)} alerts avoided review \u00D7 ${esc(sv.m)} min = <b>${esc(sv.minutes)} min</b> (${esc(sv.hours)} h)${sv.cost === null ? '. Cost: not supplied.' : `; cost ${esc(sv.minutes)} \u00F7 60 \u00D7 ${esc(sv.rate)} = <b>${esc(sv.cost)} ${esc(a.currency)}</b>.`}</p>`}
-    <p class="small muted">Formula: alerts avoided review = P \u2212 G = ${esc(t.problem_alerts)} \u2212 ${esc(t.problem_groups)}; minutes = that \u00D7 minutes per alert; cost = minutes \u00F7 60 \u00D7 cost per hour. Minutes per alert: ${esc(sv.source)}. DERIVED, rule-based; ${esc(d.savings.tag)}.</p>`;
+    ${ex.duplicates ? `<p class="nz-excl"><b>${esc(ex.text)}</b>: they are incident evidence (inside an active CALL or protected situation), not noise.</p>` : ''}
+    <p class="small muted">Formula: alerts avoided review = P \u2212 G${ex.duplicates ? ' \u2212 duplicates inside active incidents' : ''} = ${esc(t.problem_alerts)} \u2212 ${esc(t.problem_groups)}${ex.duplicates ? ' \u2212 ' + esc(ex.duplicates) : ''}; minutes = that \u00D7 minutes per alert; cost = minutes \u00F7 60 \u00D7 cost per hour. Minutes per alert: ${esc(sv.source)}. DERIVED, rule-based; ${esc(d.savings.tag)}.</p>`;
   const csvBtns = `<div class="nz-export"><button type="button" data-csv="findings">Export findings (CSV)</button><button type="button" data-csv="breakdown">Export breakdowns (CSV)</button><button type="button" data-csv="groups">Export groups (CSV)</button></div>`;
   return `<section class="card nz-top"><h2>Noise reduction</h2>${win}${NZ.err ? `<p class="err">${esc(NZ.err)}</p>` : ''}${d.message ? `<p class="muted"><b>${esc(d.message)}</b></p>` : ''}
       <p class="small muted">Knowledge Base: ${esc(d.knowledge_basis)} \u00B7 ${esc(d.mode === 'operational' ? 'operational data: default last 2 hours' : 'uploaded data: default entire dataset')}</p>${caps}</section>

@@ -196,3 +196,45 @@ def test_noise_candidate_split_reconciles():
         assert s["noise_findings"] == sum(1 for f in n["findings"] if f.get("noise_candidate") is not False)
         assert s["self_recovered"]["within_call_or_protected"] == sum(
             1 for f in n["findings"] if f["type"] == "SELF_RECOVERED" and f.get("noise_candidate") is False)
+
+
+def test_b1_savings_exclude_duplicates_inside_active_incidents():
+    """B-1 (Adam, adopted): DUPLICATE findings with noise_candidate false are incident evidence; their
+    collapsed alerts do not count as savings and the excluded number is stated."""
+    from cmon.savings import excluded_duplicates
+    fs = [{"type": "DUPLICATE", "noise_candidate": False, "scope": {"group_ids": ["g1"]}},      # 4 alerts -> 3
+          {"type": "DUPLICATE", "noise_candidate": True, "scope": {"group_ids": ["g2"]}},       # counted
+          {"type": "SELF_RECOVERED", "noise_candidate": False, "scope": {"group_ids": ["g2"]}},  # not a duplicate
+          {"type": "DUPLICATE", "noise_candidate": False, "scope": {}, "value": 2}]              # no group id: value
+    ex = excluded_duplicates(fs, {"g1": 4, "g2": 3})
+    assert ex == {"excluded_duplicates": 5, "excluded_findings": 2}
+    s = estimate({"problem_alerts": 10, "problem_groups": 3, **ex})          # P - G = 7; 7 - 5 = 2
+    assert s["alerts_avoided_review"] == 2 and s["minutes_saved"] == 6.0
+    assert s["excluded"]["text"] == "5 duplicates inside active incidents not counted"
+    assert "duplicates inside active incidents" in s["formula"]
+    assert estimate({"problem_alerts": 4, "problem_groups": 1, "excluded_duplicates": 9})["alerts_avoided_review"] == 0
+    plain = estimate({"problem_alerts": 10, "problem_groups": 3})
+    assert plain["alerts_avoided_review"] == 7 and plain["excluded"]["duplicates"] == 0 and plain["formula"].startswith("(P - G) x")
+    with pytest.raises(ValueError):
+        estimate({"problem_alerts": 1, "problem_groups": 1, "excluded_duplicates": -1})
+
+
+def test_b1_sc01_all_duplicates_inside_a_call_give_zero_minutes():
+    """Abd's SC-01 view: when every duplicate sits inside an active CALL situation, savings are 0 minutes.
+    Simulated by flagging every DUPLICATE finding noise_candidate false (Omar's flag) on the XA T2 data."""
+    pd = PortalData.from_mobile("T2", "base", "XA")
+    base = pd.noise({"window": "full"})
+    dup = [f for f in base["findings"] if f["type"] == "DUPLICATE"]
+    assert dup and base["savings"]["excluded"]["duplicates"] == 0
+    engine = pd.providers["noise_view"]
+
+    def flagged(*a, **k):
+        out = dict(engine(*a, **k))
+        out["findings"] = [{**f, "noise_candidate": False} if f["type"] == "DUPLICATE" else f for f in out["findings"]]
+        return out
+    pd.providers["noise_view"] = flagged
+    d = pd.noise({"window": "full"})
+    t = d["breakdowns"]["without_kb"]["totals"]
+    assert d["savings"]["excluded"] == {**d["savings"]["excluded"], "duplicates": t["duplicates"], "findings": len(dup)}
+    assert d["savings"]["alerts_avoided_review"] == 0 and d["savings"]["minutes_saved"] == 0
+    assert d["savings"]["excluded"]["text"] == f"{t['duplicates']} duplicates inside active incidents not counted"
