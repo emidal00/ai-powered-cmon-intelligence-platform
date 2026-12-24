@@ -508,10 +508,15 @@ calculation.
   - The text says "no alerts observed in window", never "ineffective" or
     "broken".
   - With no corroboration, the class is at most `INSUFFICIENT_EVIDENCE`.
-  - `POTENTIAL_GAP` needs corroboration: either the KB's documented expected
-    frequency is shorter than the window, or another source alerted in the
-    window on the condition the rule covers.
-  - `CONFIRMED_GAP` needs both.
+  - Supporting evidence can raise the class to `POTENTIAL_GAP` at most.
+    Supporting evidence is any of: related alerts on the same component;
+    another source alerting on the same condition; the KB's expected
+    frequency being shorter than the window.
+  - `CONFIRMED_GAP` (Owner, 2026-12-24) needs the rule's trigger condition
+    (metric, threshold or operator, and duration) to be validated against
+    in-window telemetry. That telemetry must show the condition held for the
+    full duration on the rule's target. Otherwise the finding keeps the lower
+    class, and `missing_information` lists what was missing.
   - A short window (2h by default) never by itself raises the class.
 
 ### 7.3 Shared services (one implementation each; reuse, never copy)
