@@ -623,3 +623,14 @@ def test_ag_s3_performance_gc_restored_signature_kept_and_20k_alerts_fast():
     assert took < 5, took
     mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
     assert sum(f["counts"]["alerts"] for f in mc10) == body["summary"]["match_levels"]["ML-0"]
+
+
+def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
+    """KB integration in scope: the Intake inventory (P1, assets only) adds MC-14 to missing_knowledge; no lifecycle."""
+    body = _xa()
+    mc14 = [m for m in body["missing_knowledge"] if m["code"] == "MC-14"]
+    assert [m["refs"] for m in mc14] == [["CI-1007"]] and "xa-old-srv01" in mc14[0]["text"]
+    text = json.dumps(body).lower()
+    assert "eol" not in text and "lifecycle" not in text
+    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
+                                           "CONFIRMED_GAP": 3}

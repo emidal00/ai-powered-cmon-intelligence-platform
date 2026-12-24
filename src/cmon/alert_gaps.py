@@ -1173,8 +1173,8 @@ def intake_sources(country: str) -> dict:
     found: dict[str, Any] = {}
     for s in intake_samples(country)["samples"]:
         m = load_mapping(s["mapping"])
-        key = {"defined_alerts": "defined_alerts", "location_mapping": "location"}.get(m.kind)
-        if key:
+        key = {"defined_alerts": "defined_alerts", "location_mapping": "location", "inventory": "inventory"}.get(m.kind)
+        if key:  # inventory at P1 (the default phase): assets only, lifecycle and EOL stay hidden
             found[key] = normalise(m, s["rows"], s["title"])
     tele = sample_telemetry(country)
     if tele:
