@@ -1058,7 +1058,7 @@ def sample_telemetry(country: str) -> dict | list:
 GAP_COLUMNS = ("subtype", "affected_application", "affected_component", "potential_impact", "missing_information")
 
 
-def to_csv(payload: dict) -> str:
+def to_csv(payload: dict, comment_extra: str | None = None) -> str:
     """CSV through ``cmon.export`` (contracts 7.4): the cmon.finding/1 columns in their fixed order, then the
     alert-gap columns; the same formula-injection guard and the same country/window comment row as
     /api/noise.csv."""
@@ -1067,4 +1067,5 @@ def to_csv(payload: dict) -> str:
                               f["potential_impact"]["text"], f["missing_information"]]
             for f in payload["findings"])
     return export.rows_csv(export.FINDING_COLUMNS + GAP_COLUMNS, rows,
-                           export.window_comment(payload["country"], payload["window"]))
+                           export.window_comment(payload["country"], payload["window"])
+                           + (f"; {comment_extra}" if comment_extra else ""))

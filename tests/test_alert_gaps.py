@@ -250,7 +250,9 @@ def test_ag_csv_route_through_handle_like_noise():
     srv, store, app = _app()
     code, data = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "24h"})
     assert code == 200 and data["_filename"] == "cmon-alert-gaps-XA.csv"
-    assert data["_csv"] == ag.to_csv(app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "window": "24h"})[1])
+    view = app.handle("GET", "/api/alert-gaps", None, {"country": "XA", "window": "24h"})[1]
+    n = len(view["findings"])  # D-9: the comment row also states the filter (none here)
+    assert data["_csv"] == ag.to_csv(view, f"filter: none; {n} of {n} findings")
     assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "window": "9h"})[0] == 400
     assert app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XB"})[0] == 404
 

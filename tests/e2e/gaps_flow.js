@@ -3,6 +3,12 @@
 // Exits non-zero on a failed step, a script error, or a request off the page's own origin.
 const { chromium } = require('playwright');
 const assert = require('assert');
+// RFC 4180 record count, skipping '#' comment rows (quoted cells may hold commas, quotes or line breaks)
+const csvRecords = text => { let n = 0, q = false, start = true, comment = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (start) { comment = c === '#'; start = false; }
+    if (c === '"') q = !q; else if (c === '\n' && !q) { if (!comment) n++; start = true; } }
+  return n; };
 (async () => {
   const [url, prefix, expect = 'findings'] = process.argv.slice(2);
   const origin = url.startsWith('file:') ? 'file:' : new URL(url).origin;
@@ -33,8 +39,18 @@ const assert = require('assert');
       await page.screenshot({path: `${prefix}-${name}-top.png`});
       await page.selectOption('.cmon-filters select[name="cls"]', 'INSUFFICIENT_EVIDENCE');
       assert.strictEqual(await page.$$eval('.cmon-finding', c => c.length), Number(kp['g-INSUFFICIENT_EVIDENCE']), 'class filter');
-      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button[data-gcsv]')]);
-      assert(require('fs').readFileSync(await dl.path(), 'utf8').startsWith('# country '), 'CSV');
+      // The export holds exactly the filtered findings, and the comment row states the filter (Owner: 3 shown, 28 exported)
+      for (const [cls, want] of [['INSUFFICIENT_EVIDENCE', kp['g-INSUFFICIENT_EVIDENCE']], ['CONFIRMED_GAP', kp['g-CONFIRMED_GAP']], ['', kp['g-all']]]) {
+        await page.selectOption('.cmon-filters select[name="cls"]', cls);
+        const shown = await page.$$eval('.cmon-finding', c => c.length);
+        const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button[data-gcsv]')]);
+        const text = require('fs').readFileSync(await dl.path(), 'utf8');
+        assert(text.startsWith('# country '), 'CSV comment row');
+        assert(text.split('\r\n')[0].includes(cls ? `filter: classification=${cls} type=all confidence=all; ${want} of ${kp['g-all']} findings` : `filter: none; ${kp['g-all']} of ${kp['g-all']} findings`), 'comment states the filter: ' + text.split('\r\n')[0]);
+        assert.strictEqual(csvRecords(text) - 1, shown, `CSV rows = findings shown (${cls || 'all'})`);
+        assert.strictEqual(shown, Number(want), 'shown = KPI ' + (cls || 'all'));
+      }
+      await page.selectOption('.cmon-filters select[name="cls"]', 'INSUFFICIENT_EVIDENCE');
       await page.screenshot({path: `${prefix}-${name}-full.png`, fullPage: true});
     }
     if (mobile) assert(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'phone: no sideways scroll');
