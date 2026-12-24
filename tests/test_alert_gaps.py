@@ -410,3 +410,30 @@ def test_ag_d5_no_catalogue_silent_rule_capability_unavailable():
     assert not [f for f in body["findings"] if f["type"] == "RULE_SILENT"]
     cap = {c["analysis"]: c for c in body["capabilities"]}["RULE_SILENT"]
     assert (cap["status"], cap["reason"]) == ("unavailable", "needs an approved catalogue")
+
+
+def test_ag_d6_no_defined_alerts_component_with_monitored_by_and_no_alerts_is_reported():
+    """Nour D-6, option taken: report it as MISSING_KNOWLEDGE (never CONFIRMED without exports)."""
+    import copy
+    from cmon.intelligence import analyse
+    from cmon.kb import kb_view
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    rep = analyse(b.alerts, b.heartbeats, reference=b.reference, as_of=b.as_of)["XA"]
+    kb = kb_view(b.reference["XA"])
+    quiet = copy.deepcopy(next(c for c in kb["components"] if c["resource_id"] == "rp-batch-07"))
+    quiet.update(resource_id="xa-quiet-01", monitored_by=["os-agent", "db-mon"])
+    bare = copy.deepcopy(quiet)
+    bare.update(resource_id="xa-bare-01", monitored_by=[])
+    kb["components"] += [quiet, bare]
+    body = ag.assess(None, rep, kb, "2h")
+    unmon = {f["affected"]["component"]: f for f in body["findings"] if f["type"] == "COMPONENT_UNMONITORED"}
+    q = unmon["xa-quiet-01"]
+    assert (q["assessment_class"], q["confidence"]) == ("MISSING_KNOWLEDGE", "LOW")
+    assert q["missing_information"] == ["Defined Alerts for os-agent not supplied",
+                                        "Defined Alerts for db-mon not supplied"]
+    assert unmon["xa-bare-01"]["assessment_class"] == "POTENTIAL_GAP"
+    assert "rp-batch-07" not in unmon, "a component that sends alerts is never reported unmonitored"
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" for f in body["findings"])
+    cap = {c["analysis"]: c for c in body["capabilities"]}["COMPONENT_UNMONITORED"]
+    assert cap["status"] == "limited" and cap["reason"]

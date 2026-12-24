@@ -454,12 +454,21 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             mine = [it for it in enabled if tgt[it["record"]["tool_rule_id"]] == rid]
             disabled = [it for it in defs if tgt[it["record"]["tool_rule_id"]] == rid and it not in mine]
             if not has_defs:
-                if not tools and not any(a.resource_id == rid for a, _ in alerts):
+                if rid in seen_on:
+                    continue  # it sends alerts: observed, never reported unmonitored
+                if not tools:
                     add("COMPONENT_UNMONITORED", "POTENTIAL_GAP", f"{rid} names no monitoring source and raised no "
-                        f"alert in this {span_text} window",
+                        f"alert in the supplied data",
                         [_kb_ev(K, rid, f"monitored_by is empty in {K.ref}")],
                         f"Define monitoring for {rid}", "add_monitoring",
                         ["no Defined Alerts loaded: rule coverage cannot be checked"], rid=rid, mc="MC-1")
+                else:  # Nour D-6: monitored_by names tools, no alert and no export: say what is missing
+                    add("COMPONENT_UNMONITORED", "MISSING_KNOWLEDGE", f"{rid} raised no alert in the supplied data; "
+                        f"monitoring by {', '.join(tools)} cannot be checked without their Defined Alerts",
+                        [_kb_ev(K, rid, f"monitored_by {', '.join(tools)} in {K.ref}")],
+                        f"Supply the Defined Alerts for {', '.join(tools)} to check {rid}'s coverage", "add_monitoring",
+                        [f"Defined Alerts for {t} not supplied" for t in tools], rid=rid, mc="MC-1",
+                        sources=tools)
                 continue
             if not mine:
                 cls, miss, aev = coverage_class(rid, tools)
