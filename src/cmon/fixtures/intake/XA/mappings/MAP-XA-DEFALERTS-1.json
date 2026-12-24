@@ -1,0 +1,148 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-DEFALERTS-1",
+  "source_kind": "defined_alerts",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthMon",
+  "source_format": "csv",
+  "source_document": "SynthMon_monitors.csv",
+  "source_document_version": "2026-03-01",
+  "row_meaning": "one monitor (defined alert rule) on one target",
+  "date_format": "DD/MM/YYYY",
+  "time_zone": "+03:00",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "tool_rule_id",
+   "required": "MIN",
+   "source_field": "Monitor Name",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "target",
+   "required": "MIN",
+   "source_field": "Target",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "metric",
+   "required": "MIN",
+   "source_field": "Metric",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "MISSING_KNOWLEDGE"
+  },
+  {
+   "cmon_field": "threshold",
+   "required": "OPT",
+   "source_field": "Condition",
+   "transform": "parse_threshold",
+   "args": [
+    "{op} {value} for {n}m"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "MISSING_KNOWLEDGE"
+  },
+  {
+   "cmon_field": "severity",
+   "required": "MIN",
+   "source_field": "Priority",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-PRIO",
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "enabled",
+   "required": "MIN",
+   "source_field": "Active",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-YN",
+   "default": null,
+   "if_absent": "MISSING_KNOWLEDGE"
+  },
+  {
+   "cmon_field": "schedule",
+   "required": "OPT",
+   "source_field": "Maint Window",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "owner_team",
+   "required": "OPT",
+   "source_field": "Owner Group",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "last_modified",
+   "required": "OPT",
+   "source_field": "Last Edit",
+   "transform": "to_utc",
+   "args": [
+    "DD/MM/YYYY",
+    "+03:00"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "country",
+   "required": "OPT",
+   "source_field": "Country",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-PRIO": {
+   "field": "severity",
+   "values": {
+    "P1": "CRITICAL",
+    "P2": "MAJOR",
+    "P3": "MINOR",
+    "P4": "WARNING"
+   },
+   "unlisted": "REFUSE"
+  },
+  "VM-YN": {
+   "field": "enabled",
+   "values": {
+    "Y": "true",
+    "N": "false"
+   },
+   "unlisted": "UNKNOWN"
+  }
+ }
+}

@@ -19,6 +19,25 @@ Each person except Owner and Zain is a separate Claude Code project agent with i
 
 **Disclosure.** Abd's work is done by the `requirements-analyst` agent. If Abd is also a person on the team, that person's own review is still needed. The v1 design package (commit `b101695`) was written by the main session (Zain) before the roles were split.
 
+## Consolidated board (updated 2026-12-24): two functional workstreams
+
+Owner decisions (2026-12-24): operational window defaults to the last 2 hours; uploaded historical files default to the entire dataset with optional date/time filter; history optional; EOL hidden; ML study must not delay the two modules. Shared contract: contracts §7 (0f6909b).
+
+Rules: parallel work on own branches; synthetic data only; no history prerequisite (configurable window incl. last 2 h); nothing auto-suppressed or auto-changed; no merge into `main` without the Owner's approval. Team branch: `claude/gracious-ride-srn1fm`.
+
+| Owner | Workstream | Current activity | Completed deliverables | Dev status | Test status | Blockers | Next deliverable |
+|---|---|---|---|---|---|---|---|
+| Omar | WS1 Noise | Analysis window (§3.6); noise detection engine: storms, flapping, false-positive candidates, self-recovered, evidence-based recommendations | progressive_view, EX-1..EX-4 (merged 9f13594) | In progress | Nour: window + noise tests | None | Window API + `noise` engine commit |
+| Tala | WS1 Noise | Noise breakdowns (country, application, component, source, severity), effort/cost savings estimate, `/api/noise`, module page from shared components | Portal v2 (held for Owner review), components started | In progress | Nour gates on hand-back | Lara's mockups for final look | Working noise module page (functional styling) |
+| Dev-2 | WS2 Alert gaps | Gap engine: defined vs observed, unmonitored components, duplicate/conflicting rules, threshold suspects, silent rules, blind spots, recommendations with evidence and confidence; `/api/alert-gaps` | Intake, KB view (merged); Defined Alerts, inventory, location sources (71e2513) | In progress | 71e2513 in Nour's gate | None | Gap engine commit + functional page |
+| Abd | WS1 + WS2 | Functional spec per workstream: rules, calculations, outputs, edge cases, acceptance criteria | Sprint 1 criteria, requirements and AI gap, S2-1..S2-12 | In progress | n/a | None | `sprint-2/ws1-noise-spec.md`, `ws2-alert-gaps-spec.md` |
+| Lara | WS1 + WS2 UI | Enterprise mockups for both modules, desktop and mobile | Portal design direction, phone reviews | In progress | n/a | None | Noise and Alert-gap mockups for Owner review |
+| Adam | Architecture | Shared services and module contracts (window filter, breakdowns, evidence/confidence, export), KB integration, reviews | Contracts v1, §3.6 window, on-prem AI architecture, capability classification | In progress | n/a | None | Contracts §7 (both module schemas) |
+| Nour | QA | Accuracy, edge-case, data-quality and regression scenarios for both modules; gate Dev-2 71e2513 | Regression gate, S1 tests, AI validation scenarios (merged) | In progress | Gate green at b4e76c6 | None | WS1/WS2 test suites |
+| Zain | Coordination | This board, merges on Adam's approval and Nour's pass, previews | Merges 001d686, 9f13594, b4e76c6 | Ongoing | n/a | None | First working module previews |
+
+Paused (lower priority, resumable): Omar's offline ML study; Omar's correlation_graph (if not near done); Tala's portal assistant polish.
+
 ## Sprint 1 (started 2026-12-23): intelligence-first portal, whole team in parallel
 
 Goal and rules: `docs/next-phase/sprint-1/brief.md`. Nothing merges into `main` without the Owner's approval.

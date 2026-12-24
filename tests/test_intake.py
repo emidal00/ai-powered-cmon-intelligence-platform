@@ -367,7 +367,9 @@ def test_dry_run_request_limits_and_errors():
 def test_intake_samples_lists_kb_sources_first():
     s = intake_samples("XA")
     assert s["schema"] == "cmon.intake-samples/1"
-    assert [x["stretch"] for x in s["samples"]] == [False, False, True, True]
+    kinds = [(x["mapping"]["header"]["source_kind"], x["stretch"]) for x in s["samples"]]
+    assert kinds[:2] == [("application_dictionary", False), ("application_architecture", False)]
+    assert all(stretch == (kind == "actual_alerts") for kind, stretch in kinds)
     assert intake_samples("XB")["samples"] == []
 
 
