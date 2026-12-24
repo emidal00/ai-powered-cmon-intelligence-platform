@@ -22,7 +22,7 @@
       "components": [
         {"resource_id": "xa-gp-pay01", "name": "Payments API service", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "monitored_by": ["svc-mon"]},
         {"resource_id": "xa-gp-auth01", "name": "Payments auth service", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "monitored_by": []},
-        {"resource_id": "xa-gp-dbh01", "name": "Payments database host", "category": "server", "role": "db_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Unix Team", "oncall_ref": "oncall-xa-unix", "monitored_by": ["os-agent"]},
+        {"resource_id": "xa-gp-dbh01", "name": "Payments database host", "category": "server", "role": "os_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Unix Team", "oncall_ref": "oncall-xa-unix", "monitored_by": ["os-agent"]},
         {"resource_id": "xa-gp-stor01", "name": "Payments storage array", "category": "storage", "role": "storage_array", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Storage Team", "oncall_ref": "oncall-xa-storage", "monitored_by": ["stor-mon"]},
         {"resource_id": "xa-gp-rpt02", "name": "Reporting batch server", "category": "server", "role": "batch_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-RPTX"], "owner_team": "XA Reporting Team", "oncall_ref": "oncall-xa-reporting", "monitored_by": ["os-agent"]}
       ],
