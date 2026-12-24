@@ -292,3 +292,39 @@ def test_m_csv_injection_guard():
     for row in rows[1:]:
         for cell in row:
             assert cell[:1] not in ("=", "+", "-", "@", "\t", "\r"), f"unguarded cell {cell!r}"
+
+
+def _mobile_noise(variant, snapshot="T2", query=None):
+    import argparse
+    from cmon.web import server as srv
+    a = argparse.Namespace(dataset="mobile", country="XA", snapshot=snapshot, variant=variant, roles=None, seed=42,
+                           incidents=40)
+    store, other = srv.build(a)
+    kw = {"portal": srv.build_portal(a, store)} if hasattr(srv, "build_portal") else {}
+    status, body = srv.App(store, "mobile", country="XA", other_ids=other, **kw).handle(
+        "GET", "/api/noise", None, {"country": "XA", **(query or {"window": "24h"})})
+    if status == 404:
+        pytest.skip("GET /api/noise not on this branch yet (Omar)")
+    assert status == 200, body
+    return body
+
+
+@pytest.mark.parametrize("variant", ["base", "V-IMPACT-HI", "V-RECUR", "V-SILENT", "V-NET"])
+@pytest.mark.parametrize("snapshot", ["T1", "T2"])
+def test_m_noise_counts_reconcile_and_call_evidence_is_not_noise(variant, snapshot):
+    """N-2 and N-6 on the curated scenario; a SELF_RECOVERED inside a CALL or protected situation is incident
+    evidence (noise_candidate false) and is left out of noise_findings (Abd, worked example db01 in CALL XA:A1)."""
+    body = _mobile_noise(variant, snapshot)
+    s, fs = body["summary"], body["findings"]
+    assert s["findings"] == len(fs) == sum(s["by_type"].values())
+    for t in NOISE_TYPES:
+        assert s["by_type"].get(t, 0) == sum(f["type"] == t for f in fs), t
+    noise = [f for f in fs if f.get("noise_candidate", True)]
+    assert s.get("noise_findings", len(noise)) == len(noise)
+    sr = [f for f in fs if f["type"] == "SELF_RECOVERED"]
+    protected = s.get("self_recovered", {}).get("within_call_or_protected", 0)
+    assert sum(f.get("noise_candidate") is False for f in sr) == protected
+    assert all(f["recommendation"]["automatic"] is False for f in fs)
+    for f in fs:
+        if f["type"] == "FALSE_POSITIVE_CANDIDATE":
+            assert "CRITICAL" not in json.dumps(f["evidence"]), f"N-6 CRITICAL is never a false-positive candidate: {f['finding_key']}"
