@@ -244,15 +244,34 @@ def test_m_shuffle_identical_and_country_scope():
 
 
 def test_m_savings_assumptions_echoed():
+    """N-11 (Tala, contracts §7.3): with portal data the response carries `savings`; every assumption is echoed,
+    the tag is "synthetic test result", and cost is absent unless a rate is supplied."""
     pytest.importorskip("cmon.savings", reason="savings estimator is Tala's (contracts §7.3)")
-    body = _noise({"window": "24h", **ASOF_Q})
-    est = [f["estimate"] for f in body["findings"] if f.get("estimate")]
-    if isinstance(body["summary"].get("estimate"), dict):
-        est.append(body["summary"]["estimate"])
-    assert est, "a savings estimate is present"
-    for e in est:
+    for q, has_cost in (({"window": "24h"}, False), ({"window": "24h", "cost_per_hour": "40", "currency": "XAU"}, True)):
+        e = _mobile_noise("base", "T2", q).get("savings")
+        assert isinstance(e, dict), "a savings estimate is present"
         assert set(e["assumptions"]) >= {"minutes_per_alert_review", "cost_per_hour", "currency", "source"}
-        assert e.get("tag", "synthetic test result") == "synthetic test result"
+        assert e["tag"] == "synthetic test result"
+        assert ("cost_saved" in e) is has_cost, "N-11 cost only with a supplied rate"
+        assert e["alerts_avoided_review"] == e["inputs"]["problem_alerts"] - e["inputs"]["problem_groups"]
+
+
+def test_m_breakdowns_additive_except_application():
+    """N-4: every breakdown dimension except application sums to P, G and D; application is marked not additive."""
+    pytest.importorskip("cmon.breakdown", reason="breakdowns are Tala's (contracts §7.4)")
+    for v in ("base", "V-NET", "V-RECUR"):
+        b = _mobile_noise(v, "T2")
+        s = b["summary"]
+        for kb in ("with_kb", "without_kb"):
+            bk = b["breakdowns"][kb]
+            assert (bk["totals"]["problem_alerts"], bk["totals"]["problem_groups"], bk["totals"]["duplicates"]) == \
+                (s["problem_alerts"], s["problem_groups"], s["duplicates"])
+            for dim, d in bk["dimensions"].items():
+                if dim == "application":
+                    assert d["additive"] is False and d["note"], "application marked not additive"
+                    continue
+                for k in ("problem_alerts", "problem_groups", "duplicates"):
+                    assert sum(r[k] for r in d["rows"]) == bk["totals"][k], f"N-4 {v} {kb} {dim} {k}"
 
 
 def test_m_finding_key_stable_across_windows():
