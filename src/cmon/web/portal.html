@@ -323,8 +323,10 @@ function viewNoise(){
   const caps = UI.capabilitiesPanel(d.capabilities, {title: 'Analysis available for this data', open: innerWidth > 900});
   const allF = (d.findings || []).filter(f => !NZ.filters.source || (f.scope.sources || []).includes(NZ.filters.source));
   const evid = allF.filter(f => f.noise_candidate === false), finds = allF.filter(f => f.noise_candidate !== false);
-  const selfRec = (d.findings || []).filter(f => f.type === 'SELF_RECOVERED'), selfIn = selfRec.filter(f => f.noise_candidate === false).length;
-  const srLine = selfRec.length ? `<p class="nz-sr"><b>${UI.plural(selfRec.length, 'self-recovered')}${selfIn ? `, ${selfIn} within CALL situations` : ''}</b>${selfIn ? ': shown apart as incident evidence, not noise.' : '.'}</p>` : '';
+  const sr = (d.summary || {}).self_recovered || {total: (d.findings || []).filter(f => f.type === 'SELF_RECOVERED').length,
+    within_call_or_protected: (d.findings || []).filter(f => f.type === 'SELF_RECOVERED' && f.noise_candidate === false).length};
+  const nf = (d.summary || {}).noise_findings ?? finds.length;
+  const srLine = `<p class="nz-sr"><b>${UI.plural(nf, 'noise finding')}</b>${sr.total ? ` \u00B7 ${sr.total} self-recovered${sr.within_call_or_protected ? `, ${sr.within_call_or_protected} within CALL situations (incident evidence, not noise)` : ''}` : ''}</p>`;
   const evidHtml = evid.length ? UI.expander({title: 'Incident evidence, not noise', count: evid.length, open: false,
     body: '<p class="small muted">Recoveries inside CALL or protected situations. They belong to the incident and are not noise candidates.</p>' + evid.map(UI.findingCard).join('')}) : '';
   const findHtml = finds.length ? srLine + finds.map(UI.findingCard).join('') + evidHtml : srLine + evidHtml + `<p class="muted">${esc(d.findings && d.findings.length ? 'No finding matches the filters.' : (d.engine === 'merged' ? 'No noise finding in this window.' : 'Findings appear here when the detection engine is merged (' + d.engine + '). Counts, breakdowns and savings above are live.'))}</p>`;
@@ -394,6 +396,7 @@ async function loadGaps(query){
     if (!k || !B.gaps || !B.gaps[k]) { GP.err = 'A custom range needs the live server; this preview file holds the preset windows only.'; if (!GP.data && B.gaps) GP.data = B.gaps.default; return; }
     GP.data = B.gaps[k]; GP.win = k === 'default' ? null : k; return;
   }
+  if (!B.gaps_available) { GP.data = {available: false, reason: 'No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run. Load the Defined Alerts source (Intake) to enable it.'}; return; }
   try {
     const r = await fetch(`/api/alert-gaps?country=${encodeURIComponent(B.country)}${query ? '&' + query : ''}`);
     const j = await r.json();

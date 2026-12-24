@@ -355,6 +355,7 @@ class PortalData:
             "previous": self.previous(), "data_mode": self.mode(),
             "noise": self.noise_presets() if mode == "preview" else None,
             "gaps": self.gaps_presets() if mode == "preview" else None,
+            "gaps_available": self.dataset == "mobile" and self.providers.get("sample_alert_gaps") is not None,
         }
 
     # ---------- WS1 noise module (contracts 7, ws1-noise-spec) ----------

@@ -167,3 +167,32 @@ def test_portal_samples_withhold_other_country_rows():
 def test_preview_embeds_noise_for_every_preset():
     b = PortalData.from_mobile("T2", "base", "XA").boot(mode="preview")
     assert set(b["noise"]) == {"default", "full", "15m", "30m", "1h", "2h", "24h"} and b["data_mode"] == "operational"
+
+
+def test_adam_ruling_component_unmapped_without_kb_and_same_totals_both_halves():
+    n = PortalData.from_mobile("T2", "base", "XA").noise({"window": "full"})
+    bw, bk = n["breakdowns"]["without_kb"], n["breakdowns"]["with_kb"]
+    assert [r["key"] for r in bw["dimensions"]["component"]["rows"]] == [UNMAPPED]
+    assert bw["totals"] == bk["totals"] and check_sums(bw) == [] and check_sums(bk) == []
+    assert len(bk["dimensions"]["component"]["rows"]) > 1
+
+
+def test_adam_ruling_with_kb_null_when_basis_none():
+    n = PortalData.from_alerts(list(generate_dataset(25, seed=7).alerts), "shift", "JO").noise({})
+    assert n["knowledge_basis"] == "NONE" and n["breakdowns"]["with_kb"] is None
+
+
+def test_gaps_tab_data_mobile_and_unavailable_reason_for_raw():
+    g = PortalData.from_mobile("T2", "base", "XA").gaps({})
+    assert g["available"] and g["schema"] == "cmon.alert-gaps/1" and all(f["assessment_class"] for f in g["findings"])
+    r = PortalData.from_alerts(list(generate_dataset(25, seed=7).alerts), "shift", "JO").gaps({})
+    assert r["available"] is False and "Defined Alerts" in r["reason"]
+
+
+def test_noise_candidate_split_reconciles():
+    n = PortalData.from_mobile("T2", "base", "XA").noise({})
+    s = n["summary"]
+    if "noise_findings" in s:
+        assert s["noise_findings"] == sum(1 for f in n["findings"] if f.get("noise_candidate") is not False)
+        assert s["self_recovered"]["within_call_or_protected"] == sum(
+            1 for f in n["findings"] if f["type"] == "SELF_RECOVERED" and f.get("noise_candidate") is False)
