@@ -119,7 +119,10 @@ def noise(report_dict: dict[str, Any], basis: str) -> dict[str, Any]:
         "multi_component_situations": sum(1 for s in sits if len({ep_res.get(x) for x in s["episode_ids"]}) > 1),
     }
     repeated = sum(1 for v in _episode_keys(report_dict).values() if v > 1)
-    ratio = round(1 - c["situations"] / n_problem, 3) if n_problem else None
+    # Only situations with a problem alert count (recovery-only situations would push the ratio below 0).
+    kinds = {g["group_id"]: g["kind"] for g in groups}
+    c["problem_situations"] = sum(1 for s in sits if any(kinds.get(x) != "recovery" for x in s["group_ids"]))
+    ratio = round(1 - c["problem_situations"] / n_problem, 3) if n_problem else None
     cascade = {"NONE": ("UNKNOWN", "needs the catalogue: unmapped resources are never linked (R7.11, R8.7)"),
                "PARTIAL": ("MEDIUM", "only along dependency paths whose components are all catalogued"),
                "FULL": ("HIGH", "catalogue topology, at most 2 hops within the correlation window (L1-L3)")}[basis]
@@ -133,8 +136,9 @@ def noise(report_dict: dict[str, Any], basis: str) -> dict[str, Any]:
         ("flapping_episodes", c["flapping_episodes"], RULE_BASED, "HIGH",
          "3 or more problem-recovery cycles in the 60 min before as_of (R1.20)"),
         ("multi_component_situations", c["multi_component_situations"], RULE_BASED, cascade[0], cascade[1]),
-        ("reduction_ratio", ratio, STATISTICAL, "HIGH", "1 - situations / problem alerts; descriptive count, "
-                                                        "synthetic test result"),
+        ("reduction_ratio", ratio, STATISTICAL, "HIGH",
+         "1 - situations with a problem alert / problem alerts; descriptive count, synthetic test result"
+         if n_problem else "n/a: no problem alerts in the window"),
     ]
     return {**c, "method": RULE_BASED, "repeated_keys": repeated, "reduction_ratio": ratio,
             "line": f"{n_problem} problem alerts -> {len(problem)} groups -> {len(sits)} situations",
