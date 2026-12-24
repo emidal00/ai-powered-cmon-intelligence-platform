@@ -90,33 +90,20 @@ def _z(dt: datetime) -> str:
 
 def parse_window(query: Mapping[str, str] | str | None, as_of: datetime, *, mode: str = "operational",
                  earliest: datetime | None = None) -> dict:
-    """``window=15m|30m|1h|2h|24h`` or ``from=…&to=…`` -> the window echo; ValueError when malformed, both forms,
-    or ``from >= to``. Neither: the mode default (operational 2h back from ``as_of``; uploaded = full range)."""
+    """The window echo, parsed by ``cmon.window`` (the same presets, boundaries and error messages as
+    /api/noise; ``WindowError`` is a ValueError, so routes answer 400). No window: the mode default
+    (operational: ``window.default_query``, the last 2 h before ``as_of``; uploaded: the whole dataset)."""
+    from cmon import window as W
     if isinstance(query, str):
         query = {"window": query}
-    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to") and v not in (None, "")}
-    if "window" in q and ("from" in q or "to" in q):
-        raise ValueError("give either window= or from=/to=, not both")
-    if "window" in q:
-        if q["window"] not in PRESETS:
-            raise ValueError(f"window must be one of {', '.join(PRESETS)}")
-        return {"preset": q["window"], "from": _z(as_of - PRESETS[q["window"]]), "to": _z(as_of),
-                "as_of": _z(as_of), "defaulted": False}
-    if "from" in q or "to" in q:
-        if not ("from" in q and "to" in q):
-            raise ValueError("a custom range needs both from= and to=")
-        try:
-            start, end = _ts(q["from"]), _ts(q["to"])
-        except ValueError as exc:
-            raise ValueError(f"invalid date-time: {exc}") from None
-        if start >= end:
-            raise ValueError("from must be earlier than to")
-        return {"preset": None, "from": _z(start), "to": _z(end), "as_of": _z(end), "defaulted": False}
-    if mode == "uploaded":
+    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of") and v not in (None, "")}
+    if W.wants_window(q):
+        return {**W.parse_window(q, as_of).to_dict(), "defaulted": False}
+    if mode == W.UPLOADED:
         start = earliest if earliest is not None and earliest < as_of else as_of - timedelta(seconds=1)
-        return {"preset": None, "from": _z(start), "to": _z(as_of), "as_of": _z(as_of), "defaulted": True}
-    return {"preset": OPERATIONAL_DEFAULT, "from": _z(as_of - PRESETS[OPERATIONAL_DEFAULT]), "to": _z(as_of),
-            "as_of": _z(as_of), "defaulted": True}
+        return {**W.AnalysisWindow(start.astimezone(timezone.utc), as_of.astimezone(timezone.utc)).to_dict(),
+                "kind": "full", "defaulted": True, "note": "whole dataset (uploaded mode)"}
+    return {**W.parse_window(W.default_query(mode), as_of).to_dict(), "defaulted": True}
 
 
 def _dur(td: timedelta) -> str:
@@ -982,10 +969,11 @@ def alert_gaps_for(country: str, reference: Any, alerts: Iterable[Any], heartbea
     alerts = [a for a in alerts if a.country == country]
     heartbeats = [h for h in heartbeats if h.country == country]
     earliest = min((a.timestamp for a in alerts), default=None)
+    from cmon import window as W
     win = parse_window(query, as_of, mode=mode, earliest=earliest)
     start, end = _ts(win["from"]), _ts(win["to"])
-    kept = [a for a in alerts if start <= a.timestamp <= end]
-    beats = [h for h in heartbeats if start <= h.timestamp <= end]
+    kept, beats, echo = W.apply(alerts, heartbeats, W.AnalysisWindow(start, end, win["preset"]), as_of)
+    win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
     w_as_of = _ts(win["as_of"])
     reports = analyse(kept, beats, reference={country: reference}, as_of={country: w_as_of},
                       coverage_start={country: start}) if kept else {}

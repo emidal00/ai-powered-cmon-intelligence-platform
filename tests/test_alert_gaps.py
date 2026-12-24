@@ -156,8 +156,31 @@ def test_ag_sample_bundled_telemetry_without_interval_stays_potential():
 
 def test_ag_window_default_presets_custom_and_errors():
     body = _xa()
-    assert body["window"] == {"preset": "2h", "from": "2026-03-10T07:45:00Z", "to": AS_OF, "as_of": AS_OF,
-                              "defaulted": True}
+    w = body["window"]
+    assert {k: w[k] for k in ("preset", "from", "to", "as_of", "defaulted", "kind")} == {
+        "preset": "2h", "from": "2026-03-10T07:45:00Z", "to": AS_OF, "as_of": AS_OF, "defaulted": True,
+        "kind": "preset"}
+    assert (w["alerts_total"], w["alerts_in_window"], w["excluded_outside_window"]) == (26, 26, 0)
+
+
+def test_ag_window_matches_cmon_window_and_api_noise_errors():
+    """Fix 2: windowing is cmon.window's, so presets, boundaries and error messages equal /api/noise's."""
+    from datetime import datetime, timezone
+    from cmon import window as W
+    as_of = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
+    for q in ({"window": "15m"}, {"window": "24H"}, {"from": "2026-03-10T08:00:00+01:00", "to": AS_OF}):
+        mine = ag.parse_window(q, as_of)
+        assert {k: v for k, v in mine.items() if k != "defaulted"} == W.parse_window(q, as_of).to_dict()
+    for bad in ({"window": "3h"}, {"window": "2h", "from": AS_OF, "to": AS_OF}, {"from": AS_OF},
+                {"from": "nope", "to": AS_OF}, {"from": AS_OF, "to": "2026-03-10T08:00:00Z"}):
+        with pytest.raises(W.WindowError) as mine:
+            ag.parse_window(bad, as_of)
+        with pytest.raises(W.WindowError) as theirs:
+            W.parse_window(bad, as_of)
+        assert str(mine.value) == str(theirs.value)
+    # boundary: an alert exactly at from is inside (closed interval), as in /api/noise
+    edge = _xa({"from": "2026-03-10T09:00:00Z", "to": AS_OF})
+    assert edge["window"]["alerts_in_window"] == 26
     short = _xa("15m")
     assert short["summary"]["alerts_in_window"] == 0 and short["excluded_outside_window"] == 26
     assert short["window"]["defaulted"] is False
@@ -279,3 +302,11 @@ def test_ag_regression_missing_information_names_the_findings_own_target():
     assert auth["subtype"] != "tool_not_reporting" and "mb-svc-accounts" not in json.dumps(auth)
     (acc,) = [f for f in body["findings"] if "acc-to" in f["scope"]["rule_ids"]]
     assert acc["subtype"] == "tool_not_reporting" and "mb-svc-accounts" in acc["title"]
+
+
+def test_ag_route_window_errors_equal_api_noise():
+    srv, store, app = _app()
+    for bad in ({"window": "9h"}, {"from": AS_OF, "to": AS_OF}, {"from": "x", "to": AS_OF}):
+        q = {"country": "XA", **bad}
+        gaps, noise = app.handle("GET", "/api/alert-gaps", None, q), app.handle("GET", "/api/noise", None, q)
+        assert gaps[0] == noise[0] == 400 and gaps[1] == noise[1], bad

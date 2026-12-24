@@ -246,7 +246,7 @@ def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]
     if store.report is None or not getattr(store, "scenario", None):
         return None
     from cmon.alert_gaps import sample_alert_gaps
-    q = {k: query[k] for k in ("window", "from", "to") if query.get(k)}
+    q = {k: query[k] for k in ("window", "from", "to", "as_of") if query.get(k)}
     return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
 
 
@@ -449,7 +449,7 @@ class App:
                 try:
                     view = alert_gaps_payload(st, self.country, query)
                 except ValueError as exc:
-                    return 400, {"error": f"invalid window: {exc}"}
+                    return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
                 return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
