@@ -60,3 +60,58 @@ def breakdown_csv(b: Mapping[str, Any], country: str = "", window: Mapping[str, 
     rows = [(dim, r["key"], r["problem_alerts"], r["problem_groups"], r["duplicates"], r["recovery_alerts"],
              r["reduction"], d["additive"]) for dim, d in b["dimensions"].items() for r in d["rows"]]
     return rows_csv(head, rows, window_comment(country, window))
+
+
+# ---- Filtered exports (D-9): an export holds exactly what the filtered screen shows, and says so. ----
+# Parameter -> label. The page (portal.html) applies the same rules with the same names and wording.
+GAP_FILTERS = {"class": "classification", "type": "type", "confidence": "confidence"}
+NOISE_FILTERS = {"source": "source", "severity": "severity", "application": "application"}
+GAP_CLASSES = ("CONFIRMED_GAP", "POTENTIAL_GAP", "INSUFFICIENT_EVIDENCE", "MISSING_KNOWLEDGE")
+CONFIDENCES = ("HIGH", "MEDIUM", "LOW")
+
+
+def check_params(query: Mapping[str, str], allowed: Iterable[str]) -> None:
+    """ValueError (the route answers 400) for any parameter the CSV route does not understand: a filter is
+    never ignored silently."""
+    extra = sorted(set(query) - set(allowed))
+    if extra:
+        raise ValueError(f"unknown parameter(s) for this export: {', '.join(extra)}; "
+                         f"allowed: {', '.join(sorted(allowed))}")
+
+
+def gap_filter(findings: Iterable[Mapping[str, Any]], params: Mapping[str, str]) -> list[Mapping[str, Any]]:
+    cls, typ, conf = (params.get(k) or "" for k in ("class", "type", "confidence"))
+    if cls and cls not in GAP_CLASSES:
+        raise ValueError(f"class must be one of {', '.join(GAP_CLASSES)}")
+    if conf and conf not in CONFIDENCES:
+        raise ValueError(f"confidence must be one of {', '.join(CONFIDENCES)}")
+    return [f for f in findings if (not cls or f.get("assessment_class") == cls) and (not typ or f.get("type") == typ)
+            and (not conf or f.get("confidence") == conf)]
+
+
+def noise_filter(findings: Iterable[Mapping[str, Any]], params: Mapping[str, str],
+                 group_severity: Mapping[str, str]) -> list[Mapping[str, Any]]:
+    """source: in scope.sources; application: in scope.application_ids (UNMAPPED = none mapped);
+    severity: a group of the finding has a lead alert of that severity."""
+    src, sev, app = (params.get(k) or "" for k in ("source", "severity", "application"))
+    out = []
+    for f in findings:
+        sc = f.get("scope") or {}
+        apps = sc.get("application_ids") or []
+        if src and src not in (sc.get("sources") or []):
+            continue
+        if app and not (app in apps or (app == "UNMAPPED" and not apps)):
+            continue
+        if sev and sev not in {group_severity.get(g) for g in sc.get("group_ids") or []}:
+            continue
+        out.append(f)
+    return out
+
+
+def filter_comment(params: Mapping[str, str], labels: Mapping[str, str], shown: int, total: int,
+                   noun: str = "findings") -> str:
+    """'filter: classification=CONFIRMED_GAP type=all confidence=all; 3 of 28 findings', or
+    'filter: none; 28 of 28 findings'. Space-separated, so the comment row needs no CSV quoting."""
+    on = any(params.get(k) for k in labels)
+    text = " ".join(f"{lab}={params.get(k) or 'all'}" for k, lab in labels.items()) if on else "none"
+    return f"filter: {text}; {shown} of {total} {noun}"

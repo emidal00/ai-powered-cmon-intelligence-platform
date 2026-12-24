@@ -446,13 +446,18 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
+                from cmon import export
                 try:
+                    if path.endswith(".csv"):  # D-9: filters are honoured and stated; an unknown parameter is a 400
+                        export.check_params(query, ("country", "window", "from", "to", "as_of", *export.GAP_FILTERS))
                     view = alert_gaps_payload(st, self.country, query)
+                    rows = export.gap_filter(view["findings"], query) if (view is not None and path.endswith(".csv")) else None
                 except ValueError as exc:
                     return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
                 if view is not None and path.endswith(".csv"):  # Tala's export.py: same guard and window row
                     from cmon.alert_gaps import to_csv
-                    return 200, {"_csv": to_csv(view), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
+                    note = export.filter_comment(query, export.GAP_FILTERS, len(rows), len(view["findings"]))
+                    return 200, {"_csv": to_csv({**view, "findings": rows}, note), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
                 return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
@@ -561,13 +566,18 @@ class App:
                                                [self.country], [])
             return 404, {"error": "not found"}
         if path == "/api/noise.csv":  # WS1 (contracts 7.2, 7.4): read-only, country-scoped
-            try:
-                payload = self.portal.noise({k: v for k, v in query.items() if k != "country"},
+            from cmon import export
+            try:  # D-9: source, severity and application are honoured and stated; an unknown parameter is a 400
+                export.check_params(query, ("country", "window", "from", "to", "as_of", "minutes_per_alert_review",
+                                            "cost_per_hour", "currency", *export.NOISE_FILTERS))
+                payload = self.portal.noise({k: v for k, v in query.items() if k != "country" and k not in export.NOISE_FILTERS},
                                             ledger=self.store.ledger.entries(self.country))
-            except ValueError as exc:  # WindowError or a bad savings assumption
+            except ValueError as exc:  # WindowError, a bad savings assumption or an unknown parameter
                 return 400, {"error": str(exc)}
-            from cmon.export import csv as findings_csv
-            return 200, {"_csv": findings_csv(payload["findings"], self.country, payload["window"]),
+            rows = export.noise_filter(payload["findings"], query, {g["group_id"]: g["severity"] for g in payload["groups"]})
+            note = export.filter_comment(query, export.NOISE_FILTERS, len(rows), len(payload["findings"]))
+            return 200, {"_csv": export.rows_csv(export.FINDING_COLUMNS, (export._row(f) for f in rows),
+                                                 export.window_comment(self.country, payload["window"]) + "; " + note),
                          "_filename": f"cmon-noise-{self.country}.csv"}
         if path == "/api/kb":
             return 200, self.portal.kb()

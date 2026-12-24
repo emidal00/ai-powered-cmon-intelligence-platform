@@ -267,3 +267,51 @@ def test_gaps_defined_alerts_fired_uses_enabled_denominator():
     html = render_portal(pd.boot())
     assert "${s.definitions_fired ?? 0} of ${s.definitions_enabled ?? s.definitions}" in html
     assert "${s.definitions_fired ?? 0} of ${s.definitions}`" not in html
+
+
+def _csv_rows(text):
+    import csv as _c
+    import io
+    rows = list(_c.reader(io.StringIO(text)))
+    return rows[0][0], rows[2:]
+
+
+def test_d9_gaps_csv_honours_and_states_filters():
+    """D-9 (Nour): /api/alert-gaps.csv exports exactly the filtered findings, states the filter, 400 on unknown."""
+    app = _app()
+    st, full = app.handle("GET", "/api/alert-gaps", None, {"country": "XA"})
+    n = len(full["findings"])
+    conf = sum(f["assessment_class"] == "CONFIRMED_GAP" for f in full["findings"])
+    st, body = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "class": "CONFIRMED_GAP"})
+    comment, rows = _csv_rows(body["_csv"])
+    assert st == 200 and len(rows) == conf and 0 < conf < n
+    assert comment.startswith("# country XA; window 2h") and comment.endswith(
+        f"; filter: classification=CONFIRMED_GAP type=all confidence=all; {conf} of {n} findings")
+    assert all(r[8] == "CONFIRMED_GAP" for r in rows)  # assessment_class column, order unchanged
+    comment, rows = _csv_rows(app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA"})[1]["_csv"])
+    assert len(rows) == n and comment.endswith(f"; filter: none; {n} of {n} findings")
+    high = sum(f["confidence"] == "HIGH" for f in full["findings"])
+    assert len(_csv_rows(app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", "confidence": "HIGH"})[1]["_csv"])[1]) == high
+    for bad in ({"cls": "CONFIRMED_GAP"}, {"classification": "CONFIRMED_GAP"}, {"class": "CONFIRMED"}, {"confidence": "high"}):
+        st, err = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "XA", **bad})
+        assert st == 400 and "error" in err, bad
+
+
+def test_d9_noise_csv_honours_and_states_filters():
+    app = _app()
+    st, full = app.handle("GET", "/api/noise", None, {"country": "XA", "window": "full"})
+    src = sorted({s for f in full["findings"] for s in f["scope"]["sources"]})[0]
+    want = [f for f in full["findings"] if src in f["scope"]["sources"]]
+    st, body = app.handle("GET", "/api/noise.csv", None, {"country": "XA", "window": "full", "source": src})
+    comment, rows = _csv_rows(body["_csv"])
+    assert st == 200 and len(rows) == len(want) < len(full["findings"])
+    assert comment.endswith(f"; filter: source={src} severity=all application=all; {len(want)} of {len(full['findings'])} findings")
+    assert sorted(r[0] for r in rows) == sorted(f["finding_id"] for f in want)
+    st, body = app.handle("GET", "/api/noise.csv", None, {"country": "XA", "window": "full", "application": "UNMAPPED"})
+    assert st == 200 and len(_csv_rows(body["_csv"])[1]) == sum(not f["scope"]["application_ids"] for f in full["findings"])
+    sev = {g["group_id"]: g["severity"] for g in full["groups"]}
+    crit = [f for f in full["findings"] if "CRITICAL" in {sev.get(g) for g in f["scope"]["group_ids"]}]
+    assert len(_csv_rows(app.handle("GET", "/api/noise.csv", None, {"country": "XA", "window": "full", "severity": "CRITICAL"})[1]["_csv"])[1]) == len(crit)
+    assert _csv_rows(app.handle("GET", "/api/noise.csv", None, {"country": "XA"})[1]["_csv"])[0].endswith("findings") 
+    st, err = app.handle("GET", "/api/noise.csv", None, {"country": "XA", "sources": src})
+    assert st == 400 and "unknown parameter" in err["error"]

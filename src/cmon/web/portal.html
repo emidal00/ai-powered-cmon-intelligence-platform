@@ -321,7 +321,7 @@ function viewNoise(){
     {key: 'r0', label: 'Recovery alerts', num: true}], rows: bRows, empty: 'No alerts in window.'});
   const note = (dk || dw).note || (dw.additive ? 'Rows sum exactly to the totals (each group under its lead alert).' : '');
   const caps = UI.capabilitiesPanel(d.capabilities, {title: 'Analysis available for this data', open: innerWidth > 900});
-  const allF = (d.findings || []).filter(f => !NZ.filters.source || (f.scope.sources || []).includes(NZ.filters.source));
+  const allF = noiseFindings(d);
   const evid = allF.filter(f => f.noise_candidate === false), finds = allF.filter(f => f.noise_candidate !== false);
   const sr = (d.summary || {}).self_recovered || {total: (d.findings || []).filter(f => f.type === 'SELF_RECOVERED').length,
     within_call_or_protected: (d.findings || []).filter(f => f.type === 'SELF_RECOVERED' && f.noise_candidate === false).length};
@@ -354,14 +354,34 @@ function viewNoise(){
     <section class="card"><h2>Export</h2>${csvBtns}<p class="small muted">Files are built in this page from the data shown; nothing is sent anywhere. Cells starting with = + \u2212 @ are prefixed with ' (formula guard).</p></section>
     ${UI.expander({title: 'Patterns, Knowledge Base value and same-time alerts (earlier view)', body: viewPatterns()})}`;
 }
+// Exports contain exactly what the screen shows: the same filter functions feed the view and the CSV,
+// and the comment row states the window and the filters (Owner's CSV defect: 3 shown, 28 exported).
+const winText = w => `window ${w ? (w.preset || 'custom') + ' ' + w.from + ' to ' + w.to : 'entire dataset'}`;
+// Same wording as cmon.export.filter_comment (server CSV): 'filter: classification=X type=all confidence=all; 3 of 28 findings'.
+const filtText = (f, labels, shown, total, noun) => { const on = Object.keys(labels).some(k => f[k]);
+  return `filter: ${on ? Object.entries(labels).map(([k, l]) => `${l}=${f[k] || 'all'}`).join(' ') : 'none'}; ${shown} of ${total} ${noun}`; };
+const GAP_LABELS = {cls: 'classification', type: 'type', confidence: 'confidence'};
+const NZ_F_LABELS = {source: 'source', severity: 'severity', application: 'application'};
+const NZ_G_LABELS = {kind: 'groups', application: 'application', source: 'source', severity: 'severity'};
+// Same rules as cmon.export.noise_filter: source in scope.sources; application in scope.application_ids
+// (UNMAPPED = none mapped); severity = a group of the finding has a lead alert of that severity.
+function noiseFindings(d){
+  const f = NZ.filters, sev = new Map((d.groups || []).map(g => [g.group_id, g.severity]));
+  return (d.findings || []).filter(x => { const sc = x.scope || {}, apps = sc.application_ids || [];
+    return (!f.source || (sc.sources || []).includes(f.source)) && (!f.application || apps.includes(f.application) || (f.application === 'UNMAPPED' && !apps.length))
+      && (!f.severity || (sc.group_ids || []).some(g => sev.get(g) === f.severity)); });
+}
+function gapRows(d){ const f = GP.filters; return (d.findings || []).filter(x => (!f.cls || x.assessment_class === f.cls) && (!f.type || x.type === f.type) && (!f.confidence || x.confidence === f.confidence)); }
 function csvFor(kind){
-  const d = NZ.data, cmt = `country ${B.country}; window ${d.window ? (d.window.preset || 'custom') + ' ' + d.window.from + ' to ' + d.window.to : 'entire dataset'}`;
-  if (kind === 'findings') return UI.toCsv(FIND_COLS, d.findings || [], {comment: cmt});
-  if (kind === 'groups') return UI.toCsv(['group_id', 'kind', 'resource_id', 'category', 'source', 'severity', 'title', 'alerts', 'first', 'last', 'applications', 'alert_ids'].map(k => ({key: k, label: k})), groupRows(d), {comment: cmt});
+  const d = NZ.data, cmt = `country ${B.country}; ${winText(d.window)}`;
+  if (kind === 'findings') { const rows = noiseFindings(d); return UI.toCsv(FIND_COLS, rows, {comment: `${cmt}; ${filtText(NZ.filters, NZ_F_LABELS, rows.length, (d.findings || []).length, 'findings')}`}); }
+  if (kind === 'groups') { const rows = groupRows(d); return UI.toCsv(['group_id', 'kind', 'resource_id', 'category', 'source', 'severity', 'title', 'alerts', 'first', 'last', 'applications', 'alert_ids'].map(k => ({key: k, label: k})), rows,
+    {comment: `${cmt}; ${filtText(NZ.filters, NZ_G_LABELS, rows.length, (d.groups || []).length, 'groups')}`}); }
   const rows = [];
   for (const [label, b] of [['without_kb', d.breakdowns.without_kb], ['with_kb', d.breakdowns.with_kb]]) if (b)
     for (const [dim, dd] of Object.entries(b.dimensions)) for (const r of dd.rows) rows.push({kb: label, dimension: dim, ...r, additive: dd.additive});
-  return UI.toCsv(['kb', 'dimension', 'key', 'problem_alerts', 'problem_groups', 'duplicates', 'recovery_alerts', 'reduction', 'additive'].map(k => ({key: k, label: k})), rows, {comment: cmt});
+  return UI.toCsv(['kb', 'dimension', 'key', 'problem_alerts', 'problem_groups', 'duplicates', 'recovery_alerts', 'reduction', 'additive'].map(k => ({key: k, label: k})), rows,
+    {comment: `${cmt}; filter: none (breakdowns always cover the whole window)`});
 }
 function viewPatterns(){
   const n = P.available ? P.noise : null, cmp = B.comparison || {}, r = B.reconciliation || {};
@@ -423,7 +443,7 @@ function viewGaps(){
     {name: 'cls', label: 'Classification', options: [['', 'All'], ...CLASSES.map(c => [c, UI.CLASS_TEXT[c]])], value: f.cls},
     {name: 'type', label: 'Finding', options: [['', 'All'], ...types.map(t => [t, t.replace(/_/g, ' ').toLowerCase()])], value: f.type},
     {name: 'confidence', label: 'Confidence', options: [['', 'All'], ['HIGH', 'High'], ['MEDIUM', 'Medium'], ['LOW', 'Low']], value: f.confidence}]});
-  const rows = (d.findings || []).filter(x => (!f.cls || x.assessment_class === f.cls) && (!f.type || x.type === f.type) && (!f.confidence || x.confidence === f.confidence));
+  const rows = gapRows(d);
   const bars = (obj, label) => UI.barList(Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({label: k, value: v})), {label});
   return `<section class="card"><h2>Alert gaps</h2>${UI.windowSelector({value: GP.win || UI.defaultWindow(B.data_mode), echo: d.window, mode: B.data_mode})}
       ${GP.err ? `<p class="err">${esc(GP.err)}</p>` : ''}<p class="small muted">Knowledge Base: ${esc(d.knowledge_basis || '\u2014')}. ${esc((d.limits || []).join('. '))}</p>
@@ -489,7 +509,8 @@ document.addEventListener('click', e => {
   if (tr && NZ.data) { NZ.open = NZ.open === tr.dataset.row ? null : tr.dataset.row; render(); const x = $('nz-detail'); if (x) x.scrollIntoView({block: 'nearest'}); return; }
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.dim) { NZ.dim = t.dataset.dim; render(); return; }
-  if (t.dataset.gcsv && GP.data) { const g = GP.data; UI.downloadCsv(`cmon-alert-gaps-${B.country}.csv`, UI.toCsv(FIND_COLS.concat([{key: 'assessment_class', label: 'classification', value: f => UI.CLASS_TEXT[f.assessment_class] || ''}]), g.findings || [], {comment: `country ${B.country}; window ${g.window ? (g.window.preset || 'custom') + ' ' + g.window.from + ' to ' + g.window.to : 'entire dataset'}`})); return; }
+  if (t.dataset.gcsv && GP.data) { const g = GP.data, rows = gapRows(g); UI.downloadCsv(`cmon-alert-gaps-${B.country}.csv`, UI.toCsv(FIND_COLS.concat([{key: 'assessment_class', label: 'classification', value: f => UI.CLASS_TEXT[f.assessment_class] || ''}]), rows,
+    {comment: `country ${B.country}; ${winText(g.window)}; ${filtText(GP.filters, GAP_LABELS, rows.length, (g.findings || []).length, 'findings')}`})); return; }
   if (t.dataset.csv) { UI.downloadCsv(`cmon-noise-${B.country}-${t.dataset.csv}.csv`, csvFor(t.dataset.csv)); return; }
   if (t.id === 'run') {
     const s = SM.samples[Number($('smp').value)];

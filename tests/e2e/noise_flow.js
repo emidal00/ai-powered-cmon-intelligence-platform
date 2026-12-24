@@ -7,6 +7,12 @@
 // Exits non-zero on a failed step, a script error, or a request off the page's own origin.
 const { chromium } = require('playwright');
 const assert = require('assert');
+// RFC 4180 record count, skipping '#' comment rows (quoted cells may hold commas, quotes or line breaks)
+const csvRecords = text => { let n = 0, q = false, start = true, comment = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (start) { comment = c === '#'; start = false; }
+    if (c === '"') q = !q; else if (c === '\n' && !q) { if (!comment) n++; start = true; } }
+  return n; };
 (async () => {
   const [url, prefix, kb = 'kb'] = process.argv.slice(2);
   const origin = url.startsWith('file:') ? 'file:' : new URL(url).origin;
@@ -52,6 +58,15 @@ const assert = require('assert');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('button[data-csv="breakdown"]')]);
     const text = require('fs').readFileSync(await dl.path(), 'utf8');
     assert(text.startsWith('# country '), 'CSV comment row with country and window');
+    // findings export = findings on the page (noise and incident evidence), filters stated
+    const shownF = await page.$$eval('.cmon-finding', c => c.length);
+    const [dlf] = await Promise.all([page.waitForEvent('download'), page.click('button[data-csv="findings"]')]);
+    const ft = require('fs').readFileSync(await dlf.path(), 'utf8');
+    assert(/filter: (none|source=\S+ severity=\S+ application=\S+);/.test(ft.split('\r\n')[0]) && ft.split('\r\n')[0].includes(`${shownF} of `), 'findings CSV comment: ' + ft.split('\r\n')[0]);
+    assert.strictEqual(csvRecords(ft) - 1, shownF, 'findings CSV rows = findings shown');
+    const [dlg] = await Promise.all([page.waitForEvent('download'), page.click('button[data-csv="groups"]')]);
+    const gt = require('fs').readFileSync(await dlg.path(), 'utf8');
+    if (sev) assert(gt.split('\r\n')[0].includes('severity=' + sev), 'groups CSV states the severity filter: ' + gt.split('\r\n')[0]);
     // window selector: 15 min
     await page.selectOption('.cmon-window select[name="window"]', '15m');
     await page.click('.cmon-window button');
