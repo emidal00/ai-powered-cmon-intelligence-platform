@@ -274,6 +274,57 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str) -> dict  # sch
     (`prefix(oncall-)`). An undeclared value that fails the pattern is left
     out and listed in the notes.
 
+### 3.6 Analysis window (Owner direction, 2026-12-24)
+
+Owners: Omar (engine and API), Tala (selector), Lara (mockups).
+
+**Parameter.** `analysis_window` takes one of two forms:
+- a preset: `15m`, `30m`, `1h`, `2h` or `24h`;
+- a custom range: `from` and `to`, ISO 8601 in UTC, with `from < to`.
+
+It is always relative to an explicit `as_of`. A preset means
+`[as_of − duration, as_of]`. For a custom range, `as_of = to`. The wall clock
+is never read in the engine or in tests.
+
+**API.** Read routes `/api/state`, `/api/progressive` and `/api/situations`
+accept either `?window=2h` or `?from=…&to=…`.
+- A malformed value, or both forms at once, returns 400.
+- Every response echoes
+  `"window": {"preset": "2h|null", "from": "…Z", "to": "…Z", "as_of": "…Z"}`.
+- The server can be started with a window (`--window 2h`, or
+  `--from/--to`). The store, and so the incident and approval screens, is
+  then built over that window. **The workflow code is unchanged.**
+
+**Default.** With no window, behaviour is exactly today's: the full input,
+with today's `as_of`. All existing output and golden hashes stay
+byte-identical.
+
+**How it works.**
+- Alerts with `from ≤ timestamp ≤ to` are kept before `analyse()` runs, and
+  heartbeats likewise.
+- Determinism is unchanged: the same input, window and `as_of` give the same
+  groups, IDs, leads and situations, in any order.
+
+**What a window boundary means:**
+- Only alerts inside the window exist for that analysis. A repeat just
+  outside the window is not counted, and does not join a group.
+- A group that straddles the boundary is formed only from its in-window
+  alerts. Its group ID can therefore differ from the full-input run, because
+  IDs hash the member alert IDs.
+- Episodes, flapping counts, recovery pairing and M-items see only the
+  window. Consequences:
+  - A recovery after `to` is absent, so an M5 "no recovery" line can appear.
+  - A cause that started before `from` is not seen. The report states:
+    "analysis window starts at …; earlier events are not included".
+- Knowledge (catalogue, flows, Defined Alerts, inventory) is not windowed.
+  It applies in full from day one.
+- History-based items (PI-1, PI-2, multi-day patterns) use whatever history
+  is supplied. With none, they read "no history in scope". **They are never
+  a prerequisite** for analysis.
+
+**No arbitrary limits.** Any window length is accepted. Only the existing
+body and row limits apply.
+
 ## 4. Portal (Tala: `src/cmon/web/portal.html` plus routes in `src/cmon/web/server.py`)
 
 | Route | Serves |

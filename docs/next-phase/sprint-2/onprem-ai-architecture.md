@@ -72,7 +72,26 @@ Green components are built; amber components are proposed.
 
 ## 2. Local ML models (T2 → T3)
 
-| Capability | First technique (STATISTICAL) | ML when it is justified (T3) | Minimum data (AIR §5) |
+**Owner direction, 2026-12-24: history enhances, it never gates.**
+- From day one, CMON analyses any window (15 min to a custom range)
+  against the knowledge base, with no history needed:
+  - root-cause inference;
+  - cross-layer correlation;
+  - noise reduction;
+  - dependency analysis;
+  - potential business impact;
+  - recommended actions.
+
+  This is today's rule-based core (contracts §3.6).
+- The "data that improves it" column below is **not a prerequisite.**
+  - Each statistical or ML capability runs on whatever history exists.
+  - It shows its sample size and confidence, and stays labelled INFERRED.
+  - It gains accuracy as history grows.
+- What still protects users is the **validation gate** (planted and unseen
+  scenarios, shadow, Owner approval), not a fixed number of days.
+- Retention is a separate governance decision.
+
+| Capability | First technique (STATISTICAL) | ML when it is justified (T3) | Data that improves it (not a prerequisite) |
 |---|---|---|---|
 | Anomaly detection | Median/MAD baselines and change-points per key | Isolation forest or boosted model over many signals at once | 8–12 weeks of archive |
 | Recurring patterns | Per-key periodicity, multi-day counts | HDBSCAN clustering and sequence mining across wordings | 90 days of episodes |
@@ -179,7 +198,7 @@ production.
 | Security | The ledger is hash-chained but held in memory only. A persistent, verified, per-country file is needed (X-5). | NEXT |
 | Security | Rate limiting at the reverse proxy (X-3); the audit trail (X-6) | NEXT |
 | Scalability | A volume test (50k alerts/day per country) as a pilot entry criterion (S-1) | NEXT |
-| Scalability | An alert archive, a prerequisite for all AI (S-3) | NEXT |
+| Scalability | An alert archive (S-3). It enhances patterns, learning and prediction, and is not a prerequisite for operational analysis. Retention is a governance decision. | NEXT |
 | Scalability | One process per country behind the proxy; a framework change needs an ADR (S-2). Time-bucket correlation if needed (S-4). | LATER |
 | Readiness | Service wrapper, per-country configuration, TLS at the proxy, SOC logs, backup, health endpoint (D-2); release and DLP checklist (D-3) | NEXT |
 | Readiness | AI hosting: registry, drift monitoring, VM (D-4, §5) | LATER |
