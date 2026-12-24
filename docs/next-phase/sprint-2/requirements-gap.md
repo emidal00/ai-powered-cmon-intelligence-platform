@@ -81,7 +81,7 @@ The full design is in FA §7 (LC-1..LC-5) and the SR-1..SR-6 business view. Tier
 | KPI | Definition | Source today | Status | Acceptance criterion |
 |---|---|---|---|---|
 | Alerts per situation | total alerts ÷ situations, per country | `metrics.py`, `progressive.py` | BUILT (VD: 26 ÷ 4 = 6.5) | Portal value equals the engine value on the VD fixture |
-| Noise reduction | 1 − problem groups ÷ problem alerts | `metrics.py` | BUILT (VD: 1 − 14/20 = 30%) | Equals Lara's hand count |
+| Noise reduction | Grouping: 1 − problem groups ÷ problem alerts (VD 30 %). Situation: 1 − situations ÷ problem alerts (= `reduction_ratio`, VD 80 %). Both are always labelled | `progressive.noise()` | BUILT | Equals Lara's hand count, per ws1-noise-spec §2 |
 | Review actions saved | VK-2 | ledger, `review.py` | BUILT | Matches R16.4 on the XA fixture |
 | Time to triage | first alert of a situation → decision record opened | ledger timestamps + alerts | PARTIAL: needs a per-situation computation | Median minutes per country are shown. A synthetic replay with known times gives the exact value |
 | False-CALL rate | CALLs whose approved outcome says no administrator action was needed ÷ CALLs | needs the outcome field on the feedback record | MISSING | 0 outcome records shows "insufficient data", never 0% |
@@ -110,6 +110,6 @@ The KB is loaded, and no history exists outside the window. Worked example: VD f
 | S2-11 | A narrower window that excludes part of the fixture changes only counts and membership. Nothing outside the window is inferred |
 | S2-12 | A custom range with from > to is refused with a message. The same window with alerts in any order gives identical output |
 
-**Open questions (for the Owner):** OQ-4: which window is the default, and is it the same for every country? OQ-1: KPI targets. OQ-2: is a "false CALL" defined by the administrator's outcome or by the approver's override? OQ-3: may the rule-based assistant ship before any SLM decision?
+**Open questions (for the Owner):** OQ-4 is answered (Owner, 2026-12-24): operational analysis defaults to the last 2 h. Uploaded historical files default to the whole dataset, with an optional date and time filter. OQ-1: KPI targets. OQ-2: is a "false CALL" defined by the administrator's outcome or by the approver's override? OQ-3: may the rule-based assistant ship before any SLM decision?
 
 *Abd (Business Analyst). Show me what the analyst sees at 3 a.m.*
