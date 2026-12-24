@@ -32,19 +32,22 @@ def _a(i, ts, c, r, src, cat, sev, title, st=None):
 
 
 def planted() -> list[Alert]:
-    """30 XA alerts and 3 XB alerts, all synthetic. Layout (age before AS_OF):
+    """62 XA alerts and 3 XB alerts, all synthetic. Layout (age before AS_OF):
+    NEG  19 resources xa-api-00..18, 105 min, 10 s apart (3 min)                  -> NOT a storm (N-9: 19 gives 0)
     DUP   4 x 'Response time high' on xa-app-01, 2 sources, 90 min, 40 s apart  -> 1 group (duplicates)
-    STM  12 resources xa-web-00..11, 'HTTP 5xx rate high', 60 min, 10 s apart    -> storm across 12 resources
+    STM  25 resources xa-web-00..24, 'HTTP 5xx rate high', 60 min, 10 s apart (4 min) -> exactly 1 STORM, value 25 (N-9)
     FLP   4 PROBLEM/OK cycles on xa-net-sw01, 50..20 min                          -> 1 flapping resource
     SR    PROBLEM at 30 min, OK at 24 min on xa-db-01                             -> self-recovered (reported)
     CRIT  CRITICAL on xa-stor-01 at 20 min                                        -> CALL; never a FP candidate
     RONLY recovery with no problem on xa-mq-01 at exactly 15 min                  -> kept, unlinked
     OLD   2 x 'CPU usage high' on xa-old-01 at 180 min                            -> outside the 2 h default window
     XB    3 resources, same storm title, 60 min                                   -> XB only, never joins XA"""
-    a = [_a(f"DUP-{k}", _t(90, -40 * k), "XA", "xa-app-01", ("SynthAPM", "SynthMon")[k % 2], C.APPLICATION, S.MAJOR,
+    a = [_a(f"NEG-{k:02d}", _t(105, -10 * k), "XA", f"xa-api-{k:02d}", "SynthAPI", C.APPLICATION, S.MINOR,
+            "API gateway timeout") for k in range(19)]
+    a += [_a(f"DUP-{k}", _t(90, -40 * k), "XA", "xa-app-01", ("SynthAPM", "SynthMon")[k % 2], C.APPLICATION, S.MAJOR,
             "Response time high on checkout") for k in range(4)]
     a += [_a(f"STM-{k:02d}", _t(60, -10 * k), "XA", f"xa-web-{k:02d}", "SynthMon", C.APPLICATION, S.MINOR,
-             "HTTP 5xx rate high") for k in range(12)]
+             "HTTP 5xx rate high") for k in range(25)]
     for k in range(4):
         a += [_a(f"FLP-P{k}", _t(50 - 10 * k), "XA", "xa-net-sw01", "SynthNet", C.NETWORK, S.MAJOR,
                  "Interface Gi0/1 down", ST.PROBLEM),
@@ -63,11 +66,12 @@ def planted() -> list[Alert]:
 
 # Hand counts (Nour, before any run). Alert-level breakdowns for the full XA input:
 HAND = {
-    "XA_alerts": 30, "XA_alerts_2h": 28, "XA_alerts_15m": ["RONLY-1"],
-    "severity": {"MAJOR": 14, "MINOR": 15, "CRITICAL": 1},
-    "source": {"SynthAPM": 2, "SynthMon": 16, "SynthNet": 8, "SynthDB": 2, "SynthStor": 1, "SynthMQ": 1},
-    "category": {"application": 16, "network": 8, "database": 2, "storage": 1, "middleware": 1, "server": 2},
-    "storm_resources": {f"xa-web-{k:02d}" for k in range(12)},
+    "XA_alerts": 62, "XA_alerts_2h": 60, "XA_alerts_15m": ["RONLY-1"],
+    "severity": {"MAJOR": 14, "MINOR": 47, "CRITICAL": 1},
+    "source": {"SynthAPI": 19, "SynthAPM": 2, "SynthMon": 29, "SynthNet": 8, "SynthDB": 2, "SynthStor": 1, "SynthMQ": 1},
+    "category": {"application": 48, "network": 8, "database": 2, "storage": 1, "middleware": 1, "server": 2},
+    "storm_resources": {f"xa-web-{k:02d}" for k in range(25)}, "storm_value": 25,
+    "not_storm_resources": {f"xa-api-{k:02d}" for k in range(19)},
     "flapping_resources": {"xa-net-sw01"}, "self_recovered_resources": {"xa-db-01"},
 }
 
@@ -118,13 +122,27 @@ def test_base_empty_input():
 
 
 # ---- module: GET /api/noise (contracts §7.2), skips until it exists --------------------------------------
-def _app(alerts=None):
+ASOF_Q = {"as_of": "2026-05-04T12:00:00Z"}  # a raw store's own as_of is its latest alert (11:45); tests name it
+
+
+@pytest.fixture(autouse=True)
+def _declared_modes(monkeypatch):
+    """Contracts §3.6: a dataset declares its mode, never guessed. The QA datasets declare theirs here."""
+    try:
+        from cmon import window
+    except ImportError:
+        return
+    monkeypatch.setitem(window.SCENARIO_MODES, ("qa-ws1", "-"), window.OPERATIONAL)
+    monkeypatch.setitem(window.SCENARIO_MODES, ("qa-ws1-upload", "-"), window.UPLOADED)
+
+
+def _app(alerts=None, dataset="qa-ws1"):
     al = alerts if alerts is not None else _xa()
-    return App(make_store(al, roles={"*": {"XA"}}), "qa-ws1", country="XA", other_ids={"xb-web-00": "XB"})
+    return App(make_store(al, roles={"*": {"XA"}}), dataset, country="XA", other_ids={"xb-web-00": "XB"})
 
 
-def _noise(query, alerts=None):
-    status, body = _app(alerts).handle("GET", "/api/noise", None, {"country": "XA", **query})
+def _noise(query, alerts=None, dataset="qa-ws1"):
+    status, body = _app(alerts, dataset).handle("GET", "/api/noise", None, {"country": "XA", **query})
     if status == 404 and body.get("error") == "not found":
         pytest.skip("GET /api/noise not on this branch yet (Omar)")
     assert status == 200, body
@@ -146,7 +164,7 @@ def _flat(body):
 
 
 def test_m_schema_summary_breakdowns_and_sorting():
-    body = _noise({"window": "24h"})
+    body = _noise({"window": "24h", **ASOF_Q})
     assert body["schema"] == "cmon.noise/1" and body["country"] == "XA"
     for f in body["findings"]:
         _check_finding(f)
@@ -165,9 +183,13 @@ def test_m_schema_summary_breakdowns_and_sorting():
 
 def test_m_planted_accuracy():
     """PENDING-N exact counts; the scope facts below follow from the layout."""
-    body = _noise({"window": "24h"})
+    body = _noise({"window": "24h", **ASOF_Q})
     scopes = {t: [set(f["scope"]["resource_ids"]) for f in body["findings"] if f["type"] == t] for t in NOISE_TYPES}
-    assert any(HAND["storm_resources"] <= s for s in scopes["STORM"]), "storm covers the 12 web resources"
+    storms = [f for f in body["findings"] if f["type"] == "STORM"]
+    assert len(storms) == 1, f"N-9 exactly one STORM, got {len(storms)}"
+    assert HAND["storm_resources"] <= set(storms[0]["scope"]["resource_ids"]), "storm covers the 25 web resources"
+    assert not HAND["not_storm_resources"] & set(storms[0]["scope"]["resource_ids"]), "N-9 the 19-burst is not a storm"
+    assert storms[0].get("value", HAND["storm_value"]) == HAND["storm_value"], "N-9 STORM value 25"
     assert any(HAND["flapping_resources"] <= s for s in scopes["FLAPPING"])
     assert any(HAND["self_recovered_resources"] <= s for s in scopes["SELF_RECOVERED"])
     for f in body["findings"]:
@@ -180,10 +202,13 @@ def test_m_planted_accuracy():
 
 
 def test_m_default_window_is_2h_and_boundaries():
-    default = _noise({})
-    assert default["window"]["preset"] == "2h", "Owner default: last 2 hours in operational mode"
+    default = _noise({**ASOF_Q})
+    assert default["window"]["preset"] == "2h", "N-16 operational default: last 2 hours"
     assert "xa-old-01" not in _flat(default), "180-min-old alerts are outside the 2 h default"
-    w15 = _noise({"window": "15m"})
+    upload = _noise({}, dataset="qa-ws1-upload")
+    assert upload["window"]["preset"] is None, "N-16 uploaded file: the whole dataset"
+    assert upload["window"].get("alerts_in_window", HAND["XA_alerts"]) == HAND["XA_alerts"]
+    w15 = _noise({"window": "15m", **ASOF_Q})
     assert w15["window"]["preset"] == "15m" and _flat(w15) <= {"xa-mq-01"}, "15 min holds only RONLY-1 (inclusive edge)"
     custom = _noise({"from": "2026-05-04T10:55:00Z", "to": "2026-05-04T11:05:00Z"})
     assert custom["window"]["as_of"].startswith("2026-05-04T11:05:00"), "custom range: as_of = to"
@@ -194,30 +219,33 @@ def test_m_default_window_is_2h_and_boundaries():
 
 def test_m_capabilities_follow_the_data():
     """Owner: each module states which capabilities are available from the supplied data."""
-    short, long_ = _noise({"window": "15m"}), _noise({"window": "24h"})
+    short, long_ = _noise({"window": "15m", **ASOF_Q}), _noise({"window": "24h", **ASOF_Q})
     for b in (short, long_):
         assert b.get("capabilities"), "capabilities list present"
         for c in b["capabilities"]:
             assert c.get("status") in {"available", "unavailable", "limited"}, c
             if c["status"] != "available":
                 assert c.get("reason"), f"unavailable capability needs a reason: {c}"
-    st = lambda b: {c.get("capability", c.get("id")): c["status"] for c in b["capabilities"]}
+    for c in short["capabilities"]:
+        assert "analysis" in c, f"contracts §7.2 names the capability key 'analysis': {sorted(c)}"
+    st = lambda b: {c["analysis"]: c["status"] for c in b["capabilities"]}
     kb_dependent = {k for k, v in st(long_).items() if "application" in str(k).lower() or "impact" in str(k).lower()}
     assert all(st(long_)[k] != "available" for k in kb_dependent), "no KB: application/impact capabilities unavailable"
 
 
 def test_m_shuffle_identical_and_country_scope():
-    a = _noise({"window": "24h"})
+    a = _noise({"window": "24h", **ASOF_Q})
     sh = _xa()
     random.Random(3).shuffle(sh)
-    assert json.dumps(_noise({"window": "24h"}, sh), sort_keys=True) == json.dumps(a, sort_keys=True)
+    assert json.dumps(_noise({"window": "24h", **ASOF_Q}, sh), sort_keys=True) == json.dumps(a, sort_keys=True), "N-15"
     app = _app()
     assert app.handle("GET", "/api/noise", None, {"country": "XB"})[0] == 404
     assert app.handle("GET", "/api/noise", None, {})[0] in (400, 404)
 
 
 def test_m_savings_assumptions_echoed():
-    body = _noise({"window": "24h"})
+    pytest.importorskip("cmon.savings", reason="savings estimator is Tala's (contracts §7.3)")
+    body = _noise({"window": "24h", **ASOF_Q})
     est = [f["estimate"] for f in body["findings"] if f.get("estimate")]
     if isinstance(body["summary"].get("estimate"), dict):
         est.append(body["summary"]["estimate"])
@@ -227,9 +255,23 @@ def test_m_savings_assumptions_echoed():
         assert e.get("tag", "synthetic test result") == "synthetic test result"
 
 
+def test_m_finding_key_stable_across_windows():
+    """N-17: the FLAPPING finding on xa-net-sw01 keeps its finding_key in 2h and 24h; finding_id differs."""
+    pick = lambda b: [f for f in b["findings"] if f["type"] == "FLAPPING" and "xa-net-sw01" in f["scope"]["resource_ids"]]
+    a, b = pick(_noise({"window": "2h", **ASOF_Q})), pick(_noise({"window": "24h", **ASOF_Q}))
+    assert len(a) == len(b) == 1
+    assert a[0]["finding_key"] == b[0]["finding_key"] and a[0]["finding_id"] != b[0]["finding_id"]
+
+
+def test_m_ratios_na_when_no_problem_alerts():
+    """N-10: the 15 min window holds only RONLY-1 (a recovery), so P = 0 and ratios read 'n/a'."""
+    body = _noise({"window": "15m", **ASOF_Q})
+    assert "n/a" in json.dumps(body["summary"]), body["summary"]
+
+
 def test_m_no_write_routes():
     app = _app()
-    _noise({})
+    _noise({**ASOF_Q})
     _, before = app.handle("GET", "/api/state", None, {"country": "XA"})
     for m in ("POST", "PUT", "PATCH", "DELETE"):
         assert app.handle(m, "/api/noise", {}, {"country": "XA"})[0] in (404, 405), m

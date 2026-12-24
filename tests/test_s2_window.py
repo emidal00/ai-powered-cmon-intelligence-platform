@@ -9,7 +9,7 @@ Checks per window, on mobile T2 (XA, XB) and on a seeded layered dataset where e
   W-4 output is identical exactly when the in-window alert sets are identical (T2: 1h = 2h = 24h is correct);
   W-5 country separation and CRITICAL -> CALL hold inside every window;
   W-6 an empty window (T2 15m) gives zero groups and counts every alert as out of window, without error.
-Boundary: BOUNDARY below is QA's assumption until Abd/Adam confirm it (question W-Q1 in the hand-back).
+Boundary: inclusive [from, to], contracts §3.6.
 Synthetic data only; no network.
 """
 from __future__ import annotations
@@ -26,27 +26,28 @@ from cmon.synthetic import generate_dataset
 
 PRESETS = {"15m": timedelta(minutes=15), "30m": timedelta(minutes=30), "1h": timedelta(hours=1),
            "2h": timedelta(hours=2), "24h": timedelta(hours=24)}
-BOUNDARY = "[start, end]"  # both ends inclusive (QA assumption, W-Q1)
-
-
-def _window_api():
-    """Omar's window entry point. Rebind when it lands; until then every test skips."""
-    for mod, name in (("cmon.window", "analyse_window"), ("cmon.intelligence", "analyse_window"),
-                      ("cmon.progressive", "analyse_window")):
-        try:
-            m = __import__(mod, fromlist=[name])
-        except ImportError:
-            continue
-        if hasattr(m, name):
-            return getattr(m, name)
-    pytest.skip("analysis window not on this branch yet (Omar)")
+BOUNDARY = "[start, end]"  # both ends inclusive (contracts §3.6)
 
 
 def _run(alerts, heartbeats, reference, as_of, start, end) -> dict:
-    """Adapter: must return {country: {"group_alert_ids": [[...], ...], "groups": [...report_to_dict groups...],
-    "in_window": n, "out_of_window": n, "json": <canonical JSON of the full output>}}. Bind to the real API."""
-    fn = _window_api()
-    raise NotImplementedError(f"bind _run to {fn.__module__}.{fn.__name__} when Omar hands back")
+    """Bound to Omar's shared window filter (contracts §7.3 cmon.window.apply), then analyse() per country."""
+    window = pytest.importorskip("cmon.window", reason="analysis window not on this branch yet (Omar)")
+    from cmon.intelligence import analyse, report_to_dict
+    win = window.AnalysisWindow(start, end, None)
+    out = {}
+    for c in sorted({a.country for a in alerts}):
+        mine = [a for a in alerts if a.country == c]
+        beats = [h for h in heartbeats if getattr(h, "country", c) == c]
+        kept, kept_beats, echo = window.apply(mine, beats, win, end)
+        assert echo["alerts_in_window"] + echo["alerts_excluded"] == len(mine), "W-2 echo adds up"
+        if not kept:
+            out[c] = {"group_alert_ids": [], "groups": [], "in_window": 0, "out_of_window": len(mine), "json": "{}"}
+            continue
+        d = report_to_dict(analyse(kept, kept_beats, reference=reference, as_of={c: end})[c])
+        out[c] = {"group_alert_ids": [g["alert_ids"] for g in d["groups"]], "groups": d["groups"],
+                  "in_window": echo["alerts_in_window"], "out_of_window": echo["alerts_excluded"],
+                  "json": json.dumps(d, sort_keys=True)}
+    return out
 
 
 def in_window(alerts, start: datetime, end: datetime):
