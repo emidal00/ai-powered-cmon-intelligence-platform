@@ -237,9 +237,25 @@ def build_episodes(groups: Iterable[AlertGroup], heartbeats: Iterable[Heartbeat]
         best.recoveries.extend(recov_by_problem.get(g.group_id, []))
 
     drafts = [_replay(ch) for key_chains in chains.values() for ch in key_chains]
+    # O1: _finish only ever looks at drafts on its own (country, resource, category) key and at heartbeats
+    # and alerts on its own resource, so hand it those slices (same order) instead of scanning everything
+    # for every episode. Output is unchanged.
+    drafts_by_key: dict[tuple, list] = {}
+    for d in drafts:
+        o = d[0].groups[0]
+        drafts_by_key.setdefault((o.country, o.resource_id, o.category), []).append(d)
+    beats_by_rid: dict[str, list[Heartbeat]] = {}
+    for h in heartbeats:
+        beats_by_rid.setdefault(h.resource_id, []).append(h)
+    alerts_by_rid: dict[str, list[Alert]] = {}
+    for a in all_alerts:
+        alerts_by_rid.setdefault(a.resource_id, []).append(a)
     episodes = []
     for ch, rep in drafts:
-        episodes.append(_finish(ch, rep, drafts, heartbeats, all_alerts, reference, as_of, cfg))
+        g0 = ch.groups[0]
+        episodes.append(_finish(ch, rep, drafts_by_key[(g0.country, g0.resource_id, g0.category)],
+                                beats_by_rid.get(g0.resource_id, []), alerts_by_rid.get(g0.resource_id, []),
+                                reference, as_of, cfg))
     episodes.sort(key=lambda e: (e.first_problem_at, e.episode_id))
     return episodes
 
