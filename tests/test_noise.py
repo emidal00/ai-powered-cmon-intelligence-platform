@@ -277,3 +277,31 @@ def test_s2_10_recovery_whose_problem_is_before_from_reads_problem_outside_windo
         ("xa-ex-db01", ["A4"], False, "Recovery on xa-ex-db01: problem outside window; not a confirmed recovery")]
     v = assess(rep, window=w.to_dict())
     assert not any(f["type"] == "SELF_RECOVERED" and "A4" in str(f["evidence"]) for f in v["findings"])
+
+
+def test_self_recovered_inside_call_or_protected_is_incident_evidence_not_noise():
+    """Abd (XA T2, 2h): all 6 SELF_RECOVERED sit in CALL situation XA:MB-001 or are CRITICAL; they must not
+    count toward the noise headline."""
+    store, others = srv.build(_args())
+    v = srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA", "window": "2h"})[1]
+    sr = [f for f in v["findings"] if f["type"] == "SELF_RECOVERED"]
+    assert len(sr) == 6
+    for f in sr:
+        assert f["protected"] and f["noise_candidate"] is False and f["label"] == "incident evidence, not noise"
+        assert f["recommendation"]["action_kind"] == "review" and "record the recovery in the incident" in \
+            f["recommendation"]["text"]
+    s = v["summary"]
+    assert s["self_recovered"] == {"total": 6, "within_call_or_protected": 6}
+    assert s["noise_by_type"]["SELF_RECOVERED"] == 0 and s["by_type"]["SELF_RECOVERED"] == 6
+    assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"]) == s["findings"] - 6
+    # The spec example's db01 is in CALL situation XA:A1 (engine Rule), so it is incident evidence too
+    e, _ = _noise(spec_example())
+    db = next(f for f in e["findings"] if f["type"] == "SELF_RECOVERED")
+    assert db["noise_candidate"] is False and "CALL situation" in db["protected"]
+    # A MINOR self-recovery under MONITOR is a noise candidate
+    m, _ = _noise([_a("M1", "10:00", "xa-ex-app09", "apm", "Thread pool usage high", "MINOR"),
+                   _a("M2", "10:20", "xa-ex-app09", "apm", "Thread pool usage OK", "INFO", state="OK")])
+    f = next(f for f in m["findings"] if f["type"] == "SELF_RECOVERED")
+    assert f["noise_candidate"] is True and f["protected"] is None and f["label"] == "self-recovered noise candidate"
+    assert m["summary"]["self_recovered"] == {"total": 1, "within_call_or_protected": 0}
+    assert m["summary"]["noise_by_type"]["SELF_RECOVERED"] == 1
