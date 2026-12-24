@@ -520,6 +520,36 @@ calculation.
     class, and `missing_information` lists what was missing.
   - A short window (2h by default) never by itself raises the class.
 
+**Noise rulings on Abd's business validation (Adam, 2026-12-24; the Owner
+may reverse them):**
+- **BR-V1 adopted.** A flapping episode is reported as FLAPPING, never also
+  as REPETITIVE. This prevents double counting in KPIs and savings. Its
+  alerts stay in the FLAPPING evidence.
+- **BR-V2 adopted.** A flapping episode is never a FALSE_POSITIVE_CANDIDATE.
+  Flapping points to an unstable condition or a threshold to review, not a
+  false alert.
+- **BR-V5 adopted.** Without the KB, no FP label goes on a symptom within
+  10 min (configurable, echoed) of a CRITICAL or CALL episode in the same
+  country.
+  - The label is withheld, with the reason "within 10 min of <episode>; no
+    KB to rule out a link".
+  - Nothing is linked, and no grouping or situation changes.
+- **BR-V6 adopted.** While the FLAPPING capability is `limited`, no FP labels
+  are given, and `FALSE_POSITIVE_CANDIDATE` shows `limited` with that reason.
+- **B-1 adopted.** A DUPLICATE inside an active CALL situation is still
+  listed, so no evidence is lost.
+  - It carries `noise_candidate: false` and the label "duplicates of an
+    active CALL incident; no notification change".
+  - It is excluded from savings, as SELF_RECOVERED is.
+  - The summary counts still reconcile with the findings list.
+- **R1.20 window boundary.**
+  - Both ends of `[as_of − 60 min, as_of]` are inclusive. A cycle is timed
+    by its recovery, as in `lifecycle.py:307` (`window_start <= t <= as_of`).
+  - Noise uses the engine's `episode.flapping` flag and never recomputes it.
+  - A cycle whose recovery falls exactly at `as_of − 60 min` must count. If
+    it does not, that is a defect: Nour reproduces it and Adam reviews any
+    fix to the core, with `--diff`.
+
 ### 7.3 Shared services (one implementation each; reuse, never copy)
 
 | Service | Function | Owner | Rule |
