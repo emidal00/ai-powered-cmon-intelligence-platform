@@ -67,7 +67,7 @@ _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
 MUTATING = ("PUT", "PATCH", "DELETE")
 # Sprint 1 portal routes and their one allowed method (contracts sections 2-4; /api/progressive is Omar's).
 PORTAL_ROUTES = {"/api/kb": "GET", "/api/intake/samples": "GET", "/api/intake/dry-run": "POST",
-                 "/api/noise": "GET", "/api/noise.csv": "GET"}
+                 "/api/noise.csv": "GET"}
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=Schibsted+Grotesk:wght@400;500;700&display=swap">')
@@ -384,7 +384,9 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
-                try:
+                try:  # with portal data: Omar's assess() plus breakdowns and savings (Tala, contracts 7.3)
+                    if self.portal is not None:
+                        return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"})
                     return 200, noise_payload(st, self.country, self.dataset, query)
                 except ValueError as exc:  # WindowError: a bad parameter
                     return 400, {"error": str(exc)}
@@ -523,13 +525,11 @@ class App:
                                                f"outside this server's country scope ({self.country})",
                                                [self.country], [])
             return 404, {"error": "not found"}
-        if path in ("/api/noise", "/api/noise.csv"):  # WS1 (contracts 7.2): read-only, country-scoped
+        if path == "/api/noise.csv":  # WS1 (contracts 7.2, 7.4): read-only, country-scoped
             try:
                 payload = self.portal.noise({k: v for k, v in query.items() if k != "country"})
             except ValueError as exc:  # WindowError or a bad savings assumption
                 return 400, {"error": str(exc)}
-            if path == "/api/noise":
-                return 200, payload
             from cmon.export import csv as findings_csv
             return 200, {"_csv": findings_csv(payload["findings"], self.country, payload["window"]),
                          "_filename": f"cmon-noise-{self.country}.csv"}

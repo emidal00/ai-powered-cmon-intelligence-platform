@@ -48,7 +48,7 @@ def default_providers() -> dict[str, Callable[..., Any] | None]:
         "progressive_view": _provider("cmon.progressive", "progressive_view"),
         "kb_comparison": _provider("cmon.progressive", "kb_comparison"),
         # WS1: Omar's detection engine (cmon.noise/1 findings, summary, capabilities) when merged.
-        "noise_view": _provider("cmon.noise", "noise_view"),
+        "noise_view": _provider("cmon.noise", "assess"),
         "kb_view": _provider("cmon.kb", "kb_view"),
         "load_proposals": _provider("cmon.kb", "load_proposals"),
         "sample_enrichment": _provider("cmon.kb", "sample_enrichment"),
@@ -249,7 +249,19 @@ class PortalData:
         fn = self.providers.get("intake_samples")
         if fn is None:
             return {**self._unavailable("cmon.intake-samples/1", "cmon.intake"), "samples": []}
-        return {**fn(self.country), "available": True}
+        out = fn(self.country)
+        return {**out, "samples": [self._own_rows(smp) for smp in out.get("samples", [])], "available": True}
+
+    def _own_rows(self, smp: Mapping[str, Any]) -> dict[str, Any]:
+        """Country scope (R10.3): rows whose mapped country column names another country are withheld
+        from this country's page; the count is stated so nothing is silently lost."""
+        cols = [f.get("source_field", "").split("!")[-1] for f in (smp.get("mapping") or {}).get("fields", ())
+                if f.get("cmon_field") == "country" and f.get("source_field")]
+        if not cols:
+            return dict(smp)
+        keep = [r for r in smp.get("rows", ()) if all(str(r.get(c) or self.country).strip().upper() == self.country
+                                                      for c in cols)]
+        return {**smp, "rows": keep, "withheld_other_country_rows": len(smp.get("rows", ())) - len(keep)}
 
     def dry_run(self, body: Any, nbytes: int = 0) -> tuple[int, dict[str, Any]]:
         """POST /api/intake/dry-run: Dev-2's ``dry_run_request`` (200 report, 400 mapping error or another

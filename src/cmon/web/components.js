@@ -414,7 +414,7 @@
       return done(L);
     }
     if (intent === 'app') {
-      if (!P.knowledge || P.knowledge.basis === 'NONE') return done([{text: 'Not known: no application catalogue is loaded (M1), so no application is named.', cites: ['progressive.knowledge.basis']}], null);
+      if (!P.knowledge || P.knowledge.basis === 'NONE') return done([{text: 'Not known: no application catalogue is loaded, so no application is named.', cites: ['progressive.knowledge.basis']}], null);
       return done(ov.map((s, i) => {
         const apps = (s.affected || []).filter((a) => a.kind === 'application');
         return {text: `${s.situation_key}: ${apps.length ? apps.map((a) => a.name).join(', ') : 'no catalogued application'}.`, cites: [`progressive.overview[${i}].affected`]};
