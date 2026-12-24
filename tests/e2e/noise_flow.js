@@ -35,7 +35,7 @@ const assert = require('assert');
     await page.click('button.nz-dim[data-dim="severity"]');
     const sevP = await page.$$eval('.cmon-table', ts => ts[0] ? [...ts[0].querySelectorAll('tbody tr')].map(r => Number(r.children[1].textContent)) : []);
     assert.strictEqual(sevP.reduce((a, b) => a + b, 0), Number(kp['n-problem']), 'severity rows sum to P');
-    if (kb === 'nokb') { await page.click('button.nz-dim[data-dim="application"]'); assert(await page.isVisible('text=UNMAPPED'), 'no KB: application UNMAPPED'); }
+    if (kb === 'nokb') { await page.click('button.nz-dim[data-dim="application"]'); assert(await page.isVisible('.cmon-table >> text=UNMAPPED'), 'no KB: application UNMAPPED'); }
     // savings assumptions: typing a rate shows a cost
     await page.fill('#nz-assume [name="cost_per_hour"]', '60');
     assert(await page.isVisible('text=/cost .* = /'), 'cost appears when a rate is given');
