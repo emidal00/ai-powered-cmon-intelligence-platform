@@ -29,7 +29,7 @@ from enum import Enum
 
 from cmon.labels import Label
 from cmon.models import Alert, Severity
-from cmon.similarity import jaccard, match_phrases, matched_prefix, state_stripped_tokens
+from cmon.similarity import antonym_stripped, jaccard, match_phrases, matched_prefix, state_stripped_tokens
 from cmon.vocabulary import Vocabulary
 
 
@@ -134,3 +134,24 @@ def same_condition(a: Classification, b: Classification, threshold: float) -> tu
         return True, 0.0, "key_only"
     score = jaccard(a.pairing_tokens, b.pairing_tokens)
     return score >= threshold, score, "tokens"
+
+
+def same_condition_antonym(recovery: Classification, problem: Classification,
+                           threshold: float) -> tuple[bool, float, str]:
+    """D-8 fallback for pairing a state-OK recovery with a problem whose title uses the opposite word
+    ("Database instance down" / "Database instance up", "connection timeout" / "connection OK").
+    Applies only without a canonical condition on both sides and only when the recovery is reported by
+    the source as cleared (state OK, RESOLVED, CLEARED or RECOVERED). The state words are removed from
+    both token sets, then the usual rule applies (Jaccard >= threshold, or both empty: key only)."""
+    if recovery.condition_id is not None and problem.condition_id is not None:
+        return False, 0.0, "condition"
+    if recovery.basis != "source_state":
+        return False, 0.0, "antonym"
+    pair = antonym_stripped(problem.pairing_tokens, recovery.pairing_tokens)
+    if pair is None:
+        return False, 0.0, "antonym"
+    p, r = pair
+    if not p and not r:
+        return True, 0.0, "antonym"
+    score = jaccard(p, r)
+    return score >= threshold, score, "antonym"

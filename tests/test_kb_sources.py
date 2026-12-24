@@ -69,7 +69,7 @@ def test_defined_alerts_parse_threshold_second_declared_pattern():
 
 def test_defined_alerts_orphan_kept_unknown_priority_refused_foreign_refused():
     rep = dry_run(*load_sample("XA", "MAP-XA-DEFALERTS-1"))
-    assert rep["rows_read"] == 10 and rep["rows_loaded"] == 8 and rep["checks"]["rows_add_up"]
+    assert rep["rows_read"] == 16 and rep["rows_loaded"] == 14 and rep["checks"]["rows_add_up"]
     assert records("MAP-XA-DEFALERTS-1")["ping-legacy-02"]["target"] is None  # MC-9 orphan: listed, never dropped
     reasons = [x["reasons"] for x in rep["rows_refused"]]
     assert ["severity 'P9' not in VM-PRIO"] in reasons
@@ -138,7 +138,7 @@ def test_kb_component_shows_asset_lifecycle_location_with_provenance(xa):
     assert db["lifecycle"]["used_by_rules"] is False
     assert (db["location"]["platform_id"], db["location"]["cluster"], db["location"]["site"]) == \
         ("xa-hci-c1-n03", "xa-hci-c1", "XA-DC1")
-    assert db["defined_alert_rules"] == ["dbhost-cpu-01"]
+    assert db["defined_alert_rules"] == ["dbhost-cpu-01", "dbhost-mem-01", "swap-nodur-01"]
     for part in ("asset", "lifecycle", "location"):
         p = db[part]["provenance"]
         assert p["source"] == "intake" and p["status"] == "DRAFT" and p["row_ref"] and p["document_version"]

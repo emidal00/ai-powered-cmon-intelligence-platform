@@ -214,6 +214,26 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px 
   <p id="reset-row" hidden><button class="btn" id="reset-btn">Reset preview</button> <span class="muted">Clears the incidents this browser has stored.</span></p>
 </div></footer>
 <div id="toast" role="status" aria-live="polite"></div>
+<script id="portal-hash-js">
+// Portal links (contracts section 4): #situations/<key> shows that situation in the Situations view;
+// #incidents/<INC-id> opens the existing incident screen. Selection only: no workflow rule or API here.
+{
+  const go = () => {
+    let h;
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch { return; }  // a malformed hash such as #%ZZ
+    if (h.startsWith('incidents/')) { location.replace('#inc-' + h.slice(10)); return; }
+    if (!h.startsWith('situations/')) return;
+    const key = h.slice(11);
+    const btn = [...document.querySelectorAll('.sit-open')].find(b => b.dataset.key === key);
+    const card = btn && btn.closest('details');
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({block: 'start'});
+  };
+  addEventListener('hashchange', () => setTimeout(go, 0));
+  addEventListener('load', () => setTimeout(go, 0));
+}
+</script>
 <script>
 {
 const boot = JSON.parse(document.getElementById('cmon-boot')?.textContent || '{"mode":"server"}');

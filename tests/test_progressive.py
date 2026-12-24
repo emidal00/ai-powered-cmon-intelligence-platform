@@ -108,11 +108,31 @@ def test_s1_13_no_kb_same_time_alerts_not_linked_never_one_situation_never_ranke
     assert pairs > 0  # the hand dataset has concurrent alerts (CASCADE, UNRELATED)
 
 
-def test_s1_13_two_catalogued_resources_are_left_to_the_topology_rules(nb):
-    reports, ref, beats = _reports(nb, "hand", "full")
-    for c, r in reports.items():
-        for p in progressive_view(r, ref[c])["co_occurrence"]:
-            assert not all(ref[c].is_mapped(x) for x in p["resource_ids"]), p
+def test_va_5_every_co_occurrence_pair_states_why_it_is_not_linked(nb):
+    """VA-5: "unmapped: <resource>" or "catalogued, no dependency path within 2 hops (<catalogue>)",
+    checked both ways in the catalogue; a pair with a path would contradict L1-L3 and never occurs."""
+    seen = set()
+    cases = [("hand", "full"), ("hand", "partial"), ("gen-s1", "full")]
+    for name, level in cases:
+        reports, ref, _ = _reports(nb, name, level)
+        for c, r in reports.items():
+            for p in progressive_view(r, (ref or {}).get(c))["co_occurrence"]:
+                assert p["linked"] is False
+                a, b = p["resource_ids"] + p["resource_ids"][:1] if len(p["resource_ids"]) == 1 else p["resource_ids"]
+                if p["catalogued"]:
+                    cat = ref[c].catalogue
+                    assert cat.path(a, b, 2) is None and cat.path(b, a, 2) is None
+                    assert p["reason"] == f"catalogued, no dependency path within 2 hops ({cat.ref})"
+                    assert p["title"] == "Occurring at the same time, not linked (no dependency path)"
+                    assert p["reason"] in p["text"]
+                else:
+                    off = [x for x in p["resource_ids"] if not (ref and c in ref and ref[c].is_mapped(x))]
+                    assert off and p["reason"] == "unmapped: " + ", ".join(off)
+                seen.add(p["catalogued"])
+    reps, b, views = _mobile_view()
+    reasons = {p["reason"] for p in views["XA"]["co_occurrence"]}
+    assert reasons == {"unmapped: xa-lab-srv99", "catalogued, no dependency path within 2 hops (XA-CAT-1)"}
+    assert seen == {True, False}
 
 
 # --- S1-14: "Knowledge missing" lists what each absent source would add -----------------------
@@ -299,6 +319,89 @@ def test_p2_3_raw_alert_store_analysis_keeps_groups_ids_leads_and_recommendation
         assert view["knowledge"]["basis"] == "NONE"
 
 
+def test_contract_empty_reference_equals_no_reference_and_heartbeats_unstated_is_null():
+    """Tala's portal passes empty_reference(country) for raw alerts and no heartbeats argument."""
+    from cmon.reference import empty_reference
+    rep = analyse([a for a in srv.load_alerts("shift") if a.country == "JO"])["JO"]
+    v = progressive_view(rep, empty_reference("JO"))
+    assert v == progressive_view(rep, None)
+    assert v["knowledge"]["basis"] == "NONE" and v["knowledge"]["heartbeats"] is None
+    assert not any(m["text"].startswith("Heartbeats") for m in v["missing_knowledge"])
+    assert any(m["text"].startswith("Heartbeats") for m in progressive_view(rep, None, heartbeats=[])["missing_knowledge"])
+
+
+def test_contract_what_happened_is_one_plain_sentence_with_the_report_line_kept_as_detail():
+    rep = analyse([a for a in srv.load_alerts("shift") if a.country == "JO"])["JO"]
+    cards = {c["situation_key"]: c for c in progressive_view(rep, None)["overview"]}
+    w = cards["JO:JO-1001"]["what_happened"]
+    assert w["text"] == ('3 alerts on jo-amm-db01 (database) from 3 sources between 08:00 and 08:03, highest '
+                         'CRITICAL. First: "DB connection pool exhausted on jo-amm-db01".')
+    assert w["label"] == "DERIVED" and w["method"] == RULE_BASED and w["refs"] == ["JO-1002"]
+    assert w["detail"]["code"] == "GROUPS"  # the report's own first line, unchanged
+    assert cards["JO:JO-1004"]["what_happened"]["text"] == \
+        '1 alert on jo-amm-db02 (database) from infra-monitor at 08:01, MAJOR: "Database connection pool exhausted".'
+    for c in cards.values():  # no rule, policy or M-code on the plain line (S1-6)
+        assert not re.search(r"\b(Rule \d|R\d+\.\d+|M\d+s?|POL-|F\d)\b", c["what_happened"]["text"])
+
+
+def test_contract_heartbeats_count_only_for_the_report_country():
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T1", "base")
+    reps = analyse(b.alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+    for c, rep in reps.items():
+        own = any(h.country == c for h in b.heartbeats)
+        assert progressive_view(rep, b.reference[c], heartbeats=b.heartbeats)["knowledge"]["heartbeats"] is own
+
+
+def _mobile_view(snapshot="T1", shuffle_seed=None):
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle(snapshot, "base")
+    alerts = list(b.alerts)
+    if shuffle_seed is not None:
+        random.Random(shuffle_seed).shuffle(alerts)
+    reps = analyse(alerts, b.heartbeats, b.reference, b.as_of, coverage_start=b.coverage_start)
+    return reps, b, {c: progressive_view(r, b.reference[c], heartbeats=b.heartbeats) for c, r in reps.items()}
+
+
+def test_graph_nodes_edges_roles_and_cause_path_from_existing_report_fields():
+    reps, b, views = _mobile_view()
+    rep, ref = reps["XA"], b.reference["XA"]
+    before = json.dumps(report_to_dict(rep), sort_keys=True)
+    g = views["XA"]["overview"][0]["correlation_graph"]
+    assert json.dumps(report_to_dict(rep), sort_keys=True) == before
+    roles = {n["id"]: n["role"] for n in g["nodes"]}
+    assert roles["mb-stor-01"] == "probable_cause" and g["cause_path"]["leading"] == "mb-stor-01"
+    assert roles["xa-lab-srv99"] == "unmapped" and roles["mb-svc-auth"] == "context"
+    assert set(roles.values()) <= {"probable_cause", "alternative", "affected", "unmapped", "context"}
+    sit = rep.assessments[0].situation
+    link_edges = {(d.from_id, d.to_id, d.type) for link in sit.links for d in link.path}
+    for e in g["edges"]:  # every edge is a documented catalogue dependency; "used" means a link runs over it
+        assert e["status"] == "DOCUMENTED" and e["source"] == "XA-CAT-1" and e["method"] == RULE_BASED
+        assert any(d.to_id == e["to"] and d.type == e["type"] for d in ref.catalogue.providers(e["from"]))
+        assert e["used"] is ((e["from"], e["to"], e["type"]) in link_edges)
+    assert all(p["linked"] is False for p in g["time_only"]) and g["time_only"]
+    top = g["cause_path"]["ranked"][0]
+    assert top["rank"] == 1 and top["features"][0]["text"].startswith("Deepest affected component: ")
+    assert g["cause_path"]["heading"].endswith("(INFERRED, not a verified cause)")
+    assert [n["layer"] for n in g["nodes"] if n["layer"] is not None] == \
+        sorted(n["layer"] for n in g["nodes"] if n["layer"] is not None)
+
+
+def test_graph_without_knowledge_has_no_edges_no_ranking_and_only_unmapped_nodes(nb):
+    for v in _views(nb, "hand", "none").values():
+        for card in v["overview"]:
+            g = card["correlation_graph"]
+            assert g["edges"] == [] and g["cause_path"]["ranked"] == [] and g["cause_path"]["leading"] is None
+            assert {n["role"] for n in g["nodes"]} <= {"unmapped"}
+            assert all(p["linked"] is False for p in g["time_only"])
+
+
+def test_graph_is_identical_for_shuffled_input():
+    base = json.dumps(_mobile_view()[2], sort_keys=True)
+    for seed in range(3):
+        assert json.dumps(_mobile_view(shuffle_seed=seed)[2], sort_keys=True) == base
+
+
 def _args(**k):
     d = dict(dataset="mobile", country="XA", snapshot="T1", variant="base", roles=None, seed=42, incidents=40)
     d.update(k)
@@ -386,3 +489,44 @@ def test_ex_3_raw_datasets_go_through_analyse_and_api_state_is_byte_identical(da
         plain = IncidentStore(build_briefing(group_alerts(sub))).to_state()
         assert json.dumps(srv.make_store(sub).to_state(), sort_keys=True) == json.dumps(plain, sort_keys=True)
     assert calls  # the analysis really ran
+
+
+def test_d4_time_only_pairs_via_index_equal_the_full_scan_and_co_occurrence_sweep_equals_all_pairs():
+    """D-4: the per-situation pair lookup and the co-occurrence sweep give exactly the old results."""
+    from cmon.progressive import co_occurrence, co_pair_index, correlation_graph
+    reps, b, views = _mobile_view("T2")
+    for c, rep in reps.items():
+        co = co_occurrence(rep, b.reference[c])
+        groups = {g.group_id: g for g in rep.groups}
+        idx = co_pair_index(co)
+        for a in rep.assessments:
+            mine = set(a.situation.group_ids)
+            scan = [p["group_ids"] for p in co if mine & set(p["group_ids"])]
+            g = correlation_graph(rep, a, groups, co, b.reference[c], idx)
+            assert [t["group_ids"] for t in g["time_only"]] == scan
+        # brute force over all problem-group pairs, as before the sweep
+        cfg = rep.correlation_config
+        sit_of = {gid: a.situation.situation_key for a in rep.assessments for gid in a.situation.group_ids}
+        prob = sorted((g for g in rep.groups if not g.is_recovery and g.group_id in sit_of
+                       and max(x.severity for x in g.alerts) >= cfg.min_severity), key=lambda g: g.group_id)
+        span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in prob}
+        want = sorted([ga.group_id, gb.group_id] for i, ga in enumerate(prob) for gb in prob[i + 1:]
+                      if sit_of[ga.group_id] != sit_of[gb.group_id]
+                      and not (span[ga.group_id][0] - cfg.correlation_window > span[gb.group_id][1]
+                               or span[gb.group_id][0] - cfg.correlation_window > span[ga.group_id][1]))
+        assert sorted(p["group_ids"] for p in co) == want
+
+
+def test_d7_empty_monitored_by_reads_as_missing_knowledge_not_a_fact():
+    reps, b, views = _mobile_view("T2")
+    gaps = [m for o in views["XA"]["overview"] for m in o["monitoring_gaps"] if m["code"] == "M2"]
+    assert gaps, "T2 has an M2 provider without monitored_by"
+    for m in gaps:
+        assert "is not monitored" not in m["text"] and "monitored_by is empty" not in m["text"]
+        assert m["text"].endswith("monitoring not confirmed (missing knowledge)")
+        assert m["assessment"] == "MISSING_KNOWLEDGE" and m["label"] == "UNKNOWN"
+    assert any(m["text"].startswith("mb-svc-auth (provider of mb-gw-01): no monitoring recorded in catalogue "
+                                    "XA-CAT-1 and no Defined Alerts supplied for it") for m in gaps)
+    # the engine statement itself (and so report_to_dict and the frozen outputs) is unchanged
+    raw = [st.text for a in reps["XA"].assessments for st in a.missing_information if st.code == "M2"]
+    assert all("is not monitored" in t for t in raw)

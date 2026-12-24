@@ -42,7 +42,7 @@ import re
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime
+from datetime import datetime, timezone
 from importlib import resources
 from typing import Any
 from urllib.parse import parse_qs, unquote
@@ -51,6 +51,7 @@ from cmon.briefing import Briefing, build_briefing
 from cmon.grouping import group_alerts
 from cmon.ledger import LedgerImmutableError
 from cmon.models import Alert
+from cmon.window import wants_window
 from cmon.workflow import IncidentStore, WorkflowError
 
 MAX_BODY = 64 * 1024
@@ -64,6 +65,9 @@ _LEDGER_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})/ledger(?:/([0-9]{1
 # Any route under one incident: a change attempt here is recorded before it is refused.
 _ANY_INCIDENT_PATH = re.compile(r"^/api/incidents/(INC-[0-9A-F]{8})(?:/.*)?$")
 MUTATING = ("PUT", "PATCH", "DELETE")
+# Sprint 1 portal routes and their one allowed method (contracts sections 2-4; /api/progressive is Omar's).
+PORTAL_ROUTES = {"/api/kb": "GET", "/api/intake/samples": "GET", "/api/intake/dry-run": "POST",
+                 "/api/noise.csv": "GET"}
 FONT_LINK = ('<link rel="preconnect" href="https://fonts.googleapis.com">'
              '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=Schibsted+Grotesk:wght@400;500;700&display=swap">')
@@ -151,6 +155,101 @@ def progressive_payload(store: IncidentStore, country: str) -> dict[str, Any] | 
     return progressive_for_store(store, country, reference, heartbeats)
 
 
+def analysis_inputs(store: IncidentStore, country: str) -> dict[str, Any]:
+    """The inputs behind a store, for a windowed re-analysis: alerts, heartbeats, reference data,
+    as_of and coverage start. A mobile store reloads its scenario; a raw-alert store uses its briefing's
+    alerts with no reference data, as of its last alert. ValueError when they cannot be rebuilt."""
+    from cmon.progressive import briefing_alerts
+    if store.report is not None:
+        if not getattr(store, "scenario", None):
+            raise ValueError("this report store has no scenario to re-analyse")
+        from cmon.mobile_scenario import load_bundle
+        b = load_bundle(store.scenario["snapshot"], store.scenario["variant"])
+        return {"alerts": [a for a in b.alerts if a.country == country],
+                "heartbeats": [h for h in b.heartbeats if h.country == country],
+                "reference": (b.reference or {}).get(country), "as_of": b.as_of[country],
+                "coverage_start": (b.coverage_start or {}).get(country)}
+    mine = [a for a in briefing_alerts(store.briefing.items) if a.country == country]
+    return {"alerts": mine, "heartbeats": [], "reference": None,
+            "as_of": max((a.timestamp for a in mine), default=None), "coverage_start": None}
+
+
+def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any]:
+    """The analysis of one country restricted to the requested window (cmon.window): alerts are filtered
+    by timestamp before analyse(), which runs as of the window end. Read-only: the result never touches
+    the store, its incidents or its ledger. Returns {window, report or None, reference, heartbeats, store}."""
+    from cmon.intelligence import analyse
+    from cmon.window import apply, outside_window_recoveries, parse_window
+    inp = analysis_inputs(store, country)
+    if inp["as_of"] is None:
+        raise ValueError("no alerts to analyse")
+    win = parse_window(query, inp["as_of"])
+    kept, inp["heartbeats"], meta = apply(inp["alerts"], inp["heartbeats"], win, win.end)
+    meta["recoveries_problem_outside_window"] = []
+    if not kept:
+        return {"window": meta, "report": None, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+                "store": IncidentStore(build_briefing(group_alerts([])))}
+    ref = {country: inp["reference"]} if inp["reference"] is not None else None
+    cov = inp["coverage_start"]
+    report = analyse(kept, inp["heartbeats"], ref, {country: win.end},
+                     coverage_start={country: max(cov, win.start) if cov else win.start})[country]
+    out = [a for a in inp["alerts"] if not win.contains(a.timestamp)]
+    meta["recoveries_problem_outside_window"] = outside_window_recoveries(report.groups, out, win)
+    view_store = (IncidentStore.from_report(report, roles={"*": {country}}) if store.report is not None
+                  else IncidentStore(report.briefing))
+    return {"window": meta, "report": report, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+            "store": view_store}
+
+
+def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[str, str]) -> dict[str, Any]:
+    """cmon.noise/1 (contracts 7.2). With no window parameter the dataset's declared mode applies
+    (operational: last 2 h before as_of; uploaded: the whole dataset) and the echo says ``defaulted``."""
+    from cmon import noise
+    from cmon.intelligence import analyse
+    from cmon.window import default_query, scenario_mode, wants_window
+    q = {k: query[k] for k in ("window", "from", "to", "as_of") if k in query}
+    defaulted = not wants_window(q)
+    if defaulted:
+        try:
+            mode = scenario_mode(dataset, (getattr(store, "scenario", None) or {}).get("variant"))
+        except KeyError:  # contracts 3.6: the mode is declared, never guessed
+            raise ValueError(f"dataset {dataset!r} declares no mode (operational or uploaded); "
+                             f"pass window=<preset> or from= and to=") from None
+        q = default_query(mode)
+    if q:
+        w = windowed(store, country, q)
+        win = {**w["window"], "defaulted": defaulted}
+        if w["report"] is None:
+            return noise.empty(country, win)
+        return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
+                            ledger=store.ledger.entries(country))
+    inp = analysis_inputs(store, country)  # uploaded dataset, whole range
+    if not inp["alerts"]:
+        return noise.empty(country, None)
+    first = min(a.timestamp for a in inp["alerts"])
+    ref = {country: inp["reference"]} if inp["reference"] is not None else None
+    report = analyse(inp["alerts"], inp["heartbeats"], ref, {country: inp["as_of"]},
+                     coverage_start={country: inp["coverage_start"]} if inp["coverage_start"] else None)[country]
+    iso = lambda t: t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+    win = {"preset": None, "from": iso(first), "to": iso(inp["as_of"]), "as_of": iso(inp["as_of"]),
+           "kind": "full", "defaulted": True, "alerts_total": len(inp["alerts"]),
+           "alerts_in_window": len(inp["alerts"]), "alerts_excluded": 0, "excluded_outside_window": 0,
+           "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"}
+    return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win,
+                        ledger=store.ledger.entries(country))
+
+
+def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any] | None:
+    """cmon.alert-gaps/1 for a mobile store: the scenario's alerts, reference data, heartbeats and the bundled
+    Defined Alerts / location samples (Dev-2, alert_gaps.sample_alert_gaps). None for a raw-alert store.
+    Raises ValueError for a malformed window (400)."""
+    if store.report is None or not getattr(store, "scenario", None):
+        return None
+    from cmon.alert_gaps import sample_alert_gaps
+    q = {k: query[k] for k in ("window", "from", "to", "as_of") if k in query}  # an empty value is a 400, as noise
+    return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
+
+
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
     html = resources.files("cmon.web").joinpath("index.html").read_text(encoding="utf-8")
     payload = json.dumps(boot, separators=(",", ":")).replace("</", "<\\/")
@@ -174,12 +273,13 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False, 
 
 class App:
     def __init__(self, store: IncidentStore, dataset: str, country: str | None = None,
-                 other_ids: dict[str, str] | None = None) -> None:
+                 other_ids: dict[str, str] | None = None, portal: Any = None) -> None:
         """``country``: the one country served (None for a legacy multi-country view).
         ``other_ids``: group, situation and record IDs of the other countries -> country,
         so attempts on them can be logged in the owner's chain (W5b-3)."""
         self.store, self.dataset, self.lock = store, dataset, threading.Lock()
         self.country, self.other_ids = country, dict(other_ids or {})
+        self.portal = portal  # cmon.web.portal.PortalData for this country, or None (contracts section 4)
         self.countries = sorted(set(self.other_ids.values()) | ({country} if country else set()))
         if country is None and store.report is not None:
             raise ValueError("intelligence data is served only by country-scoped servers (R10.11); add --country")
@@ -240,6 +340,8 @@ class App:
             if self.country is None and (_LEDGER_PATH.match(path) or _SITUATION_PATH.match(path)):
                 # R10.11: no ledger reads, situations or intelligence-record routes without --country.
                 return 404, {"error": "not found"}
+            if path in PORTAL_ROUTES:  # Sprint 1 portal views (contracts sections 1-4), read-only
+                return self._portal_route(method, path, body, query)
             if method == "GET" and path == "/api/state":
                 if self.country is not None:
                     want = query.get("country", "").upper()
@@ -252,6 +354,13 @@ class App:
                                                            f"outside this server's country scope ({self.country})",
                                                            [self.country], [])
                         return 404, {"error": "not found"}
+                if self.country is not None and wants_window(query):  # read-only windowed view
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    return 200, {**w["store"].to_state(), "dataset": self.dataset, "country": self.country,
+                                 "window": w["window"], "read_only": True}
                 return 200, {**st.to_state(), "dataset": self.dataset, "country": self.country}
             if method == "GET" and path == "/api/situations":  # R16 (G-7, sprint-plan 9.10.6)
                 if self.country is None or st.report is None:  # R10.11: country-scoped report servers only
@@ -266,7 +375,35 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
+                if wants_window(query):
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    if w["report"] is None:
+                        return 200, {"country": self.country, "situations": [], "groups": [], "window": w["window"]}
+                    return 200, {**w["store"].situations_payload(), "window": w["window"]}
                 return 200, st.situations_payload()
+            if method == "GET" and path == "/api/noise":  # cmon.noise/1 (contracts 7.2), read-only
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/noise?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                try:  # with portal data: Omar's assess() plus breakdowns and savings (Tala, contracts 7.3)
+                    if self.portal is not None:
+                        return 200, self.portal.noise({k: v for k, v in query.items() if k != "country"},
+                                                      ledger=st.ledger.entries(self.country))
+                    return 200, noise_payload(st, self.country, self.dataset, query)
+                except ValueError as exc:  # WindowError: a bad parameter
+                    return 400, {"error": str(exc)}
             if method == "GET" and path == "/api/progressive":  # cmon.progressive/1 (contracts section 1)
                 if self.country is None:
                     return 404, {"error": "not found"}
@@ -280,10 +417,42 @@ class App:
                                                        f"outside this server's country scope ({self.country})",
                                                        [self.country], [])
                     return 404, {"error": "not found"}
+                if wants_window(query):
+                    from cmon.progressive import progressive_view
+                    try:
+                        w = windowed(st, self.country, query)
+                    except ValueError as exc:  # WindowError (a bad parameter) or no inputs to re-analyse
+                        return 400, {"error": str(exc)}
+                    if w["report"] is None:
+                        return 200, {"schema": "cmon.progressive/1", "country": self.country, "overview": [],
+                                     "co_occurrence": [], "recurrence": [], "window": w["window"]}
+                    return 200, progressive_view(w["report"], w["reference"], heartbeats=w["heartbeats"],
+                                                 window=w["window"])
                 try:
                     view = progressive_payload(st, self.country)
                 except ValueError:  # a report store built without its scenario: no reference data to show
                     view = None
+                return (200, view) if view is not None else (404, {"error": "not found"})
+            if method == "GET" and path in ("/api/alert-gaps", "/api/alert-gaps.csv"):  # cmon.alert-gaps/1 (WS2)
+                if self.country is None:
+                    return 404, {"error": "not found"}
+                want = query.get("country", "").upper()
+                if not want:
+                    return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+                if want != self.country:
+                    if want in self.countries:  # A-4: logged in the serving chain
+                        self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                                       f"GET /api/alert-gaps?country={want}",
+                                                       f"outside this server's country scope ({self.country})",
+                                                       [self.country], [])
+                    return 404, {"error": "not found"}
+                try:
+                    view = alert_gaps_payload(st, self.country, query)
+                except ValueError as exc:
+                    return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)
+                if view is not None and path.endswith(".csv"):  # Tala's export.py: same guard and window row
+                    from cmon.alert_gaps import to_csv
+                    return 200, {"_csv": to_csv(view), "_filename": f"cmon-alert-gaps-{self.country}.csv"}
                 return (200, view) if view is not None else (404, {"error": "not found"})
             if method == "GET" and path == "/api/ledger/out-of-scope":  # R17 (A-4, G-8)
                 if self.country is None:
@@ -373,6 +542,39 @@ class App:
                                 body.get("comment", ""))
             return 200, st.incident_to_dict(inc)
 
+    def _portal_route(self, method: str, path: str, body: dict[str, Any] | None,
+                      query: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        """GET /api/kb, /api/intake/samples; POST /api/intake/dry-run. Country-scoped
+        servers only (R10.11); another country's code is logged and gets the same 404 as /api/situations."""
+        if self.country is None or self.portal is None:
+            return 404, {"error": "not found"}
+        if method != PORTAL_ROUTES[path]:  # S1-32: the views are read-only; a write attempt changes nothing
+            return 405, {"error": "method not allowed"}
+        want = query.get("country", "").upper()
+        if not want:
+            return 400, {"error": "add ?country=<code>; this server holds one country's data"}
+        if want != self.country:
+            if want in self.countries:
+                self.store.record_out_of_scope(self.country, want, "unauthenticated request", "unknown",
+                                               f"{method} {path}?country={want}",
+                                               f"outside this server's country scope ({self.country})",
+                                               [self.country], [])
+            return 404, {"error": "not found"}
+        if path == "/api/noise.csv":  # WS1 (contracts 7.2, 7.4): read-only, country-scoped
+            try:
+                payload = self.portal.noise({k: v for k, v in query.items() if k != "country"},
+                                            ledger=self.store.ledger.entries(self.country))
+            except ValueError as exc:  # WindowError or a bad savings assumption
+                return 400, {"error": str(exc)}
+            from cmon.export import csv as findings_csv
+            return 200, {"_csv": findings_csv(payload["findings"], self.country, payload["window"]),
+                         "_filename": f"cmon-noise-{self.country}.csv"}
+        if path == "/api/kb":
+            return 200, self.portal.kb()
+        if path == "/api/intake/samples":
+            return 200, self.portal.samples()
+        return self.portal.dry_run(body or {})  # body size is capped at 2 MB before parsing (_write)
+
     def _refuse(self, method: str, path: str, incident_id: str,
                 ledger: re.Match[str] | None) -> tuple[int, dict[str, Any]]:
         if not self.store.has_incident(incident_id):
@@ -388,6 +590,10 @@ class App:
 
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     page = render_page(page_boot(app))
+    portal_page = None
+    if app.portal is not None:
+        from cmon.web.portal import render_portal
+        portal_page = render_portal(app.portal.boot(mode="server", app_href="/"))
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "CMON"
@@ -414,9 +620,17 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             path, _, qs = self.path.partition("?")
             if path in ("/", "/index.html"):
                 self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/portal" and portal_page is not None:
+                self._send(200, portal_page.encode("utf-8"), "text/html; charset=utf-8")
+            elif path == "/gaps":  # WS2 v1 page: fetches /api/alert-gaps (Dev-2)
+                html = resources.files("cmon.web").joinpath("gaps.html").read_text(encoding="utf-8")
+                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             else:
                 query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
-                self._json(*app.handle("GET", path, None, query))
+                status, data = app.handle("GET", path, None, query)
+                if status == 200 and isinstance(data, dict) and "_csv" in data:  # /api/noise.csv, /api/alert-gaps.csv
+                    return self._send(200, data["_csv"].encode("utf-8"), "text/csv; charset=utf-8")
+                self._json(status, data)
 
         def do_PUT(self) -> None:
             self._write("PUT")
@@ -431,7 +645,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._write("POST")
 
         def _write(self, method: str) -> None:
-            path = self.path.split("?", 1)[0]
+            path, _, qs = self.path.partition("?")
+            query = {k: v[-1] for k, v in parse_qs(qs, max_num_fields=10).items()}
             # JSON only, on every write route including the always-refused ones: a
             # cross-site form post cannot set this without a CORS preflight. Requests
             # rejected here are not logged, so other sites cannot fill the ledger.
@@ -443,7 +658,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 return self._json(400, {"error": "invalid Content-Length"})
             if length < 0:
                 return self._json(400, {"error": "invalid Content-Length"})
-            if length > MAX_BODY:
+            from cmon.web.portal import INTAKE_MAX_BODY
+            if length > (INTAKE_MAX_BODY if path == "/api/intake/dry-run" else MAX_BODY):
                 return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "request too large"})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
@@ -452,7 +668,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 return self._json(400, {"error": f"invalid JSON: {exc}"})
             try:
-                self._json(*app.handle(method, path, body))
+                self._json(*app.handle(method, path, body, query))
             except WorkflowError as exc:
                 self._json(400, {"error": str(exc)})
 
@@ -460,8 +676,20 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(store: IncidentStore, dataset: str, host: str = "127.0.0.1", port: int = 8765,
-          country: str | None = None, other_ids: dict[str, str] | None = None) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset, country, other_ids)))
+          country: str | None = None, other_ids: dict[str, str] | None = None,
+          portal: Any = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(App(store, dataset, country, other_ids, portal)))
+
+
+def build_portal(args: argparse.Namespace, store: IncidentStore) -> Any:
+    """The portal data for a country-scoped server or export (None without --country, R10.11)."""
+    from cmon.web.portal import PortalData
+    country = args.country.upper() if args.country else None
+    if country is None:
+        return None
+    if args.dataset == "mobile":
+        return PortalData.from_mobile(args.snapshot, args.variant, country, store.report)
+    return PortalData.from_alerts(load_alerts(args.dataset, args.seed, args.incidents), args.dataset, country)
 
 
 def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
@@ -510,6 +738,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--export", metavar="FILE", help="write a self-contained HTML preview and exit")
+    p.add_argument("--page", choices=["app", "portal"], default="app",
+                   help="with --export: the app (default) or the intelligence portal")
+    p.add_argument("--app-href", default="",
+                   help="with --export --page portal: file name of the matching app preview, for workflow links")
     p.add_argument("--web-fonts", action="store_true",
                    help="with --export: load the typeface from Google Fonts (a third-party request)")
     args = p.parse_args(argv)
@@ -518,16 +750,25 @@ def main(argv: list[str] | None = None) -> None:
     country = args.country.upper() if args.country else None
     if args.export:
         try:
-            html = export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country)
+            if args.page == "portal":
+                from cmon.web.portal import export_portal
+                if not country:
+                    raise ValueError("the portal export needs --country (exports are country-scoped, R10.3)")
+                html = export_portal(build_portal(args, store), app_href=args.app_href)
+            else:
+                html = export_preview(store, args.dataset, web_fonts=args.web_fonts, country=country)
         except ValueError as exc:  # a clean one-line message, not a traceback (W10b2-05)
             raise SystemExit(str(exc)) from None
         with open(args.export, "w", encoding="utf-8") as fh:
             fh.write(html)
         print(f"Wrote preview to {args.export}")
         return
-    httpd = serve(store, args.dataset, args.host, args.port, country, others)
+    portal = build_portal(args, store)
+    httpd = serve(store, args.dataset, args.host, args.port, country, others, portal)
     scope = f", country {country}" if country else ""
     print(f"CMON analyst app ({args.dataset} data{scope}): http://{args.host}:{httpd.server_port}/")
+    if portal is not None:
+        print(f"Intelligence portal: http://{args.host}:{httpd.server_port}/portal")
     if args.host not in ("127.0.0.1", "localhost"):
         print("Warning: reachable from other devices, with no login. Synthetic data only.")
     print("Press Ctrl+C to stop.")

@@ -1,11 +1,17 @@
-Monitor Name,Target,Metric,Condition,Priority,Active,Maint Window,Owner Group,Last Edit,Country
-db-pool-01,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XA DBA Team,02/02/2026,XA
-gw-5xx-01,mb-gw-01,http.5xx.rate,> 5 for 3m,P2,Y,,XA Middleware Team,20/01/2026,XA
-dbhost-cpu-01,mb-dbhost-01,cpu.used,>= 95 for 10m,P3,Y,Sun 01:00-03:00,XA Unix Team,11/12/2025,XA
-stor-lat-01,mb-stor-01,volume.latency.ms,> 20 for 5m,P2,Y,,XA Storage Team,05/01/2026,XA
-net-port-01,mb-net-sw01,port.errors,> 100 for 5m,P3,N,,XA Network Team,30/09/2025,XA
-app-crash-01,mb-app-mobile,crash.rate,rises sharply,P2,Y,,XA Mobile App Support,14/02/2026,XA
-disk-web-03,xamiweb03.xa.example,disk.used,> 95 for 5m,P3,Y,,XA Monitoring,15/01/2025,XA
-ping-legacy-02,,ping,,P4,Y,,XA Monitoring,01/03/2024,XA
-svc-err-01,mb-svc-payments,error.rate,> 2 for 5m,P9,Y,,XA Payments Support,10/02/2026,XA
-xb-db-pool-01,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XB DBA Team,02/02/2026,XB
+Monitor Name,Target,Metric,Condition,Priority,Active,Maint Window,Owner Group,Last Edit,Country,Alert Source
+db-pool-01,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XA DBA Team,02/02/2026,XA,db-mon
+gw-5xx-01,mb-gw-01,http.5xx.rate,> 5 for 3m,P2,Y,,XA Middleware Team,20/01/2026,XA,gw-mon
+dbhost-cpu-01,mb-dbhost-01,cpu.used,>= 95 for 10m,P3,Y,Sun 01:00-03:00,XA Unix Team,11/12/2025,XA,os-agent
+stor-lat-01,mb-stor-01,volume.latency.ms,> 20 for 5m,P2,Y,,XA Storage Team,05/01/2026,XA,stor-mon
+net-port-01,mb-net-sw01,port.errors,> 100 for 5m,P3,N,,XA Network Team,30/09/2025,XA,net-mon
+app-crash-01,mb-app-mobile,crash.rate,rises sharply,P2,Y,,XA Mobile App Support,14/02/2026,XA,apm-agent
+disk-web-03,xamiweb03.xa.example,disk.used,> 95 for 5m,P3,Y,,XA Monitoring,15/01/2025,XA,os-agent
+ping-legacy-02,,ping,,P4,Y,,XA Monitoring,01/03/2024,XA,
+svc-err-01,mb-svc-payments,error.rate,> 2 for 5m,P9,Y,,XA Payments Support,10/02/2026,XA,svc-mon
+xb-db-pool-01,mb-db-01,db.pool.used,> 90 for 5m,P2,Y,,XB DBA Team,02/02/2026,XB,db-mon
+db-slowq-01,mb-db-01,db.slow.queries,> 500 for 15m,P3,Y,,XA DBA Team,02/02/2026,XA,dba-probe
+gw-5xx-02,mb-gw-01,http.5xx.rate,> 5 for 3m,P1,Y,,XA Middleware Team,21/01/2026,XA,gw-mon
+stor-lat-02,mb-stor-01,volume.latency.ms,> 50 for 5m,P3,Y,,XA Storage Team,05/01/2026,XA,stor-mon
+dbhost-mem-01,mb-dbhost-01,mem.used.pct,> 90 for 5m,P3,Y,,XA Unix Team,11/12/2025,XA,os-agent
+swap-nodur-01,mb-dbhost-01,swap.used.pct,> 80,P3,Y,,XA Unix Team,11/12/2025,XA,os-agent
+stor-pct-01,mb-stor-01,volume.used.pct,> 150 for 5m,P2,Y,,XA Storage Team,05/01/2026,XA,stor-mon

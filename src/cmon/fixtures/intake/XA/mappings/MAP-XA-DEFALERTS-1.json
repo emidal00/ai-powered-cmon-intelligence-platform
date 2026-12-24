@@ -50,6 +50,16 @@
    "if_absent": "MISSING_KNOWLEDGE"
   },
   {
+   "cmon_field": "condition_id",
+   "required": "OPT",
+   "source_field": "Metric",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": "VM-METRIC",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
    "cmon_field": "threshold",
    "required": "OPT",
    "source_field": "Condition",
@@ -123,6 +133,56 @@
    "value_map_id": null,
    "default": "XA",
    "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "source",
+   "required": "OPT",
+   "source_field": "Alert Source",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "MISSING_KNOWLEDGE"
+  },
+  {
+   "cmon_field": "check_type",
+   "required": "OPT",
+   "source_field": "Metric",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": "VM-CHECK",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "unit",
+   "required": "OPT",
+   "source_field": "Metric",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": "VM-UNIT",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "expected_interval",
+   "required": "OPT",
+   "source_field": "Expected Interval Min",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "operational_context",
+   "required": "OPT",
+   "source_field": "Context",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
   }
  ],
  "value_maps": {
@@ -143,6 +203,62 @@
     "N": "false"
    },
    "unlisted": "UNKNOWN"
+  },
+  "VM-METRIC": {
+   "field": "condition_id",
+   "values": {
+    "db.pool.used": "db_conn_pool_exhausted",
+    "http.5xx.rate": "http_5xx",
+    "cpu.used": "cpu_usage",
+    "volume.latency.ms": "storage_read_latency",
+    "port.errors": "interface_errors",
+    "disk.used": "filesystem_usage",
+    "db.slow.queries": "slow_query",
+    "mem.used.pct": "memory_usage",
+    "swap.used.pct": "swap_usage",
+    "volume.used.pct": "volume_usage",
+    "login.fail.rate": "login_failure_rate",
+    "login.latency.ms": "login_latency",
+    "error.rate": "error_rate",
+    "ping": "host_unreachable"
+   },
+   "unlisted": "UNKNOWN",
+   "notes": "metric to CMON condition, declared (CMON Dictionary); never guessed from names"
+  },
+  "VM-CHECK": {
+   "field": "check_type",
+   "values": {
+    "db.pool.used": "capacity",
+    "http.5xx.rate": "error_rate",
+    "cpu.used": "utilisation",
+    "volume.latency.ms": "latency",
+    "port.errors": "error_rate",
+    "disk.used": "capacity",
+    "db.slow.queries": "latency",
+    "mem.used.pct": "utilisation",
+    "swap.used.pct": "utilisation",
+    "volume.used.pct": "capacity",
+    "login.fail.rate": "error_rate",
+    "login.latency.ms": "latency",
+    "error.rate": "error_rate",
+    "crash.rate": "error_rate",
+    "ping": "availability"
+   },
+   "unlisted": "UNKNOWN",
+   "notes": "check type per metric, declared (CMON Dictionary)"
+  },
+  "VM-UNIT": {
+   "field": "unit",
+   "values": {
+    "mem.used.pct": "percent",
+    "swap.used.pct": "percent",
+    "volume.used.pct": "percent",
+    "cpu.used": "percent",
+    "disk.used": "percent",
+    "db.pool.used": "percent"
+   },
+   "unlisted": "UNKNOWN",
+   "notes": "metric unit, declared; percent metrics range 0-100"
   }
  }
 }

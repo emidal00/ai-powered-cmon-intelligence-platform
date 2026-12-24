@@ -367,6 +367,14 @@ def _threshold(text: str, patterns: Iterable[str]) -> dict | None:
             g = m.groupdict()
             return {"operator": _OPS[g["op"]] if g.get("op") else None, "value": g.get("value"),
                     "duration_minutes": int(g["n"]) if g.get("n") else None}
+    # A declared pattern with a duration, written without it ("> 80"): keep operator and value, and say the
+    # duration is missing, so it is told apart from a text no pattern can read.
+    for pattern in patterns:
+        if "{n}" in pattern and "{value}" in pattern:
+            head = pattern[:pattern.index("{value}") + len("{value}")]
+            found = _threshold(text, [head])
+            if found and found["operator"]:
+                return {**found, "duration_minutes": None, "duration_missing": True}
     return None
 
 

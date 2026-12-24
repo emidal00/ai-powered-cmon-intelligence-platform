@@ -716,3 +716,23 @@ passes between them.
 ## License
 
 MIT
+
+## Alert Gap Analysis (WS2, v1 preview)
+
+`cmon.alert_gaps.assess(defined_alerts, report, kb, window, *, telemetry=None)` returns `cmon.alert-gaps/1`: Defined
+Alerts compared with the Knowledge Base and the alerts observed in the window. It produces recommendations only and
+changes nothing. Each finding has one class (MISSING_KNOWLEDGE, INSUFFICIENT_EVIDENCE, POTENTIAL_GAP, CONFIRMED_GAP),
+plus evidence with versions, confidence, the affected application and component, potential impact, a recommended
+action and the missing information. When the response says a silent rule had no alert in the window, that does not
+mean the rule is ineffective. A silent rule is CONFIRMED only when all four conditions in spec section 1 are cited:
+the telemetry (from a named, versioned source) meets the condition for the duration plus one sample interval (2 x the
+duration when no interval is stated); the rule is enabled, unsuppressed and static; its tool reported on the resource
+during the breach; and no alert matched the rule until the breach end + 5 min. A coverage finding is CONFIRMED only
+when every relevant tool was exported and nothing in the data alerted on the component.
+
+    python -m cmon.web --dataset mobile --country XA --snapshot T2   # open http://127.0.0.1:8765/gaps
+    GET /api/alert-gaps?country=XA[&window=15m|30m|1h|2h|24h | &from=…Z&to=…Z]   (default: last 2 h)
+    GET /api/alert-gaps.csv?country=XA…
+
+On the XA mobile T2 data with the bundled samples (`SynthMon_monitors.csv`, `SynthMetrics_readings.json`), the
+default window gives 28 findings: 3 CONFIRMED, 1 POTENTIAL, 5 INSUFFICIENT_EVIDENCE, 19 MISSING_KNOWLEDGE.

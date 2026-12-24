@@ -1,0 +1,56 @@
+{
+  "scenario_id": "SC-02",
+  "title": "Access-switch uplink flapping overnight, plus one single short link drop",
+  "intent": "Flapping is real instability. It must be reported once as FLAPPING, not also as repetitive noise or as a false positive. A single short drop on another switch is a legitimate false-positive candidate. A 30-minute window must say flapping is limited, not report 'no flapping'.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-15T03:00:00Z",
+  "windows_to_run": ["2h", "30m"],
+  "alerts": [
+    {"alert_id": "F-01", "timestamp": "2026-04-15T02:00:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 down", "description": "uplink to 203.0.113.7", "location": null, "state": "PROBLEM"},
+    {"alert_id": "F-02", "timestamp": "2026-04-15T02:04:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 up", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "F-03", "timestamp": "2026-04-15T02:12:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 down", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "F-04", "timestamp": "2026-04-15T02:16:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 up", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "F-05", "timestamp": "2026-04-15T02:24:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 down", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "F-06", "timestamp": "2026-04-15T02:28:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 up", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "F-07", "timestamp": "2026-04-15T02:36:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 down", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "F-08", "timestamp": "2026-04-15T02:40:00Z", "country": "XA", "resource_id": "xa-nw-sw07", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/24 up", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "F-09", "timestamp": "2026-04-15T02:30:00Z", "country": "XA", "resource_id": "xa-nw-sw08", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/12 down", "description": "uplink to 203.0.113.8", "location": null, "state": "PROBLEM"},
+    {"alert_id": "F-10", "timestamp": "2026-04-15T02:33:00Z", "country": "XA", "resource_id": "xa-nw-sw08", "source": "net-mon", "category": "network", "severity": "minor", "title": "Interface Gi1/0/12 up", "description": "", "location": null, "state": "OK"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null, "heartbeats": null},
+  "expected": {
+    "noise": {
+      "2h": {
+        "window": "[01:00Z, 03:00Z]",
+        "summary": {"alerts": 10, "problem_alerts": 5, "recovery_alerts": 5, "problem_groups": 5, "recovery_groups": 5, "duplicates": 0, "episodes": 2, "situations_with_problem": 2, "line": "5 problem alerts -> 5 groups -> 2 situations", "grouping_reduction": "0.0%", "situation_reduction": "60.0%", "alerts_per_situation": 5.0},
+        "by_type_business": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 1, "SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 1},
+        "by_type_current_spec": {"DUPLICATE": 0, "REPETITIVE": 1, "STORM": 0, "FLAPPING": 1, "SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 2},
+        "findings": [
+          {"type": "FLAPPING", "component": "xa-nw-sw07", "value": 4, "alerts": ["F-01", "F-02", "F-03", "F-04", "F-05", "F-06", "F-07", "F-08"], "confidence": "HIGH", "recommendation_gist": "investigate the flapping uplink (physical layer or optics); do not tune the alert"},
+          {"type": "SELF_RECOVERED", "component": "xa-nw-sw08", "status": "recovery reported, not confirmed", "confidence": "MEDIUM"},
+          {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-nw-sw08", "confidence": "LOW", "label": "potentially non-actionable"}
+        ],
+        "savings_spec_formula": {"alerts_avoided_review": 0, "minutes_saved": 0},
+        "savings_business_view": "0 min of grouping saving. The value is one FLAPPING finding instead of 8 alerts"
+      },
+      "30m": {
+        "window": "[02:30Z, 03:00Z]",
+        "summary": {"alerts": 4, "problem_alerts": 2, "recovery_alerts": 2, "problem_groups": 2, "duplicates": 0},
+        "by_type_business": {"FLAPPING": 0, "REPETITIVE": 0},
+        "capabilities": {"FLAPPING": "limited: flap window 60 min exceeds analysis window 30 min"},
+        "note": "Only F-07/F-08 (sw07) and F-09/F-10 (sw08) are in the window. The output must not say 'no flapping'. It must show the LIMITED capability line"
+      }
+    },
+    "alert_gaps": {"findings": [], "capabilities": "UNAVAILABLE: needs Defined Alerts or a catalogue"},
+    "must_not_flag": [
+      "xa-nw-sw07 as REPETITIVE (it is already FLAPPING; one fault, one finding) [BR-V1]",
+      "xa-nw-sw07 as FALSE_POSITIVE_CANDIDATE (flapping is instability, not a false positive) [BR-V2]",
+      "xa-nw-sw07 as SELF_RECOVERED (flapping episodes are excluded, spec section 2)"
+    ],
+    "business_challenges": [
+      "BR-V1 (spec clarification for Omar): an episode that is FLAPPING gets no per-episode REPETITIVE finding",
+      "BR-V2 (spec clarification for Omar): a FLAPPING episode is never a FALSE_POSITIVE_CANDIDATE"
+    ]
+  }
+}
