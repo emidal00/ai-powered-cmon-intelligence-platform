@@ -1,0 +1,125 @@
+{
+  "scenario_id": "SC-07",
+  "title": "Monitoring gaps: unmonitored component, blind spot, silent rule with and without telemetry, conflicting rules, impossible threshold",
+  "intent": "Each gap class appears once, with proof for every CONFIRMED finding, plus three traps that a good engine must not over-claim: partial telemetry, a rule that is quiet in a healthy short window, and the impossible rule counted as silent.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-20T09:00:00Z",
+  "windows_to_run": ["2h", "15m"],
+  "alerts": [
+    {"alert_id": "G7-01", "timestamp": "2026-04-20T08:30:00Z", "country": "XA", "resource_id": "xa-gp-dbh01", "source": "os-agent", "category": "server", "severity": "minor", "title": "Filesystem /data above 90%", "description": "host 192.0.2.61", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {
+    "catalogue": {
+      "schema": "cmon.catalogue/1", "country": "XA", "version": 1,
+      "approval": {"status": "APPROVED", "submitted_by": "Analyst Rana (synthetic)", "validated_by": "App Owner Sami (synthetic)", "approved_by": "Knowledge Owner Lina (synthetic)", "approved_at": "2026-04-01T09:00:00Z", "change_reason": "Validation scenario SC-07"},
+      "data_centers": [{"dc_id": "XA-DC1", "name": "XA data centre 1 (synthetic)"}],
+      "applications": [
+        {"application_id": "APP-XA-PAYX", "name": "Payments Hub (synthetic)", "criticality": "TIER1", "customer_facing": true, "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "dictionary_id": null, "customer_impact_evidence_fields": []},
+        {"application_id": "APP-XA-RPTX", "name": "Management Reporting (synthetic)", "criticality": "TIER3", "customer_facing": false, "owner_team": "XA Reporting Team", "oncall_ref": "oncall-xa-reporting", "dictionary_id": null, "customer_impact_evidence_fields": []}
+      ],
+      "business_services": [{"service_id": "BS-XA-PAY", "name": "Customer payments (synthetic)", "application_ids": ["APP-XA-PAYX"], "customer_facing": true}],
+      "components": [
+        {"resource_id": "xa-gp-pay01", "name": "Payments API service", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "monitored_by": ["svc-mon"]},
+        {"resource_id": "xa-gp-auth01", "name": "Payments auth service", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "monitored_by": []},
+        {"resource_id": "xa-gp-dbh01", "name": "Payments database host", "category": "server", "role": "db_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Unix Team", "oncall_ref": "oncall-xa-unix", "monitored_by": ["os-agent"]},
+        {"resource_id": "xa-gp-stor01", "name": "Payments storage array", "category": "storage", "role": "storage_array", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA Storage Team", "oncall_ref": "oncall-xa-storage", "monitored_by": ["stor-mon"]},
+        {"resource_id": "xa-gp-rpt02", "name": "Reporting batch server", "category": "server", "role": "batch_host", "data_center": "XA-DC1", "application_ids": ["APP-XA-RPTX"], "owner_team": "XA Reporting Team", "oncall_ref": "oncall-xa-reporting", "monitored_by": ["os-agent"]}
+      ],
+      "dependencies": [
+        {"from": "xa-gp-pay01", "to": "xa-gp-auth01", "type": "authenticates_via"},
+        {"from": "xa-gp-pay01", "to": "xa-gp-dbh01", "type": "stores_in"},
+        {"from": "xa-gp-dbh01", "to": "xa-gp-stor01", "type": "uses_storage"}
+      ]
+    },
+    "defined_alerts": {
+      "format": "SynthMon_monitors.csv columns, plus 'Tool' (the monitoring source). The current MAP-XA-DEFALERTS-1 has no source column; Dev-2 to map 'Tool' to `source`",
+      "export_covers_tools": ["svc-mon", "os-agent", "stor-mon"],
+      "rows": [
+        {"Monitor Name": "svc-avail-01", "Target": "xa-gp-pay01", "Metric": "http.availability", "Condition": "< 1 for 2m", "Priority": "P1", "Active": "Y", "Maint Window": "", "Owner Group": "XA Payments Support", "Last Edit": "01/03/2026", "Country": "XA", "Tool": "svc-mon"},
+        {"Monitor Name": "dbh-mem-01", "Target": "xa-gp-dbh01", "Metric": "mem.used.pct", "Condition": "> 90 for 5m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "11/12/2025", "Country": "XA", "Tool": "os-agent"},
+        {"Monitor Name": "dbh-cpu-01", "Target": "xa-gp-dbh01", "Metric": "cpu.used", "Condition": ">= 95 for 10m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Unix Team", "Last Edit": "11/12/2025", "Country": "XA", "Tool": "os-agent"},
+        {"Monitor Name": "stor-lat-a", "Target": "xa-gp-stor01", "Metric": "volume.latency.ms", "Condition": "> 20 for 5m", "Priority": "P2", "Active": "Y", "Maint Window": "", "Owner Group": "XA Storage Team", "Last Edit": "05/01/2026", "Country": "XA", "Tool": "stor-mon"},
+        {"Monitor Name": "stor-lat-b", "Target": "xa-gp-stor01", "Metric": "volume.latency.ms", "Condition": "> 50 for 5m", "Priority": "P3", "Active": "Y", "Maint Window": "", "Owner Group": "XA Storage Team", "Last Edit": "05/01/2026", "Country": "XA", "Tool": "stor-mon"},
+        {"Monitor Name": "stor-pct-a", "Target": "xa-gp-stor01", "Metric": "volume.used.pct", "Condition": "> 150 for 5m", "Priority": "P2", "Active": "Y", "Maint Window": "", "Owner Group": "XA Storage Team", "Last Edit": "05/01/2026", "Country": "XA", "Tool": "stor-mon"}
+      ]
+    },
+    "telemetry": {
+      "source": "synthmetrics-xa", "version": "TM-XA-1", "interval_seconds": 60,
+      "readings": [
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:00:00Z", "value": 88},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:01:00Z", "value": 95},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:02:00Z", "value": 95},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:03:00Z", "value": 96},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:04:00Z", "value": 96},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:05:00Z", "value": 97},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:06:00Z", "value": 97},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:07:00Z", "value": 96},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:08:00Z", "value": 95},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:09:00Z", "value": 95},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:10:00Z", "value": 94},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:11:00Z", "value": 93},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:12:00Z", "value": 92},
+        {"resource_id": "xa-gp-dbh01", "metric": "mem.used.pct", "timestamp": "2026-04-20T08:13:00Z", "value": 80},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:20:00Z", "value": 97},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:21:00Z", "value": 98},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:22:00Z", "value": 97},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:23:00Z", "value": 96},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:24:00Z", "value": 96},
+        {"resource_id": "xa-gp-dbh01", "metric": "cpu.used", "timestamp": "2026-04-20T08:25:00Z", "value": 70}
+      ],
+      "reporting": [
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T07:55:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:00:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:05:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:10:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:15:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:20:00Z", "interval_minutes": 5},
+        {"source": "os-agent", "resource_id": "xa-gp-dbh01", "timestamp": "2026-04-20T08:25:00Z", "interval_minutes": 5}
+      ]
+    },
+    "heartbeats": null
+  },
+  "expected": {
+    "alert_gaps": {
+      "2h": {
+        "window": "[07:00Z, 09:00Z]",
+        "findings_total": 9,
+        "by_type": {"BLIND_SPOT": 1, "COMPONENT_UNMONITORED": 1, "COVERAGE_MISSING": 0, "RULE_DUPLICATE": 0, "RULE_CONFLICT": 1, "THRESHOLD_SUSPECT": 1, "RULE_SILENT": 4, "ENHANCEMENT": 1},
+        "by_class": {"CONFIRMED_GAP": 5, "POTENTIAL_GAP": 0, "INSUFFICIENT_EVIDENCE": 3, "MISSING_KNOWLEDGE": 1},
+        "findings": [
+          {"type": "BLIND_SPOT", "component": "xa-gp-auth01", "application": "APP-XA-PAYX", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "provider of xa-gp-pay01 at 1 hop (authenticates_via); 0 enabled definitions; no alerts from any tool; relevant tools exported", "potential_impact": "potential, TIER1 customer-facing Payments Hub; customer impact UNKNOWN", "recommendation_gist": "add_monitoring: consider an availability or synthetic login check"},
+          {"type": "COMPONENT_UNMONITORED", "component": "xa-gp-rpt02", "application": "APP-XA-RPTX", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "os-agent is in monitored_by and exported, but has no rule on rpt02; no alert from rpt02", "potential_impact": "potential, TIER3", "recommendation_gist": "add_monitoring for xa-gp-rpt02"},
+          {"type": "RULE_SILENT", "rule": "dbh-mem-01", "component": "xa-gp-dbh01", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "telemetry TM-XA-1: mem.used.pct > 90 in 12 consecutive 1-min readings from 08:01 to 08:12, which covers the 5 min duration; os-agent reporting every 5 min; no matching alert", "recommendation_gist": "investigate: test dbh-mem-01 against the readings and the tool's evaluation; wording 'did not alert although its condition was met', never 'broken'"},
+          {"type": "RULE_CONFLICT", "rules": ["stor-lat-a", "stor-lat-b"], "component": "xa-gp-stor01", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "the stricter threshold (> 50, P3 MINOR) is less severe than the looser one (> 20, P2 MAJOR)", "recommendation_gist": "review: align the severities"},
+          {"type": "THRESHOLD_SUSPECT", "rule": "stor-pct-a", "component": "xa-gp-stor01", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "> 150 on a 0-100 % metric: can never fire as configured", "recommendation_gist": "review the rule; no new value proposed"},
+          {"type": "RULE_SILENT", "summary_for_source": "os-agent", "rules": ["dbh-cpu-01"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW", "evidence_gist": "telemetry shows cpu.used >= 95 for only 5 min (08:20-08:24), below the 10 min duration, so the condition was not met; silence alone is not assessed"},
+          {"type": "RULE_SILENT", "summary_for_source": "stor-mon", "rules": ["stor-lat-a", "stor-lat-b"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW", "note": "stor-pct-a is NOT in this summary; it is already a THRESHOLD_SUSPECT finding"},
+          {"type": "RULE_SILENT", "summary_for_source": "svc-mon", "rules": ["svc-avail-01"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW"},
+          {"type": "ENHANCEMENT", "mc": "MC-10", "component": "xa-gp-dbh01", "alerts": ["G7-01"], "class": "MISSING_KNOWLEDGE", "confidence": "LOW", "recommendation_gist": "add the os-agent filesystem rule to the Defined Alerts export"}
+        ],
+        "required_fields_every_finding": ["type", "assessment_class", "evidence", "confidence", "application and component", "potential_impact (customer impact UNKNOWN)", "recommendation (automatic false)", "missing_information (may be empty)"],
+        "capabilities": {"MC-11 severity standards": "UNAVAILABLE: needs severity standards", "MC-12 schedule blind spot": "UNAVAILABLE: needs operating windows"}
+      },
+      "15m": {
+        "window": "[08:45Z, 09:00Z]",
+        "findings_total": 7,
+        "by_class": {"CONFIRMED_GAP": 4, "POTENTIAL_GAP": 0, "INSUFFICIENT_EVIDENCE": 3, "MISSING_KNOWLEDGE": 0},
+        "detail": "The 4 configuration findings are unchanged: BLIND_SPOT auth01, COMPONENT_UNMONITORED rpt02, RULE_CONFLICT stor-lat, THRESHOLD_SUSPECT stor-pct-a. dbh-mem-01 drops to INSUFFICIENT, because its telemetry is outside the window. There are 3 source summaries: os-agent (dbh-mem-01, dbh-cpu-01), stor-mon (stor-lat-a, stor-lat-b) and svc-mon (svc-avail-01). There is no ENHANCEMENT, because G7-01 at 08:30 is outside the window"
+      }
+    },
+    "noise": {"2h": {"summary": {"alerts": 1, "problem_alerts": 1, "problem_groups": 1, "duplicates": 0}, "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0}}},
+    "must_not_flag": [
+      "dbh-cpu-01 as POTENTIAL or CONFIRMED (its telemetry did not hold for the full 10 min)",
+      "svc-avail-01 above INSUFFICIENT (pay01 is healthy; silence in a short window proves nothing)",
+      "stor-pct-a inside a silence summary",
+      "xa-gp-auth01 as both COMPONENT_UNMONITORED and BLIND_SPOT (one finding per subject: BLIND_SPOT)",
+      "xa-gp-dbh01, xa-gp-stor01 or xa-gp-pay01 as unmonitored (they have enabled rules)",
+      "the word 'broken' or 'ineffective' in any finding",
+      "any customer impact other than UNKNOWN"
+    ],
+    "business_challenges": [
+      "The Defined Alerts mapping needs a source column ('Tool') before silence and coverage checks can be attributed per tool"
+    ]
+  }
+}
