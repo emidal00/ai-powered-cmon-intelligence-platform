@@ -18,6 +18,8 @@ Method labels: ``RULE-BASED`` (AIR T1) or ``STATISTICAL`` (T2). Nothing here is 
 
 from __future__ import annotations
 
+import re
+
 from datetime import timedelta
 from typing import Any, Iterable, Mapping
 
@@ -44,6 +46,22 @@ def _stmt(label: str, text: str, refs: Iterable[str], code: str, method: str = R
 
 def _with_method(st: Any, method: str = RULE_BASED) -> dict[str, Any]:
     return {**st.to_dict(), "method": method}
+
+
+_M2_TEXT = re.compile(r"^(?P<p>\S+), a direct provider of (?P<r>\S+), is not monitored "
+                      r"\(monitored_by is empty in (?P<ref>[^)]+)\); its state is UNKNOWN$")
+
+
+def _gap(st: Any) -> dict[str, Any]:
+    """D-7: an empty ``monitored_by`` is missing knowledge, not a confirmed fact that nothing monitors the
+    provider (Alert gaps reads it the same way). The engine statement is reworded for display only."""
+    d = _with_method(st)
+    m = _M2_TEXT.match(d.get("text", "")) if d.get("code") == "M2" else None
+    if m:
+        d["text"] = (f"{m['p']} (provider of {m['r']}): no monitoring recorded in catalogue {m['ref']} and no "
+                     f"Defined Alerts supplied for it; monitoring not confirmed (missing knowledge)")
+        d["assessment"] = "MISSING_KNOWLEDGE"
+    return d
 
 
 def _missing_stmt(source: str, subject: str | None = None) -> dict[str, Any]:
@@ -235,7 +253,7 @@ def _card(a: Any, groups: dict[str, Any], reference: Any, kb: dict[str, Any]) ->
                             "statement": a.customer_impact.to_dict()},
         "recommendation": _REC.get(a.recommendation.value, a.recommendation.value),
         "rule": expl.rule if expl is not None and expl.rule else (a.situation_rule or ""),
-        "monitoring_gaps": [_with_method(st) for st in a.missing_information if st.code in _GAP_CODES],
+        "monitoring_gaps": [_gap(st) for st in a.missing_information if st.code in _GAP_CODES],
         "missing_knowledge": missing,
         "drill": {"situation_key": sit.situation_key, "group_ids": list(sit.group_ids)},
     }
