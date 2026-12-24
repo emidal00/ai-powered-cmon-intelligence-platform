@@ -239,39 +239,56 @@ def _items(defined_alerts: Any) -> list[dict] | None:
     return [{"record": dict(it["record"]), "provenance": dict(it["provenance"])} for it in defined_alerts]
 
 
-def _telemetry(rows: Iterable[Mapping[str, Any]] | None, start: datetime, end: datetime) -> dict:
-    """(resource_id, metric) -> sorted [(timestamp, value)] inside the window."""
-    out: dict[tuple[str, str], list] = {}
-    for t in rows or ():
+def _telemetry(doc: Any, start: datetime, end: datetime) -> dict:
+    """Telemetry as a list of readings, or ``{"source", "version", "interval_seconds", "readings", "reporting"}``.
+    Returns the in-window series per (resource_id, metric), the named source and version, the stated sample
+    interval (None when not stated) and any tool-reporting evidence (heartbeat-like rows)."""
+    meta = doc if isinstance(doc, Mapping) else {"readings": list(doc or ())}
+    series: dict[tuple[str, str], list] = {}
+    for t in meta.get("readings") or ():
         ts, v = _ts(t["timestamp"]), _dec(t["value"])
         if v is not None and start <= ts <= end:
-            out.setdefault((t["resource_id"], t["metric"]), []).append((ts, v))
-    return {k: sorted(v) for k, v in out.items()}
+            series.setdefault((t["resource_id"], t["metric"]), []).append((ts, v))
+    iv = meta.get("interval_seconds")
+    reporting = [(r["source"], r["resource_id"], _ts(r["timestamp"]),
+                  timedelta(minutes=float(r["interval_minutes"])) if r.get("interval_minutes") else None)
+                 for r in meta.get("reporting") or ()]
+    return {"series": {k: sorted(v) for k, v in series.items()}, "source": meta.get("source"),
+            "version": meta.get("version"), "interval": timedelta(seconds=float(iv)) if iv else None,
+            "reporting": reporting}
 
 
-def _validate_trigger(r: dict, readings: list) -> tuple[bool | None, str]:
+def _validate_trigger(r: dict, readings: list, interval: timedelta | None = None) -> tuple[Any, str, Any]:
+    """Spec section 1, condition 1. Status None (cannot be validated), False (condition not met for the
+    duration), "boundary" (met for at least the duration but less than duration + one sample interval, or
+    2 x duration when the interval is not stated) or True. Also returns the longest run (start, end)."""
     thr = r.get("threshold")
     if not isinstance(thr, dict) or not thr.get("operator") or _dec(thr.get("value")) is None:
-        return None, f"{r['tool_rule_id']}: threshold and operator not declared in a parseable form"
+        return None, f"{r['tool_rule_id']}: threshold and operator not declared in a parseable form", None
     if not thr.get("duration_minutes"):
-        return None, f"{r['tool_rule_id']}: duration missing (no \"for N min\"), so the trigger cannot be validated"
+        return None, f"{r['tool_rule_id']}: duration missing (no \"for N min\"), so the trigger cannot be validated", None
     if not readings:
-        return None, f"{r['tool_rule_id']}: no telemetry for {r.get('metric')} on {r.get('target')} in the window"
+        return None, f"{r['tool_rule_id']}: no telemetry for {r.get('metric')} on {r.get('target')} in the window", None
     value, dur = _dec(thr["value"]), timedelta(minutes=int(thr["duration_minutes"]))
+    need = dur + interval if interval else dur * 2
     test = {"gt": value.__lt__, "ge": value.__le__, "lt": value.__gt__, "le": value.__ge__}[thr["operator"]]
-    start = None
+    best, start = None, None
     for t, x in readings:
         if test(x):
             start = start or t
-            # readings are samples: a run from start to t covers (t - start) plus one sample interval at most;
-            # count only the span actually observed
-            if t - start >= dur:
-                return True, (f"{r.get('metric')} on {r.get('target')} met {thr['operator']} {thr['value']} from "
-                              f"{_z(start)} to {_z(t)} ({_dur(t - start)}, duration {_dur(dur)})")
+            if best is None or t - start > best[1] - best[0]:
+                best = (start, t)
         else:
             start = None
-    return False, (f"{r['tool_rule_id']}: telemetry in the window never met {thr['operator']} {thr['value']} for "
-                   f"{_dur(dur)}")
+    if best is None or best[1] - best[0] < dur:
+        return False, (f"{r['tool_rule_id']}: telemetry in the window never met {thr['operator']} {thr['value']} for "
+                       f"{_dur(dur)}"), best
+    span = best[1] - best[0]
+    text = (f"{r.get('metric')} on {r.get('target')} met {thr['operator']} {thr['value']} from {_z(best[0])} to "
+            f"{_z(best[1])} ({_dur(span)} observed; needs {_dur(need)}: duration {_dur(dur)} + "
+            + (f"one sample interval {_dur(interval)})" if interval else "sample interval not stated, so 2 x the "
+                                                                            "duration)"))
+    return (True if span >= need else "boundary"), text, best
 
 
 # --------------------------------------------------------------------------------------
@@ -281,7 +298,8 @@ def _validate_trigger(r: dict, readings: list) -> tuple[bool | None, str]:
 
 def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None, *, as_of: datetime | None = None,
            telemetry: Iterable[Mapping[str, Any]] | None = None, heartbeats: Iterable[Any] = (),
-           mode: str = "operational", config: GapConfig = GapConfig(), excluded_outside_window: int = 0) -> dict:
+           mode: str = "operational", config: GapConfig = GapConfig(), excluded_outside_window: int = 0,
+           dataset_alerts: Iterable[Any] | None = None, source_intervals: Mapping[str, Any] | None = None) -> dict:
     """``cmon.alert-gaps/1`` for one country.
 
     ``defined_alerts``: an intake result of a Defined Alerts mapping, its loaded items, or None (absent).
@@ -372,6 +390,34 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     covered = {tgt[it["record"]["tool_rule_id"]] for it in enabled if tgt[it["record"]["tool_rule_id"]]}
     reporting = {a.source for a, _ in alerts} | {h.source for h in beats}
 
+    # "Relevant tools exported" (Abd, 2026-12-24): alerts anywhere in the supplied data, not only the window
+    seen_on: dict[str, dict[str, list[str]]] = {}
+    for a in (dataset_alerts if dataset_alerts is not None else [x for g in groups_all for x in g.alerts]):
+        if a.country == country or not K.country:
+            key = K.resolve(a.resource_id) or a.resource_id
+            seen_on.setdefault(key, {}).setdefault(a.source, []).append(a.alert_id)
+
+    def coverage_class(rid: str, tools: list[str]) -> tuple[str, list[str], list[dict]]:
+        """CONFIRMED only when every relevant tool (monitored_by, tools alerting on it, tools alerting on
+        same-category components) is exported and nothing in the data alerted on the component."""
+        cat = (K.comps.get(rid) or {}).get("category")
+        peers = {s_ for r_, by in seen_on.items() if r_ != rid and cat and (K.comps.get(r_) or {}).get("category")
+                 == cat for s_ in by}
+        own = seen_on.get(rid, {})
+        relevant = sorted(set(tools) | set(own) | peers)
+        missing = [f"Defined Alerts for {t} not supplied" for t in relevant if t not in exported]
+        ev = []
+        for src_, ids in sorted(own.items()):
+            ids = sorted(ids)
+            ev.append(fx.evidence("alert", ";".join(ids), text=f"{src_} sent {len(ids)} alert(s) on {rid} in the "
+                                  f"supplied data", refs=ids, code="ALERTS"))
+            if src_ in exported:
+                missing.append(f"export out of date: {src_} alerts on {rid} ({', '.join(ids)}) but the {src_} "
+                               f"export has no enabled definition on it")
+        if own and not missing:
+            missing.append(f"{rid} sends alerts, so it is not unmonitored")
+        return ("MISSING_KNOWLEDGE" if missing else "CONFIRMED_GAP"), missing, ev
+
     # --- BLIND_SPOT (MC-2): providers within max_hops of a monitored component with 0 enabled definitions -------
     if has_defs and has_cat:
         hop: dict[str, tuple[int, str]] = {}
@@ -388,15 +434,13 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                                 hop[p] = (d, m)
                 frontier = nxt
         for p, (d, via) in sorted(hop.items(), key=lambda kv: (kv[1][0], -K.criticality(kv[0]), kv[0])):
-            tools = K.comps[p].get("monitored_by") or []
-            missing_tools = [t for t in tools if t not in exported]
-            cls = "MISSING_KNOWLEDGE" if missing_tools else "CONFIRMED_GAP"
+            cls, miss, aev = coverage_class(p, K.comps[p].get("monitored_by") or [])
             add("BLIND_SPOT", cls, f"{p}, a provider of {via} at {d} hop(s), has no enabled Defined Alert",
                 [_kb_ev(K, p, f"{p} is a documented provider of {via} at {d} hop(s) in {K.ref}"),
-                 _kb_ev(K, via, f"{via} has enabled definitions, so it is monitored")],
-                f"Add monitoring for {p}: a fault there is not seen while {via} alerts", "add_monitoring",
-                [f"Defined Alerts for {t} not supplied" for t in missing_tools], rid=p, mc="MC-2",
-                subtype=f"hop_{d}")
+                 _kb_ev(K, via, f"{via} has enabled definitions, so it is monitored")] + aev,
+                f"Add monitoring for {p}: a fault there is not seen while {via} alerts" if cls == "CONFIRMED_GAP"
+                else f"Supply or refresh the Defined Alerts export covering {p}, then re-run", "add_monitoring",
+                miss, rid=p, mc="MC-2", subtype=f"hop_{d}")
             subjects.add(("component", p))
     elif not has_defs and report is not None:
         seen_text = set()
@@ -431,29 +475,28 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                         ["no Defined Alerts loaded: rule coverage cannot be checked"], rid=rid, mc="MC-1")
                 continue
             if not mine:
-                missing_tools = [t for t in tools if t not in exported]
-                cls = "MISSING_KNOWLEDGE" if missing_tools else "CONFIRMED_GAP"
+                cls, miss, aev = coverage_class(rid, tools)
                 ev = [_kb_ev(K, rid, f"{rid} ({c['category']}, {c['role']}), monitored_by "
                                      f"{', '.join(tools) or 'empty'}; {len(exported)} tool(s) exported: "
                                      f"{', '.join(exported) or 'none'}")]
-                ev += [_rule_ev(it) for it in disabled]
+                ev += [_rule_ev(it) for it in disabled] + aev
                 add("COMPONENT_UNMONITORED", cls, f"{rid} has no enabled Defined Alert" +
                     (f" (only disabled: {', '.join(it['record']['tool_rule_id'] for it in disabled)})" if disabled
                      else ""), ev,
-                    f"Define monitoring for {rid} ({c['category']}, role {c['role']})", "add_monitoring",
-                    [f"Defined Alerts for {t} not supplied" for t in missing_tools], rid=rid, mc="MC-1",
+                    f"Define monitoring for {rid} ({c['category']}, role {c['role']})" if cls == "CONFIRMED_GAP"
+                    else f"Supply or refresh the Defined Alerts export covering {rid}, then re-run", "add_monitoring",
+                    miss, rid=rid, mc="MC-1",
                     rule_ids=[it["record"]["tool_rule_id"] for it in disabled])
                 continue
             have = {it["record"].get("source") for it in mine}
             for t in (tools if exported else ()):  # definitions that name no source cannot be attributed to a tool
                 if t in have:
                     continue
-                cls = "CONFIRMED_GAP" if t in exported else "MISSING_KNOWLEDGE"
+                cls, miss, aev = coverage_class(rid, tools)
                 add("COVERAGE_MISSING", cls, f"{rid}: {t} is in monitored_by but has no enabled Defined Alert on it",
-                    [_kb_ev(K, rid, f"monitored_by {', '.join(tools)} in {K.ref}")] + [_rule_ev(it) for it in mine],
-                    f"Add the {t} rules for {rid}, or remove {t} from its monitored_by", "add_monitoring",
-                    [] if cls == "CONFIRMED_GAP" else [f"Defined Alerts for {t} not supplied"], rid=rid, mc="MC-3",
-                    sources=[t])
+                    [_kb_ev(K, rid, f"monitored_by {', '.join(tools)} in {K.ref}")] + [_rule_ev(it) for it in mine]
+                    + aev, f"Add the {t} rules for {rid}, or remove {t} from its monitored_by", "add_monitoring",
+                    miss, rid=rid, mc="MC-3", sources=[t])
 
     # --- RULE_DUPLICATE and RULE_CONFLICT (MC-7, MC-8) ---------------------------------------------------------
     if has_defs:
@@ -533,6 +576,8 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     "review", [f"no catalogue component for {r.get('target')!r}" if r.get("target")
                                else "the rule has no target"], rule_ids=[rid_rule], subtype="orphan_rule", mc="MC-9")
                 continue
+            if _impossible(r):
+                continue  # can never fire as configured: THRESHOLD_SUSPECT already says so, not silence
             if src and src in not_reporting:
                 summary.setdefault(f"not_reporting:{src}", []).append(it)
                 continue
@@ -540,43 +585,46 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             related = [a for a, g in problem if a.resource_id == t and a.source != src and (
                 (cond and g.condition_id == cond) or (r.get("check_type") == "availability"
                                                       and g.condition_id == "host_unreachable"))]
-            met, why = _validate_trigger(r, tele.get((t, r.get("metric")), []))
+            met, why, run = _validate_trigger(r, tele["series"].get((t, r.get("metric")), []), tele["interval"])
             tool_ok = src in reporting if src else None
-            schedule = r.get("schedule")
             interval = _dec(r.get("expected_interval"))
             by_interval = interval is not None and interval > 0 and span >= timedelta(minutes=float(interval) * 2) \
                 and tool_ok
-            missing = []
-            if met is not True:
+            proofs, missing = [], []
+            if met in (True, "boundary"):
+                proofs, missing = _silent_proofs(r, t, src, met, why, run, tele, alerts, beats, source_intervals, end)
+            else:
                 missing.append(why)
-            if tool_ok is None:
-                missing.append(f"{rid_rule}: the rule's source is not stated, so tool reporting cannot be checked")
-            elif not tool_ok:
-                missing.append(f"{src} sent no alert or heartbeat in the window")
-            if schedule:
-                missing.append(f"{rid_rule}: suppression schedule '{schedule}' declared; not evaluated in v1")
-            if met is True and tool_ok is not False:
+                if tool_ok is None:
+                    missing.append(f"{rid_rule}: the rule's source is not stated, so tool reporting cannot be checked")
+                elif not tool_ok:
+                    missing.append(f"{src} sent no alert or heartbeat in the window")
+            if met in (True, "boundary") and not missing:
                 cls, sub = "CONFIRMED_GAP", "trigger_validated"
-            elif (related and tool_ok) or by_interval or met is True:
-                cls, sub = "POTENTIAL_GAP", "mc5_related_failure" if related else "expected_interval" \
-                    if by_interval else "telemetry_only"
+            elif met in (True, "boundary"):
+                cls, sub = "POTENTIAL_GAP", "telemetry_unproven"
+            elif (related and tool_ok) or by_interval:
+                cls, sub = "POTENTIAL_GAP", "mc5_related_failure" if related else "expected_interval"
             else:
                 summary.setdefault(src or "source not stated", []).append(it)
                 continue
-            ev = [_rule_ev(it)]
+            ev = [_rule_ev(it)] + proofs
             if related:
                 ev.append(_alerts_ev(related, f"{len(related)} alert(s) from other sources on {t} for the condition "
                                               f"the rule covers: supporting evidence only"))
-            if met is True:
-                ev.append(fx.evidence("alert", f"telemetry:{t}:{r.get('metric')}", text=why, code="TELEMETRY"))
-            add("RULE_SILENT", cls, f"{rid_rule}: no alerts observed in window ({span_text})" +
-                (" while its trigger condition was met" if met is True else
-                 f" while {', '.join(sorted({g.condition_id or '?' for a, g in problem if a in related}))} was "
-                 f"reported on {t}" if related else ""), ev,
+            tref = f"telemetry {tele['source'] or 'unnamed source'} {tele['version'] or 'unversioned'}"
+            add("RULE_SILENT", cls, f"{rid_rule}: " + (
+                f"did not alert although its condition was met per {tref}" if cls == "CONFIRMED_GAP" else
+                f"no alerts observed in window ({span_text}); telemetry suggests its condition was met, not proven"
+                if met in (True, "boundary") else
+                f"no alerts observed in window ({span_text}) while "
+                f"{', '.join(sorted({g.condition_id or '?' for a, g in problem if a in related}))} was reported on "
+                f"{t}" if related else f"no alerts observed in window ({span_text})"), ev,
                 f"Check {rid_rule} against {t}'s readings and its tool's evaluation" if cls == "CONFIRMED_GAP" else
                 f"Investigate whether {rid_rule} evaluates as defined; not proven to work, not proven ineffective",
                 "investigate", missing, rid=t, rule_ids=[rid_rule], sources=[src or ""], subtype=sub,
-                mc="MC-5" if related else "MC-4", context=r.get("operational_context"))
+                mc="MC-5" if related and met not in (True, "boundary") else "MC-4",
+                context=r.get("operational_context"))
         for key, group in sorted(summary.items()):
             ids = [it["record"]["tool_rule_id"] for it in group]
             notes = sorted({_validate_trigger(it["record"], [])[1] for it in group
@@ -616,7 +664,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 cur[1].update(ids)
         for (src, rid), xs in sorted(unmatched.items()):
             mapped = K.resolve(rid)
-            conds = sorted({g.condition_id or "condition not recognised" for _, g in xs})
+            conds = sorted({g.condition_id or f"\"{a.title}\"" for a, g in xs})
             disabled = [it["record"]["tool_rule_id"] for it in defs if it["record"].get("enabled") is not True
                         and tgt[it["record"]["tool_rule_id"]] == mapped
                         and it["record"].get("condition_id") in {g.condition_id for _, g in xs}]
@@ -642,7 +690,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 [_rule_ev(next(it for it in defs if it["record"]["tool_rule_id"] == c)) for c in sorted(cands)],
                 f"Carry the rule ID on {src} alerts, or consolidate {', '.join(sorted(cands))}", "consolidate",
                 ["the alerts carry no tool_rule_id (ML-1)"], rid=K.resolve(rid) or rid, sources=[src],
-                rule_ids=sorted(cands), subtype="ambiguous_match", mc="MC-4")
+                rule_ids=sorted(cands), subtype="ambiguous_match", mc="ML-A")
 
     findings = list(fx.sort_findings(out))
     caps = _capabilities(has_defs, has_cat, bool(alerts), span, mc6_ran, kb, exported)
@@ -704,6 +752,53 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                        "monitoring configuration, alerts or decisions. Confirmed means confirmed from the supplied "
                        "data.",
     }
+
+
+def _silent_proofs(r, t, src, met, why, run, tele, alerts, beats, intervals, win_end):
+    """Spec section 1 conditions 1-4 for a silent rule whose telemetry shows its condition. Returns the evidence
+    items (one per proven condition, codes TELEMETRY-1..4) and what could not be shown."""
+    rid, proofs, missing = r["tool_rule_id"], [], []
+    ref = f"telemetry:{t}:{r.get('metric')}"
+    if met is True and tele["source"] and tele["version"]:
+        proofs.append(fx.evidence("alert", ref, text=f"1. {why}; source {tele['source']} {tele['version']}",
+                                  code="TELEMETRY-1"))
+    elif met is True:
+        missing.append(f"{rid}: condition 1: the telemetry source is not named and versioned ({why})")
+    else:
+        missing.append(f"{rid}: condition 1 shown only at the boundary (at least the duration, less than the required "
+                       f"span): {why}")
+    if r.get("enabled") is True and not r.get("schedule") and r.get("threshold_type") != "dynamic":
+        proofs.append(fx.evidence("rule", rid, version="definition", text="2. enabled, no suppression schedule "
+                                  "declared, static threshold", code="TELEMETRY-2"))
+    else:
+        missing.append(f"{rid}: condition 2: " + (f"suppression schedule '{r['schedule']}' declared, not evaluated"
+                                                  if r.get("schedule") else "not enabled with a static threshold"))
+    iv = (intervals or {}).get(src) if src else None
+    reports = sorted({a.timestamp for a, _ in alerts if a.source == src and a.resource_id == t}
+                     | {h.timestamp for h in beats if h.source == src and h.resource_id == t}
+                     | {ts for s_, r_, ts, _ in tele["reporting"] if s_ == src and r_ == t})
+    if iv is None:
+        iv = next((i for s_, r_, _, i in tele["reporting"] if s_ == src and r_ == t and i), None)
+    readings = [ts for ts, _ in tele["series"].get((t, r.get("metric")), []) if run and run[0] <= ts <= run[1]]
+    if not src:
+        missing.append(f"{rid}: condition 3: the rule's source is not stated, so tool reporting cannot be shown")
+    elif iv is None:
+        missing.append(f"{rid}: condition 3: {src}'s reporting interval is unknown, so reporting during the breach "
+                       f"cannot be shown")
+    elif readings and all(any(abs(x - ts) <= 2 * iv for x in reports) for ts in readings):
+        proofs.append(fx.evidence("heartbeat", f"{src}:{t}", text=f"3. {src} reported on {t} within 2 x its "
+                                  f"{_dur(iv)} interval throughout the breach", code="TELEMETRY-3"))
+    else:
+        missing.append(f"{rid}: condition 3: no {src} heartbeat or alert on {t} within 2 x {_dur(iv)} during "
+                       f"the breach")
+    grace = run[1] + timedelta(minutes=5) if run else None
+    if grace and grace <= win_end:
+        proofs.append(fx.evidence("rule", rid, version="match ladder", text=f"4. no alert matched {rid} at any "
+                                  f"ladder level (ML-1, ML-2, ML-A) from {_z(run[0])} to {_z(grace)}",
+                                  code="TELEMETRY-4"))
+    else:
+        missing.append(f"{rid}: condition 4: the window ends before the breach end + 5 min evaluation grace")
+    return proofs, missing
 
 
 def _impossible(r: dict) -> str | None:
@@ -882,7 +977,19 @@ def alert_gaps_for(country: str, reference: Any, alerts: Iterable[Any], heartbea
         if any(x is not None for x in (inventory, location, da_result)) else None
     kb = kb_view(reference, alert_resources=sorted({a.resource_id for a in kept}), enrichment=enr)
     return assess(defined_alerts, reports.get(country), kb, win, as_of=w_as_of, telemetry=telemetry,
-                  heartbeats=beats, mode=mode, config=config, excluded_outside_window=len(alerts) - len(kept))
+                  heartbeats=beats, mode=mode, config=config, excluded_outside_window=len(alerts) - len(kept),
+                  dataset_alerts=alerts, source_intervals=_intervals(reference))
+
+
+def _intervals(reference: Any) -> dict[str, timedelta]:
+    """Expected reporting interval per source from the reference source registry (cmon.sources/1)."""
+    out = {}
+    reg = getattr(reference, "sources", None)
+    for sid, info in dict(getattr(reg, "sources", None) or {}).items():
+        iv = getattr(info, "expected_reporting_interval", None)
+        if iv:
+            out[sid] = iv
+    return out
 
 
 def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None, *, snapshot: str = "T2",
@@ -905,12 +1012,12 @@ def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None
                           telemetry=sample_telemetry(country) if telemetry is None else telemetry, **found)
 
 
-def sample_telemetry(country: str) -> list[dict]:
-    """Bundled synthetic metric readings (fixtures/intake/<country>/sources/SynthMetrics_readings.json), or []."""
+def sample_telemetry(country: str) -> dict | list:
+    """Bundled synthetic metric readings document (fixtures/intake/<country>/sources/SynthMetrics_readings.json), or []."""
     import json
     from importlib import resources
     f = resources.files("cmon").joinpath("fixtures", "intake", country, "sources", "SynthMetrics_readings.json")
-    return json.loads(f.read_text(encoding="utf-8"))["readings"] if f.is_file() else []
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
 
 
 def to_csv(payload: dict) -> str:

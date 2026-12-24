@@ -1,7 +1,7 @@
 {
  "schema": "cmon.telemetry-sample/1",
  "country": "XA",
- "note": "Synthetic metric readings for the alert-gap demonstration: mem.used.pct at 96 % each minute 09:10-09:17 (meets dbhost-mem-01 > 90 for 5 min), cpu.used at 70 % (below dbhost-cpu-01).",
+ "note": "Synthetic metric readings for the alert-gap demonstration: mem.used.pct at 96 % each minute 09:10-09:17 (dbhost-mem-01 is > 90 for 5 min; no sample interval is stated, so 2 x 5 min is needed and the result stays POTENTIAL), cpu.used at 70 % (below dbhost-cpu-01).",
  "readings": [
   {
    "resource_id": "mb-dbhost-01",
@@ -87,5 +87,7 @@
    "value": 70,
    "timestamp": "2026-03-10T09:25:00Z"
   }
- ]
+ ],
+ "source": "SynthMetrics",
+ "version": "SynthMetrics export 2026-03-10 v1"
 }

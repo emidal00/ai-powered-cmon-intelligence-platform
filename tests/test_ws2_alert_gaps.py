@@ -52,9 +52,15 @@ HAND = {
 }
 AS_OF = datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
 # Planted telemetry for the CONFIRMED case: mem.used.pct on mb-dbhost-01, 96% each minute 09:10-09:17 (8 samples).
-TELEMETRY = [{"resource_id": "mb-dbhost-01", "metric": "mem.used.pct", "value": 96.0,
-              "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc) + timedelta(minutes=k)).isoformat()}
-             for k in range(8)]
+# Dev-2 (spec section 1, 9d6b340): CONFIRMED needs a named, versioned telemetry source with a stated sample interval
+# (60 s: 7 min observed >= 5 min + 1 min) and evidence that os-agent reported on mb-dbhost-01 during the breach.
+TELEMETRY = {"source": "qa-synth-metrics", "version": "v1", "interval_seconds": 60,
+             "readings": [{"resource_id": "mb-dbhost-01", "metric": "mem.used.pct", "value": 96.0,
+                           "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
+                                         + timedelta(minutes=k)).isoformat()} for k in range(8)],
+             "reporting": [{"source": "os-agent", "resource_id": "mb-dbhost-01", "interval_minutes": 1,
+                            "timestamp": (datetime(2026, 3, 10, 9, 10, tzinfo=timezone.utc)
+                                          + timedelta(minutes=k)).isoformat()} for k in range(8)]}
 
 
 def _mapping():
@@ -197,7 +203,7 @@ def test_g_confirmed_only_with_validated_condition():
     with_t = _assess(window="2h", telemetry=TELEMETRY)
     assert any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(with_t, HAND["confirmed"])), \
         "telemetry meets metric, threshold and duration: CONFIRMED_GAP"
-    short = [dict(t) for t in TELEMETRY[:4]]  # 4 min < 5 min duration
+    short = {**TELEMETRY, "readings": TELEMETRY["readings"][:4]}  # 4 min < 5 min duration
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(telemetry=short), HAND["confirmed"]))
     assert not any(f["assessment_class"] == "CONFIRMED_GAP" for f in _by_rule(_assess(), HAND["confirmed"])), \
         "without telemetry never CONFIRMED_GAP"
