@@ -190,12 +190,15 @@ def _duplicates(x: _Ctx) -> list[dict]:
 def _repetitive(x: _Ctx) -> list[dict]:
     """Key level first: one finding per (resource, condition key) with 2+ episodes, using the engine's
     recurrence key (progressive.episode_key_map; works with no dictionary). An episode with 2+ problem
-    groups gets its own finding only when its key has no key-level finding (one finding per episode)."""
+    groups gets its own finding only when its key has no key-level finding (one finding per episode).
+    BR-V1: flapping episodes are left to FLAPPING and never counted here."""
     from cmon.progressive import episode_key_map
     eps = {e["episode_id"]: e for e in x.d["episodes"]}
     keymap = episode_key_map(x.d)
     by_key: dict[tuple[str, str], list[dict]] = {}
     for eid, k in keymap.items():
+        if eps[eid]["flapping"]:  # BR-V1: a flapping episode is reported once, as FLAPPING
+            continue
         by_key.setdefault(k, []).append(eps[eid])
     out, covered = [], set()
     for (rid, ckey), es in sorted(by_key.items()):
@@ -212,7 +215,8 @@ def _repetitive(x: _Ctx) -> list[dict]:
                              value=len(es), basis="episodes on one key", condition_key=ckey,
                              rec=(f"Investigate the recurring {cond} on {rid}: it cleared and returned "
                                   f"{len(es) - 1} time(s)", "investigate")))
-    for e in sorted((e for e in eps.values() if len(e["problem_group_ids"]) > 1 and e["episode_id"] not in covered),
+    for e in sorted((e for e in eps.values() if len(e["problem_group_ids"]) > 1 and e["episode_id"] not in covered
+                     and not e["flapping"]),
                     key=lambda e: e["episode_id"]):
         gs = sorted(e["problem_group_ids"])
         cond = e["condition_id"] or keymap[e["episode_id"]][1] or "this condition"

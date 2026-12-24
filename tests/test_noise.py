@@ -72,7 +72,7 @@ def test_n1_worked_example_counts_findings_and_ratios():
     assert dup["xa-ex-db01"]["value"] == 2 and dup["xa-ex-db01"]["cross_source"] is True
     assert dup["xa-ex-pay01"]["value"] == 1
     rep_f = [f for f in v["findings"] if f["type"] == "REPETITIVE"]
-    assert [(f["scope"]["resource_ids"], f["value"]) for f in rep_f] == [(["xa-ex-web01"], 3)]
+    assert rep_f == []  # BR-V1 (Adam): web01 is flapping, so it is reported once, as FLAPPING
     sr = next(f for f in v["findings"] if f["type"] == "SELF_RECOVERED")
     assert sr["scope"]["resource_ids"] == ["xa-ex-db01"] and sr["status"] == "recovery reported, not confirmed"
     fp = next(f for f in v["findings"] if f["type"] == "FALSE_POSITIVE_CANDIDATE")
