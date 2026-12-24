@@ -238,3 +238,11 @@ def test_b1_sc01_all_duplicates_inside_a_call_give_zero_minutes():
     assert d["savings"]["excluded"] == {**d["savings"]["excluded"], "duplicates": t["duplicates"], "findings": len(dup)}
     assert d["savings"]["alerts_avoided_review"] == 0 and d["savings"]["minutes_saved"] == 0
     assert d["savings"]["excluded"]["text"] == f"{t['duplicates']} duplicates inside active incidents not counted"
+
+
+def test_gaps_confirmed_card_states_the_current_rule():
+    """Zain/Adam: the Confirmed gap KPI definition follows the current classification rule."""
+    from cmon.web.portal import render_portal
+    html = render_portal(PortalData.from_mobile("T2", "base", "XA").boot())
+    assert "Proven from rule definitions or validated telemetry, with every relevant tool export supplied." in html
+    assert "Documented knowledge plus corroborating evidence" not in html

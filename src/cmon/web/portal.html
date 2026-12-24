@@ -414,7 +414,7 @@ function viewGaps(){
   const kp = UI.kpiRow([
     {id: 'g-all', label: 'Findings', value: s.findings ?? (d.findings || []).length, definition: 'Every gap finding in this window.'},
     ...CLASSES.map(c => ({id: 'g-' + c, label: UI.CLASS_TEXT[c], value: bc[c] ?? 0, tone: c === 'CONFIRMED_GAP' ? 'act' : 'neutral',
-      definition: {CONFIRMED_GAP: 'Documented knowledge plus corroborating evidence.', POTENTIAL_GAP: 'Evidence points to a gap; nothing independent corroborates it.',
+      definition: {CONFIRMED_GAP: 'Proven from rule definitions or validated telemetry, with every relevant tool export supplied.', POTENTIAL_GAP: 'Evidence points to a gap; nothing independent corroborates it.',
         INSUFFICIENT_EVIDENCE: 'Knowledge exists, but the window or data cannot decide.', MISSING_KNOWLEDGE: 'The KB entry needed to judge is absent.'}[c]})),
     {id: 'g-defs', label: 'Defined alerts fired', value: s.definitions != null ? `${s.definitions_fired ?? 0} of ${s.definitions}` : '\u2014', definition: 'Enabled definitions that matched an alert in the window.'}]);
   const types = Object.keys(s.by_type || {}).sort();
