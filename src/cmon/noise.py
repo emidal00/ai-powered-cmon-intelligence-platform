@@ -144,6 +144,7 @@ class _Ctx:
         if mapped:  # N-12: knowledge used for the affected/impact fields is cited with its version
             ev.append(F.evidence("kb", self.cat.ref, version=self.cat.ref, label="DOCUMENTED",
                                  text=f"Catalogue entries for {', '.join(mapped)}", refs=mapped, code="KB"))
+        extra.setdefault("noise_candidate", True)
         return F.make_finding(
             module="noise", type_=type_, country=self.report.country,
             scope_={"resource_ids": rids, "group_ids": gids, "sources": _srcs(self, gids),
@@ -318,6 +319,8 @@ def _self_recovered(x: _Ctx) -> list[dict]:
                                                   refs=gids, code="SELF")],
                              confidence="HIGH" if confirmed else "MEDIUM", rec=rec, value=1,
                              extra_missing=missing, status=status, confirmed=confirmed, protected=why,
+                             noise_candidate=why is None,
+                             label="incident evidence, not noise" if why else "self-recovered noise candidate",
                              action_check="ledger" if x.actioned is not None else "not made: ledger not read",
                              duration_minutes=round(dur.total_seconds() / 60, 1)))
     return out
@@ -436,6 +439,12 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     s = problem_situations(d)
     summary = {
         "findings": len(found), "by_type": {k: sum(1 for f in found if f["type"] == k) for k in TYPES},
+        # Only noise_candidate findings count as noise; protected/CALL self-recoveries are incident evidence.
+        "noise_findings": sum(1 for f in found if f["noise_candidate"]),
+        "noise_by_type": {k: sum(1 for f in found if f["type"] == k and f["noise_candidate"]) for k in TYPES},
+        "self_recovered": {"total": sum(1 for f in found if f["type"] == "SELF_RECOVERED"),
+                           "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
+                                                           and not f["noise_candidate"])},
         "alerts": t["alerts"], "problem_alerts": p, "recovery_alerts": r, "problem_groups": g,
         "recovery_groups": t["recovery_groups"], "duplicates": p - g, "episodes": len(d["episodes"]),
         "situations": s, "line": f"{p} problem alerts -> {g} groups -> {s} situations",
@@ -457,7 +466,9 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
     return {"schema": SCHEMA, "country": country, "as_of": (window or {}).get("as_of"),
             "window": dict(window) if window else None, "knowledge_basis": None, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": [],
-            "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "alerts": 0, "problem_alerts": 0,
+            "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
+                        "noise_by_type": {k: 0 for k in TYPES},
+                        "self_recovered": {"total": 0, "within_call_or_protected": 0}, "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
