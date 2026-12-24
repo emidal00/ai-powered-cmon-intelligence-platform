@@ -184,6 +184,26 @@ def _remove_resource_id(text: str, resource_id: str) -> str:
     return re.sub(pattern, " ", text)
 
 
+# D-8: state antonyms for recovery pairing only (deterministic word lists, no model). Tokens are in
+# canonical form (vocabulary synonyms already applied, so "unreachable" and "failed" read "down").
+PROBLEM_STATE_WORDS: frozenset[str] = frozenset({
+    "down", "unreachable", "unavailable", "offline", "failed", "failure", "timeout", "timed", "error",
+    "critical", "unhealthy", "degraded", "lost", "stopped"})
+RECOVERY_STATE_WORDS: frozenset[str] = frozenset({
+    "up", "reachable", "available", "online", "ok", "normal", "restored", "recovered", "resolved",
+    "cleared", "healthy", "success", "successful", "succeeded", "running", "started"})
+
+
+def antonym_stripped(problem_tokens: frozenset[str], recovery_tokens: frozenset[str]) -> tuple[
+        frozenset[str], frozenset[str]] | None:
+    """The two pairing-token sets with their opposite state words removed (down/up, unreachable/reachable,
+    timeout/OK, failed/OK, critical/normal ...), or None when the recovery names no recovery state word,
+    so the antonym rule does not apply."""
+    if not recovery_tokens & RECOVERY_STATE_WORDS:
+        return None
+    return problem_tokens - PROBLEM_STATE_WORDS, recovery_tokens - RECOVERY_STATE_WORDS
+
+
 def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
     """Jaccard similarity; an empty set never matches anything."""
     if not a or not b:

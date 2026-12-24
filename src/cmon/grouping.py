@@ -26,7 +26,9 @@ Each one goes into a *recovery group*:
    ``P.problem_first_seen <= R.ts``, ``R.ts - P.problem_last_seen <= recovery_link_horizon``
    and the same condition as P's anchor (``classify.same_condition``). The latest
    ``problem_last_seen`` wins, then the higher score, then the lower anchor ID.
-   Problem groups are taken as formed from the whole input.
+   Problem groups are taken as formed from the whole input. Only when no problem group
+   matches, a source-reported recovery may link by opposite state words
+   (``classify.same_condition_antonym``, D-8: down/up, unreachable/reachable, timeout/OK).
 2. R joins the recovery group already linked to the same P. An unlinked R joins
    an unlinked recovery group on the same key with the same condition whose
    first recovery is within ``window``; otherwise it starts a recovery group.
@@ -42,7 +44,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
-from cmon.classify import Classification, EventType, classify, same_condition
+from cmon.classify import Classification, EventType, classify, same_condition, same_condition_antonym
 from cmon.models import Alert, Category, Severity
 from cmon.similarity import condition_tokens, jaccard
 from cmon.vocabulary import BASE_VOCABULARY, Vocabulary
@@ -83,7 +85,7 @@ class AlertGroup:
     kind: str = "problem"                              # "problem" | "recovery"
     classifications: tuple[Classification, ...] = ()   # aligned with ``alerts``
     linked_group_id: str | None = None                 # recovery groups: the problem group they recover
-    link_basis: str | None = None                      # "condition" | "tokens" | "key_only" | None
+    link_basis: str | None = None                      # "condition" | "tokens" | "key_only" | "antonym" | None
 
     @property
     def is_recovery(self) -> bool:
@@ -315,6 +317,17 @@ def _recovery_groups(ordered: list[Alert], cls: dict[str, Classification], probl
             rank = (-p.problem_last_seen.timestamp(), -score, p.alerts[0].alert_id)
             if best_rank is None or rank < best_rank:
                 best, best_rank, best_basis = p, rank, basis
+        if best is None:  # D-8: only when no problem matched as before, so existing links never change
+            for p in by_key.get(key, []):
+                if not (p.problem_first_seen <= alert.timestamp
+                        and alert.timestamp - p.problem_last_seen <= config.recovery_link_horizon):
+                    continue
+                ok, score, basis = same_condition_antonym(c, p.anchor, config.similarity_threshold)
+                if not ok:
+                    continue
+                rank = (-p.problem_last_seen.timestamp(), -score, p.alerts[0].alert_id)
+                if best_rank is None or rank < best_rank:
+                    best, best_rank, best_basis = p, rank, basis
         if best is not None:
             rec = linked.get(best.group_id)
             if rec is None:
