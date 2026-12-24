@@ -212,7 +212,7 @@ def test_ag_no_defined_alerts_reuses_m2_and_says_what_is_missing():
 def test_ag_matching_never_crosses_source():
     body = _xa()
     # db-slowq-01 is a dba-probe rule; db-mon's slow_query alerts on mb-db-01 do not match it (ML-0)
-    assert any(f["type"] == "ENHANCEMENT" and "db-mon on mb-db-01 (slow_query)" in f["title"] for f in body["findings"])
+    assert any(f["type"] == "ENHANCEMENT" and "from db-mon (slow_query)" in f["title"] and "mb-db-01" in f["title"] for f in body["findings"])
 
 
 def test_ag_deterministic_shuffled_and_writes_nothing():
@@ -464,3 +464,38 @@ def test_ag_b5_blind_spot_says_a_dependent_alerts_only_when_it_did():
         if f["type"] == "BLIND_SPOT" and " while " in text:
             dependent = text.split(" while ", 1)[1].split(" alerts", 1)[0]
             assert any(a.resource_id == dependent for a in b.alerts if a.country == "XA"), text
+
+
+def test_ag_s3_ml0_grouped_per_source_and_condition_and_no_alert_id_lost():
+    """Owner S3 item 2: one MC-10 finding per (source, condition), resources and counts inside, every alert ID kept."""
+    body = _xa("24h")
+    mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
+    keys = [(f["scope"]["sources"][0], f["counts"]["condition"]) for f in mc10]
+    assert len(keys) == len(set(keys)), "one finding per source and condition"
+    ids = [i for f in mc10 for e in f["evidence"] for i in e["statement"]["refs"]]
+    assert len(ids) == len(set(ids)) == body["summary"]["match_levels"]["ML-0"], "every ML-0 alert exactly once"
+    svc = next(f for f in mc10 if f["scope"]["sources"] == ["svc-mon"])
+    assert svc["scope"]["resource_ids"] == ["mb-svc-accounts", "mb-svc-payments"]
+    assert svc["counts"] == {"condition": "downstream_timeout", "alerts": 2, "resources": 2, "critical": False,
+                             "per_resource": {"mb-svc-accounts": 1, "mb-svc-payments": 1}}
+    assert svc["affected"]["component"] == "mb-svc-accounts;mb-svc-payments"
+    for f in mc10:
+        assert f["assessment_class"] == "MISSING_KNOWLEDGE" and f["counts"]["alerts"] == sum(
+            f["counts"]["per_resource"].values())
+
+
+def test_ag_s3_ml0_grouping_keeps_all_ids_beyond_fifty():
+    from datetime import datetime, timedelta, timezone
+    from cmon.mobile_scenario import load_bundle
+    from cmon.models import Alert
+    b = load_bundle("T2")
+    t0 = datetime(2026, 3, 10, 9, 30, tzinfo=timezone.utc)
+    extra = [Alert(alert_id=f"SYN-{i:03d}", timestamp=t0 + timedelta(seconds=i), country="XA",
+                   resource_id=f"xa-syn-{i % 7:02d}", source="syn-tool", title="Synthetic queue depth high",
+                   severity="MAJOR", category="middleware") for i in range(120)]
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    body = ag.alert_gaps_for("XA", b.reference["XA"], list(b.alerts) + extra, b.heartbeats, b.as_of["XA"], "2h",
+                             defined_alerts=intake.normalise(m, rows, name))
+    (f,) = [x for x in body["findings"] if x.get("mc") == "MC-10" and x["scope"]["sources"] == ["syn-tool"]]
+    assert sorted(i for e in f["evidence"] for i in e["statement"]["refs"]) == sorted(a.alert_id for a in extra)
+    assert f["counts"]["resources"] == 7 and "and 2 more" in f["title"]

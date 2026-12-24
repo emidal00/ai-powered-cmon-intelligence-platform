@@ -197,10 +197,11 @@ def _rule_ev(it: dict) -> dict:
                        text=_rule_text(it["record"]), refs=[it["record"]["tool_rule_id"]], code="RULE")
 
 
-def _alerts_ev(alerts: list, text: str) -> dict:
+def _alerts_ev(alerts: list, text: str, *, full: bool = False) -> dict:
+    """Alert evidence; ``full`` keeps every alert ID in ``refs`` (grouped findings lose nothing)."""
     ids = sorted({a.alert_id for a in alerts})
     return fx.evidence("alert", ";".join(ids[:12]) + (f" (+{len(ids) - 12})" if len(ids) > 12 else ""),
-                       text=text, refs=ids[:50], code="ALERTS")
+                       text=text, refs=ids if full else ids[:50], code="ALERTS")
 
 
 def _kb_ev(kb: _KB, rid: str, text: str) -> dict:
@@ -324,7 +325,8 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     def add(kind: str, cls: str, title: str, ev: list[dict], rec: str, action: str, missing: list[str], *,
             rid: str | None = None, rids: Iterable[str] = (), rule_ids: Iterable[str] = (),
             sources: Iterable[str] = (), group_ids: Iterable[str] = (), subtype: str = "", mc: str = "",
-            confidence: str | None = None, method: str = "RULE-BASED", context: str | None = None) -> None:
+            confidence: str | None = None, method: str = "RULE-BASED", context: str | None = None,
+            counts: dict | None = None) -> None:
         assert kind in TYPES and cls in CLASSES
         conf = confidence or CLASS_CONFIDENCE[cls]
         if context and cls == "POTENTIAL_GAP":
@@ -340,7 +342,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             knowledge_basis=basis, rule_version=RULE_VERSION, assessment_class=cls,
             subtype=subtype or None, mc=mc or None, affected=K.affected(rid or (resources[0] if resources else None)),
             potential_impact=K.impact(resources), missing_information=list(missing),
-            operational_context=context)
+            operational_context=context, **({"counts": counts} if counts else {}))
         out.append(f)
 
     # --- matching ladder ----------------------------------------------------------------------------------
@@ -668,27 +670,49 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 cur = amb.setdefault((a.source, a.resource_id), ([], set()))
                 cur[0].append(a)
                 cur[1].update(ids)
-        for (src, rid), xs in sorted(unmatched.items()):
-            mapped = K.resolve(rid)
-            conds = sorted({g.condition_id or f"\"{a.title}\"" for a, g in xs})
-            disabled = [it["record"]["tool_rule_id"] for it in defs if it["record"].get("enabled") is not True
-                        and tgt[it["record"]["tool_rule_id"]] == mapped
-                        and it["record"].get("condition_id") in {g.condition_id for _, g in xs}]
+        # One finding per source and condition (Owner: group the missing-knowledge findings); the resources and
+        # every alert ID stay inside it: one evidence item per resource, with all of its alert IDs.
+        by_cond: dict[tuple[str, str], list] = {}
+        for (src, rid), xs in unmatched.items():
+            for a, g in xs:
+                by_cond.setdefault((src, g.condition_id or f"\"{a.title}\""), []).append((a, g))
+        for (src, cond), xs in sorted(by_cond.items()):
+            per: dict[str, list] = {}
+            for a, g in xs:
+                per.setdefault(a.resource_id, []).append((a, g))
+            rids = sorted(per)
+            mapped = {r: K.resolve(r) for r in rids}
+            conds = {g.condition_id for _, g in xs}
+            disabled = sorted({it["record"]["tool_rule_id"] for it in defs if it["record"].get("enabled") is not True
+                               and tgt[it["record"]["tool_rule_id"]] in set(mapped.values())
+                               and it["record"].get("condition_id") in conds})
+            on = ", ".join(rids[:5]) + (f" and {len(rids) - 5} more" if len(rids) > 5 else "")
             missing = [f"Defined Alerts for {src} not supplied" if src not in exported else
-                       f"no enabled definition from {src} for {', '.join(conds)} on {rid}"]
+                       f"no enabled definition from {src} for {cond} on {on}"]
             if disabled:
                 missing.append(f"disabled definition(s) {', '.join(disabled)} cover this condition; the export may be "
                                f"out of date")
-            if mapped is None and has_cat:
-                missing.append(f"{rid} is not in the catalogue")
+            if has_cat:
+                missing += [f"{r} is not in the catalogue" for r in rids if mapped[r] is None]
             crit = any(a.severity >= Severity.CRITICAL for a, _ in xs)
-            add("ENHANCEMENT", "MISSING_KNOWLEDGE", f"{len(xs)} alert(s) from {src} on {rid} ({', '.join(conds)}) "
-                f"match no Defined Alert (ML-0)",
-                [_alerts_ev([a for a, _ in xs], f"{len(xs)} alert(s), no definition qualifies" +
-                            ("; a CRITICAL alert keeps its Rule 1 CALL" if crit else ""))],
-                f"Add the {src} definition for {', '.join(conds)} on {rid} to the Defined Alerts export",
-                "add_monitoring", missing, rid=mapped or rid, sources=[src], rule_ids=disabled,
-                group_ids=[g.group_id for _, g in xs], subtype="alert_without_definition", mc="MC-10")
+            ev = [_alerts_ev([a for a, _ in per[r]], f"{r}: {len(per[r])} alert(s), no definition qualifies" +
+                             ("; a CRITICAL alert keeps its Rule 1 CALL" if any(
+                                 a.severity >= Severity.CRITICAL for a, _ in per[r]) else ""), full=True)
+                  for r in rids]
+            resolved = sorted({mapped[r] or r for r in rids})
+            add("ENHANCEMENT", "MISSING_KNOWLEDGE",
+                f"{len(xs)} alert(s) from {src} ({cond}) on {len(rids)} resource(s) match no Defined Alert (ML-0): {on}",
+                ev, f"Add the {src} definition for {cond} to the Defined Alerts export"
+                    + (f" (covers {len(rids)} resources)" if len(rids) > 1 else f" on {rids[0]}"),
+                "add_monitoring", missing, rid=resolved[0] if len(resolved) == 1 else None, rids=resolved,
+                sources=[src], rule_ids=disabled, group_ids=sorted({g.group_id for _, g in xs}),
+                subtype="alert_without_definition", mc="MC-10", counts={
+                    "condition": cond, "alerts": len(xs), "resources": len(rids),
+                    "per_resource": {r: len(per[r]) for r in rids}, "critical": crit})
+            if len(resolved) > 1:
+                apps = sorted({x for r in resolved for x in K.apps_of(r)})
+                out[-1]["affected"] = {"application": ";".join(apps) if apps else
+                                       (UNMAPPED if K.ref else NO_CATALOGUE), "component": ";".join(resolved)}
         for (src, rid), (xs, cands) in sorted(amb.items()):
             add("ENHANCEMENT", "INSUFFICIENT_EVIDENCE", f"{len(xs)} alert(s) from {src} on {rid} match "
                 f"{len(cands)} definitions (ML-A); none is picked",
