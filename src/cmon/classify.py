@@ -29,7 +29,8 @@ from enum import Enum
 
 from cmon.labels import Label
 from cmon.models import Alert, Severity
-from cmon.similarity import antonym_stripped, jaccard, match_phrases, matched_prefix, state_stripped_tokens
+from cmon.similarity import (antonym_stripped, identifier_tokens, identifiers_differ, jaccard, match_phrases,
+                              matched_prefix, state_stripped_tokens)
 from cmon.vocabulary import Vocabulary
 
 
@@ -65,6 +66,7 @@ class Classification:
     condition_basis: str | None  # "code" | "tokens" | None
     pairing_tokens: frozenset[str]
     vocabulary: tuple[str, ...]  # provenance of the vocabulary used
+    identifiers: frozenset[str] = frozenset()  # B-7: paths and port names in the title (not serialised)
 
     @property
     def flagged(self) -> bool:
@@ -115,6 +117,7 @@ def classify(alert: Alert, vocab: Vocabulary, config: ClassifyConfig | None = No
         condition_class=cond.condition_class if cond else "unknown",
         cause_hint=cond.cause_hint if cond else "neutral",
         condition_basis=cond_basis, pairing_tokens=stripped, vocabulary=vocab.provenance,
+        identifiers=identifier_tokens(title, rid),
     )
 
 
@@ -127,6 +130,8 @@ def same_condition(a: Classification, b: Classification, threshold: float) -> tu
     ("tokens"). Two empty token sets match on the grouping key alone
     (0.0, "key_only").
     """
+    if identifiers_differ(a.identifiers, b.identifiers):  # B-7: Gi1/0/1 is not Gi1/0/2, /var is not /var/log
+        return False, 0.0, "identifier"
     if a.condition_id is not None and b.condition_id is not None:
         same = a.condition_id == b.condition_id
         return same, 1.0 if same else 0.0, "condition"
@@ -145,6 +150,8 @@ def same_condition_antonym(recovery: Classification, problem: Classification,
     both token sets, then the usual rule applies (Jaccard >= threshold, or both empty: key only)."""
     if recovery.condition_id is not None and problem.condition_id is not None:
         return False, 0.0, "condition"
+    if identifiers_differ(recovery.identifiers, problem.identifiers):  # B-7
+        return False, 0.0, "identifier"
     if recovery.basis != "source_state":
         return False, 0.0, "antonym"
     pair = antonym_stripped(problem.pairing_tokens, recovery.pairing_tokens)

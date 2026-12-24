@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 from cmon.classify import Classification, EventType, classify, same_condition, same_condition_antonym
 from cmon.models import Alert, Category, Severity
-from cmon.similarity import condition_tokens, jaccard
+from cmon.similarity import condition_tokens, identifiers_differ, jaccard
 from cmon.vocabulary import BASE_VOCABULARY, Vocabulary
 
 if TYPE_CHECKING:  # interface I-4, provided by cmon.reference
@@ -180,6 +180,7 @@ class AlertGroup:
 class _OpenGroup:
     anchor: Alert
     anchor_tokens: frozenset[str]
+    anchor_ids: frozenset[str] = frozenset()  # B-7 identifier tokens of the anchor title
     members: list[Alert] = field(default_factory=list)
 
 
@@ -256,6 +257,7 @@ def group_alerts(alerts: Iterable[Alert], config: GroupingConfig | None = None,
         key: GroupKey = (alert.country, alert.resource_id, alert.category)
         vocab = vocabs[alert.alert_id]
         tokens = condition_tokens(alert.title, alert.resource_id, None if vocab is BASE_VOCABULARY else vocab)
+        idents = cls[alert.alert_id].identifiers
         candidates = by_key.setdefault(key, [])
         start = live_from.get(key, 0)
         while start < len(candidates) and alert.timestamp - candidates[start].anchor.timestamp > config.window:
@@ -265,6 +267,8 @@ def group_alerts(alerts: Iterable[Alert], config: GroupingConfig | None = None,
         best: _OpenGroup | None = None
         best_rank: tuple[float, datetime, str] | None = None
         for group in candidates[start:]:
+            if identifiers_differ(idents, group.anchor_ids):  # B-7: different port or path, different fault
+                continue
             score = jaccard(tokens, group.anchor_tokens)
             if score < config.similarity_threshold:
                 continue
@@ -274,7 +278,7 @@ def group_alerts(alerts: Iterable[Alert], config: GroupingConfig | None = None,
                 best, best_rank = group, rank
 
         if best is None:
-            best = _OpenGroup(anchor=alert, anchor_tokens=tokens)
+            best = _OpenGroup(anchor=alert, anchor_tokens=tokens, anchor_ids=idents)
             candidates.append(best)
         best.members.append(alert)
 

@@ -21,6 +21,8 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, Iterable, Mapping
 
+from cmon.similarity import identifier_tokens
+
 SCHEMA = "cmon.progressive/1"
 RULE_BASED, STATISTICAL = "RULE-BASED", "STATISTICAL"
 KNOWLEDGE_MISSING = "Knowledge missing"  # S1-14
@@ -116,10 +118,15 @@ def episode_key_map(report_dict: dict[str, Any]) -> dict[str, tuple[str, str]]:
     ckey = {r["alert_id"]: r["condition_key"] for s in report_dict["situations"]
             for r in s["snapshot"]["alert_index"]}
     lead = {g["group_id"]: g["lead_alert_id"] for g in report_dict["groups"] if g["kind"] != "recovery"}
+    titles = {g["group_id"]: g.get("lead_title", "") for g in report_dict["groups"] if g["kind"] != "recovery"}
     out = {}
     for e in report_dict["episodes"]:
         first = e["problem_group_ids"][0] if e["problem_group_ids"] else ""
-        out[e["episode_id"]] = (e["resource_id"], ckey.get(lead.get(first, ""), ""))
+        key = ckey.get(lead.get(first, ""), "")
+        # B-7: the engine's condition key is built from words only, so "Gi1/0/1 down" and "Gi1/0/2 down"
+        # share it; the lead title's identifier tokens (paths, port names) are appended so they do not.
+        ids = identifier_tokens(titles.get(first, ""), e["resource_id"])
+        out[e["episode_id"]] = (e["resource_id"], key + ("|ids:" + ",".join(sorted(ids)) if ids else ""))
     return out
 
 

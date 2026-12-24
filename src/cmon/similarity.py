@@ -196,6 +196,29 @@ def state_stripped_tokens(
     return frozenset(out)
 
 
+# B-7 (Abd, sc-11): identifier tokens keep titles apart. ``[a-z]+`` matching drops digits and slashes, so
+# "Interface Gi1/0/1 down" and "Interface Gi1/0/2 down", or "/var" and "/var/log", read as one condition.
+# Identifiers are taken from the lower-cased title with the resource ID removed:
+#   - a path: "/" not preceded by a letter or digit, segments of [a-z0-9_.-] with a letter in the first
+#     ("/var", "/var/log", "/u01/app"); "I/O" and "5xx/min" are not paths;
+#   - a port or interface name: letters, digits, then one or more [/:.]digits ("gi1/0/1", "eth0/1", "te1:2").
+# Plain numbers and thresholds ("90%") are never identifiers, so "above 85%" and "above 90%" still match.
+_IDENT_RE = re.compile(
+    r"(?<![a-z0-9])(?:/[a-z0-9_.\-]*[a-z][a-z0-9_.\-]*(?:/[a-z0-9_.\-]+)*|[a-z]+\d+(?:[/:.]\d+)+)")
+
+
+def identifier_tokens(title: str, resource_id: str = "") -> frozenset[str]:
+    """The title's identifier tokens (paths and port or interface names, B-7); empty when it has none."""
+    text = _remove_resource_id(title.lower(), resource_id)
+    return frozenset(m.rstrip(".-") for m in _IDENT_RE.findall(text))
+
+
+def identifiers_differ(a: frozenset[str], b: frozenset[str]) -> bool:
+    """B-7: two titles that both name identifiers, and not the same ones, describe different conditions.
+    When either names none, matching is unchanged (no identifier evidence either way)."""
+    return bool(a) and bool(b) and a != b
+
+
 def _remove_resource_id(text: str, resource_id: str) -> str:
     """Remove whole-word mentions of the resource ID from lower-cased text."""
     rid = resource_id.strip().lower()

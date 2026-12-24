@@ -177,3 +177,36 @@ def test_capabilities_say_why_a_check_degrades_without_dictionary_or_kb():
         assert kcaps[t]["status"] == "available", t  # dictionary and catalogue supplied
     for c in raw["capabilities"] + kb["capabilities"]:
         assert c["status"] == "available" or c["reason"]
+
+
+def test_b7_identifier_tokens_keep_titles_apart_sc11():
+    """B-7 (Abd, sc-11): Gi1/0/1 and Gi1/0/2, or /var and /var/log, are different faults: six groups,
+    no DUPLICATE. The CPU pair worded by two tools stays apart without an alias (no invented match)."""
+    from cmon.grouping import group_alerts
+    from cmon.similarity import identifier_tokens, identifiers_differ
+    v, d = scenario("sc-11")
+    exp = d["expected"]["noise_business"]
+    groups = [g for g in group_alerts([alert_from_dict(a) for a in d["alerts"]]) if not g.is_recovery]
+    assert len(groups) == exp["summary"]["problem_groups"] == 6
+    assert sorted(a.alert_id for g in groups for a in g.alerts) == [f"A-0{i}" for i in range(1, 7)]
+    for t, n in exp["by_type"].items():
+        assert by_type(v)[t] == n, t
+    assert not any(f["type"] == "DUPLICATE" for f in v["findings"])
+    assert identifier_tokens("Interface Gi1/0/1 down") == {"gi1/0/1"}
+    assert identifier_tokens("Filesystem /var/log above 90%") == {"/var/log"}
+    assert identifier_tokens("CPU usage above 90%") == identifier_tokens("I/O wait 5xx/min high") == frozenset()
+    assert not identifiers_differ(frozenset(), frozenset({"/var"}))  # no evidence either way: unchanged
+
+
+def test_b7_same_identifier_still_groups_and_recovery_links_to_its_own_port():
+    from cmon.grouping import group_alerts
+    mk = lambda i, t, title, state="PROBLEM": alert_from_dict({  # noqa: E731
+        "alert_id": i, "timestamp": f"2026-04-23T09:{t}:00Z", "country": "XA", "resource_id": "xa-ta-sw01",
+        "source": "net-mon", "category": "network", "severity": "major" if state == "PROBLEM" else "info",
+        "title": title, "state": state})
+    gs = group_alerts([mk("P1", "00", "Interface Gi1/0/1 down"), mk("P2", "01", "Interface Gi1/0/2 down"),
+                       mk("P3", "02", "Interface Gi1/0/1 down"), mk("R1", "05", "Interface Gi1/0/2 up", "OK"),
+                       mk("P4", "03", "Filesystem /var above 85%"), mk("P5", "04", "Filesystem /var above 90%")])
+    by = {tuple(a.alert_id for a in g.alerts): g for g in gs}
+    assert set(by) == {("P1", "P3"), ("P2",), ("R1",), ("P4", "P5")}
+    assert by[("R1",)].linked_group_id == by[("P2",)].group_id
