@@ -97,12 +97,12 @@ class _Ctx:
         """Why these groups may never be noise-actioned (None: they may): CRITICAL, mandatory, CALL."""
         for gid in sorted(gids):
             if self.groups[gid]["max_severity"].upper() == "CRITICAL":
-                return f"{gid} has a CRITICAL alert"
+                return "it has a CRITICAL alert"
             s = self.sit_of.get(gid)
             if s is not None and s["situation_key"] in self.mandatory:
-                return f"{gid} is in mandatory-escalation situation {s['situation_key']}"
+                return f"part of mandatory-escalation situation {s['situation_key']}"
             if s is not None and s["recommendation"] == "call_administrator":
-                return f"{gid} is in CALL situation {s['situation_key']}"
+                return f"part of CALL situation {s['situation_key']}"
         return None
 
     def _comp(self, rid: str) -> Any:
@@ -166,6 +166,18 @@ def _srcs(x: _Ctx, gids: Iterable[str]) -> list[str]:
     return sorted({s for g in gids for s in x.groups[g]["sources"]})
 
 
+def _quote(title: str) -> str:
+    return f'"{title}"'
+
+
+def _alert_title(x: _Ctx, gids: Iterable[str]) -> str:
+    """B-3: the alert title operators know (the earliest problem group's lead title), never an internal
+    condition key such as "tokens:gi link"."""
+    gs = sorted((x.groups[g] for g in gids if g in x.groups and x.groups[g]["kind"] != "recovery"),
+                key=lambda g: (g["first_seen"], g["group_id"]))
+    return _quote(gs[0]["lead_title"]) if gs else "the alert"
+
+
 def _group_ev(g: Mapping[str, Any], text: str, code: str) -> dict[str, Any]:
     return F.evidence("group", g["group_id"], text=text, refs=sorted(g["alert_ids"]), code=code)
 
@@ -178,10 +190,11 @@ def _duplicates(x: _Ctx) -> list[dict]:
                     key=lambda g: g["group_id"]):
         n, srcs = g["problem_count"], g["sources"]
         if len(srcs) > 1:
-            rec = (f"{len(srcs)} sources ({', '.join(srcs)}) report the same condition on {g['resource_id']}: "
+            rec = (f"{len(srcs)} sources ({', '.join(srcs)}) report the same alert {_quote(g['lead_title'])} on "
+                   f"{g['resource_id']}: "
                    f"review for consolidation", "consolidate")
         else:
-            rec = (f"Source {srcs[0]} repeats the same condition on {g['resource_id']} {n} times: review its "
+            rec = (f"Source {srcs[0]} repeats {_quote(g['lead_title'])} on {g['resource_id']} {n} times: review its "
                    f"re-notification", "consolidate")
         text = (f"{n} problem alerts grouped as duplicates on {g['resource_id']} from {len(srcs)} source(s) "
                 f"between {g['first_seen'][11:16]} and {g['last_seen'][11:16]}")
@@ -219,7 +232,7 @@ def _repetitive(x: _Ctx) -> list[dict]:
         es = sorted(es, key=lambda e: (e["first_problem_at"], e["episode_id"]))
         covered |= {e["episode_id"] for e in es}
         gids = sorted({g for e in es for g in e["problem_group_ids"]})
-        cond = es[0]["condition_id"] or ckey or "this condition"
+        cond = _alert_title(x, gids)
         text = f"{cond} on {rid} raised in {len(es)} separate episodes in the window"
         ev = [F.evidence("episode", e["episode_id"], text=f"episode from {e['first_problem_at'][11:16]}",
                          refs=sorted(e["problem_group_ids"]), code="RKEY") for e in es]
@@ -231,7 +244,7 @@ def _repetitive(x: _Ctx) -> list[dict]:
                      and not e["flapping"]),
                     key=lambda e: e["episode_id"]):
         gs = sorted(e["problem_group_ids"])
-        cond = e["condition_id"] or keymap[e["episode_id"]][1] or "this condition"
+        cond = _alert_title(x, gs)
         text = (f"{cond} on {e['resource_id']} raised {len(gs)} problem groups in one episode "
                 f"({e['first_problem_at'][11:16]}-{e['last_problem_at'][11:16]})")
         out.append(x.finding("REPETITIVE", rids=[e["resource_id"]], gids=gs, title=text,
@@ -291,7 +304,7 @@ def _flapping(x: _Ctx) -> list[dict]:
     out = []
     for e in sorted((e for e in x.d["episodes"] if e["flapping"]), key=lambda e: e["episode_id"]):
         gids = sorted(e["problem_group_ids"] + e["recovery_group_ids"])
-        cond = e["condition_id"] or "this condition"
+        cond = _alert_title(x, e["problem_group_ids"])
         text = f"{cond} on {e['resource_id']} is flapping: {e['flap_count']} problem-recovery cycles"
         out.append(x.finding("FLAPPING", rids=[e["resource_id"]], gids=gids, title=text, confidence="HIGH",
                              evidence=[F.evidence("episode", e["episode_id"], text=text, refs=gids, code="FLAP")],
@@ -317,7 +330,7 @@ def _self_recovered(x: _Ctx) -> list[dict]:
             continue  # an analyst acted on it: not a self-recovery
         confirmed = e["state"] == "RECOVERY_VALIDATED"
         dur = _ts(e["recovery_at"]) - _ts(e["first_problem_at"])
-        cond = e["condition_id"] or "the condition"
+        cond = _alert_title(x, e["problem_group_ids"])
         status = "recovery confirmed" if confirmed else "recovery reported, not confirmed"
         action = "with no recorded action" if x.actioned is not None else "(no action check: ledger not read)"
         text = f"{cond} on {e['resource_id']} recovered after {_mins(dur)} {action} ({status})"
@@ -393,7 +406,7 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
                                          f"{near['resource_id']} ({near['why']}); no KB to rule out a link",
                                "label": "FP label withheld", "linked": False, "method": "RULE-BASED"})
             continue
-        cond = e["condition_id"] or "the condition"
+        cond = _alert_title(x, e["problem_group_ids"])
         on_key = per_key[(e["resource_id"], e["condition_id"])]
         text = (f"Potentially non-actionable: {cond} on {e['resource_id']} ({e['max_severity']}) recovered each "
                 f"time within {_mins(x.cfg.fp_transient_max)}; no impact field; MONITOR or NO ACTION")

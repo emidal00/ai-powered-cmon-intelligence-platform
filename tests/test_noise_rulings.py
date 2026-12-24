@@ -112,3 +112,20 @@ def test_b1_duplicate_inside_active_call_is_listed_not_noise_and_summary_reconci
     assert s["duplicates_within_call"] == {"findings": len(call), "alerts": sum(f["value"] for f in call)}
     assert s["noise_by_type"]["DUPLICATE"] == len(dups) - len(call) and s["by_type"]["DUPLICATE"] == len(dups)
     assert s["noise_findings"] == sum(1 for f in v["findings"] if f["noise_candidate"])
+
+
+def test_b3_titles_and_recommendations_use_the_alert_title_not_internal_keys():
+    import argparse
+    import cmon.web.server as srv
+    views = [scenario(n)[0] for n in ("sc-01", "sc-02", "sc-03", "sc-04", "sc-05")]
+    views.append(scenario("sc-01", kb=False)[0])
+    store, others = srv.build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T2", variant="base",
+                                                 roles=None, seed=42, incidents=40))
+    views.append(srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA"})[1])
+    texts = [t for v in views for f in v["findings"] for t in (f["title"], f["recommendation"]["text"])]
+    assert texts
+    for t in texts:
+        assert "tokens:" not in t and "the condition" not in t and "this condition" not in t, t
+        assert "grp-" not in t, t
+    sc04 = views[3]
+    assert any('"CPU usage above 85%"' in f["title"] for f in sc04["findings"] if f["type"] == "REPETITIVE")
