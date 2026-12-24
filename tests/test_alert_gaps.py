@@ -552,3 +552,39 @@ def test_ag_s3_portal_raw_upload_gaps():
     assert jo.boot()["gaps_available"] is True
     xa = PortalData.from_alerts(list(load_bundle("T2").alerts), "shift", "XA").gaps({})
     assert xa["available"] is True and xa["findings"]
+
+
+def test_ag_s3_missing_knowledge_groups_lara_shape_and_every_finding_once():
+    body = _xa()
+    groups = body["missing_knowledge_groups"]
+    mk = {f["finding_key"] for f in body["findings"] if f["assessment_class"] == "MISSING_KNOWLEDGE"}
+    keys = [k for g in groups for k in g["finding_keys"]]
+    assert sorted(keys) == sorted(mk) and len(keys) == len(set(keys)), "every MK finding in exactly one group"
+    for g in groups:
+        assert set(g) == {"tool", "kind", "finding_keys", "components", "conditions", "count", "recommendation"}
+        assert g["kind"] in ("TOOL", "EXPORT", "NONE") and g["recommendation"]["automatic"] is False
+        assert g["count"] == len(g["finding_keys"]) == sum(g["conditions"].values())
+    assert [(-g["count"], g["tool"]) for g in groups] == sorted((-g["count"], g["tool"]) for g in groups)
+    by = {g["tool"]: g for g in groups}
+    assert by[ag.NO_TOOL]["components"] == ["mb-svc-auth"] and by[ag.NO_TOOL]["conditions"] == {"hop_1": 1}
+    assert by[ag.ORPHAN_EXPORT]["kind"] == "EXPORT" and by[ag.ORPHAN_EXPORT]["conditions"] == {"orphan_rule": 2}
+    assert by["net-mon"]["components"] == ["mb-net-sw01"]
+    assert len(groups) == 9
+
+
+def test_ag_s3_coverage_block():
+    body = _xa()
+    cov = body["coverage"]
+    assert cov["layers"] == list(ag.LAYERS)
+    rows = {r["application_id"]: r["cells"] for r in cov["rows"]}
+    st = rows["APP-XA-MB"]["storage"]
+    assert st["components"] == ["mb-stor-01"] and st["with_definition"] == 1
+    assert sum(st["findings"].values()) == len({f["finding_key"] for f in body["findings"]
+                                                if "mb-stor-01" in f["scope"]["resource_ids"]})
+    assert rows["APP-XA-BKP"]["storage"]["with_definition"] == 0  # bk-stor-02 has no enabled rule
+    assert cov["unmapped"] == {"components": ["xa-lab-srv99"], "alerts": 1}
+    empty = _xa("15m")["coverage"]
+    assert [r["application_id"] for r in empty["rows"]] == [r["application_id"] for r in cov["rows"]]
+    assert {k: v["components"] for k, v in rows["APP-XA-MB"].items()} == \
+        {k: v["components"] for k, v in {r["application_id"]: r["cells"] for r in empty["rows"]}["APP-XA-MB"].items()}
+    assert _run_nocat(None)["coverage"] is None

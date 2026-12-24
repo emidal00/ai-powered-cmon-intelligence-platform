@@ -776,12 +776,86 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     "components_with_definition": len(covered & set(K.comps))},
         "breakdowns": {"by_application": dict(sorted(by_app.items())), "by_component": dict(sorted(by_comp.items()))},
         "findings": findings, "missing_knowledge": missing_knowledge, "capabilities": caps,
+        "missing_knowledge_groups": _mk_groups(findings, K, seen_on),
+        "coverage": _coverage(K, covered, findings, alerts) if has_cat else None,
         "limits": [f"Analysis window starts at {win['from']}; earlier events are not included",
                    f"Silence over {span_text} is not evidence that a rule is ineffective"],
         "method_note": "RULE-BASED unless a finding says STATISTICAL. Recommendations only: nothing changes "
                        "monitoring configuration, alerts or decisions. Confirmed means confirmed from the supplied "
                        "data.",
     }
+
+
+LAYERS = ("application", "database", "middleware", "network", "server", "storage")
+NO_TOOL = "No monitoring tool named"
+ORPHAN_EXPORT = "Defined Alerts export (orphan rules)"
+
+
+def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, list]]) -> list[dict]:
+    """Lara's ``missing_knowledge_groups`` (HANDOFF-components.md): the MISSING_KNOWLEDGE findings grouped by tool or
+    export. Groups only reference findings (``finding_keys``); ``findings[]`` keeps every row. The tool is
+    ``scope.sources[0]``; otherwise a tool that alerted on the component, then one in its monitored_by; a tool only
+    inferred from peers is not named, so such a finding goes under "No monitoring tool named"."""
+    groups: dict[tuple[str, str], dict] = {}
+    for f in findings:
+        if f["assessment_class"] != "MISSING_KNOWLEDGE":
+            continue
+        sub = f.get("subtype") or ""
+        if sub == "orphan_rule":
+            kind, tool = "EXPORT", ORPHAN_EXPORT
+        elif f["scope"]["sources"]:
+            kind, tool = "TOOL", f["scope"]["sources"][0]
+        else:
+            rids = f["scope"]["resource_ids"]
+            named = sorted({t for r in rids for t in seen_on.get(r, {})}) or \
+                sorted({t for r in rids for t in (K.comps.get(r) or {}).get("monitored_by") or []})
+            kind, tool = ("TOOL", named[0]) if named else ("NONE", NO_TOOL)
+        g = groups.setdefault((kind, tool), {"tool": tool, "kind": kind, "finding_keys": [], "components": set(),
+                                             "conditions": {}})
+        g["finding_keys"].append(f["finding_key"])
+        g["components"].update(f["scope"]["resource_ids"])
+        cond = sub if sub in ("alert_without_definition", "orphan_rule") or sub.startswith("hop_") else f["type"]
+        g["conditions"][cond] = g["conditions"].get(cond, 0) + 1
+    out = []
+    for g in groups.values():
+        comps = sorted(g["components"])
+        on = ", ".join(comps[:5]) + (f" and {len(comps) - 5} more" if len(comps) > 5 else "")
+        text = {"TOOL": f"Refresh the {g['tool']} Defined Alerts export and confirm the catalogue's monitored_by"
+                        + (f" for {on}" if comps else ""),
+                "EXPORT": "Map each orphan rule's target to a catalogue component, or review the rule for retirement",
+                "NONE": f"Name the monitoring tool for {on or 'these findings'} in the catalogue (monitored_by), then "
+                        f"supply its Defined Alerts"}[g["kind"]]
+        out.append({**g, "components": comps, "conditions": dict(sorted(g["conditions"].items())),
+                    "count": len(g["finding_keys"]),
+                    "recommendation": {"text": text, "action_kind": "review", "automatic": False}})
+    return sorted(out, key=lambda g: (-g["count"], g["tool"]))
+
+
+def _coverage(K: _KB, covered: set, findings: list[dict], alerts: list) -> dict:
+    """Coverage heatmap (Lara): applications x layers; each cell lists its catalogued components, how many have an
+    enabled Defined Alert, and the window's findings on them by class. Configuration, so it renders on an empty
+    window too; alerting resources outside the catalogue go to ``unmapped``."""
+    by_res: dict[str, list[dict]] = {}
+    for f in findings:
+        for r in f["scope"]["resource_ids"]:
+            by_res.setdefault(r, []).append(f)
+    rows = []
+    for aid in sorted({a for c in K.comps.values() for a in c["application_ids"]} | set(K.apps)):
+        cells = {}
+        for layer in LAYERS:
+            comps = sorted(r for r, c in K.comps.items() if aid in c["application_ids"] and c["category"] == layer)
+            seen, counts = set(), {}
+            for r in comps:
+                for f in by_res.get(r, []):
+                    if f["finding_key"] not in seen:
+                        seen.add(f["finding_key"])
+                        counts[f["assessment_class"]] = counts.get(f["assessment_class"], 0) + 1
+            cells[layer] = {"components": comps, "with_definition": sum(1 for r in comps if r in covered),
+                            "findings": dict(sorted(counts.items()))}
+        rows.append({"application_id": aid, "cells": cells})
+    unmapped = [a for a, _ in alerts if K.resolve(a.resource_id) is None]
+    return {"layers": list(LAYERS), "rows": rows,
+            "unmapped": {"components": sorted({a.resource_id for a in unmapped}), "alerts": len(unmapped)}}
 
 
 def _telemetry_needed(group: list[dict], tgt: dict, tele: dict) -> list[str]:
