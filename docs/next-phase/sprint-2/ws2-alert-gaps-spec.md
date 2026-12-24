@@ -33,7 +33,13 @@ The **first** class that applies wins, in this order:
 - It becomes `POTENTIAL_GAP` only when one of these holds:
   - (a) MC-5: in the window, another source reported a failure of the same target (availability or the same condition), the rule was enabled and not suppressed, and its tool was reporting (heartbeat or alert);
   - (b) the definition states an `expected_interval`, the window is at least 2 × that interval, and there are 0 events while the tool was reporting.
-- `RULE_SILENT` is never `CONFIRMED_GAP`.
+- `RULE_SILENT` is `CONFIRMED_GAP` (HIGH) **only with telemetry** (revised 2026-12-24). All of the following must hold:
+  1. Supplied metric readings, from a named and versioned source, show the rule's condition met continuously for at least the rule's `duration_minutes` plus one sample interval. If the sample interval is not stated, they must show it for at least 2 × the duration.
+  2. The rule was enabled, not suppressed or scheduled off at that time, and has a static threshold.
+  3. The rule's tool was reporting on that resource during the breach: a heartbeat or alert within 2 × its interval.
+  4. No alert from that tool matched the rule at any ladder level (including ML-A candidates) from the breach start to breach end + 5 min (evaluation grace).
+
+  If condition 1 is met only at the boundary (exactly the duration), or condition 3 or 4 cannot be shown, the result is `POTENTIAL_GAP`, MEDIUM, and the missing proof goes into `missing_information`. Silence without telemetry stays as above. The wording is "did not alert although its condition was met per <telemetry ref>", never "broken".
 - Silence-only rules are **one summary finding per source**, never one per rule. The summary reads "n enabled rules had no alert in this <window>; silence alone does not show a rule is ineffective; not assessed".
 
 ## 2. Types: calculation and default parameters
@@ -49,6 +55,13 @@ The **first** class that applies wins, in this order:
 | `RULE_SILENT` | MC-4, MC-5 | §1 silence rule | INSUFFICIENT or POTENTIAL |
 | `ENHANCEMENT` | MC-9, MC-10, MC-13 | MC-9: target unresolved, an orphan. MC-10: an alert matched no definition (ML-0). MC-13: in at least 3 situations a common provider did not alert; the text says "leading candidate", not "root cause" | MC-9 and MC-10: MISSING_KNOWLEDGE. MC-13: POTENTIAL |
 
+- **Definition-only facts are CONFIRMED (Lara's Q-a, 2026-12-24).** A conclusion that needs no telemetry is CONFIRMED HIGH, provided the snapshot covers that tool. Examples:
+  - an exact structural duplicate;
+  - an impossible threshold that can never fire (`%` above 100 or below 0; an operator that cannot be satisfied for the unit). This is `THRESHOLD_SUSPECT`, kind `review`, text "can never fire as configured". No new value is proposed. With no unit stated, it is INSUFFICIENT.
+- **Rule exists but `monitored_by` omits its tool (Lara's Q-b).** This is not a monitoring gap.
+  - Raise one `missing_knowledge` entry, LOW, addressed to the knowledge owner: "catalogue monitored_by for <component> omits <tool>, although <definition> targets it".
+  - The definition counts as coverage for MC-1 and MC-2.
+  - Incident-time M2 keeps reading `monitored_by` unchanged (MI-7-B2), so the M2 text may differ until the catalogue is corrected.
 - **One finding per subject:** a component that qualifies for both `COMPONENT_UNMONITORED` and `BLIND_SPOT` gets `BLIND_SPOT` only.
 - MC-14 and MC-15 (inventory) go to `missing_knowledge`, not to findings.
 - **Matching:** follow the ladder (ML-1 HIGH, ML-2 MEDIUM, ML-3 LOW, ML-A not matched, ML-0 gives MC-10). A finding's confidence is the lowest level it relies on. A finding that needs ML-2 or ML-3 cannot be CONFIRMED.
@@ -141,7 +154,7 @@ Capabilities: MC-11 and MC-12 are UNAVAILABLE ("needs severity standards" and "n
 - **G-2** Example §3-B gives exactly the 5 configuration findings plus the 3 source summaries (8 findings). There is no finding from D6 or G-01..G-05.
 - **G-3** 100 % of findings carry exactly one of the four classes, applied in §1 precedence order.
 - **G-4** CONFIRMED is always HIGH. The other classes are never HIGH.
-- **G-5** 0 `RULE_SILENT` findings are CONFIRMED. 0 silence-only rules are above INSUFFICIENT. No finding text contains "broken" or "ineffective" without MC-5 evidence.
+- **G-5** A `RULE_SILENT` finding is CONFIRMED only when all four §1 telemetry conditions are cited in its evidence. A breach of exactly the duration gives POTENTIAL. 0 silence-only rules are above INSUFFICIENT. No finding text contains "broken" or "ineffective" without MC-5 or telemetry evidence.
 - **G-6** Removing apm-agent from the export turns row 3 into MISSING_KNOWLEDGE naming apm-agent (AC-B2).
 - **G-7** Every finding has all seven required fields, and `missing_information` is present (possibly empty).
 - **G-8** Customer impact is UNKNOWN on every finding unless an evidence field is cited.

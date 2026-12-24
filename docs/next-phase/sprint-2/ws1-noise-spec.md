@@ -37,7 +37,7 @@ Let P = problem alerts, G = problem groups, S = situations, R = recovery alerts.
 | Type / KPI | Rule (one finding per scope listed) | Confidence |
 |---|---|---|
 | `DUPLICATE` | One finding per problem group with ≥ 2 alerts. Value = alerts − 1. Total duplicates D = P − G (= `duplicates_collapsed`) | HIGH |
-| `REPETITIVE` | One finding per (resource, condition key) with ≥ 2 episodes, or per episode with ≥ 2 problem groups. Value = episodes or groups | HIGH |
+| `REPETITIVE` | One finding per (resource, condition key) with ≥ 2 episodes. The key is the engine's recurrence key (`progressive._episode_keys`), so it works with no dictionary. An episode with ≥ 2 problem groups gets its own finding only if its key has no key-level finding. Value = episodes or groups | HIGH |
 | `FLAPPING` | One finding per episode with `flapping = true` (R1.20). Value = cycles | HIGH |
 | `STORM` | Every maximal interval in which a sliding `storm_span` holds ≥ `storm_min_alerts` problem alerts. Overlapping spans merge into one storm. Value = alerts. Evidence: start, end, distinct resources, the 3 resources with the most alerts, situations touched | HIGH |
 | `SELF_RECOVERED` | One finding per episode whose last group is a recovery paired by the engine, where no ledger action exists on it. Text is "recovery confirmed" only if R1.17 V1–V5 pass, otherwise "recovery reported, not confirmed". Flapping episodes are excluded (already `FLAPPING`) | HIGH if confirmed, else MEDIUM |
