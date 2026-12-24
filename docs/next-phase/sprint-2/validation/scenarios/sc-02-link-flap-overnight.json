@@ -25,7 +25,8 @@
         "window": "[01:00Z, 03:00Z]",
         "summary": {"alerts": 10, "problem_alerts": 5, "recovery_alerts": 5, "problem_groups": 5, "recovery_groups": 5, "duplicates": 0, "episodes": 2, "situations_with_problem": 2, "line": "5 problem alerts -> 5 groups -> 2 situations", "grouping_reduction": "0.0%", "situation_reduction": "60.0%", "alerts_per_situation": 5.0},
         "by_type_business": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 1, "SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 1},
-        "by_type_current_spec": {"DUPLICATE": 0, "REPETITIVE": 1, "STORM": 0, "FLAPPING": 1, "SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 2},
+        "by_type_ruled": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 1, "SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 1},
+        "ruling_note": "Adam adopted BR-V1 and BR-V2 (int-s2 2ddafa8), so the ruled values equal the business values. Original pre-ruling spec values: REPETITIVE 1, FALSE_POSITIVE_CANDIDATE 2 (sw07 and sw08). The flap cycle count is open: 4 expected, 3 actual (R1.20 boundary at 02:00)",
         "findings": [
           {"type": "FLAPPING", "component": "xa-nw-sw07", "value": 4, "alerts": ["F-01", "F-02", "F-03", "F-04", "F-05", "F-06", "F-07", "F-08"], "confidence": "HIGH", "recommendation_gist": "investigate the flapping uplink (physical layer or optics); do not tune the alert"},
           {"type": "SELF_RECOVERED", "component": "xa-nw-sw08", "status": "recovery reported, not confirmed", "confidence": "MEDIUM"},
@@ -37,8 +38,9 @@
       "30m": {
         "window": "[02:30Z, 03:00Z]",
         "summary": {"alerts": 4, "problem_alerts": 2, "recovery_alerts": 2, "problem_groups": 2, "duplicates": 0},
-        "by_type_business": {"FLAPPING": 0, "REPETITIVE": 0},
-        "capabilities": {"FLAPPING": "limited: flap window 60 min exceeds analysis window 30 min"},
+        "by_type_business": {"FLAPPING": 0, "REPETITIVE": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+        "capabilities": {"FLAPPING": "limited: flap window 60 min exceeds analysis window 30 min", "FALSE_POSITIVE_CANDIDATE": "limited: window shorter than flap window (BR-V6)"},
+        "ruling_note": "BR-V6 adopted: no FP candidate while flapping is LIMITED. The pre-ruling actual was FP 2 (sw07, sw08)",
         "note": "Only F-07/F-08 (sw07) and F-09/F-10 (sw08) are in the window. The output must not say 'no flapping'. It must show the LIMITED capability line"
       }
     },

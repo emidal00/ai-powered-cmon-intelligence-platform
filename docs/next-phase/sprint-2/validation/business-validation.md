@@ -61,6 +61,22 @@ The actual output carries **no savings estimate** (N-11, Tala's estimator, not y
 
   No cost figure may be shown until the D10 baseline exists.
 
+## 4a. Ruled expectations (after int-s2 2ddafa8; Adam adopted BR-V1, V2, V5, V6 and B-1)
+
+Nour rescores against these. Each scenario file keeps the original value in a `ruling_note`.
+
+| Scenario | Ruled expectation | Was |
+|---|---|---|
+| SC-01 | DUP 3 with `noise_candidate: false` and the text "duplicates of an active CALL incident"; SR 5 (D-8 fixed); FP 1 (hr-app01; KB present, no path) | SR 5 / DUP noise candidates |
+| SC-02 2h | FLAPPING 1, REP 0, FP 1 (sw08), SR 1 | spec: REP 1, FP 2 |
+| SC-02 30m | FP 0, FP capability LIMITED (BR-V6) | FP 2 |
+| SC-03 | DUPLICATE findings 0 (12 groups listed under the STORM; summary.duplicates stays 12); SR 12 (D-8 fixed) | DUP 12 |
+| SC-04 | Unchanged: FP 3 MEDIUM, SR 4 (D-8 fixed). BR-V5 must not apply with a KB; if it did, T-03 would be withheld (FP 2), a defect | — |
+| SC-08a | FP 0, with 4 withheld (hr-app01, svc-acct, svc-txn, gw01), each with a "withheld" reason line | business 1, spec 4 |
+| ws1 spec §3 (N-1) | web01 is FLAPPING only (REP 0, FP 0) | REP 1, FP 1 |
+
+**hr-app01 in SC-08a: I accept 0 as the safe outcome.** Without a KB, CMON has nothing that shows hr-app01 is unrelated to the database outage. Using a different layer (server versus database) or a severity cutoff as a separator would assume an unsupported relationship: a database outage commonly shows up as CPU or connection symptoms on other hosts. Withholding a label hides nothing and suppresses nothing, while a wrong label could lead an owner to tune away a real symptom. The cost is one missed candidate during a CRITICAL. hr-app01 regains its label as soon as a catalogue shows no path to db01 (as in SC-01), or when it recurs outside the overlap. The withheld line should name the CRITICAL episode, so the operator sees why.
+
 ## 5. Business verdict
 
 | Area | Verdict |

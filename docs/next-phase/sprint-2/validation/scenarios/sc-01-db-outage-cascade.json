@@ -67,6 +67,7 @@
         {"type": "SELF_RECOVERED", "component": "xa-hr-app01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": null, "recommendation_gist": "verify the recovery before treating as noise"},
         {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-hr-app01", "confidence": "LOW", "label": "potentially non-actionable", "recommendation_gist": "review whether this alert needs action"}
       ],
+      "ruling_note": "B-1 adopted: the 3 DUPLICATE findings are in the CALL situation, so noise_candidate is false and the text reads 'duplicates of an active CALL incident; no notification change'. Counts unchanged. SELF_RECOVERED 5 assumes the D-8 fix (the pre-fix actual was 2). With the KB, hr-app01 has no path to db01 and stays FALSE_POSITIVE_CANDIDATE 1; BR-V5 applies only without a KB (see SC-08a)",
       "engine_report_must_show": ["one CALL situation containing xa-cb-db01, xa-cb-svc-acct, xa-cb-svc-txn, xa-cb-gw01 with leading candidate xa-cb-db01 (INFERRED)", "xa-hr-app01 in a separate situation (no dependency path)", "customer impact UNKNOWN (no impact evidence field)"],
       "savings_spec_formula": {"alerts_avoided_review": 5, "minutes_saved": 15, "assumption": "3 min per alert, placeholder", "cost": "not supplied"},
       "savings_business_view": "Realistic saving is about 0-3 min. All 5 duplicates sit inside the CALL incident, which the analyst works as one incident anyway. See savings-realism.md"

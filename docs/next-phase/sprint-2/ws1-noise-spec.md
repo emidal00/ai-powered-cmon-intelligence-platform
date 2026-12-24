@@ -81,9 +81,9 @@ Rule-level changes (thresholds, rule redundancy) belong to WS2 (`THRESHOLD_SUSPE
 **Expected for XA.**
 - Counts: 12 alerts; P 8, R 4; G 5 ({A1, A2, A3}, {A5}, {A7}, {A9}, {A11, A12}); 4 recovery groups; D 3; episodes 3; S 3, with no link because the episodes are more than 10 min apart.
 - `DUPLICATE` ×2: db01 value 2, cross-source; pay01 value 1.
-- `REPETITIVE` ×1: web01, 3 groups. `FLAPPING` ×1: web01, 3 cycles.
+- `FLAPPING` ×1: web01, 3 cycles. `REPETITIVE`: 0. Under BR-V1 (adopted 2ddafa8) a flapping episode is reported only as FLAPPING; the original expectation was REPETITIVE ×1 for web01.
 - `SELF_RECOVERED` ×1: db01. It reads "recovery reported, not confirmed" unless V1–V5 pass, because the fixture has no source registry.
-- `FALSE_POSITIVE_CANDIDATE` ×1: web01, LOW. Each group recovers in 5 min and severity is WARNING. This assumes the engine gives web01 MONITOR or NO ACTION; Nour confirms it from the run. If the engine gives CALL, the expected count is 0.
+- `FALSE_POSITIVE_CANDIDATE`: 0. Under BR-V2 (adopted) a flapping episode is never a candidate; the original expectation was web01 ×1, LOW.
 - pay01 is never a candidate: it is CRITICAL, so Rule 1 CALL.
 - db01 is not a candidate: the 20 min recovery exceeds `fp_transient_max`.
 - `STORM`: 0.

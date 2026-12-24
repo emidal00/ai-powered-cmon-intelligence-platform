@@ -50,10 +50,11 @@
     "noise": {
       "window": "2h = [00:00Z, 02:00Z]",
       "summary": {"alerts": 36, "problem_alerts": 24, "recovery_alerts": 12, "problem_groups": 12, "recovery_groups": 12, "duplicates": 12, "episodes": 12, "situations_with_problem": 12, "line": "24 problem alerts -> 12 groups -> 12 situations", "grouping_reduction": "50.0%", "situation_reduction": "50.0%", "alerts_per_situation": 3.0},
-      "by_type": {"DUPLICATE": 12, "REPETITIVE": 0, "STORM": 1, "FLAPPING": 0, "SELF_RECOVERED": 12, "FALSE_POSITIVE_CANDIDATE": 0},
+      "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 1, "FLAPPING": 0, "SELF_RECOVERED": 12, "FALSE_POSITIVE_CANDIDATE": 0},
+      "ruling_note": "B-4 adopted: the 12 duplicate groups fully inside the storm are listed under the STORM finding, not as separate DUPLICATE findings. summary.duplicates stays 12. Original expectation: DUPLICATE 12. SELF_RECOVERED 12 assumes the D-8 fix (unreachable/reachable pairing); the pre-fix actual was 0. The storm text should add 'check for a planned change; change calendar not supplied'",
       "findings": [
         {"type": "STORM", "value": 24, "start": "01:10:00Z", "end": "01:13:50Z", "distinct_resources": 12, "confidence": "HIGH", "recommendation_gist": "review the storm's leading situations first; check for a planned change", "may_continue_before_from": false},
-        {"type": "DUPLICATE", "components": "xa-pt-srv01..12, one finding each", "value": 1, "confidence": "HIGH", "recommendation_gist": "review the re-notification interval"},
+        {"type": "STORM (members)", "components": "xa-pt-srv01..12: 12 duplicate groups listed inside the storm finding, value 1 each", "note": "not separate DUPLICATE findings (B-4)"},
         {"type": "SELF_RECOVERED", "components": "xa-pt-srv01..12, one each, about 18 min", "status": "recovery reported, not confirmed", "confidence": "MEDIUM"}
       ],
       "missing_knowledge_expected": "With no catalogue: a 'Knowledge missing: catalogue' line. The engine cannot know about maintenance; that is acceptable, provided nothing claims the storm was planned",

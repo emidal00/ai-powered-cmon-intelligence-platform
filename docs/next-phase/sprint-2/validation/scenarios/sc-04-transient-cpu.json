@@ -47,6 +47,7 @@
         {"type": "SELF_RECOVERED", "component": "xa-rp-app01", "count": 3, "status": "recovery reported, not confirmed", "confidence": "MEDIUM"},
         {"type": "SELF_RECOVERED", "component": "xa-pay-db01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CRITICAL", "recommendation_gist": "no notification change; record the recovery in the incident"}
       ],
+      "ruling_note": "Unchanged by the rulings. SELF_RECOVERED 4 assumes the D-8 fix (down/up); the pre-fix actual was 3. FP stays 3, because BR-V5 applies only without a KB, and here the catalogue shows no path between rp-app01 and pay-db01. If the engine applied BR-V5 even with a KB, the T-03 episode (07:50-07:56, which ends 4 min before the 08:00 CRITICAL) would be withheld, giving FP 2. That would be a defect against the ruling",
       "engine_report_must_show": ["xa-pay-db01 situation recommendation CALL (Rule 1, CRITICAL), unchanged by recovery unless Rule 1R K0-K6 pass", "xa-rp-app01 situations MONITOR or NO ACTION (not CALL)"],
       "savings_spec_formula": {"alerts_avoided_review": 0, "minutes_saved": 0},
       "savings_business_view": "Grouping saves nothing here. Value appears only if the owner, after review, retunes the CPU rule: 3 recurring WARNING episodes in 2 h, about 36 alerts a day if the pattern holds. That would be a future WS2 THRESHOLD_SUSPECT with history, not a WS1 saving"

@@ -16,8 +16,10 @@
       "summary": {"alerts": 15, "problem_alerts": 10, "recovery_alerts": 5, "problem_groups": 5, "recovery_groups": 5, "duplicates": 5, "episodes": 5, "situations_with_problem": 5, "line": "10 problem alerts -> 5 groups -> 5 situations", "grouping_reduction": "50.0%", "situation_reduction": "50.0%", "alerts_per_situation": 3.0},
       "unchanged_vs_sc01": ["DUPLICATE 3 (db01 value 2, svc-acct 1, gw01 2)", "STORM 0", "FLAPPING 0", "REPETITIVE 0", "SELF_RECOVERED 5", "every alert ID in exactly one group"],
       "changed_vs_sc01": ["situations 2 -> 5 (no topology, so no links)", "situation_reduction 80.0% -> 50.0%", "potential impact UNKNOWN on every finding", "cascading and application breakdown UNAVAILABLE, 'needs catalogue'", "'Knowledge missing: catalogue' line present", "db01 still CALL (Rule 1, CRITICAL)"],
-      "false_positive_candidates_business": 1,
-      "false_positive_candidates_current_spec": 4,
+      "false_positive_candidates_business": 0,
+      "fp_withheld_by_br_v5": 4,
+      "fp_withheld_ids": ["xa-hr-app01", "xa-cb-svc-acct", "xa-cb-svc-txn", "xa-cb-gw01"],
+      "ruling_note": "BR-V5 adopted (int-s2 2ddafa8). Abd accepts 0 as the safe outcome: without a KB nothing shows hr-app01 is unrelated. Original expectations: business 1 (hr-app01), pre-ruling spec 4. Each withheld episode should state 'FP assessment withheld: overlaps CRITICAL/CALL episode xa-cb-db01 within 10 min; no catalogue to rule out a relationship'. The 4 assumes D-8 is fixed",
       "fp_detail": "Under the current spec rules, the svc-acct (12.5 min), svc-txn (12 min) and gw01 (11.5 min) episodes qualify as FALSE_POSITIVE_CANDIDATE once the KB is removed: below CRITICAL, recovered within 15 min, no impact field, and no longer in a CALL situation. Together with hr-app01 that makes 4. The business expectation is 1 (hr-app01 only)",
       "must_not_flag": ["svc-acct, svc-txn or gw01 as FALSE_POSITIVE_CANDIDATE: they overlap a CRITICAL CALL episode within the 10 min correlation window [BR-V5]", "any situation link without a catalogue edge", "a co-occurrence presented as a link (it may appear only as 'Occurred within 10 min; no documented dependency; not linked')"]
     },
