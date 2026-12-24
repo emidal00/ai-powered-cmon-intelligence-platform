@@ -1,0 +1,2408 @@
+{
+ "SC-01": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 15,
+     "problem_alerts": 10,
+     "recovery_alerts": 5,
+     "problem_groups": 5,
+     "recovery_groups": 5,
+     "duplicates": 5,
+     "episodes": 5,
+     "situations": 2,
+     "line": "10 problem alerts -> 5 groups -> 2 situations",
+     "noise_findings": 2,
+     "message": null,
+     "grouping_reduction": "50.0%",
+     "situation_reduction": "80.0%",
+     "alerts_per_situation": 7.5
+    },
+    "by_type": {
+     "DUPLICATE": 3,
+     "FALSE_POSITIVE_CANDIDATE": 1,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 5,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-cb-gw01"
+      ],
+      "value": 2,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "XA-CAT-1",
+       "grp-1221c4eadda97bc6"
+      ],
+      "title": "3 problem alerts grouped as duplicates on xa-cb-gw01 from 1 source(s) between 08:03 and 08:05",
+      "recommendation": "No notification change: duplicates of active CALL incident XA:C-01"
+     },
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-cb-svc-acct"
+      ],
+      "value": 1,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "XA-CAT-1",
+       "grp-7b150627a96f360c"
+      ],
+      "title": "2 problem alerts grouped as duplicates on xa-cb-svc-acct from 1 source(s) between 08:01 and 08:03",
+      "recommendation": "No notification change: duplicates of active CALL incident XA:C-01"
+     },
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-cb-db01"
+      ],
+      "value": 2,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "XA-CAT-1",
+       "grp-353f0f4074844f3c"
+      ],
+      "title": "3 problem alerts grouped as duplicates on xa-cb-db01 from 1 source(s) between 08:00 and 08:02",
+      "recommendation": "No notification change: duplicates of active CALL incident XA:C-01"
+     },
+     {
+      "type": "FALSE_POSITIVE_CANDIDATE",
+      "components": [
+       "xa-hr-app01"
+      ],
+      "value": 1,
+      "confidence": "LOW",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-e56b8f4bd7d7",
+       "XA-CAT-1"
+      ],
+      "title": "Potentially non-actionable: \"CPU usage above 85%\" on xa-hr-app01 (WARNING) recovered each time within 15 min; no impact field; MONITOR or NO ACTION",
+      "recommendation": "Review whether this alert needs action: \"CPU usage above 85%\" on xa-hr-app01"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-cb-gw01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-07092c0ff346",
+       "XA-CAT-1"
+      ],
+      "title": "\"HTTP 5xx rate high\" on xa-cb-gw01 recovered after 11 min 30 s (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"HTTP 5xx rate high\" on xa-cb-gw01 (part of CALL situation XA:C-01); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-cb-svc-acct"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-94a83ffbfa72",
+       "XA-CAT-1"
+      ],
+      "title": "\"Database connection timeout\" on xa-cb-svc-acct recovered after 12 min 30 s (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Database connection timeout\" on xa-cb-svc-acct (part of CALL situation XA:C-01); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-hr-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-e56b8f4bd7d7",
+       "XA-CAT-1"
+      ],
+      "title": "\"CPU usage above 85%\" on xa-hr-app01 recovered after 6 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"CPU usage above 85%\" on xa-hr-app01 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-cb-db01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-b7ebc82e0201",
+       "XA-CAT-1"
+      ],
+      "title": "\"Database instance down\" on xa-cb-db01 recovered after 12 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Database instance down\" on xa-cb-db01 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-cb-svc-txn"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-81b7b3eede16",
+       "XA-CAT-1"
+      ],
+      "title": "\"Database connection timeout\" on xa-cb-svc-txn recovered after 12 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Database connection timeout\" on xa-cb-svc-txn (part of CALL situation XA:C-01); record the recovery in the incident"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "available",
+     "cascading": "available",
+     "potential impact": "available"
+    },
+    "missing_knowledge": [
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-14T07:00:00Z",
+     "to": "2026-04-14T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "limited",
+     "COMPONENT_UNMONITORED": "limited",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts"
+    ]
+   }
+  }
+ },
+ "SC-02": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 10,
+     "problem_alerts": 5,
+     "recovery_alerts": 5,
+     "problem_groups": 5,
+     "recovery_groups": 5,
+     "duplicates": 0,
+     "episodes": 2,
+     "situations": 2,
+     "line": "5 problem alerts -> 5 groups -> 2 situations",
+     "noise_findings": 3,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "60.0%",
+     "alerts_per_situation": 5.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 1,
+     "FLAPPING": 1,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 1,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "FALSE_POSITIVE_CANDIDATE",
+      "components": [
+       "xa-nw-sw08"
+      ],
+      "value": 1,
+      "confidence": "LOW",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-5d6381b64126"
+      ],
+      "title": "Potentially non-actionable: \"Interface Gi1/0/12 down\" on xa-nw-sw08 (MINOR) recovered each time within 15 min; no impact field; MONITOR or NO ACTION",
+      "recommendation": "Review whether this alert needs action: \"Interface Gi1/0/12 down\" on xa-nw-sw08"
+     },
+     {
+      "type": "FLAPPING",
+      "components": [
+       "xa-nw-sw07"
+      ],
+      "value": 3,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-92d2b68a2856"
+      ],
+      "title": "\"Interface Gi1/0/24 down\" on xa-nw-sw07 is flapping: 3 problem-recovery cycles",
+      "recommendation": "Investigate the flapping check on xa-nw-sw07"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-nw-sw08"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-5d6381b64126"
+      ],
+      "title": "\"Interface Gi1/0/12 down\" on xa-nw-sw08 recovered after 3 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Interface Gi1/0/12 down\" on xa-nw-sw08 before treating it as noise"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-15T01:00:00Z",
+     "to": "2026-04-15T03:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "XA 30m": {
+   "noise": {
+    "summary": {
+     "alerts": 4,
+     "problem_alerts": 2,
+     "recovery_alerts": 2,
+     "problem_groups": 2,
+     "recovery_groups": 2,
+     "duplicates": 0,
+     "episodes": 2,
+     "situations": 2,
+     "line": "2 problem alerts -> 2 groups -> 2 situations",
+     "noise_findings": 2,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 2.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 2,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-nw-sw08"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-5d6381b64126"
+      ],
+      "title": "\"Interface Gi1/0/12 down\" on xa-nw-sw08 recovered after 3 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Interface Gi1/0/12 down\" on xa-nw-sw08 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-nw-sw07"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-511ecf19fcb4"
+      ],
+      "title": "\"Interface Gi1/0/24 down\" on xa-nw-sw07 recovered after 4 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Interface Gi1/0/24 down\" on xa-nw-sw07 before treating it as noise"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "30m",
+     "from": "2026-04-15T02:30:00Z",
+     "to": "2026-04-15T03:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-03": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 36,
+     "problem_alerts": 24,
+     "recovery_alerts": 12,
+     "problem_groups": 12,
+     "recovery_groups": 12,
+     "duplicates": 12,
+     "episodes": 12,
+     "situations": 12,
+     "line": "24 problem alerts -> 12 groups -> 12 situations",
+     "noise_findings": 13,
+     "message": null,
+     "grouping_reduction": "50.0%",
+     "situation_reduction": "50.0%",
+     "alerts_per_situation": 3.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 12,
+     "STORM": 1
+    },
+    "findings": [
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv02"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-9783d9a6d120"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv02 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv02 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv07"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-494a14d8984a"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv07 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv07 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-7753c040f0a4"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv01 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv01 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv08"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-679afcf0e6d0"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv08 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv08 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv09"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-c73a7c9c5db4"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv09 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv09 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv11"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-e934e78b5f37"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv11 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv11 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv05"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-8e3500f29122"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv05 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv05 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv06"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-6076dceb6e7b"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv06 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv06 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv03"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-c2e9cd7f8132"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv03 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv03 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv12"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-0dd3a73c0abc"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv12 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv12 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv10"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-131ae092f435"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv10 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv10 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pt-srv04"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-18d38a8fbb67"
+      ],
+      "title": "\"Host unreachable\" on xa-pt-srv04 recovered after 18 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Host unreachable\" on xa-pt-srv04 before treating it as noise"
+     },
+     {
+      "type": "STORM",
+      "components": [
+       "xa-pt-srv01",
+       "xa-pt-srv02",
+       "xa-pt-srv03",
+       "xa-pt-srv04",
+       "xa-pt-srv05",
+       "xa-pt-srv06",
+       "xa-pt-srv07",
+       "xa-pt-srv08",
+       "xa-pt-srv09",
+       "xa-pt-srv10",
+       "xa-pt-srv11",
+       "xa-pt-srv12"
+      ],
+      "value": 24,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "S-01",
+       "S-02",
+       "S-03",
+       "S-04",
+       "S-05",
+       "S-06",
+       "S-07",
+       "S-08",
+       "S-09",
+       "S-10",
+       "S-11",
+       "S-12"
+      ],
+      "title": "Alert storm: 24 problem alerts 01:10-01:13 on 12 resource(s), touching 12 situation(s)",
+      "recommendation": "Review the storm's leading situations first: XA:S-01, XA:S-02, XA:S-03; check for a planned change"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-19T00:00:00Z",
+     "to": "2026-04-19T02:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-04": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 8,
+     "problem_alerts": 4,
+     "recovery_alerts": 4,
+     "problem_groups": 4,
+     "recovery_groups": 4,
+     "duplicates": 0,
+     "episodes": 4,
+     "situations": 4,
+     "line": "4 problem alerts -> 4 groups -> 4 situations",
+     "noise_findings": 7,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 2.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 3,
+     "FLAPPING": 0,
+     "REPETITIVE": 1,
+     "SELF_RECOVERED": 4,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "FALSE_POSITIVE_CANDIDATE",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-0f4255a20a3e",
+       "XA-CAT-1"
+      ],
+      "title": "Potentially non-actionable: \"CPU usage above 85%\" on xa-rp-app01 (WARNING) recovered each time within 15 min; no impact field; MONITOR or NO ACTION",
+      "recommendation": "Review whether this alert needs action: \"CPU usage above 85%\" on xa-rp-app01"
+     },
+     {
+      "type": "FALSE_POSITIVE_CANDIDATE",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-b5bddc8160fc",
+       "XA-CAT-1"
+      ],
+      "title": "Potentially non-actionable: \"CPU usage above 85%\" on xa-rp-app01 (WARNING) recovered each time within 15 min; no impact field; MONITOR or NO ACTION",
+      "recommendation": "Review whether this alert needs action: \"CPU usage above 85%\" on xa-rp-app01"
+     },
+     {
+      "type": "FALSE_POSITIVE_CANDIDATE",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-58ad546ba57d",
+       "XA-CAT-1"
+      ],
+      "title": "Potentially non-actionable: \"CPU usage above 85%\" on xa-rp-app01 (WARNING) recovered each time within 15 min; no impact field; MONITOR or NO ACTION",
+      "recommendation": "Review whether this alert needs action: \"CPU usage above 85%\" on xa-rp-app01"
+     },
+     {
+      "type": "REPETITIVE",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 3,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-0f4255a20a3e",
+       "EP-58ad546ba57d",
+       "EP-b5bddc8160fc",
+       "XA-CAT-1"
+      ],
+      "title": "\"CPU usage above 85%\" on xa-rp-app01 raised in 3 separate episodes in the window",
+      "recommendation": "Investigate the recurring \"CPU usage above 85%\" on xa-rp-app01: it cleared and returned 2 time(s)"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-pay-db01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-d14671c5e33b",
+       "XA-CAT-1"
+      ],
+      "title": "\"Database instance down\" on xa-pay-db01 recovered after 4 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Database instance down\" on xa-pay-db01 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-0f4255a20a3e",
+       "XA-CAT-1"
+      ],
+      "title": "\"CPU usage above 85%\" on xa-rp-app01 recovered after 6 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"CPU usage above 85%\" on xa-rp-app01 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-58ad546ba57d",
+       "XA-CAT-1"
+      ],
+      "title": "\"CPU usage above 85%\" on xa-rp-app01 recovered after 6 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"CPU usage above 85%\" on xa-rp-app01 before treating it as noise"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-rp-app01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-b5bddc8160fc",
+       "XA-CAT-1"
+      ],
+      "title": "\"CPU usage above 85%\" on xa-rp-app01 recovered after 6 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"CPU usage above 85%\" on xa-rp-app01 before treating it as noise"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "available",
+     "cascading": "available",
+     "potential impact": "available"
+    },
+    "missing_knowledge": [
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-16T07:00:00Z",
+     "to": "2026-04-16T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "limited",
+     "COMPONENT_UNMONITORED": "limited",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts"
+    ]
+   }
+  }
+ },
+ "SC-05": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 1,
+     "problem_alerts": 1,
+     "recovery_alerts": 0,
+     "problem_groups": 1,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 1,
+     "situations": 1,
+     "line": "1 problem alerts -> 1 groups -> 1 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-17T08:00:00Z",
+     "to": "2026-04-17T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "XB 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 10,
+     "problem_alerts": 10,
+     "recovery_alerts": 0,
+     "problem_groups": 3,
+     "recovery_groups": 0,
+     "duplicates": 7,
+     "episodes": 3,
+     "situations": 3,
+     "line": "10 problem alerts -> 3 groups -> 3 situations",
+     "noise_findings": 1,
+     "message": null,
+     "grouping_reduction": "70.0%",
+     "situation_reduction": "70.0%",
+     "alerts_per_situation": 3.33
+    },
+    "by_type": {
+     "DUPLICATE": 2,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xb-app-02"
+      ],
+      "value": 2,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "grp-0e17f8c26cc9a5a7"
+      ],
+      "title": "3 problem alerts grouped as duplicates on xb-app-02 from 1 source(s) between 09:10 and 09:14",
+      "recommendation": "Source os-agent repeats \"Filesystem /var above 90%\" on xb-app-02 3 times: review its re-notification"
+     },
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xb-mq-01"
+      ],
+      "value": 5,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "grp-781b80090c7842bd"
+      ],
+      "title": "6 problem alerts grouped as duplicates on xb-mq-01 from 2 source(s) between 09:00 and 09:04",
+      "recommendation": "No notification change: duplicates of active CALL incident XB:D-01"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-17T08:00:00Z",
+     "to": "2026-04-17T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XB: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-06": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 2,
+     "problem_alerts": 1,
+     "recovery_alerts": 1,
+     "problem_groups": 1,
+     "recovery_groups": 1,
+     "duplicates": 0,
+     "episodes": 1,
+     "situations": 1,
+     "line": "1 problem alerts -> 1 groups -> 1 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 2.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [
+    "Recovery on xa-web-01: problem outside window; not a confirmed recovery"
+   ],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-18T07:00:00Z",
+     "to": "2026-04-18T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "XA 15m": {
+   "noise": {
+    "summary": {
+     "alerts": 0,
+     "problem_alerts": 0,
+     "recovery_alerts": 0,
+     "problem_groups": 0,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 0,
+     "situations": 0,
+     "line": "0 problem alerts -> 0 groups -> 0 situations",
+     "noise_findings": 0,
+     "message": "No alerts in window",
+     "grouping_reduction": "n/a",
+     "situation_reduction": "n/a",
+     "alerts_per_situation": null
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {},
+    "missing_knowledge": []
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "15m",
+     "from": "2026-04-18T08:45:00Z",
+     "to": "2026-04-18T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "XA custom 06:00Z-09:00Z": {
+   "noise": {
+    "summary": {
+     "alerts": 3,
+     "problem_alerts": 2,
+     "recovery_alerts": 1,
+     "problem_groups": 2,
+     "recovery_groups": 1,
+     "duplicates": 0,
+     "episodes": 2,
+     "situations": 2,
+     "line": "2 problem alerts -> 2 groups -> 2 situations",
+     "noise_findings": 1,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.5
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 1,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-web-01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": true,
+      "alerts": [
+       "EP-1cc969df8773"
+      ],
+      "title": "\"Service response time high\" on xa-web-01 recovered after 50 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "Verify the recovery of \"Service response time high\" on xa-web-01 before treating it as noise"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": null,
+     "from": "2026-04-18T06:00:00Z",
+     "to": "2026-04-18T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-07": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 1,
+     "problem_alerts": 1,
+     "recovery_alerts": 0,
+     "problem_groups": 1,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 1,
+     "situations": 1,
+     "line": "1 problem alerts -> 1 groups -> 1 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "available",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "available",
+     "REPETITIVE": "available",
+     "SELF_RECOVERED": "available",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "available",
+     "cascading": "available",
+     "potential impact": "available"
+    },
+    "missing_knowledge": [
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-20T07:00:00Z",
+     "to": "2026-04-20T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 1,
+     "COMPONENT_UNMONITORED": 1,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 1,
+     "RULE_CONFLICT": 1,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 4,
+     "THRESHOLD_SUSPECT": 1
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 1,
+     "INSUFFICIENT_EVIDENCE": 3,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 5
+    },
+    "findings": [
+     {
+      "type": "BLIND_SPOT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "hop_1",
+      "components": [
+       "xa-gp-auth01"
+      ],
+      "rules": [],
+      "title": "xa-gp-auth01, a provider of xa-gp-pay01 at 1 hop(s), has no enabled Defined Alert",
+      "recommendation": "Add monitoring for xa-gp-auth01: a fault there would not be seen; dependents: xa-gp-pay01",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     },
+     {
+      "type": "COMPONENT_UNMONITORED",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": null,
+      "components": [
+       "xa-gp-rpt02"
+      ],
+      "rules": [],
+      "title": "xa-gp-rpt02 has no enabled Defined Alert",
+      "recommendation": "Define monitoring for xa-gp-rpt02 (server, role batch_host)",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Management Reporting (synthetic) (APP-XA-RPTX, TIER3, not customer-facing)",
+      "missing_information": []
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "alert_without_definition",
+      "components": [
+       "xa-gp-dbh01"
+      ],
+      "rules": [],
+      "title": "1 alert(s) from os-agent on xa-gp-dbh01 (\"Filesystem /data above 90%\") match no Defined Alert (ML-0)",
+      "recommendation": "Add the os-agent definition for \"Filesystem /data above 90%\" on xa-gp-dbh01 to the Defined Alerts export",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "no enabled definition from os-agent for \"Filesystem /data above 90%\" on xa-gp-dbh01"
+      ]
+     },
+     {
+      "type": "RULE_CONFLICT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "severity_inverted",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-lat-a",
+       "stor-lat-b"
+      ],
+      "title": "On xa-gp-stor01, the stricter volume.latency.ms threshold (stor-lat-b, MINOR) is less severe than the looser one (stor-lat-a, MAJOR)",
+      "recommendation": "Align the severities of stor-lat-b and stor-lat-a",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "trigger_validated",
+      "components": [
+       "xa-gp-dbh01"
+      ],
+      "rules": [
+       "dbh-mem-01"
+      ],
+      "title": "dbh-mem-01: did not alert although its condition was met per telemetry synthmetrics-xa TM-XA-1",
+      "recommendation": "Check dbh-mem-01 against xa-gp-dbh01's readings and its tool's evaluation",
+      "action_kind": "investigate",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-pay01"
+      ],
+      "rules": [
+       "svc-avail-01"
+      ],
+      "title": "svc-mon: 1 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 2 h is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-pay01/http.availability not supplied (svc-avail-01)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-dbh01"
+      ],
+      "rules": [
+       "dbh-cpu-01"
+      ],
+      "title": "os-agent: 1 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 2 h is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-dbh01/cpu.used in the window does not show the condition for the required span (dbh-cpu-01)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-lat-a",
+       "stor-lat-b"
+      ],
+      "title": "stor-mon: 2 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 2 h is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-stor01/volume.latency.ms not supplied (stor-lat-a, stor-lat-b)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "THRESHOLD_SUSPECT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "cannot_fire",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-pct-a"
+      ],
+      "title": "stor-pct-a: can never fire as configured (volume.used.pct gt 150 on a 0-100 % metric)",
+      "recommendation": "Review the threshold of stor-pct-a with its owner; no new value is proposed",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     }
+    ],
+    "capabilities": {
+     "BLIND_SPOT": "available",
+     "COMPONENT_UNMONITORED": "available",
+     "COVERAGE_MISSING": "limited",
+     "ENHANCEMENT": "available",
+     "RULE_CONFLICT": "available",
+     "RULE_DUPLICATE": "limited",
+     "RULE_SILENT": "limited",
+     "THRESHOLD_SUSPECT": "limited"
+    },
+    "missing_knowledge": []
+   }
+  },
+  "XA 15m": {
+   "noise": {
+    "summary": {
+     "alerts": 0,
+     "problem_alerts": 0,
+     "recovery_alerts": 0,
+     "problem_groups": 0,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 0,
+     "situations": 0,
+     "line": "0 problem alerts -> 0 groups -> 0 situations",
+     "noise_findings": 0,
+     "message": "No alerts in window",
+     "grouping_reduction": "n/a",
+     "situation_reduction": "n/a",
+     "alerts_per_situation": null
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {},
+    "missing_knowledge": []
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "15m",
+     "from": "2026-04-20T08:45:00Z",
+     "to": "2026-04-20T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 1,
+     "COMPONENT_UNMONITORED": 1,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 1,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 3,
+     "THRESHOLD_SUSPECT": 1
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 3,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 4
+    },
+    "findings": [
+     {
+      "type": "BLIND_SPOT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "hop_1",
+      "components": [
+       "xa-gp-auth01"
+      ],
+      "rules": [],
+      "title": "xa-gp-auth01, a provider of xa-gp-pay01 at 1 hop(s), has no enabled Defined Alert",
+      "recommendation": "Add monitoring for xa-gp-auth01: a fault there would not be seen; dependents: xa-gp-pay01",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     },
+     {
+      "type": "COMPONENT_UNMONITORED",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": null,
+      "components": [
+       "xa-gp-rpt02"
+      ],
+      "rules": [],
+      "title": "xa-gp-rpt02 has no enabled Defined Alert",
+      "recommendation": "Define monitoring for xa-gp-rpt02 (server, role batch_host)",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Management Reporting (synthetic) (APP-XA-RPTX, TIER3, not customer-facing)",
+      "missing_information": []
+     },
+     {
+      "type": "RULE_CONFLICT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "severity_inverted",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-lat-a",
+       "stor-lat-b"
+      ],
+      "title": "On xa-gp-stor01, the stricter volume.latency.ms threshold (stor-lat-b, MINOR) is less severe than the looser one (stor-lat-a, MAJOR)",
+      "recommendation": "Align the severities of stor-lat-b and stor-lat-a",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-pay01"
+      ],
+      "rules": [
+       "svc-avail-01"
+      ],
+      "title": "svc-mon: 1 enabled rule(s) had no alert in this 15 min window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 15 min is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-pay01/http.availability not supplied (svc-avail-01)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-lat-a",
+       "stor-lat-b"
+      ],
+      "title": "stor-mon: 2 enabled rule(s) had no alert in this 15 min window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 15 min is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-stor01/volume.latency.ms not supplied (stor-lat-a, stor-lat-b)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "RULE_SILENT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "silence_summary",
+      "components": [
+       "xa-gp-dbh01"
+      ],
+      "rules": [
+       "dbh-cpu-01",
+       "dbh-mem-01"
+      ],
+      "title": "os-agent: 2 enabled rule(s) had no alert in this 15 min window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+      "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": [
+       "silence over 15 min is not evidence about rules for rare or daily conditions",
+       "telemetry for xa-gp-dbh01/cpu.used not supplied (dbh-cpu-01)",
+       "telemetry for xa-gp-dbh01/mem.used.pct not supplied (dbh-mem-01)",
+       "no expected_interval documented"
+      ]
+     },
+     {
+      "type": "THRESHOLD_SUSPECT",
+      "class": "CONFIRMED_GAP",
+      "confidence": "HIGH",
+      "subtype": "cannot_fire",
+      "components": [
+       "xa-gp-stor01"
+      ],
+      "rules": [
+       "stor-pct-a"
+      ],
+      "title": "stor-pct-a: can never fire as configured (volume.used.pct gt 150 on a 0-100 % metric)",
+      "recommendation": "Review the threshold of stor-pct-a with its owner; no new value is proposed",
+      "action_kind": "review",
+      "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+      "missing_information": []
+     }
+    ],
+    "capabilities": {
+     "BLIND_SPOT": "available",
+     "COMPONENT_UNMONITORED": "available",
+     "COVERAGE_MISSING": "limited",
+     "ENHANCEMENT": "limited",
+     "RULE_CONFLICT": "available",
+     "RULE_DUPLICATE": "limited",
+     "RULE_SILENT": "limited",
+     "THRESHOLD_SUSPECT": "limited"
+    },
+    "missing_knowledge": []
+   }
+  }
+ },
+ "SC-08": {
+  "a (sc-01, no KB)": {
+   "XA 2h": {
+    "noise": {
+     "summary": {
+      "alerts": 15,
+      "problem_alerts": 10,
+      "recovery_alerts": 5,
+      "problem_groups": 5,
+      "recovery_groups": 5,
+      "duplicates": 5,
+      "episodes": 5,
+      "situations": 5,
+      "line": "10 problem alerts -> 5 groups -> 5 situations",
+      "noise_findings": 6,
+      "message": null,
+      "grouping_reduction": "50.0%",
+      "situation_reduction": "50.0%",
+      "alerts_per_situation": 3.0
+     },
+     "by_type": {
+      "DUPLICATE": 3,
+      "FALSE_POSITIVE_CANDIDATE": 0,
+      "FLAPPING": 0,
+      "REPETITIVE": 0,
+      "SELF_RECOVERED": 5,
+      "STORM": 0
+     },
+     "findings": [
+      {
+       "type": "DUPLICATE",
+       "components": [
+        "xa-cb-db01"
+       ],
+       "value": 2,
+       "confidence": "HIGH",
+       "noise_candidate": false,
+       "alerts": [
+        "grp-353f0f4074844f3c"
+       ],
+       "title": "3 problem alerts grouped as duplicates on xa-cb-db01 from 1 source(s) between 08:00 and 08:02",
+       "recommendation": "No notification change: duplicates of active CALL incident XA:C-01"
+      },
+      {
+       "type": "DUPLICATE",
+       "components": [
+        "xa-cb-svc-acct"
+       ],
+       "value": 1,
+       "confidence": "HIGH",
+       "noise_candidate": true,
+       "alerts": [
+        "grp-7b150627a96f360c"
+       ],
+       "title": "2 problem alerts grouped as duplicates on xa-cb-svc-acct from 1 source(s) between 08:01 and 08:03",
+       "recommendation": "Source apm-agent repeats \"Database connection timeout\" on xa-cb-svc-acct 2 times: review its re-notification"
+      },
+      {
+       "type": "DUPLICATE",
+       "components": [
+        "xa-cb-gw01"
+       ],
+       "value": 2,
+       "confidence": "HIGH",
+       "noise_candidate": true,
+       "alerts": [
+        "grp-1221c4eadda97bc6"
+       ],
+       "title": "3 problem alerts grouped as duplicates on xa-cb-gw01 from 1 source(s) between 08:03 and 08:05",
+       "recommendation": "Source gw-mon repeats \"HTTP 5xx rate high\" on xa-cb-gw01 3 times: review its re-notification"
+      },
+      {
+       "type": "SELF_RECOVERED",
+       "components": [
+        "xa-cb-gw01"
+       ],
+       "value": 1,
+       "confidence": "MEDIUM",
+       "noise_candidate": true,
+       "alerts": [
+        "EP-07092c0ff346"
+       ],
+       "title": "\"HTTP 5xx rate high\" on xa-cb-gw01 recovered after 11 min 30 s (no action check: ledger not read) (recovery reported, not confirmed)",
+       "recommendation": "Verify the recovery of \"HTTP 5xx rate high\" on xa-cb-gw01 before treating it as noise"
+      },
+      {
+       "type": "SELF_RECOVERED",
+       "components": [
+        "xa-hr-app01"
+       ],
+       "value": 1,
+       "confidence": "MEDIUM",
+       "noise_candidate": true,
+       "alerts": [
+        "EP-e56b8f4bd7d7"
+       ],
+       "title": "\"CPU usage above 85%\" on xa-hr-app01 recovered after 6 min (no action check: ledger not read) (recovery reported, not confirmed)",
+       "recommendation": "Verify the recovery of \"CPU usage above 85%\" on xa-hr-app01 before treating it as noise"
+      },
+      {
+       "type": "SELF_RECOVERED",
+       "components": [
+        "xa-cb-svc-txn"
+       ],
+       "value": 1,
+       "confidence": "MEDIUM",
+       "noise_candidate": true,
+       "alerts": [
+        "EP-81b7b3eede16"
+       ],
+       "title": "\"Database connection timeout\" on xa-cb-svc-txn recovered after 12 min (no action check: ledger not read) (recovery reported, not confirmed)",
+       "recommendation": "Verify the recovery of \"Database connection timeout\" on xa-cb-svc-txn before treating it as noise"
+      },
+      {
+       "type": "SELF_RECOVERED",
+       "components": [
+        "xa-cb-db01"
+       ],
+       "value": 1,
+       "confidence": "MEDIUM",
+       "noise_candidate": false,
+       "alerts": [
+        "EP-b7ebc82e0201"
+       ],
+       "title": "\"Database instance down\" on xa-cb-db01 recovered after 12 min (no action check: ledger not read) (recovery reported, not confirmed)",
+       "recommendation": "No notification change for \"Database instance down\" on xa-cb-db01 (it has a CRITICAL alert); record the recovery in the incident"
+      },
+      {
+       "type": "SELF_RECOVERED",
+       "components": [
+        "xa-cb-svc-acct"
+       ],
+       "value": 1,
+       "confidence": "MEDIUM",
+       "noise_candidate": true,
+       "alerts": [
+        "EP-94a83ffbfa72"
+       ],
+       "title": "\"Database connection timeout\" on xa-cb-svc-acct recovered after 12 min 30 s (no action check: ledger not read) (recovery reported, not confirmed)",
+       "recommendation": "Verify the recovery of \"Database connection timeout\" on xa-cb-svc-acct before treating it as noise"
+      }
+     ],
+     "capabilities": {
+      "DUPLICATE": "available",
+      "FALSE_POSITIVE_CANDIDATE": "available",
+      "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+      "FLAPPING": "available",
+      "REPETITIVE": "available",
+      "SELF_RECOVERED": "available",
+      "SELF_RECOVERED confirmation": "limited",
+      "STORM": "available",
+      "application breakdown": "unavailable",
+      "cascading": "unavailable",
+      "potential impact": "unavailable"
+     },
+     "missing_knowledge": [
+      "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+      "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+      "Source registry: absent; it would add monitoring availability, validated recovery"
+     ]
+    },
+    "recoveries_problem_outside_window": [],
+    "alert_gaps": {
+     "window": {
+      "preset": "2h",
+      "from": "2026-04-14T07:00:00Z",
+      "to": "2026-04-14T09:00:00Z"
+     },
+     "by_type": {
+      "BLIND_SPOT": 0,
+      "COMPONENT_UNMONITORED": 0,
+      "COVERAGE_MISSING": 0,
+      "ENHANCEMENT": 0,
+      "RULE_CONFLICT": 0,
+      "RULE_DUPLICATE": 0,
+      "RULE_SILENT": 0,
+      "THRESHOLD_SUSPECT": 0
+     },
+     "by_class": {
+      "MISSING_KNOWLEDGE": 0,
+      "INSUFFICIENT_EVIDENCE": 0,
+      "POTENTIAL_GAP": 0,
+      "CONFIRMED_GAP": 0
+     },
+     "findings": [],
+     "capabilities": {
+      "BLIND_SPOT": "unavailable",
+      "COMPONENT_UNMONITORED": "unavailable",
+      "COVERAGE_MISSING": "unavailable",
+      "ENHANCEMENT": "unavailable",
+      "RULE_CONFLICT": "unavailable",
+      "RULE_DUPLICATE": "unavailable",
+      "RULE_SILENT": "unavailable",
+      "THRESHOLD_SUSPECT": "unavailable"
+     },
+     "missing_knowledge": [
+      "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+      "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+     ]
+    }
+   }
+  },
+  "b (sc-07, no telemetry)": {
+   "XA 2h": {
+    "noise": {
+     "summary": {
+      "alerts": 1,
+      "problem_alerts": 1,
+      "recovery_alerts": 0,
+      "problem_groups": 1,
+      "recovery_groups": 0,
+      "duplicates": 0,
+      "episodes": 1,
+      "situations": 1,
+      "line": "1 problem alerts -> 1 groups -> 1 situations",
+      "noise_findings": 0,
+      "message": null,
+      "grouping_reduction": "0.0%",
+      "situation_reduction": "0.0%",
+      "alerts_per_situation": 1.0
+     },
+     "by_type": {
+      "DUPLICATE": 0,
+      "FALSE_POSITIVE_CANDIDATE": 0,
+      "FLAPPING": 0,
+      "REPETITIVE": 0,
+      "SELF_RECOVERED": 0,
+      "STORM": 0
+     },
+     "findings": [],
+     "capabilities": {
+      "DUPLICATE": "available",
+      "FALSE_POSITIVE_CANDIDATE": "available",
+      "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+      "FLAPPING": "available",
+      "REPETITIVE": "available",
+      "SELF_RECOVERED": "available",
+      "SELF_RECOVERED confirmation": "limited",
+      "STORM": "available",
+      "application breakdown": "available",
+      "cascading": "available",
+      "potential impact": "available"
+     },
+     "missing_knowledge": [
+      "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+      "Source registry: absent; it would add monitoring availability, validated recovery"
+     ]
+    },
+    "recoveries_problem_outside_window": [],
+    "alert_gaps": {
+     "window": {
+      "preset": "2h",
+      "from": "2026-04-20T07:00:00Z",
+      "to": "2026-04-20T09:00:00Z"
+     },
+     "by_type": {
+      "BLIND_SPOT": 1,
+      "COMPONENT_UNMONITORED": 1,
+      "COVERAGE_MISSING": 0,
+      "ENHANCEMENT": 1,
+      "RULE_CONFLICT": 1,
+      "RULE_DUPLICATE": 0,
+      "RULE_SILENT": 3,
+      "THRESHOLD_SUSPECT": 1
+     },
+     "by_class": {
+      "MISSING_KNOWLEDGE": 1,
+      "INSUFFICIENT_EVIDENCE": 3,
+      "POTENTIAL_GAP": 0,
+      "CONFIRMED_GAP": 4
+     },
+     "findings": [
+      {
+       "type": "BLIND_SPOT",
+       "class": "CONFIRMED_GAP",
+       "confidence": "HIGH",
+       "subtype": "hop_1",
+       "components": [
+        "xa-gp-auth01"
+       ],
+       "rules": [],
+       "title": "xa-gp-auth01, a provider of xa-gp-pay01 at 1 hop(s), has no enabled Defined Alert",
+       "recommendation": "Add monitoring for xa-gp-auth01: a fault there would not be seen; dependents: xa-gp-pay01",
+       "action_kind": "add_monitoring",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": []
+      },
+      {
+       "type": "COMPONENT_UNMONITORED",
+       "class": "CONFIRMED_GAP",
+       "confidence": "HIGH",
+       "subtype": null,
+       "components": [
+        "xa-gp-rpt02"
+       ],
+       "rules": [],
+       "title": "xa-gp-rpt02 has no enabled Defined Alert",
+       "recommendation": "Define monitoring for xa-gp-rpt02 (server, role batch_host)",
+       "action_kind": "add_monitoring",
+       "potential_impact": "Potential (from knowledge): Management Reporting (synthetic) (APP-XA-RPTX, TIER3, not customer-facing)",
+       "missing_information": []
+      },
+      {
+       "type": "ENHANCEMENT",
+       "class": "MISSING_KNOWLEDGE",
+       "confidence": "LOW",
+       "subtype": "alert_without_definition",
+       "components": [
+        "xa-gp-dbh01"
+       ],
+       "rules": [],
+       "title": "1 alert(s) from os-agent on xa-gp-dbh01 (\"Filesystem /data above 90%\") match no Defined Alert (ML-0)",
+       "recommendation": "Add the os-agent definition for \"Filesystem /data above 90%\" on xa-gp-dbh01 to the Defined Alerts export",
+       "action_kind": "add_monitoring",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": [
+        "no enabled definition from os-agent for \"Filesystem /data above 90%\" on xa-gp-dbh01"
+       ]
+      },
+      {
+       "type": "RULE_CONFLICT",
+       "class": "CONFIRMED_GAP",
+       "confidence": "HIGH",
+       "subtype": "severity_inverted",
+       "components": [
+        "xa-gp-stor01"
+       ],
+       "rules": [
+        "stor-lat-a",
+        "stor-lat-b"
+       ],
+       "title": "On xa-gp-stor01, the stricter volume.latency.ms threshold (stor-lat-b, MINOR) is less severe than the looser one (stor-lat-a, MAJOR)",
+       "recommendation": "Align the severities of stor-lat-b and stor-lat-a",
+       "action_kind": "review",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": []
+      },
+      {
+       "type": "RULE_SILENT",
+       "class": "INSUFFICIENT_EVIDENCE",
+       "confidence": "LOW",
+       "subtype": "silence_summary",
+       "components": [
+        "xa-gp-pay01"
+       ],
+       "rules": [
+        "svc-avail-01"
+       ],
+       "title": "svc-mon: 1 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+       "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+       "action_kind": "review",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": [
+        "silence over 2 h is not evidence about rules for rare or daily conditions",
+        "telemetry for xa-gp-pay01/http.availability not supplied (svc-avail-01)",
+        "no expected_interval documented"
+       ]
+      },
+      {
+       "type": "RULE_SILENT",
+       "class": "INSUFFICIENT_EVIDENCE",
+       "confidence": "LOW",
+       "subtype": "silence_summary",
+       "components": [
+        "xa-gp-stor01"
+       ],
+       "rules": [
+        "stor-lat-a",
+        "stor-lat-b"
+       ],
+       "title": "stor-mon: 2 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+       "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+       "action_kind": "review",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": [
+        "silence over 2 h is not evidence about rules for rare or daily conditions",
+        "telemetry for xa-gp-stor01/volume.latency.ms not supplied (stor-lat-a, stor-lat-b)",
+        "no expected_interval documented"
+       ]
+      },
+      {
+       "type": "RULE_SILENT",
+       "class": "INSUFFICIENT_EVIDENCE",
+       "confidence": "LOW",
+       "subtype": "silence_summary",
+       "components": [
+        "xa-gp-dbh01"
+       ],
+       "rules": [
+        "dbh-cpu-01",
+        "dbh-mem-01"
+       ],
+       "title": "os-agent: 2 enabled rule(s) had no alert in this 2 h window; silence alone does not show a rule is ineffective; not proven to work, not assessed",
+       "recommendation": "No action from this window alone; re-check over a longer range, or document each rule's expected interval",
+       "action_kind": "review",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": [
+        "silence over 2 h is not evidence about rules for rare or daily conditions",
+        "telemetry for xa-gp-dbh01/cpu.used not supplied (dbh-cpu-01)",
+        "telemetry for xa-gp-dbh01/mem.used.pct not supplied (dbh-mem-01)",
+        "no expected_interval documented"
+       ]
+      },
+      {
+       "type": "THRESHOLD_SUSPECT",
+       "class": "CONFIRMED_GAP",
+       "confidence": "HIGH",
+       "subtype": "cannot_fire",
+       "components": [
+        "xa-gp-stor01"
+       ],
+       "rules": [
+        "stor-pct-a"
+       ],
+       "title": "stor-pct-a: can never fire as configured (volume.used.pct gt 150 on a 0-100 % metric)",
+       "recommendation": "Review the threshold of stor-pct-a with its owner; no new value is proposed",
+       "action_kind": "review",
+       "potential_impact": "Potential (from knowledge): Payments Hub (synthetic) (APP-XA-PAYX, TIER1, customer-facing, services BS-XA-PAY)",
+       "missing_information": []
+      }
+     ],
+     "capabilities": {
+      "BLIND_SPOT": "available",
+      "COMPONENT_UNMONITORED": "available",
+      "COVERAGE_MISSING": "limited",
+      "ENHANCEMENT": "available",
+      "RULE_CONFLICT": "available",
+      "RULE_DUPLICATE": "limited",
+      "RULE_SILENT": "limited",
+      "THRESHOLD_SUSPECT": "limited"
+     },
+     "missing_knowledge": []
+    }
+   }
+  },
+  "c (sc-07, no catalogue, no Defined Alerts)": {
+   "XA 2h": {
+    "noise": {
+     "summary": {
+      "alerts": 1,
+      "problem_alerts": 1,
+      "recovery_alerts": 0,
+      "problem_groups": 1,
+      "recovery_groups": 0,
+      "duplicates": 0,
+      "episodes": 1,
+      "situations": 1,
+      "line": "1 problem alerts -> 1 groups -> 1 situations",
+      "noise_findings": 0,
+      "message": null,
+      "grouping_reduction": "0.0%",
+      "situation_reduction": "0.0%",
+      "alerts_per_situation": 1.0
+     },
+     "by_type": {
+      "DUPLICATE": 0,
+      "FALSE_POSITIVE_CANDIDATE": 0,
+      "FLAPPING": 0,
+      "REPETITIVE": 0,
+      "SELF_RECOVERED": 0,
+      "STORM": 0
+     },
+     "findings": [],
+     "capabilities": {
+      "DUPLICATE": "available",
+      "FALSE_POSITIVE_CANDIDATE": "available",
+      "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+      "FLAPPING": "available",
+      "REPETITIVE": "available",
+      "SELF_RECOVERED": "available",
+      "SELF_RECOVERED confirmation": "limited",
+      "STORM": "available",
+      "application breakdown": "unavailable",
+      "cascading": "unavailable",
+      "potential impact": "unavailable"
+     },
+     "missing_knowledge": [
+      "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+      "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+      "Source registry: absent; it would add monitoring availability, validated recovery"
+     ]
+    },
+    "recoveries_problem_outside_window": [],
+    "alert_gaps": {
+     "window": {
+      "preset": "2h",
+      "from": "2026-04-20T07:00:00Z",
+      "to": "2026-04-20T09:00:00Z"
+     },
+     "by_type": {
+      "BLIND_SPOT": 0,
+      "COMPONENT_UNMONITORED": 0,
+      "COVERAGE_MISSING": 0,
+      "ENHANCEMENT": 0,
+      "RULE_CONFLICT": 0,
+      "RULE_DUPLICATE": 0,
+      "RULE_SILENT": 0,
+      "THRESHOLD_SUSPECT": 0
+     },
+     "by_class": {
+      "MISSING_KNOWLEDGE": 0,
+      "INSUFFICIENT_EVIDENCE": 0,
+      "POTENTIAL_GAP": 0,
+      "CONFIRMED_GAP": 0
+     },
+     "findings": [],
+     "capabilities": {
+      "BLIND_SPOT": "unavailable",
+      "COMPONENT_UNMONITORED": "unavailable",
+      "COVERAGE_MISSING": "unavailable",
+      "ENHANCEMENT": "unavailable",
+      "RULE_CONFLICT": "unavailable",
+      "RULE_DUPLICATE": "unavailable",
+      "RULE_SILENT": "unavailable",
+      "THRESHOLD_SUSPECT": "unavailable"
+     },
+     "missing_knowledge": [
+      "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+      "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+     ]
+    }
+   }
+  }
+ },
+ "_runner_adaptations": []
+}

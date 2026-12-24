@@ -1,0 +1,382 @@
+{
+ "size": 100000,
+ "alerts": 100000,
+ "load_s": 0.64,
+ "runs": [
+  {
+   "window": "15m",
+   "variant": "full",
+   "noise": {
+    "DUPLICATE": {
+     "tp": 4,
+     "planted": 10
+    },
+    "STORM": {
+     "tp": 10,
+     "planted": 10
+    }
+   },
+   "gaps": {
+    "COMPONENT_UNMONITORED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_CONFLICT": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_DUPLICATE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_NO_TELEMETRY": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_CONFIRMED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "THRESHOLD_SUSPECT_IMPOSSIBLE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT": {
+     "allowed": 60
+    }
+   },
+   "noise_s": 12.71,
+   "gaps_s": 0.52,
+   "traps": [],
+   "fp_list": [],
+   "missed": [
+    "XQ: DUPLICATE-XQ-0045 ['dup-xq-0']",
+    "XR: DUPLICATE-XR-0090 ['dup-xr-0']",
+    "XS: DUPLICATE-XS-0135 ['dup-xs-0']",
+    "XU: DUPLICATE-XU-0225 ['dup-xu-0']",
+    "XV: DUPLICATE-XV-0270 ['dup-xv-0']",
+    "XZ: DUPLICATE-XZ-0405 ['dup-xz-0']"
+   ],
+   "gap_fp_list": [],
+   "gap_missed": [],
+   "bg_mc10": 444,
+   "gap_classes": {
+    "CONFIRMED_GAP": 120,
+    "MISSING_KNOWLEDGE": 444,
+    "POTENTIAL_GAP": 60,
+    "INSUFFICIENT_EVIDENCE": 30
+   },
+   "not_assessable": {},
+   "summary": {
+    "alerts": 464,
+    "problem_alerts": 444,
+    "problem_groups": 414,
+    "duplicates": 30,
+    "situations": 414,
+    "noise_findings": 10
+   },
+   "rco_ok": null,
+   "caps_noise": {
+    "DUPLICATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "limited",
+    "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+    "FLAPPING": "limited",
+    "REPETITIVE": "available",
+    "SELF_RECOVERED": "available",
+    "SELF_RECOVERED confirmation": "available",
+    "STORM": "available",
+    "application breakdown": "limited",
+    "cascading": "limited",
+    "potential impact": "available"
+   },
+   "caps_gaps": {
+    "BLIND_SPOT": "available",
+    "COMPONENT_UNMONITORED": "available",
+    "COVERAGE_MISSING": "limited",
+    "ENHANCEMENT": "available",
+    "RULE_CONFLICT": "available",
+    "RULE_DUPLICATE": "limited",
+    "RULE_SILENT": "limited",
+    "THRESHOLD_SUSPECT": "limited"
+   },
+   "window_echo_agree": true
+  },
+  {
+   "window": "2h",
+   "variant": "full",
+   "noise": {
+    "DUPLICATE": {
+     "tp": 4,
+     "allowed": 54,
+     "planted": 30
+    },
+    "FALSE_POSITIVE_CANDIDATE": {
+     "tp": 90,
+     "allowed": 30,
+     "planted": 30
+    },
+    "FLAPPING": {
+     "tp": 30,
+     "planted": 30
+    },
+    "REPETITIVE": {
+     "tp": 30,
+     "allowed": 30,
+     "planted": 30
+    },
+    "SELF_RECOVERED": {
+     "tp": 30,
+     "allowed": 120,
+     "planted": 30
+    },
+    "STORM": {
+     "tp": 30,
+     "planted": 30
+    }
+   },
+   "gaps": {
+    "COMPONENT_UNMONITORED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_CONFLICT": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_DUPLICATE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_CONFIRMED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_NO_TELEMETRY": {
+     "tp": 30,
+     "planted": 30
+    },
+    "THRESHOLD_SUSPECT_IMPOSSIBLE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT": {
+     "allowed": 60
+    }
+   },
+   "noise_s": 15.77,
+   "gaps_s": 1.86,
+   "traps": [],
+   "fp_list": [],
+   "missed": [
+    "XP: DUPLICATE-XP-0015 ['dup-xp-1']",
+    "XP: DUPLICATE-XP-0030 ['dup-xp-2']",
+    "XQ: DUPLICATE-XQ-0045 ['dup-xq-0']",
+    "XQ: DUPLICATE-XQ-0060 ['dup-xq-1']",
+    "XQ: DUPLICATE-XQ-0075 ['dup-xq-2']",
+    "XR: DUPLICATE-XR-0090 ['dup-xr-0']",
+    "XR: DUPLICATE-XR-0105 ['dup-xr-1']",
+    "XR: DUPLICATE-XR-0120 ['dup-xr-2']",
+    "XS: DUPLICATE-XS-0135 ['dup-xs-0']",
+    "XS: DUPLICATE-XS-0150 ['dup-xs-1']",
+    "XS: DUPLICATE-XS-0165 ['dup-xs-2']",
+    "XT: DUPLICATE-XT-0195 ['dup-xt-1']",
+    "XT: DUPLICATE-XT-0210 ['dup-xt-2']",
+    "XU: DUPLICATE-XU-0225 ['dup-xu-0']",
+    "XU: DUPLICATE-XU-0240 ['dup-xu-1']",
+    "XU: DUPLICATE-XU-0255 ['dup-xu-2']",
+    "XV: DUPLICATE-XV-0270 ['dup-xv-0']",
+    "XV: DUPLICATE-XV-0285 ['dup-xv-1']",
+    "XV: DUPLICATE-XV-0300 ['dup-xv-2']",
+    "XW: DUPLICATE-XW-0330 ['dup-xw-1']",
+    "XW: DUPLICATE-XW-0345 ['dup-xw-2']",
+    "XY: DUPLICATE-XY-0375 ['dup-xy-1']",
+    "XY: DUPLICATE-XY-0390 ['dup-xy-2']",
+    "XZ: DUPLICATE-XZ-0405 ['dup-xz-0']",
+    "XZ: DUPLICATE-XZ-0420 ['dup-xz-1']",
+    "XZ: DUPLICATE-XZ-0435 ['dup-xz-2']"
+   ],
+   "gap_fp_list": [],
+   "gap_missed": [],
+   "bg_mc10": 2187,
+   "gap_classes": {
+    "CONFIRMED_GAP": 150,
+    "MISSING_KNOWLEDGE": 2187,
+    "POTENTIAL_GAP": 60,
+    "INSUFFICIENT_EVIDENCE": 30
+   },
+   "not_assessable": {},
+   "summary": {
+    "alerts": 2727,
+    "problem_alerts": 2427,
+    "problem_groups": 2277,
+    "duplicates": 150,
+    "situations": 2247,
+    "noise_findings": 414
+   },
+   "rco_ok": true,
+   "caps_noise": {
+    "DUPLICATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+    "FLAPPING": "available",
+    "REPETITIVE": "available",
+    "SELF_RECOVERED": "available",
+    "SELF_RECOVERED confirmation": "available",
+    "STORM": "available",
+    "application breakdown": "limited",
+    "cascading": "limited",
+    "potential impact": "available"
+   },
+   "caps_gaps": {
+    "BLIND_SPOT": "available",
+    "COMPONENT_UNMONITORED": "available",
+    "COVERAGE_MISSING": "limited",
+    "ENHANCEMENT": "available",
+    "RULE_CONFLICT": "available",
+    "RULE_DUPLICATE": "limited",
+    "RULE_SILENT": "limited",
+    "THRESHOLD_SUSPECT": "limited"
+   },
+   "window_echo_agree": true
+  },
+  {
+   "window": "24h",
+   "variant": "full",
+   "noise": {
+    "DUPLICATE": {
+     "tp": 34,
+     "allowed": 54,
+     "planted": 60
+    },
+    "FALSE_POSITIVE_CANDIDATE": {
+     "tp": 90,
+     "allowed": 30,
+     "planted": 30
+    },
+    "FLAPPING": {
+     "tp": 30,
+     "planted": 30
+    },
+    "REPETITIVE": {
+     "tp": 30,
+     "allowed": 30,
+     "planted": 30
+    },
+    "SELF_RECOVERED": {
+     "tp": 30,
+     "allowed": 150,
+     "planted": 30
+    },
+    "STORM": {
+     "tp": 30,
+     "planted": 30
+    }
+   },
+   "gaps": {
+    "COMPONENT_UNMONITORED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_CONFLICT": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_DUPLICATE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_CONFIRMED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_NO_TELEMETRY": {
+     "tp": 30,
+     "planted": 30
+    },
+    "THRESHOLD_SUSPECT_IMPOSSIBLE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT": {
+     "allowed": 60
+    }
+   },
+   "noise_s": 49.45,
+   "gaps_s": 24.08,
+   "traps": [],
+   "fp_list": [],
+   "missed": [
+    "XP: DUPLICATE-XP-0015 ['dup-xp-1']",
+    "XP: DUPLICATE-XP-0030 ['dup-xp-2']",
+    "XQ: DUPLICATE-XQ-0045 ['dup-xq-0']",
+    "XQ: DUPLICATE-XQ-0060 ['dup-xq-1']",
+    "XQ: DUPLICATE-XQ-0075 ['dup-xq-2']",
+    "XR: DUPLICATE-XR-0090 ['dup-xr-0']",
+    "XR: DUPLICATE-XR-0105 ['dup-xr-1']",
+    "XR: DUPLICATE-XR-0120 ['dup-xr-2']",
+    "XS: DUPLICATE-XS-0135 ['dup-xs-0']",
+    "XS: DUPLICATE-XS-0150 ['dup-xs-1']",
+    "XS: DUPLICATE-XS-0165 ['dup-xs-2']",
+    "XT: DUPLICATE-XT-0195 ['dup-xt-1']",
+    "XT: DUPLICATE-XT-0210 ['dup-xt-2']",
+    "XU: DUPLICATE-XU-0225 ['dup-xu-0']",
+    "XU: DUPLICATE-XU-0240 ['dup-xu-1']",
+    "XU: DUPLICATE-XU-0255 ['dup-xu-2']",
+    "XV: DUPLICATE-XV-0270 ['dup-xv-0']",
+    "XV: DUPLICATE-XV-0285 ['dup-xv-1']",
+    "XV: DUPLICATE-XV-0300 ['dup-xv-2']",
+    "XW: DUPLICATE-XW-0330 ['dup-xw-1']",
+    "XW: DUPLICATE-XW-0345 ['dup-xw-2']",
+    "XY: DUPLICATE-XY-0375 ['dup-xy-1']",
+    "XY: DUPLICATE-XY-0390 ['dup-xy-2']",
+    "XZ: DUPLICATE-XZ-0405 ['dup-xz-0']",
+    "XZ: DUPLICATE-XZ-0420 ['dup-xz-1']",
+    "XZ: DUPLICATE-XZ-0435 ['dup-xz-2']"
+   ],
+   "gap_fp_list": [],
+   "gap_missed": [],
+   "bg_mc10": 15099,
+   "gap_classes": {
+    "CONFIRMED_GAP": 150,
+    "MISSING_KNOWLEDGE": 15099,
+    "POTENTIAL_GAP": 60,
+    "INSUFFICIENT_EVIDENCE": 30
+   },
+   "not_assessable": {},
+   "summary": {
+    "alerts": 15729,
+    "problem_alerts": 15429,
+    "problem_groups": 15219,
+    "duplicates": 210,
+    "situations": 15189,
+    "noise_findings": 474
+   },
+   "rco_ok": null,
+   "caps_noise": {
+    "DUPLICATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+    "FLAPPING": "available",
+    "REPETITIVE": "available",
+    "SELF_RECOVERED": "available",
+    "SELF_RECOVERED confirmation": "available",
+    "STORM": "available",
+    "application breakdown": "limited",
+    "cascading": "limited",
+    "potential impact": "available"
+   },
+   "caps_gaps": {
+    "BLIND_SPOT": "available",
+    "COMPONENT_UNMONITORED": "available",
+    "COVERAGE_MISSING": "limited",
+    "ENHANCEMENT": "available",
+    "RULE_CONFLICT": "available",
+    "RULE_DUPLICATE": "limited",
+    "RULE_SILENT": "limited",
+    "THRESHOLD_SUSPECT": "limited"
+   },
+   "window_echo_agree": true
+  }
+ ],
+ "peak_rss_mb": 206.3
+}
