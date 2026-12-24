@@ -246,7 +246,7 @@ def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]
     if store.report is None or not getattr(store, "scenario", None):
         return None
     from cmon.alert_gaps import sample_alert_gaps
-    q = {k: query[k] for k in ("window", "from", "to", "as_of") if query.get(k)}
+    q = {k: query[k] for k in ("window", "from", "to", "as_of") if k in query}  # an empty value is a 400, as noise
     return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
 
 

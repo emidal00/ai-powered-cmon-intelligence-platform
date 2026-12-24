@@ -386,3 +386,11 @@ def test_ag_d3_window_full_is_the_whole_dataset_in_engine_portal_and_preview():
     assert full["summary"]["alerts_in_window"] == eng["summary"]["alerts_in_window"] == 26
     assert pd.gaps_presets()["full"]["window"]["kind"] == "full"
     assert pd.gaps({})["window"]["preset"] == "2h"  # the operational default is unchanged
+
+
+def test_ag_d1_empty_window_value_is_400_as_noise():
+    srv, store, app = _app()
+    for q in ({"window": ""}, {"from": "", "to": AS_OF}):
+        gaps = app.handle("GET", "/api/alert-gaps", None, {"country": "XA", **q})
+        noise = app.handle("GET", "/api/noise", None, {"country": "XA", **q})
+        assert gaps[0] == noise[0] == 400 and gaps[1] == noise[1], q

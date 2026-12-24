@@ -94,7 +94,7 @@ def parse_window(query: Mapping[str, str] | str | None, as_of: datetime, *, mode
     from cmon import window as W
     if isinstance(query, str):
         query = {"window": query}
-    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of") and v not in (None, "")}
+    q = {k: v for k, v in (query or {}).items() if k in ("window", "from", "to", "as_of") and v is not None}
     full = q.get("window") == "full" and not ("from" in q or "to" in q)  # the whole dataset, as PortalData.noise
     if W.wants_window(q) and not full:
         return {**W.parse_window(q, as_of).to_dict(), "defaulted": False}
