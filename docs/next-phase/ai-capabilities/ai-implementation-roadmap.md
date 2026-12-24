@@ -16,6 +16,23 @@ This is the **single AI roadmap**. It is referenced by:
 - [../monitoring-intelligence/architecture-reassessment.md](../monitoring-intelligence/architecture-reassessment.md)
   (MI).
 
+**Superseding note (Owner direction, 2026-12-24): history enhances, it never
+gates.**
+- The "Volume per country (minimum)" figures in §5 and the "§5 data
+  minimums" entry criterion for Phase C describe **what improves accuracy,
+  not prerequisites**.
+- Operational analysis (root cause, correlation, noise, dependencies,
+  potential impact, actions) runs from day one on any analysis window, using
+  knowledge (sprint-1 contracts §3.6).
+- Every statistical or ML tier runs on whatever history exists, with its
+  sample size and confidence shown.
+- Minimum **counts** decide only whether a rate or confidence is displayed.
+- Label counts are still needed to **evaluate** a learned model, for example
+  "at least 30 approved root-cause records" before learned ranking can pass
+  its gate. That is a validation requirement, not a history period.
+- The §6 gates are unchanged.
+- Retention is a separate governance decision.
+
 It does not restate them. Its phases and gates are RA §9 (workstreams K, O,
 L, M; checkpoints IC-1 to IC-4) and intelligence-roadmap.md §5 (phases A to
 D).
