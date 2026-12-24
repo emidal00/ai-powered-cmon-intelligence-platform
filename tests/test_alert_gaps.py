@@ -353,3 +353,22 @@ def test_ag_interval_not_stated_but_twice_duration_shown_is_confirmed_and_says_s
     assert f["assessment_class"] == "CONFIRMED_GAP"
     assert f["missing_information"] == ["ah-lat-01: telemetry sample interval not stated for "
                                         "mb-stor-01/volume.latency.ms; 2 x the duration was required"]
+
+
+def test_ag_d2_default_window_follows_declared_mode_like_noise():
+    """Nour D-2: V-IMPACT-HI is uploaded, so no window means the whole dataset (as /api/noise)."""
+    from cmon.window import scenario_mode
+    assert scenario_mode("mobile", "V-IMPACT-HI") == "uploaded"
+    up = ag.sample_alert_gaps("XA", None, variant="V-IMPACT-HI")
+    assert up["window"]["kind"] == "full" and up["window"]["defaulted"] is True
+    assert up["window"]["excluded_outside_window"] == 0
+    op = ag.sample_alert_gaps("XA", None, variant="base")
+    assert op["window"]["preset"] == "2h" and op["window"]["defaulted"] is True
+    srv, store, app = _app()
+    import argparse
+    st, others = srv.build(argparse.Namespace(dataset="mobile", country="XA", snapshot="T2", variant="V-IMPACT-HI",
+                                              roles=None, seed=42, incidents=40))
+    hi = srv.App(st, "mobile", "XA", {**others})
+    gaps, noise = (hi.handle("GET", p, None, {"country": "XA"})[1]["window"] for p in ("/api/alert-gaps", "/api/noise"))
+    assert (gaps["from"], gaps["to"], gaps["excluded_outside_window"]) == \
+        (noise["from"], noise["to"], noise["excluded_outside_window"])

@@ -1004,8 +1004,17 @@ def _intervals(reference: Any) -> dict[str, timedelta]:
 
 
 def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None, *, snapshot: str = "T2",
-                      variant: str = "base", telemetry: Any = None) -> dict:
-    """Mobile Banking (operational) with the bundled Defined Alerts and location samples of ``country``."""
+                      variant: str = "base", telemetry: Any = None, mode: str | None = None) -> dict:
+    """Mobile Banking with the bundled Defined Alerts and location samples of ``country``. The default window
+    follows the variant's declared mode (``cmon.window.SCENARIO_MODES``, as /api/noise): operational is the
+    last 2 h, uploaded (V-IMPACT-HI/LO) the whole dataset."""
+    from cmon.window import scenario_mode
+    if mode is None:
+        try:
+            mode = scenario_mode("mobile", variant)
+        except KeyError:  # contracts 3.6: declared, never guessed
+            raise ValueError(f"dataset 'mobile' variant {variant!r} declares no mode (operational or uploaded); "
+                             f"pass window=<preset> or from= and to=") from None
     from cmon.intake import intake_samples, load_mapping, normalise
     from cmon.mobile_scenario import load_bundle
     from cmon.reference import empty_reference
@@ -1019,7 +1028,7 @@ def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None
     ref = (b.reference or {}).get(country) or empty_reference(country)
     if country not in b.as_of:
         raise ValueError(f"no data for country {country}")
-    return alert_gaps_for(country, ref, b.alerts, b.heartbeats, b.as_of[country], query,
+    return alert_gaps_for(country, ref, b.alerts, b.heartbeats, b.as_of[country], query, mode=mode,
                           telemetry=sample_telemetry(country) if telemetry is None else telemetry, **found)
 
 
