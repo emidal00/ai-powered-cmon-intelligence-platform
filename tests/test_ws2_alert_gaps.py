@@ -44,7 +44,7 @@ HAND = {
     "threshold_suspect": {"stor-pct"},                       # > 150 on a percentage
     "disabled_only": {"mb-net-sw01"},                        # alerts observed; its only rule is Active=N
     "unmonitored": {"bk-stor-02", "mb-svc-accounts", "mb-svc-payments", "rp-batch-07"},  # catalogue, no loaded rule
-    "blind_spot": {"xa-lab-srv99"},                          # alerting, not in catalogue, no rule
+    "enhancement_mc10": {"xa-lab-srv99"},                    # alerting, not in catalogue, no definition (ML-0 -> MC-10)
     "potential": "dbhost-cpu",                               # silent; related alerts (Disk I/O wait) on mb-dbhost-01
     "confirmed": "dbhost-mem",                               # silent; telemetry shows > 90 for 8 min (planted)
     "unparsed": {"app-crash": "threshold", "swap-nodur": "duration"},
@@ -88,7 +88,10 @@ def test_intake_thresholds_parsed_as_planned():
     recs = {r["record"]["tool_rule_id"]: r["record"] for r in intake.dry_run(_mapping(), _rows(), "p")["records_preview"]}
     assert recs["dbhost-mem"]["threshold"] == {"operator": "gt", "value": "90", "duration_minutes": 5}
     assert recs["app-crash"]["threshold"] is None, "unparsable condition -> MISSING_KNOWLEDGE, never invented"
-    assert recs["swap-nodur"]["threshold"] is None  # see hand-back: duration-missing is not told apart from unparsed
+    # Intake fix (Dev-2, confirmed by Nour): a condition without "for N" keeps operator and value and flags the
+    # missing duration, so it is told apart from an unparsable condition.
+    assert recs["swap-nodur"]["threshold"] == {"operator": "gt", "value": "80", "duration_minutes": None,
+                                               "duration_missing": True}
     assert recs["net-port"]["enabled"] is False and recs["stor-lat"]["enabled"] == "UNKNOWN"
 
 
@@ -105,12 +108,12 @@ def test_observed_data_matches_the_planted_story():
     b = load_bundle("T2")
     xa = [a for a in b.alerts if a.country == "XA"]
     res = {a.resource_id for a in xa}
-    assert HAND["unmonitored"] <= res and HAND["blind_spot"] <= res and "mb-svc-auth" not in res
+    assert HAND["unmonitored"] <= res and HAND["enhancement_mc10"] <= res and "mb-svc-auth" not in res
     titles = {a.title for a in xa if a.resource_id == "mb-dbhost-01"}
     assert titles == {"Disk I/O wait high"}, "related alerts on mb-dbhost-01 are not cpu/mem/swap"
     assert max(a.timestamp for a in xa) < AS_OF - timedelta(minutes=15), "the 15 min window holds no alerts"
     cat = {c.resource_id for c in b.reference["XA"].catalogue.components()}
-    assert HAND["unmonitored"] <= cat and not HAND["blind_spot"] & cat
+    assert HAND["unmonitored"] <= cat and not HAND["enhancement_mc10"] & cat
 
 
 # ---- gap engine (contracts §7.3 cmon.alert_gaps.assess), skips until it exists ---------------------------
@@ -163,9 +166,13 @@ def test_g_planted_findings():
     assert any({"pool-a", "pool-b"} <= set(f["scope"]["rule_ids"]) for f in scope("RULE_DUPLICATE"))
     assert any({"gw-a", "gw-b"} <= set(f["scope"]["rule_ids"]) for f in scope("RULE_CONFLICT"))
     assert any("stor-pct" in f["scope"]["rule_ids"] for f in scope("THRESHOLD_SUSPECT"))
-    covered = {r for t in ("COMPONENT_UNMONITORED", "COVERAGE_MISSING") for f in scope(t) for r in f["scope"]["resource_ids"]}
+    # ws2 spec §2 "one finding per subject": unmonitored + provider of a monitored component gives BLIND_SPOT only.
+    covered = {r for t in ("COMPONENT_UNMONITORED", "COVERAGE_MISSING", "BLIND_SPOT") for f in scope(t)
+               for r in f["scope"]["resource_ids"]}
     assert HAND["unmonitored"] <= covered and HAND["disabled_only"] <= covered
-    assert any(HAND["blind_spot"] <= set(f["scope"]["resource_ids"]) for f in scope("BLIND_SPOT"))
+    # ws2 spec §2: BLIND_SPOT is MC-2 (catalogue provider); an alert matching no definition is ENHANCEMENT MC-10.
+    assert any(HAND["enhancement_mc10"] <= set(f["scope"]["resource_ids"]) for f in scope("ENHANCEMENT"))
+    assert not any(HAND["enhancement_mc10"] & set(f["scope"]["resource_ids"]) for f in scope("BLIND_SPOT"))
     assert not [f for f in body["findings"] if {"pool-a", "gw-a"} & set(f["scope"]["rule_ids"]) and f["type"] == "RULE_SILENT"], \
         "rules that fired in the window are not silent"
 
