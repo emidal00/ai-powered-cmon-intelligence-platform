@@ -18,8 +18,6 @@ Method labels: ``RULE-BASED`` (AIR T1) or ``STATISTICAL`` (T2). Nothing here is 
 
 from __future__ import annotations
 
-import re
-
 from datetime import timedelta
 from typing import Any, Iterable, Mapping
 
@@ -48,20 +46,27 @@ def _with_method(st: Any, method: str = RULE_BASED) -> dict[str, Any]:
     return {**st.to_dict(), "method": method}
 
 
-_M2_TEXT = re.compile(r"^(?P<p>\S+), a direct provider of (?P<r>\S+), is not monitored "
-                      r"\(monitored_by is empty in (?P<ref>[^)]+)\); its state is UNKNOWN$")
-
-
 def _gap(st: Any) -> dict[str, Any]:
     """D-7: an empty ``monitored_by`` is missing knowledge, not a confirmed fact that nothing monitors the
     provider (Alert gaps reads it the same way). The engine statement is reworded for display only."""
     d = _with_method(st)
-    m = _M2_TEXT.match(d.get("text", "")) if d.get("code") == "M2" else None
+    m = _m2_parts(d.get("text", "")) if d.get("code") == "M2" else None
     if m:
-        d["text"] = (f"{m['p']} (provider of {m['r']}): no monitoring recorded in catalogue {m['ref']} and no "
+        p, r, ref = m
+        d["text"] = (f"{p} (provider of {r}): no monitoring recorded in catalogue {ref} and no "
                      f"Defined Alerts supplied for it; monitoring not confirmed (missing knowledge)")
         d["assessment"] = "MISSING_KNOWLEDGE"
     return d
+
+
+def _m2_parts(text: str) -> tuple[str, str, str] | None:
+    """(provider, resource, catalogue ref) from the engine's M2 wording, or None if it differs."""
+    head, sep, rest = text.partition(", a direct provider of ")
+    rid, sep2, tail = rest.partition(", is not monitored (monitored_by is empty in ")
+    ref, sep3, end = tail.partition("); its state is UNKNOWN")
+    if not (sep and sep2 and sep3) or end or " " in head or " " in rid or not ref:
+        return None
+    return head, rid, ref
 
 
 def _missing_stmt(source: str, subject: str | None = None) -> dict[str, Any]:
