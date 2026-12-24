@@ -246,3 +246,15 @@ def test_gaps_confirmed_card_states_the_current_rule():
     html = render_portal(PortalData.from_mobile("T2", "base", "XA").boot())
     assert "Proven from rule definitions or validated telemetry, with every relevant tool export supplied." in html
     assert "Documented knowledge plus corroborating evidence" not in html
+
+
+def test_gaps_defined_alerts_fired_uses_enabled_denominator():
+    """Zain: 'Defined alerts fired N of M' divides by the engine's definitions_enabled (13 enabled of 14 loaded
+    on XA T2). The page reads that field; the rendered value is checked in tests/e2e/gaps_flow.js."""
+    from cmon.web.portal import render_portal
+    pd = PortalData.from_mobile("T2", "base", "XA")
+    s = pd.gaps({})["summary"]
+    assert s["definitions_enabled"] < s["definitions"]          # the case that exposed the wrong denominator
+    html = render_portal(pd.boot())
+    assert "${s.definitions_fired ?? 0} of ${s.definitions_enabled ?? s.definitions}" in html
+    assert "${s.definitions_fired ?? 0} of ${s.definitions}`" not in html

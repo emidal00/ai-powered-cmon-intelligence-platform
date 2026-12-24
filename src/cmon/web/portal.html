@@ -416,7 +416,8 @@ function viewGaps(){
     ...CLASSES.map(c => ({id: 'g-' + c, label: UI.CLASS_TEXT[c], value: bc[c] ?? 0, tone: c === 'CONFIRMED_GAP' ? 'act' : 'neutral',
       definition: {CONFIRMED_GAP: 'Proven from rule definitions or validated telemetry, with every relevant tool export supplied.', POTENTIAL_GAP: 'Evidence points to a gap; nothing independent corroborates it.',
         INSUFFICIENT_EVIDENCE: 'Knowledge exists, but the window or data cannot decide.', MISSING_KNOWLEDGE: 'The KB entry needed to judge is absent.'}[c]})),
-    {id: 'g-defs', label: 'Defined alerts fired', value: s.definitions != null ? `${s.definitions_fired ?? 0} of ${s.definitions}` : '\u2014', definition: 'Enabled definitions that matched an alert in the window.'}]);
+    {id: 'g-defs', label: 'Defined alerts fired', value: (s.definitions_enabled ?? s.definitions) != null ? `${s.definitions_fired ?? 0} of ${s.definitions_enabled ?? s.definitions}` : '\u2014',
+      definition: `Enabled definitions that matched an alert in the window${s.definitions != null && s.definitions_enabled != null && s.definitions !== s.definitions_enabled ? ` (${s.definitions_enabled} enabled of ${s.definitions} loaded)` : ''}.`}]);
   const types = Object.keys(s.by_type || {}).sort();
   const filters = UI.filterBar({label: 'Gap filters', filters: [
     {name: 'cls', label: 'Classification', options: [['', 'All'], ...CLASSES.map(c => [c, UI.CLASS_TEXT[c]])], value: f.cls},

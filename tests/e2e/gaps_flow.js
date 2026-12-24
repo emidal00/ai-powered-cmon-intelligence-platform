@@ -23,6 +23,9 @@ const assert = require('assert');
       const kp = Object.fromEntries(await page.$$eval('.cmon-kpi', ks => ks.map(k => [k.dataset.kpi, k.querySelector('.cmon-kpi-value').textContent])));
       const cls = ['g-CONFIRMED_GAP', 'g-POTENTIAL_GAP', 'g-INSUFFICIENT_EVIDENCE', 'g-MISSING_KNOWLEDGE'].reduce((a, k) => a + Number(kp[k]), 0);
       assert.strictEqual(cls, Number(kp['g-all']), 'classes add up to the findings');
+      // Defined alerts fired: the denominator is the engine's definitions_enabled (not the loaded count)
+      const sm = await page.evaluate(() => { const b = JSON.parse(document.getElementById('cmon-boot').textContent); return b.gaps ? b.gaps.default.summary : null; });
+      if (sm && sm.definitions_enabled != null) assert.strictEqual(kp['g-defs'], `${sm.definitions_fired} of ${sm.definitions_enabled}`, 'fired of enabled: ' + kp['g-defs']);
       assert(await page.$$eval('.cmon-caps li', l => l.length) > 0, 'capabilities panel');
       const card = await page.textContent('.cmon-finding');
       for (const w of ['Confidence', 'Application', 'Component', 'Potential impact', 'Recommended action', 'Evidence']) assert(card.includes(w), 'finding shows ' + w);
