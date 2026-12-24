@@ -563,15 +563,41 @@ def problem_situations(d: Mapping[str, Any]) -> int:
     return sum(1 for s in d["situations"] if any(kinds.get(g) != "recovery" for g in s["group_ids"]))
 
 
+def supplied_knowledge(reference: Any, resources: Iterable[str], heartbeats: bool) -> dict[str, Any]:
+    """Item 6: what the supplied knowledge covers, over the whole country dataset rather than the window,
+    so every window (an empty one included) states the same knowledge_basis and capabilities.
+    ``resources``: the resource IDs of the country's stored alerts; ``heartbeats``: whether any are stored.
+    basis: NONE without a catalogue; FULL when it maps every resource; else PARTIAL."""
+    from cmon.progressive import knowledge
+    from types import SimpleNamespace
+    kb = knowledge(SimpleNamespace(groups=[]), reference, heartbeats)
+    rids = sorted(set(resources))
+    if kb["catalogue_ref"] is not None:
+        kb["basis"] = "FULL" if all(reference.is_mapped(r) for r in rids) else "PARTIAL"
+    kb["scope"] = "country dataset"
+    return kb
+
+
+def _with_supplied(view: dict[str, Any], supplied: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The view whose knowledge block states the supplied knowledge (basis, heartbeats), keeping the
+    window's mapped/unmapped group counts."""
+    if supplied is None:
+        return view
+    kb = {**view["knowledge"], "basis": supplied["basis"], "heartbeats": supplied["heartbeats"]}
+    return {**view, "knowledge": kb}
+
+
 def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | None = None,
            window: Mapping[str, Any] | None = None, config: NoiseConfig | None = None,
-           ledger: Iterable[Any] | None = None) -> dict[str, Any]:
+           ledger: Iterable[Any] | None = None, supplied: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """``cmon.noise/1`` for one country's report (already built over the window by ``analyse()``).
-    ``ledger``: the country's ledger entries, for the SELF_RECOVERED action check (None: not read)."""
+    ``ledger``: the country's ledger entries, for the SELF_RECOVERED action check (None: not read).
+    ``supplied``: ``supplied_knowledge(...)`` for the country dataset; knowledge_basis and capabilities then
+    describe it whatever the window holds (item 6). None: they describe the window's groups (as before)."""
     from cmon.intelligence import report_to_dict
     from cmon.progressive import progressive_view
     cfg = config or NoiseConfig()
-    view = progressive_view(report, reference, heartbeats=heartbeats)
+    view = _with_supplied(progressive_view(report, reference, heartbeats=heartbeats), supplied)
     d = report_to_dict(report)
     x = _Ctx(report, reference, view, d, window, cfg, ledger)
     storms = _storms(x)
@@ -609,13 +635,24 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
 
 
-def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | None = None) -> dict[str, Any]:
-    """cmon.noise/1 for a window with no alerts (edge case: every count 0, ratios n/a, no finding)."""
+def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | None = None, *,
+          reference: Any = None, supplied: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """cmon.noise/1 for a window with no alerts (edge case: every count 0, ratios n/a, no finding).
+    With ``supplied`` (item 6) knowledge_basis, capabilities and missing knowledge describe the supplied
+    knowledge exactly as a non-empty window of the same dataset does; without it they are not stated."""
+    from cmon.progressive import _missing_knowledge
+    from types import SimpleNamespace
     cfg = config or NoiseConfig()
     z = _ratio(0, 0, "")
+    basis, caps, missing = None, [], []
+    if supplied is not None:
+        kb = {**supplied, "mapped_problem_groups": 0, "unmapped_problem_groups": 0}
+        kb.pop("scope", None)
+        basis, caps = kb["basis"], capabilities({"knowledge": kb}, window)
+        missing = _missing_knowledge(SimpleNamespace(groups=[]), reference, kb)
     return {"schema": SCHEMA, "country": country, "as_of": (window or {}).get("as_of"),
-            "window": dict(window) if window else None, "knowledge_basis": None, "rule_version": RULE_VERSION,
-            "config": cfg.to_dict(), "capabilities": [],
+            "window": dict(window) if window else None, "knowledge_basis": basis, "rule_version": RULE_VERSION,
+            "config": cfg.to_dict(), "capabilities": caps,
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
                         "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
@@ -625,5 +662,5 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
                         "episodes": 0, "situations": 0, "line": "0 problem alerts -> 0 groups -> 0 situations",
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
-            "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": [],
+            "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": missing,
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}

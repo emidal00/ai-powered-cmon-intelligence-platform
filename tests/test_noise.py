@@ -327,3 +327,21 @@ def test_raw_upload_explicit_reference_time_is_used_and_echoed():
     store, others = srv.build(_args())
     m = srv.App(store, "mobile", "XA", others).handle("GET", "/api/noise", None, {"country": "XA"})[1]
     assert m["window"]["as_of_source"] == "scenario as_of" and m["window"]["preset"] == "2h"
+
+
+def test_item6_empty_window_states_the_supplied_knowledge_like_any_other_window():
+    """Item 6: an empty window (XA 15m) and a full one (2h) state the same knowledge_basis and the same
+    capabilities, except the two whose status depends on the window length (BR-V6 / flap window)."""
+    store, others = srv.build(_args())
+    app = srv.App(store, "mobile", "XA", others)
+    e = app.handle("GET", "/api/noise", None, {"country": "XA", "window": "15m"})[1]
+    f = app.handle("GET", "/api/noise", None, {"country": "XA", "window": "2h"})[1]
+    assert e["summary"]["alerts"] == 0 and f["summary"]["alerts"] > 0
+    assert e["knowledge_basis"] == f["knowledge_basis"] == "PARTIAL"
+    assert all(x["knowledge_basis"] == "PARTIAL" for x in f["findings"])
+    length = {"FALSE_POSITIVE_CANDIDATE", "FLAPPING"}
+    caps = lambda v: {c["analysis"]: c for c in v["capabilities"] if c["analysis"] not in length}  # noqa: E731
+    assert caps(e) == caps(f) and len(e["capabilities"]) == len(f["capabilities"])
+    assert {c["analysis"] for c in e["capabilities"]} >= length
+    from cmon import noise
+    assert noise.empty("XA", None)["knowledge_basis"] is None  # direct call without supplied: not stated

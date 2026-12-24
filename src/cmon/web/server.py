@@ -198,6 +198,14 @@ class CountryIndex:
             self.by_resource.setdefault(a.resource_id, []).append(a)
         self.resource_times = {r: [a.timestamp for a in v] for r, v in self.by_resource.items()}
 
+    def supplied(self) -> dict[str, Any]:
+        """Item 6: the supplied knowledge over the whole country dataset (cached), for knowledge_basis and
+        capabilities that do not change with the window's contents."""
+        if getattr(self, "_supplied", None) is None:
+            from cmon.noise import supplied_knowledge
+            self._supplied = supplied_knowledge(self.reference, self.by_resource, bool(self.heartbeats))
+        return self._supplied
+
     def _span(self, times: list, start: datetime, end: datetime) -> tuple[int, int]:
         return self._bisect.bisect_left(times, start), self._bisect.bisect_right(times, end)
 
@@ -301,10 +309,11 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
     if wants_window(q):
         w = windowed(store, country, q)
         win = {**w["window"], "defaulted": defaulted}
+        supplied = country_index(store, country).supplied()
         if w["report"] is None:
-            return noise.empty(country, win)
+            return noise.empty(country, win, reference=w["reference"], supplied=supplied)
         return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
-                            ledger=store.ledger.entries(country))
+                            ledger=store.ledger.entries(country), supplied=supplied)
     inp = analysis_inputs(store, country)  # uploaded dataset, whole range
     total = len(inp["alerts"])
     if "as_of" in q:  # explicit reference time for an upload: alerts after it do not exist yet
@@ -312,8 +321,9 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
         inp["as_of"] = parse_time("as_of", q["as_of"])
         inp["alerts"] = [a for a in inp["alerts"] if a.timestamp <= inp["as_of"]]
         inp["heartbeats"] = [h for h in inp["heartbeats"] if h.timestamp <= inp["as_of"]]
+    supplied = country_index(store, country).supplied()
     if not inp["alerts"]:
-        return noise.empty(country, None)
+        return noise.empty(country, None, reference=inp["reference"], supplied=supplied)
     first = min(a.timestamp for a in inp["alerts"])
     ref = {country: inp["reference"]} if inp["reference"] is not None else None
     report = analyse(inp["alerts"], inp["heartbeats"], ref, {country: inp["as_of"]},
@@ -326,7 +336,7 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
            "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"
            + ("" if total == len(inp["alerts"]) else "; alerts after the requested as_of are not included")}
     return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win,
-                        ledger=store.ledger.entries(country))
+                        ledger=store.ledger.entries(country), supplied=supplied)
 
 
 def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any] | None:
