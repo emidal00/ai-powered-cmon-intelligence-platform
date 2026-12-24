@@ -203,17 +203,29 @@ def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> tuple[dict[s
     groups = [g for g in all_groups if not g.is_recovery]
     tokens = {g.group_id: condition_tokens(g.lead_alert.title, g.resource_id) for g in groups}
 
-    for a in groups:
-        for b in groups:
-            if (a.group_id != b.group_id and a.country == b.country and a.category == b.category
-                    and a.resource_id != b.resource_id
-                    and jaccard(tokens[a.group_id], tokens[b.group_id]) >= cfg.similarity_threshold
-                    and _concurrent(a, b, cfg.concurrency_window)):
-                notes[a.group_id].append((b.group_id, (
-                    f"Same condition on another {a.country} {a.category.value} resource, "
-                    f"{b.resource_id} ({b.group_id}), "
-                    f"{_span(b)}, within {_minutes(cfg.concurrency_window)} of this group. "
-                    f"Not established whether related.")))
+    # Every concurrent pair in the same country and category, found with a sweep over first_seen instead
+    # of comparing all pairs (performance; same notes, which are sorted below). For x starting no later than
+    # y, they are concurrent exactly when y starts within the gap of x's last alert; a group whose last
+    # alert plus the gap is before the current start can never pair again.
+    gap = cfg.concurrency_window
+    buckets: dict[tuple, list[AlertGroup]] = {}
+    for g in groups:
+        buckets.setdefault((g.country, g.category), []).append(g)
+    for bucket in buckets.values():
+        bucket.sort(key=lambda g: (g.first_seen, g.group_id))
+        live: list[AlertGroup] = []
+        for y in bucket:
+            live = [x for x in live if x.last_seen + gap >= y.first_seen]
+            for x in live:
+                if (x.resource_id != y.resource_id and _concurrent(x, y, gap)
+                        and jaccard(tokens[x.group_id], tokens[y.group_id]) >= cfg.similarity_threshold):
+                    for a, b in ((x, y), (y, x)):
+                        notes[a.group_id].append((b.group_id, (
+                            f"Same condition on another {a.country} {a.category.value} resource, "
+                            f"{b.resource_id} ({b.group_id}), "
+                            f"{_span(b)}, within {_minutes(gap)} of this group. "
+                            f"Not established whether related.")))
+            live.append(y)
 
     if cfg.check_resource_country_prefix:
         for g in groups:
