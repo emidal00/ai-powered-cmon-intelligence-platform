@@ -174,6 +174,51 @@ def analysis_inputs(store: IncidentStore, country: str) -> dict[str, Any]:
             "as_of": max((a.timestamp for a in mine), default=None), "coverage_start": None}
 
 
+class CountryIndex:
+    """O3: one country's analysis inputs, time-sorted once, so a window is a bisect, not a scan of the
+    whole store. Alerts by (timestamp, alert_id) and heartbeats by timestamp; analyse() does not depend on
+    input order, so the windowed report is the same as from the unsorted list."""
+
+    def __init__(self, inp: dict[str, Any]) -> None:
+        import bisect
+        self._bisect = bisect
+        self.alerts = sorted(inp["alerts"], key=lambda a: (a.timestamp, a.alert_id))
+        self.times = [a.timestamp for a in self.alerts]
+        self.heartbeats = sorted(inp["heartbeats"], key=lambda h: h.timestamp)
+        self.beat_times = [h.timestamp for h in self.heartbeats]
+        self.reference, self.as_of = inp["reference"], inp["as_of"]
+        self.coverage_start = inp["coverage_start"]
+        self.by_resource: dict[str, list[Alert]] = {}
+        for a in self.alerts:
+            self.by_resource.setdefault(a.resource_id, []).append(a)
+
+    def _span(self, times: list, start: datetime, end: datetime) -> tuple[int, int]:
+        return self._bisect.bisect_left(times, start), self._bisect.bisect_right(times, end)
+
+    def window(self, win: Any) -> tuple[list[Alert], list[Any]]:
+        lo, hi = self._span(self.times, win.start, win.end)
+        blo, bhi = self._span(self.beat_times, win.start, win.end)
+        return self.alerts[lo:hi], self.heartbeats[blo:bhi]
+
+    def before(self, start: datetime, resources: set) -> list[Alert]:
+        """Alerts earlier than ``start`` on the given (country, resource) pairs."""
+        out: list[Alert] = []
+        for _, rid in sorted(resources):
+            out.extend(a for a in self.by_resource.get(rid, ()) if a.timestamp < start)
+        return out
+
+
+def country_index(store: IncidentStore, country: str) -> CountryIndex:
+    """The store's CountryIndex for ``country``, built on first use and kept on the store. It is rebuilt
+    when the store's briefing (raw upload) or scenario (mobile) changes."""
+    scenario = tuple(sorted((getattr(store, "scenario", None) or {}).items()))
+    cache = store.__dict__.setdefault("_country_index", {})
+    hit = cache.get(country)
+    if hit is None or hit[0] is not store.briefing or hit[1] != scenario:
+        hit = cache[country] = (store.briefing, scenario, CountryIndex(analysis_inputs(store, country)))
+    return hit[2]
+
+
 def _as_of_source(store: IncidentStore, query: Mapping[str, str]) -> str:
     """Which reference time the analysis used (echoed): an explicit ``as_of`` or ``to`` from the request,
     the scenario's declared as_of, or, for a raw upload, its latest alert."""
@@ -189,26 +234,28 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
     by timestamp before analyse(), which runs as of the window end. Read-only: the result never touches
     the store, its incidents or its ledger. Returns {window, report or None, reference, heartbeats, store}."""
     from cmon.intelligence import analyse
-    from cmon.window import apply, outside_window_recoveries, parse_window
-    inp = analysis_inputs(store, country)
-    if inp["as_of"] is None:
+    from cmon.window import outside_window_recoveries, parse_window
+    idx = country_index(store, country)  # O3: bisect the time-sorted index instead of scanning the store
+    if idx.as_of is None:
         raise ValueError("no alerts to analyse")
-    win = parse_window(query, inp["as_of"])
-    kept, inp["heartbeats"], meta = apply(inp["alerts"], inp["heartbeats"], win, win.end)
+    win = parse_window(query, idx.as_of)
+    kept, beats = idx.window(win)
+    meta = win.to_dict(len(idx.alerts), len(kept))
     meta["as_of_source"] = _as_of_source(store, query)
     meta["recoveries_problem_outside_window"] = []
     if not kept:
-        return {"window": meta, "report": None, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+        return {"window": meta, "report": None, "reference": idx.reference, "heartbeats": beats,
                 "store": IncidentStore(build_briefing(group_alerts([])))}
-    ref = {country: inp["reference"]} if inp["reference"] is not None else None
-    cov = inp["coverage_start"]
-    report = analyse(kept, inp["heartbeats"], ref, {country: win.end},
+    ref = {country: idx.reference} if idx.reference is not None else None
+    cov = idx.coverage_start
+    report = analyse(kept, beats, ref, {country: win.end},
                      coverage_start={country: max(cov, win.start) if cov else win.start})[country]
-    out = [a for a in inp["alerts"] if not win.contains(a.timestamp)]
-    meta["recoveries_problem_outside_window"] = outside_window_recoveries(report.groups, out, win)
+    wanted = {(g.country, g.resource_id) for g in report.groups if g.is_recovery and g.linked_group_id is None}
+    meta["recoveries_problem_outside_window"] = (
+        outside_window_recoveries(report.groups, idx.before(win.start, wanted), win) if wanted else [])
     view_store = (IncidentStore.from_report(report, roles={"*": {country}}) if store.report is not None
                   else IncidentStore(report.briefing))
-    return {"window": meta, "report": report, "reference": inp["reference"], "heartbeats": inp["heartbeats"],
+    return {"window": meta, "report": report, "reference": idx.reference, "heartbeats": beats,
             "store": view_store}
 
 

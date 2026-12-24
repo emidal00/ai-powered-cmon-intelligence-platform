@@ -121,7 +121,13 @@ def outside_window_recoveries(groups: Iterable[Any], excluded: Iterable[Any], wi
     the same resource was excluded because it is before ``from``. They read "problem outside window" and
     are never a confirmed recovery (the lifecycle only validates a recovery linked to an in-window episode)."""
     from cmon.grouping import group_alerts  # the engine's own problem/recovery classification
-    early = [a for a in excluded if a.timestamp < window.start]
+    groups = list(groups)
+    # O3: only resources with an unlinked in-window recovery can produce a row, and grouping is per
+    # (country, resource, category), so group just their early alerts (same rows, cost not tied to history).
+    wanted = {(g.country, g.resource_id) for g in groups if g.is_recovery and g.linked_group_id is None}
+    if not wanted:
+        return []
+    early = [a for a in excluded if a.timestamp < window.start and (a.country, a.resource_id) in wanted]
     before = {(g.country, g.resource_id) for g in group_alerts(early) if not g.is_recovery} if early else set()
     out = []
     for g in groups:

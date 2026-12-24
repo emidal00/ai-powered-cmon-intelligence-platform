@@ -98,3 +98,27 @@ EXPECTED_LONG = "e001f1b7966726b149f282f9c91642618995e2a86db59ac168c5523f52dcf0b
 
 def test_grouping_skips_expired_groups_without_changing_groups_or_links():
     assert long_series_digest() == EXPECTED_LONG
+
+
+def test_o3_windowed_route_bisects_the_index_and_matches_a_full_scan():
+    """O3: the 2 h view from the time-sorted country index equals analysing a full scan of the store, the
+    S2-10 outside-window rows equal those from every excluded alert, and the index follows the briefing."""
+    from cmon.web.server import country_index, make_store, windowed
+    from cmon.window import outside_window_recoveries, parse_window
+    alerts, _ = shift(n=900, seed=3, hours=30)
+    jo = [a for a in alerts if a.country == "JO"]
+    store = make_store(jo)
+    got = windowed(store, "JO", {"window": "2h"})
+    as_of = max(a.timestamp for a in jo)
+    win = parse_window({"window": "2h"}, as_of)
+    kept = [a for a in reversed(jo) if win.contains(a.timestamp)]
+    want = analyse(kept, (), None, {"JO": win.end}, coverage_start={"JO": win.start})["JO"]
+    assert json.dumps(report_to_dict(got["report"]), sort_keys=True, default=str) == \
+        json.dumps(report_to_dict(want), sort_keys=True, default=str)
+    rows = outside_window_recoveries(want.groups, [a for a in jo if not win.contains(a.timestamp)], win)
+    assert got["window"]["recoveries_problem_outside_window"] == rows
+    assert got["window"]["alerts_total"] == len(jo) and got["window"]["alerts_in_window"] == len(kept)
+    idx = country_index(store, "JO")
+    assert country_index(store, "JO") is idx  # cached for the next poll
+    store.briefing = make_store(jo[:100]).briefing
+    assert country_index(store, "JO") is not idx and len(country_index(store, "JO").alerts) <= 100
