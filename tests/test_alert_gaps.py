@@ -251,3 +251,11 @@ def test_ag_page_is_packaged_and_makes_no_external_request():
     from importlib import resources
     html = resources.files("cmon.web").joinpath("gaps.html").read_text(encoding="utf-8")
     assert "/api/alert-gaps?" in html and "http://" not in html and "https://" not in html
+
+
+def test_ag_contract_7_3_silence_summary_names_missing_telemetry_per_target_and_metric():
+    (f,) = [x for x in _xa(telemetry=[])["findings"] if x["subtype"] == "silence_summary"
+            and x["scope"]["sources"] == ["os-agent"]]
+    assert set(f["scope"]["rule_ids"]) == {"dbhost-cpu-01", "dbhost-mem-01", "swap-nodur-01"}
+    for metric in ("cpu.used", "mem.used.pct", "swap.used.pct"):
+        assert any(m.startswith(f"telemetry for mb-dbhost-01/{metric} not supplied") for m in f["missing_information"])

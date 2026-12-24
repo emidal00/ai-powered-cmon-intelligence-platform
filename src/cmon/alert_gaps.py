@@ -634,7 +634,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 src = key.split(":", 1)[1]
                 add("RULE_SILENT", "INSUFFICIENT_EVIDENCE", not_reporting[src],
                     [_rule_ev(it) for it in group], f"Check the {src} feed; its {len(ids)} rule(s) are not assessed",
-                    "investigate", [not_reporting[src]] + notes, rule_ids=ids, sources=[src],
+                    "investigate", [not_reporting[src]] + notes + _telemetry_needed(group, tgt, tele), rule_ids=ids, sources=[src],
                     subtype="tool_not_reporting", mc="MC-4",
                     rids=[tgt[i] for i in ids if tgt[i]])
                 continue
@@ -645,6 +645,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 "No action from this window alone; re-check over a longer range, or document each rule's expected "
                 "interval", "review",
                 [f"silence over {span_text} is not evidence about rules for rare or daily conditions"] + notes +
+                _telemetry_needed(group, tgt, tele) +
                 ["no expected_interval documented" if not any(it["record"].get("expected_interval") for it in group)
                  else "expected_interval not covered twice by the window"],
                 rule_ids=ids, sources=[] if key == "source not stated" else [key], subtype="silence_summary",
@@ -752,6 +753,20 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                        "monitoring configuration, alerts or decisions. Confirmed means confirmed from the supplied "
                        "data.",
     }
+
+
+def _telemetry_needed(group: list[dict], tgt: dict, tele: dict) -> list[str]:
+    """Contracts 7.3: one item per rule target and metric saying which telemetry would let the rule be assessed."""
+    out = []
+    for key in sorted({(tgt[it["record"]["tool_rule_id"]] or it["record"].get("target") or "no target",
+                        it["record"].get("metric") or "no metric") for it in group}):
+        rules = sorted(it["record"]["tool_rule_id"] for it in group
+                       if ((tgt[it["record"]["tool_rule_id"]] or it["record"].get("target") or "no target"),
+                           it["record"].get("metric") or "no metric") == key)
+        have = key in tele["series"]
+        out.append(f"telemetry for {key[0]}/{key[1]} " + ("in the window does not show the condition for the "
+                   "required span" if have else "not supplied") + f" ({', '.join(rules)})")
+    return out
 
 
 def _silent_proofs(r, t, src, met, why, run, tele, alerts, beats, intervals, win_end):
