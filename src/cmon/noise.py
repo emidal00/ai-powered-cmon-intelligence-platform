@@ -7,10 +7,11 @@ nothing is suppressed, acknowledged, closed or delayed, and ``recommendation.aut
 Finding types (one ``cmon.finding/1`` each, ``module`` "noise"), all RULE-BASED:
 
 * DUPLICATE: one per problem group with 2+ alerts; value = alerts - 1; total D = P - G.
-* REPETITIVE: one per (resource, condition key) with 2+ episodes, or per episode with 2+ problem groups.
+* REPETITIVE: one per (resource, condition key) with 2+ episodes, else per episode with 2+ problem groups.
 * STORM: every maximal interval where a sliding ``storm_span`` holds ``storm_min_alerts``+ problem alerts.
 * FLAPPING: one per episode the lifecycle marks flapping (R1.20).
-* SELF_RECOVERED: one per non-flapping episode ending in an engine-paired recovery; "recovery confirmed"
+* SELF_RECOVERED: one per non-flapping episode ending in an engine-paired recovery with no ledger action
+  (no ledger: "no action check: ledger not read"); "recovery confirmed"
   only when the lifecycle validated it (V1-V5), otherwise "recovery reported, not confirmed".
 * FALSE_POSITIVE_CANDIDATE ("potentially non-actionable"): below CRITICAL, not mandatory escalation,
   every problem group recovered within ``fp_transient_max``, no impact evidence field, MONITOR or NO
@@ -65,8 +66,17 @@ def _crit_rank(c: str | None) -> int:
 
 class _Ctx:
     def __init__(self, report: Any, reference: Any, view: Mapping[str, Any], d: Mapping[str, Any],
-                 window: Mapping[str, Any] | None, cfg: NoiseConfig):
+                 window: Mapping[str, Any] | None, cfg: NoiseConfig, ledger: Iterable[Any] | None = None):
         self.report, self.ref, self.view, self.d, self.window, self.cfg = report, reference, view, d, window, cfg
+        # Groups with a recorded ledger action (an incident that names them); None: the ledger was not read.
+        self.actioned: dict[str, str] | None = None
+        if ledger is not None:
+            self.actioned = {}
+            for en in ledger:
+                if getattr(en, "country", report.country) != report.country:
+                    continue
+                for gid in (getattr(en, "payload", {}) or {}).get("group_ids", ()) or ():
+                    self.actioned.setdefault(gid, f"{en.action} on {en.incident_id} (ledger seq {en.seq})")
         self.basis = view["knowledge"]["basis"]
         self.cat = getattr(reference, "catalogue", None)
         self.groups = {g["group_id"]: g for g in d["groups"]}
@@ -174,34 +184,42 @@ def _duplicates(x: _Ctx) -> list[dict]:
 
 
 def _repetitive(x: _Ctx) -> list[dict]:
-    out = []
-    eps = x.d["episodes"]
-    for e in sorted((e for e in eps if len(e["problem_group_ids"]) > 1), key=lambda e: e["episode_id"]):
+    """Key level first: one finding per (resource, condition key) with 2+ episodes, using the engine's
+    recurrence key (progressive.episode_key_map; works with no dictionary). An episode with 2+ problem
+    groups gets its own finding only when its key has no key-level finding (one finding per episode)."""
+    from cmon.progressive import episode_key_map
+    eps = {e["episode_id"]: e for e in x.d["episodes"]}
+    keymap = episode_key_map(x.d)
+    by_key: dict[tuple[str, str], list[dict]] = {}
+    for eid, k in keymap.items():
+        by_key.setdefault(k, []).append(eps[eid])
+    out, covered = [], set()
+    for (rid, ckey), es in sorted(by_key.items()):
+        if len(es) < 2:
+            continue
+        es = sorted(es, key=lambda e: (e["first_problem_at"], e["episode_id"]))
+        covered |= {e["episode_id"] for e in es}
+        gids = sorted({g for e in es for g in e["problem_group_ids"]})
+        cond = es[0]["condition_id"] or ckey or "this condition"
+        text = f"{cond} on {rid} raised in {len(es)} separate episodes in the window"
+        ev = [F.evidence("episode", e["episode_id"], text=f"episode from {e['first_problem_at'][11:16]}",
+                         refs=sorted(e["problem_group_ids"]), code="RKEY") for e in es]
+        out.append(x.finding("REPETITIVE", rids=[rid], gids=gids, title=text, evidence=ev, confidence="HIGH",
+                             value=len(es), basis="episodes on one key", condition_key=ckey,
+                             rec=(f"Investigate the recurring {cond} on {rid}: it cleared and returned "
+                                  f"{len(es) - 1} time(s)", "investigate")))
+    for e in sorted((e for e in eps.values() if len(e["problem_group_ids"]) > 1 and e["episode_id"] not in covered),
+                    key=lambda e: e["episode_id"]):
         gs = sorted(e["problem_group_ids"])
-        cond = e["condition_id"] or "this condition"
+        cond = e["condition_id"] or keymap[e["episode_id"]][1] or "this condition"
         text = (f"{cond} on {e['resource_id']} raised {len(gs)} problem groups in one episode "
                 f"({e['first_problem_at'][11:16]}-{e['last_problem_at'][11:16]})")
         out.append(x.finding("REPETITIVE", rids=[e["resource_id"]], gids=gs, title=text,
                              evidence=[F.evidence("episode", e["episode_id"], text=text, refs=gs, code="REP")],
                              confidence="HIGH", value=len(gs), basis="groups in one episode",
+                             condition_key=keymap[e["episode_id"]][1],
                              rec=(f"Review why {cond} on {e['resource_id']} re-raises within one open problem",
                                   "review")))
-    keyed: dict[tuple[str, str], list[dict]] = {}
-    for e in eps:
-        if e["condition_id"]:
-            keyed.setdefault((e["resource_id"], e["condition_id"]), []).append(e)
-    for (rid, cond), es in sorted(keyed.items()):
-        if len(es) < 2:
-            continue
-        es = sorted(es, key=lambda e: (e["first_problem_at"], e["episode_id"]))
-        gids = sorted({g for e in es for g in e["problem_group_ids"]})
-        text = f"{cond} on {rid} raised in {len(es)} separate episodes in the window"
-        ev = [F.evidence("episode", e["episode_id"], text=f"episode from {e['first_problem_at'][11:16]}",
-                         refs=sorted(e["problem_group_ids"]), code="RKEY") for e in es]
-        out.append(x.finding("REPETITIVE", rids=[rid], gids=gids, title=text, evidence=ev, confidence="HIGH",
-                             value=len(es), basis="episodes on one key",
-                             rec=(f"Investigate the recurring {cond} on {rid}: it cleared and returned "
-                                  f"{len(es) - 1} time(s)", "investigate")))
     return out
 
 
@@ -267,15 +285,22 @@ def _recovered(e: Mapping[str, Any]) -> bool:
 
 
 def _self_recovered(x: _Ctx) -> list[dict]:
+    """Non-flapping episodes ending in an engine-paired recovery with no ledger action on their groups.
+    Without a ledger the action check is not made, and the finding says so."""
     out = []
+    no_ledger = {"label": "UNKNOWN", "code": "LEDGER", "refs": [],
+                 "text": "No action check: ledger not read; a recorded action would remove this finding"}
     for e in sorted((e for e in x.d["episodes"] if _recovered(e) and not e["flapping"]),
                     key=lambda e: e["episode_id"]):
+        gids = sorted(e["problem_group_ids"] + e["recovery_group_ids"])
+        if x.actioned is not None and any(g in x.actioned for g in gids):
+            continue  # an analyst acted on it: not a self-recovery
         confirmed = e["state"] == "RECOVERY_VALIDATED"
         dur = _ts(e["recovery_at"]) - _ts(e["first_problem_at"])
-        gids = sorted(e["problem_group_ids"] + e["recovery_group_ids"])
         cond = e["condition_id"] or "the condition"
         status = "recovery confirmed" if confirmed else "recovery reported, not confirmed"
-        text = f"{cond} on {e['resource_id']} recovered after {_mins(dur)} with no recorded action ({status})"
+        action = "with no recorded action" if x.actioned is not None else "(no action check: ledger not read)"
+        text = f"{cond} on {e['resource_id']} recovered after {_mins(dur)} {action} ({status})"
         blockers = [{"label": b.get("label", "UNKNOWN"), "text": b.get("text", ""), "code": b.get("code"),
                      "refs": b.get("refs", [])} for b in e.get("blockers", [])]
         why = x.protected(e["problem_group_ids"])
@@ -284,15 +309,17 @@ def _self_recovered(x: _Ctx) -> list[dict]:
                    f"in the incident", "review")
         elif confirmed:
             rec = (f"Review whether {cond} on {e['resource_id']} needs to notify: it cleared in {_mins(dur)} "
-                   f"with no recorded action", "review")
+                   f"{action}", "review")
         else:
             rec = (f"Verify the recovery of {cond} on {e['resource_id']} before treating it as noise", "investigate")
+        missing = ([] if confirmed else blockers) + ([] if x.actioned is not None else [dict(no_ledger)])
         out.append(x.finding("SELF_RECOVERED", rids=[e["resource_id"]], gids=gids, title=text,
                              evidence=[F.evidence("episode", e["episode_id"], text=f"{e['state_text']}; {status}",
                                                   refs=gids, code="SELF")],
                              confidence="HIGH" if confirmed else "MEDIUM", rec=rec, value=1,
-                             extra_missing=[] if confirmed else blockers, status=status, confirmed=confirmed,
-                             protected=why, duration_minutes=round(dur.total_seconds() / 60, 1)))
+                             extra_missing=missing, status=status, confirmed=confirmed, protected=why,
+                             action_check="ledger" if x.actioned is not None else "not made: ledger not read",
+                             duration_minutes=round(dur.total_seconds() / 60, 1)))
     return out
 
 
@@ -392,14 +419,16 @@ def problem_situations(d: Mapping[str, Any]) -> int:
 
 
 def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | None = None,
-           window: Mapping[str, Any] | None = None, config: NoiseConfig | None = None) -> dict[str, Any]:
-    """``cmon.noise/1`` for one country's report (already built over the window by ``analyse()``)."""
+           window: Mapping[str, Any] | None = None, config: NoiseConfig | None = None,
+           ledger: Iterable[Any] | None = None) -> dict[str, Any]:
+    """``cmon.noise/1`` for one country's report (already built over the window by ``analyse()``).
+    ``ledger``: the country's ledger entries, for the SELF_RECOVERED action check (None: not read)."""
     from cmon.intelligence import report_to_dict
     from cmon.progressive import progressive_view
     cfg = config or NoiseConfig()
     view = progressive_view(report, reference, heartbeats=heartbeats)
     d = report_to_dict(report)
-    x = _Ctx(report, reference, view, d, window, cfg)
+    x = _Ctx(report, reference, view, d, window, cfg, ledger)
     found = F.sort_findings(_duplicates(x) + _repetitive(x) + _storms(x) + _flapping(x) + _self_recovered(x)
                             + _false_positive_candidates(x))
     t = d["totals"]
