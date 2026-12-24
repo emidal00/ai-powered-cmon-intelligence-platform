@@ -87,16 +87,23 @@ def _missing_knowledge(report: Any, reference: Any, kb: dict[str, Any]) -> list[
     return out
 
 
-def _episode_keys(report_dict: dict[str, Any]) -> dict[tuple[str, str], int]:
-    """(resource, condition key) -> episodes, with the engine's recurrence key (PI-1 alert_index),
-    as noise-baseline/run_baseline.py counts them."""
+def episode_key_map(report_dict: dict[str, Any]) -> dict[str, tuple[str, str]]:
+    """episode_id -> (resource, condition key), with the engine's recurrence key (PI-1 alert_index).
+    The key needs no dictionary: without one it is the engine's title-derived condition key."""
     ckey = {r["alert_id"]: r["condition_key"] for s in report_dict["situations"]
             for r in s["snapshot"]["alert_index"]}
     lead = {g["group_id"]: g["lead_alert_id"] for g in report_dict["groups"] if g["kind"] != "recovery"}
-    keys: dict[tuple[str, str], int] = {}
+    out = {}
     for e in report_dict["episodes"]:
         first = e["problem_group_ids"][0] if e["problem_group_ids"] else ""
-        k = (e["resource_id"], ckey.get(lead.get(first, ""), ""))
+        out[e["episode_id"]] = (e["resource_id"], ckey.get(lead.get(first, ""), ""))
+    return out
+
+
+def _episode_keys(report_dict: dict[str, Any]) -> dict[tuple[str, str], int]:
+    """(resource, condition key) -> episodes, as noise-baseline/run_baseline.py counts them."""
+    keys: dict[tuple[str, str], int] = {}
+    for k in episode_key_map(report_dict).values():
         keys[k] = keys.get(k, 0) + 1
     return keys
 

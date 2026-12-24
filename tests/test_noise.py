@@ -226,3 +226,54 @@ def test_reduction_ratio_counts_only_situations_with_a_problem_alert():
             assert pv["noise"]["reduction_ratio"] is None or pv["noise"]["reduction_ratio"] >= 0
         r = nv["summary"]["situation_reduction"]
         assert r["value"] is None or r["value"] >= 0
+
+
+def test_repetitive_key_level_needs_no_dictionary_and_one_finding_per_episode():
+    """Abd: the key comes from the engine's recurrence key (works with no dictionary); an episode already
+    covered by a key-level finding gets no second finding."""
+    rid = "xa-rp-app01"
+    alerts = [_a("R1", "09:00", rid, "apm", "Queue backlog high on orders", "MAJOR"),
+              _a("R2", "09:08", rid, "apm", "Queue backlog high on orders", "MAJOR"),  # 2nd group, same episode
+              _a("R3", "10:30", rid, "apm", "Queue backlog high on orders", "MAJOR")]  # new episode (gap > 30 min)
+    v, rep = _noise(alerts)
+    reps = [f for f in v["findings"] if f["type"] == "REPETITIVE"]
+    assert v["knowledge_basis"] == "NONE" and len(reps) == 1
+    assert reps[0]["basis"] == "episodes on one key" and reps[0]["value"] == 2
+    eps = [e for f in reps for e in f["evidence"] if e["kind"] == "episode"]
+    assert len({e["ref"] for e in eps}) == len(eps) == 2
+
+
+class _Entry:
+    def __init__(self, gids, country="XA"):
+        self.country, self.payload, self.action, self.incident_id, self.seq = country, {"group_ids": gids}, \
+            "opened", "INC-1", 1
+
+
+def test_self_recovered_checks_the_ledger_or_says_it_did_not():
+    alerts = [a for a in spec_example() if a.country == "XA"]
+    rep = analyse(alerts, (), None, {"XA": AS_OF})["XA"]
+    no = assess(rep)
+    sr = next(f for f in no["findings"] if f["type"] == "SELF_RECOVERED")
+    assert "no action check: ledger not read" in sr["title"] and sr["action_check"].startswith("not made")
+    assert any(m["code"] == "LEDGER" and "ledger not read" in m["text"] for m in sr["missing_information"])
+    clean = assess(rep, ledger=[])
+    sr2 = next(f for f in clean["findings"] if f["type"] == "SELF_RECOVERED")
+    assert "with no recorded action" in sr2["title"] and not any(m["code"] == "LEDGER" for m in sr2["missing_information"])
+    acted = assess(rep, ledger=[_Entry(sr["scope"]["group_ids"][:1])])
+    assert acted["summary"]["by_type"]["SELF_RECOVERED"] == 0  # an analyst acted: not self-recovered
+    other = assess(rep, ledger=[_Entry(sr["scope"]["group_ids"][:1], country="XB")])
+    assert other["summary"]["by_type"]["SELF_RECOVERED"] == 1  # another country's ledger never counts
+
+
+def test_s2_10_recovery_whose_problem_is_before_from_reads_problem_outside_window_text():
+    from cmon.window import outside_window_recoveries
+    alerts = [a for a in spec_example() if a.country == "XA"]
+    q = {"from": "2026-03-10T09:15:00Z", "to": "2026-03-10T11:00:00Z"}
+    w = parse_window(q, AS_OF)
+    kept, _, _ = apply(alerts, [], w, AS_OF)
+    rep = analyse(kept, (), None, {"XA": w.end}, coverage_start={"XA": w.start})["XA"]
+    out = outside_window_recoveries(rep.groups, [a for a in alerts if not w.contains(a.timestamp)], w)
+    assert [(r["resource_id"], r["alert_ids"], r["confirmed"], r["text"]) for r in out] == [
+        ("xa-ex-db01", ["A4"], False, "Recovery on xa-ex-db01: problem outside window; not a confirmed recovery")]
+    v = assess(rep, window=w.to_dict())
+    assert not any(f["type"] == "SELF_RECOVERED" and "A4" in str(f["evidence"]) for f in v["findings"])

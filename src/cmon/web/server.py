@@ -221,7 +221,8 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
         win = {**w["window"], "defaulted": defaulted}
         if w["report"] is None:
             return noise.empty(country, win)
-        return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win)
+        return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
+                            ledger=store.ledger.entries(country))
     inp = analysis_inputs(store, country)  # uploaded dataset, whole range
     if not inp["alerts"]:
         return noise.empty(country, None)
@@ -234,7 +235,8 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
            "kind": "full", "defaulted": True, "alerts_total": len(inp["alerts"]),
            "alerts_in_window": len(inp["alerts"]), "alerts_excluded": 0, "excluded_outside_window": 0,
            "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"}
-    return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win)
+    return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win,
+                        ledger=store.ledger.entries(country))
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
