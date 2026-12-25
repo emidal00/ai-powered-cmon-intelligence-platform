@@ -26,6 +26,7 @@ from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
 
+from cmon.gcpause import paused
 from cmon.acknowledgement import classes_for_group, classes_to_dict, resolve_profile, review_action_count
 from cmon.correlation import (
     FORBIDDEN_PHRASES, NO_ALTERNATIVE, ROLE_ALTERNATIVE, ROLE_LEADING, ROLE_TEXT, ROOT_CAUSE_HEADING,
@@ -266,6 +267,7 @@ def _exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
 # --------------------------------------------------------------------------------------
 
 
+@paused
 def analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
             reference: Mapping[str, ReferenceData] | None = None, as_of: Mapping[str, datetime] | None = None,
             *, coverage_start: Mapping[str, datetime] | None = None, **configs: Any) -> dict[str, CountryReport]:
@@ -421,6 +423,32 @@ class _Ctx:
     data_start: datetime | None = None
     # PI-2: episode start times per (resource_id, condition_key), built on first use.
     episode_starts: dict | None = None
+    # Performance: per-resource lookups over ctx.groups / ctx.heartbeats / ctx.episodes (_by_resource).
+    resource_index: dict | None = None
+
+
+def _by_resource(ctx: "_Ctx") -> dict:
+    """Per-resource lookups built once per country: alert and heartbeat timestamps, alias names, the first
+    group's category and the episodes, each in the order of ctx.groups / ctx.heartbeats / ctx.episodes."""
+    if ctx.resource_index is None:
+        alerts: dict[str, list[datetime]] = {}
+        names: dict[str, set] = {}
+        category: dict[str, Any] = {}
+        for g in ctx.groups:
+            category.setdefault(g.resource_id, g.category)
+            for a in g.alerts:
+                alerts.setdefault(a.resource_id, []).append(a.timestamp)
+                if a.attribute(ALIAS_ATTR_NAME):
+                    names.setdefault(g.resource_id, set()).add(
+                        (a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF)))
+        beats: dict[str, list[datetime]] = {}
+        for h in ctx.heartbeats:
+            beats.setdefault(h.resource_id, []).append(h.timestamp)
+        eps: dict[str, list[Any]] = {}
+        for e in ctx.episodes:
+            eps.setdefault(e.resource_id, []).append(e)
+        ctx.resource_index = {"alerts": alerts, "beats": beats, "names": names, "category": category, "eps": eps}
+    return ctx.resource_index
 
 
 # --------------------------------------------------------------------------------------
@@ -601,6 +629,10 @@ def _recurrence_watch(ctx: _Ctx, groups: list[Any], th: Any) -> list[dict]:
 _STATE_WEIGHT = {"ONGOING": 0, "DETECTED": 1, "RECOVERY_DETECTED": 2, "RECOVERY_VALIDATED": 3}
 
 
+def _category_text(c: Any) -> str | None:
+    return None if c is None else (c.value if hasattr(c, "value") else str(c))
+
+
 def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: list[Any]) -> dict:
     """W8f plus 9.10.2 (G1-G10): the situation's components, their one-hop catalogue neighbours, the
     concurrent unmapped resources (M1), components on impact paths, their applications and services.
@@ -635,7 +667,8 @@ def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: li
                 context.setdefault(n, "impact_path")
     # G10: cap, dropping neighbour components with no alert, in descending ID order.
     own_eps = [e for e in episodes]
-    unmapped_eps = [e for e in ctx.episodes if context.get(e.resource_id) == "concurrent_unmapped"]
+    unmapped_rids = {r for r, c in context.items() if c == "concurrent_unmapped"}
+    unmapped_eps = [e for e in ctx.episodes if e.resource_id in unmapped_rids] if unmapped_rids else []
     states: dict[str, Any] = {}
     for e in own_eps + unmapped_eps:
         st = _state_name(e.state)
@@ -659,15 +692,13 @@ def _dependency_graph(ctx: _Ctx, sit: Situation, groups: list[Any], episodes: li
         e = states.get(r)
         status = _state_name(e.state) if e is not None else ("RECOVERY_ONLY" if r in in_sit else "NO_ALERT")
         monitored = bool(comp.monitored_by) if comp is not None else None
-        heard = any(start <= h.timestamp <= ctx.as_of for h in ctx.heartbeats if h.resource_id == r) or \
-            any(start <= a.timestamp <= ctx.as_of for g in ctx.groups for a in g.alerts if a.resource_id == r)
-        names = sorted({(a.source, a.attribute(ALIAS_ATTR_NAME), a.attribute(ALIAS_ATTR_REF))
-                        for g in ctx.groups if g.resource_id == r for a in g.alerts if a.attribute(ALIAS_ATTR_NAME)})
+        idx = _by_resource(ctx)
+        heard = any(start <= t <= ctx.as_of for t in idx["beats"].get(r, ())) or \
+            any(start <= t <= ctx.as_of for t in idx["alerts"].get(r, ()))
+        names = sorted(idx["names"].get(r, ()))
         nodes.append({
             "id": r, "kind": "component", "name": comp.name if comp else r, "country": ctx.country,
-            "category": comp.category.value if comp else next((g.category.value if hasattr(g.category, "value")
-                                                                else str(g.category) for g in ctx.groups
-                                                                if g.resource_id == r), None),
+            "category": comp.category.value if comp else _category_text(_by_resource(ctx)["category"].get(r)),
             "mapped": comp is not None, "in_situation": r in in_sit, "status": status,
             "criticality": cat.criticality_of(r) if comp else UNKNOWN,
             "effective_criticality": ref.effective_criticality(r),

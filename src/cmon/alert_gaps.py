@@ -30,6 +30,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Mapping
 
 from cmon import findings as fx
+from cmon.gcpause import paused
 from cmon.models import Severity
 
 SCHEMA = "cmon.alert-gaps/1"
@@ -284,23 +285,8 @@ def _validate_trigger(r: dict, readings: list, interval: timedelta | None = None
 # --------------------------------------------------------------------------------------
 
 
-def _gc_paused(fn):
-    """Pause the cyclic garbage collector while ``fn`` runs (S3 performance: the analysed report is a large live
-    heap, so the GC passes triggered by the function's own short-lived allocations dominated its run time at 30k+
-    alerts). The previous state is always restored; the signature is kept (``functools.wraps``)."""
-    import functools
-    import gc
-
-    @functools.wraps(fn)
-    def run(*args: Any, **kwargs: Any) -> Any:
-        was = gc.isenabled()
-        gc.disable()
-        try:
-            return fn(*args, **kwargs)
-        finally:
-            if was:
-                gc.enable()
-    return run
+# S3 performance: the shared, reference-counted pause (cmon.gcpause), safe across server threads.
+_gc_paused = paused
 
 
 @_gc_paused
