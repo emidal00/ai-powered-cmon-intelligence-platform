@@ -384,7 +384,7 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
                      key=lambda g: g.group_id)
     span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in problem}
     mins = int(window.total_seconds() // 60)
-    out = []
+    out: list[dict[str, Any]] = []
     linked_paths: dict[tuple[str, str], bool] = {}  # D-10: one catalogue path check per resource pair
 
     def has_path(ra: str, rb: str) -> bool:
@@ -395,40 +395,48 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
 
     # D-4: sweep in start order; a later-starting group can only pair while it starts within the window
     # after the earlier one ends. Each pair is still built with the lower group_id first, as before.
+    # D-13: one pass. A same-situation pair is skipped inside the sweep, before anything is built, and rows
+    # are made as pairs are found (no list of every pair). Texts that depend only on the reason are shared.
     by_start = sorted(problem, key=lambda g: (span[g.group_id][0], g.group_id))
-    pairs = []
-    for i, gx in enumerate(by_start):
-        x0, x1 = span[gx.group_id]
-        for gy in by_start[i + 1:]:
-            if span[gy.group_id][0] - window > x1:
-                break
-            pairs.append((gx, gy) if gx.group_id < gy.group_id else (gy, gx))
     mapped = {g.resource_id: _mapped(reference, g.resource_id) for g in problem}  # D-10: once per resource
     iso = {t: t.isoformat() for sp in span.values() for t in sp}
-    for ga, gb in pairs:
-        if sit_of[ga.group_id] == sit_of[gb.group_id]:
-            continue
-        (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
-        if a0 - window > b1 or b0 - window > a1:
-            continue
-        off = sorted({r for r in (ga.resource_id, gb.resource_id) if not mapped[r]})
-        row = {"group_ids": [ga.group_id, gb.group_id],
-               "resource_ids": sorted({ga.resource_id, gb.resource_id}),
-               "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
-               "first": iso[min(a0, b0)], "last": iso[max(a1, b1)],
-               "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
-               "method": RULE_BASED, "confidence": "LOW"}
-        if off:
-            row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
-                       text=f"Occurred within {mins} min; no documented dependency; not linked")
-        else:
-            if ga.resource_id == gb.resource_id or has_path(ga.resource_id, gb.resource_id):
-                reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
+    window_s = int(window.total_seconds())
+    starts = [span[g.group_id][0] for g in by_start]
+    unmapped_text = f"Occurred within {mins} min; no documented dependency; not linked"
+    texts: dict[str, str] = {}
+    for i, gx in enumerate(by_start):
+        x0, x1 = span[gx.group_id]
+        sx = sit_of[gx.group_id]
+        for j in range(i + 1, len(by_start)):
+            if starts[j] - window > x1:
+                break
+            gy = by_start[j]
+            if sit_of[gy.group_id] == sx:
+                continue
+            ga, gb = (gx, gy) if gx.group_id < gy.group_id else (gy, gx)
+            (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
+            if a0 - window > b1 or b0 - window > a1:
+                continue
+            off = sorted({r for r in (ga.resource_id, gb.resource_id) if not mapped[r]})
+            row = {"group_ids": [ga.group_id, gb.group_id],
+                   "resource_ids": sorted({ga.resource_id, gb.resource_id}),
+                   "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
+                   "first": iso[min(a0, b0)], "last": iso[max(a1, b1)],
+                   "window_s": window_s, "linked": False, "label": "OBSERVED",
+                   "method": RULE_BASED, "confidence": "LOW"}
+            if off:
+                row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
+                           text=unmapped_text)
             else:
-                reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
-            row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED,
-                       text=f"Occurred within {mins} min; {reason}; not linked")
-        out.append(row)
+                if ga.resource_id == gb.resource_id or has_path(ga.resource_id, gb.resource_id):
+                    reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
+                else:
+                    reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
+                text = texts.get(reason)
+                if text is None:
+                    text = texts[reason] = f"Occurred within {mins} min; {reason}; not linked"
+                row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED, text=text)
+            out.append(row)
     return sorted(out, key=lambda r: (r["first"], r["group_ids"]))
 
 
