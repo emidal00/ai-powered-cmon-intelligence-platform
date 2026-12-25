@@ -365,14 +365,32 @@ def correlation_graph(report: Any, a: Any, groups: dict[str, Any], co_pairs: lis
 CO_OCCURRENCE_TITLE_CATALOGUED = "Occurring at the same time, not linked (no dependency path)"  # VA-5
 
 
-def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
+CO_OCCURRENCE_LIMIT = 500  # D-13: rows shown by progressive_view; the exact total is stated alongside
+
+
+def co_occurrence(report: Any, reference: Any, limit: int | None = None) -> list[dict[str, Any]]:
     """Pairs of problem groups at or above the correlation minimum severity, in different situations,
     whose time spans overlap within the correlation window. Display only: ``linked`` is always false
     and no situation changes. Sorted by (first, group_ids).
 
     Each pair states why it is not linked (VA-5): ``unmapped`` when a resource has no catalogue entry,
     or, for two catalogued resources, ``no dependency path within <max_hops> hops (<catalogue>)``,
-    checked against the catalogue in both directions as the topology rule (L1-L3) does."""
+    checked against the catalogue in both directions as the topology rule (L1-L3) does.
+
+    ``limit``: return only the first ``limit`` rows of that order (D-13); None returns every row."""
+    return co_occurrence_view(report, reference, limit)[0]
+
+
+def co_occurrence_view(report: Any, reference: Any, limit: int | None = CO_OCCURRENCE_LIMIT
+                       ) -> tuple[list[dict[str, Any]], int]:
+    """(the first ``limit`` rows of :func:`co_occurrence`, byte-identical to its full list's first rows; the exact
+    number of rows). D-13: rows past the cap are counted, never built. Alert timestamps are stored in UTC, so a
+    row's ``first`` (the start of the earlier-starting group) sorts as its datetime: rows come out block by block
+    of equal start time, each block in group_id order, which is the (first, group_ids) order. The count per group
+    is arithmetic: partners in its window (a bisection) minus those in its own situation (a bisection on that
+    situation's positions)."""
+    import bisect
+    import heapq
     cfg = report.correlation_config
     window = getattr(cfg, "correlation_window", None) or timedelta(minutes=10)
     min_sev = getattr(cfg, "min_severity", None)
@@ -384,7 +402,6 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
                      key=lambda g: g.group_id)
     span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in problem}
     mins = int(window.total_seconds() // 60)
-    out: list[dict[str, Any]] = []
     linked_paths: dict[tuple[str, str], bool] = {}  # D-10: one catalogue path check per resource pair
 
     def has_path(ra: str, rb: str) -> bool:
@@ -394,50 +411,64 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
         return linked_paths[k]
 
     # D-4: sweep in start order; a later-starting group can only pair while it starts within the window
-    # after the earlier one ends. Each pair is still built with the lower group_id first, as before.
-    # D-13: one pass. A same-situation pair is skipped inside the sweep, before anything is built, and rows
-    # are made as pairs are found (no list of every pair). Texts that depend only on the reason are shared.
+    # after the earlier one ends. Each pair is built with the lower group_id first.
     by_start = sorted(problem, key=lambda g: (span[g.group_id][0], g.group_id))
+    n = len(by_start)
+    starts = [span[g.group_id][0] for g in by_start]
+    sits = [sit_of[g.group_id] for g in by_start]
+    pos_by_sit: dict[str, list[int]] = {}
+    for i, sk in enumerate(sits):
+        pos_by_sit.setdefault(sk, []).append(i)
     mapped = {g.resource_id: _mapped(reference, g.resource_id) for g in problem}  # D-10: once per resource
     iso = {t: t.isoformat() for sp in span.values() for t in sp}
     window_s = int(window.total_seconds())
-    starts = [span[g.group_id][0] for g in by_start]
     unmapped_text = f"Occurred within {mins} min; no documented dependency; not linked"
     texts: dict[str, str] = {}
-    for i, gx in enumerate(by_start):
-        x0, x1 = span[gx.group_id]
-        sx = sit_of[gx.group_id]
-        for j in range(i + 1, len(by_start)):
-            if starts[j] - window > x1:
-                break
-            gy = by_start[j]
-            if sit_of[gy.group_id] == sx:
-                continue
-            ga, gb = (gx, gy) if gx.group_id < gy.group_id else (gy, gx)
-            (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
-            if a0 - window > b1 or b0 - window > a1:
-                continue
-            off = sorted({r for r in (ga.resource_id, gb.resource_id) if not mapped[r]})
-            row = {"group_ids": [ga.group_id, gb.group_id],
-                   "resource_ids": sorted({ga.resource_id, gb.resource_id}),
-                   "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
-                   "first": iso[min(a0, b0)], "last": iso[max(a1, b1)],
-                   "window_s": window_s, "linked": False, "label": "OBSERVED",
-                   "method": RULE_BASED, "confidence": "LOW"}
-            if off:
-                row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
-                           text=unmapped_text)
+
+    def row(ga: Any, gb: Any) -> dict[str, Any]:
+        (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
+        off = sorted({r for r in (ga.resource_id, gb.resource_id) if not mapped[r]})
+        r = {"group_ids": [ga.group_id, gb.group_id], "resource_ids": sorted({ga.resource_id, gb.resource_id}),
+             "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
+             "first": iso[min(a0, b0)], "last": iso[max(a1, b1)],
+             "window_s": window_s, "linked": False, "label": "OBSERVED", "method": RULE_BASED, "confidence": "LOW"}
+        if off:
+            r.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
+                     text=unmapped_text)
+        else:
+            if ga.resource_id == gb.resource_id or has_path(ga.resource_id, gb.resource_id):
+                reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
             else:
-                if ga.resource_id == gb.resource_id or has_path(ga.resource_id, gb.resource_id):
-                    reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
-                else:
-                    reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
-                text = texts.get(reason)
-                if text is None:
-                    text = texts[reason] = f"Occurred within {mins} min; {reason}; not linked"
-                row.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED, text=text)
-            out.append(row)
-    return sorted(out, key=lambda r: (r["first"], r["group_ids"]))
+                reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
+            text = texts.get(reason)
+            if text is None:
+                text = texts[reason] = f"Occurred within {mins} min; {reason}; not linked"
+            r.update(catalogued=True, reason=reason, title=CO_OCCURRENCE_TITLE_CATALOGUED, text=text)
+        return r
+
+    out: list[dict[str, Any]] = []
+    total = 0
+    i = 0
+    while i < n:
+        j = i  # one block: the groups that start at the same time (their rows share ``first``)
+        while j < n and starts[j] == starts[i]:
+            j += 1
+        ends = []
+        for x in range(i, j):
+            end = bisect.bisect_right(starts, span[by_start[x].group_id][1] + window, x + 1)  # start - window <= x1
+            same = pos_by_sit[sits[x]]
+            total += (end - x - 1) - (bisect.bisect_left(same, end) - bisect.bisect_right(same, x))
+            ends.append(end)
+        need = None if limit is None else limit - len(out)
+        if need is None or need > 0:
+            pairs = ((min(by_start[x].group_id, by_start[y].group_id), max(by_start[x].group_id, by_start[y].group_id),
+                      x, y) for x, end in zip(range(i, j), ends) for y in range(x + 1, end) if sits[y] != sits[x])
+            take = sorted(pairs) if need is None else heapq.nsmallest(need, pairs)  # only the rows shown
+            for ida, _, x, y in take:
+                gx, gy = by_start[x], by_start[y]
+                out.append(row(gx, gy) if gx.group_id == ida else row(gy, gx))
+        i = j
+    return out, total
 
 
 def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]:
@@ -456,7 +487,8 @@ def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]
 def progressive_view(report: Any, reference: Any = None, *,
                      heartbeats: Iterable[Any] | None = None,
                      window: Mapping[str, Any] | None = None,
-                     report_dict: dict[str, Any] | None = None) -> dict[str, Any]:
+                     report_dict: dict[str, Any] | None = None,
+                     co_occurrence_limit: int | None = CO_OCCURRENCE_LIMIT) -> dict[str, Any]:
     """``cmon.progressive/1`` for one country. ``report_dict``: ``report_to_dict(report)`` when the caller
     already has it (D-10, read only here); otherwise it is built. ``reference``: the country's ReferenceData (None: no
     reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts;
@@ -469,7 +501,7 @@ def progressive_view(report: Any, reference: Any = None, *,
     kb = kv["knowledge"]
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
-    co = co_occurrence(report, reference)
+    co, co_total = co_occurrence_view(report, reference, co_occurrence_limit)
     co_idx = co_pair_index(co)
     view = {
         "schema": SCHEMA, "country": report.country, "as_of": d["as_of"],
@@ -480,6 +512,11 @@ def progressive_view(report: Any, reference: Any = None, *,
                                                              reference, co_idx)}
                      for s in d["situations"]],
         "co_occurrence": co,
+        "co_occurrence_total": co_total,  # D-13: exact; rows past the cap are counted, not listed
+        "co_occurrence_truncated": co_total > len(co),
+        "co_occurrence_note": (f"showing the first {len(co)} of {co_total} co-occurring pairs; supporting context "
+                               f"only, not evidence" if co_total > len(co) else
+                               f"showing all {co_total} co-occurring pairs; supporting context only, not evidence"),
         "recurrence": recurrence(report, d),
         "missing_knowledge_title": KNOWLEDGE_MISSING,
         "missing_knowledge": kv["missing_knowledge"],

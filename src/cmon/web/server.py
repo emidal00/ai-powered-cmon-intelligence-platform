@@ -801,7 +801,9 @@ class App:
                     return 400, {"error": str(exc)}
                 if w["report"] is None:
                     return 200, {"schema": "cmon.progressive/1", "country": self.country, "overview": [],
-                                 "co_occurrence": [], "recurrence": [], "window": w["window"]}
+                                 "co_occurrence": [], "co_occurrence_total": 0, "co_occurrence_truncated": False,
+                                 "co_occurrence_note": "showing all 0 co-occurring pairs; supporting context only, "
+                                                       "not evidence", "recurrence": [], "window": w["window"]}
                 return 200, progressive_view(w["report"], w["reference"], heartbeats=w["heartbeats"],
                                              window=w["window"])
             try:
