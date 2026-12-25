@@ -17,6 +17,9 @@ from typing import Any
 
 PLACEHOLDER = "assumption — replace with the D10 baseline"
 COST_NEEDS_MINUTES = "Cost: enter the measured triage minutes (D10) first"
+# S-2 (Abd): only duplicate collapsing (P - G) is counted; storm and flapping consolidation are not, so the
+# figure is a floor. Wording only: the arithmetic is unchanged.
+FLOOR = "Estimated floor: duplicates only; storm and flapping consolidation not yet counted"
 DEFAULTS = {"minutes_per_alert_review": 3.0, "cost_per_hour": None, "currency": None}
 
 
@@ -79,6 +82,7 @@ def estimate(counts: Mapping[str, int], assumptions: Mapping[str, Any] | None = 
            "inputs": {"problem_alerts": p, "problem_groups": g, "review_actions": ra},
            "excluded": {"duplicates": ex, "findings": exf, "text": excluded_text(ex),
                         "reason": "B-1: duplicates inside an active CALL or protected situation are incident evidence, not noise"},
+           "scope": FLOOR,
            "alerts_avoided_review": avoided, "minutes_saved": minutes, "hours_saved": round(minutes / 60, 2),
            "assumptions": a, "tag": "synthetic test result"}
     if costed:

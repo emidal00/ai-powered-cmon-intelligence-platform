@@ -329,3 +329,12 @@ def test_s1_no_cost_while_minutes_are_the_placeholder():
     m = estimate({"problem_alerts": 8, "problem_groups": 5}, {"minutes_per_alert_review": "4", "cost_per_hour": "60"})
     assert m["cost_saved"] == 12.0 and "cost_note" not in m and m["assumptions"]["source"] == "supplied"
     assert "cost_saved" not in estimate({"problem_alerts": 8, "problem_groups": 5}) and "cost_note" not in estimate({"problem_alerts": 8, "problem_groups": 5})
+
+
+def test_s2_savings_labelled_as_a_floor_and_arithmetic_unchanged():
+    """S-2 (Abd): storm and flapping consolidation are not counted, so the estimate says it is a floor.
+    Wording only: the numbers are the same as before."""
+    from cmon.savings import FLOOR
+    s = estimate({"problem_alerts": 8, "problem_groups": 5})
+    assert s["scope"] == FLOOR == "Estimated floor: duplicates only; storm and flapping consolidation not yet counted"
+    assert (s["alerts_avoided_review"], s["minutes_saved"], s["hours_saved"]) == (3, 9.0, 0.15)
