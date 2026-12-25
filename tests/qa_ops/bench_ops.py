@@ -55,7 +55,9 @@ def case_oper(d: Path, c: str, days: float | None, reps: int) -> dict:
                 t = time.perf_counter()
                 status, body = app.handle("GET", path, None, {"country": c, "window": w})
                 times.append(time.perf_counter() - t)
-            row[path] = {"status": status, "median_s": round(statistics.median(times), 3)}
+            # the App caches a result per window: the first call is the real (cold) cost, the rest are cache hits
+            row[path] = {"status": status, "cold_s": round(times[0], 3), "median_s": round(times[0], 3),
+                         "warm_median_s": round(statistics.median(times[1:]), 3) if len(times) > 1 else None}
             if path == "/api/noise" and isinstance(body, dict):
                 row["alerts_in_window"] = (body.get("window") or {}).get("alerts_in_window")
         if alerts is None:  # engine path for Alert Gaps with KB (the raw store has no portal: L-2)
@@ -85,7 +87,15 @@ def case_hist(d: Path, c: str, w: str, kb: bool) -> dict:
     t = time.perf_counter()
     alerts = load_country(d, c)
     load = time.perf_counter() - t
-    q = {"from": meta["start"], "to": meta["end"]} if w == "whole" else {"window": w}
+    if w == "whole":
+        q = {"from": meta["start"], "to": meta["end"]}
+    elif w.endswith("d"):  # 7d / 30d are not presets: ask for the equivalent custom window ending at as_of
+        from datetime import timedelta
+        end = ts(meta["as_of"])
+        q = {"from": (end - timedelta(days=float(w[:-1]))).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "to": end.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    else:
+        q = {"window": w}
     nb, gb, tm = run_country(d, c, alerts, ts(meta["as_of"]), q, kb)
     return {"mode": "hist", "country": c, "window": w, "kb": kb, "stored_alerts": len(alerts), "load_s": round(load, 2),
             **tm, "noise_findings": len(nb.get("findings", [])), "gap_findings": len(gb.get("findings", [])),
@@ -119,8 +129,19 @@ def conc(d: Path, countries: list[str], rounds: int, days: float | None, window_
         lat = {c: [] for c in countries}
         statuses = {c: set() for c in countries}
 
+        # The App caches each response per query; live ingestion changes the store, so a real poll is a cold
+        # analysis. Each request asks for a distinct custom window (2 h plus k seconds, ending at as_of), which
+        # forces a fresh analysis of the same operational slice.
+        from datetime import datetime, timedelta
+        end = datetime.fromisoformat(json.loads((d / "meta.json").read_text())["as_of"].replace("Z", "+00:00"))
+        span = {"15m": 900, "1h": 3600, "2h": 7200}.get(window_name, 7200)
+        seq = iter(range(1, 10 ** 6))
+        fmt = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
         def hit(c):
-            url = f"http://127.0.0.1:{ports[c]}/api/noise?country={c}&window={window_name}"
+            k = next(seq)
+            url = (f"http://127.0.0.1:{ports[c]}/api/noise?country={c}"
+                   f"&from={fmt(end - timedelta(seconds=span + k))}&to={fmt(end)}")
             t = time.perf_counter()
             with urllib.request.urlopen(url, timeout=600) as r:
                 r.read()
@@ -141,7 +162,7 @@ def conc(d: Path, countries: list[str], rounds: int, days: float | None, window_
                 rss[c] = next(int(x.split()[1]) for x in f if x.startswith("VmHWM")) / 1024
         per = {c: {"p50_s": round(statistics.median(v), 3), "p95_s": round(sorted(v)[max(0, int(len(v) * 0.95) - 1)], 3),
                    "max_s": round(max(v), 3), "status": sorted(statuses[c])} for c, v in lat.items()}
-        return {"mode": "conc", "window": window_name, "history_days": days, "countries": countries, "rounds": rounds,
+        return {"mode": "conc", "window": window_name, "fresh_analysis_per_request": True, "history_days": days, "countries": countries, "rounds": rounds,
                 "per_country": per, "slowest_p95_s": max(x["p95_s"] for x in per.values()),
                 "servers_peak_rss_mb_total": round(sum(rss.values()), 1),
                 "servers_peak_rss_mb": {c: round(v, 1) for c, v in rss.items()}, "elapsed_s": round(total, 2)}
