@@ -1,147 +1,155 @@
 # Administrator-managed Knowledge Base: business rules
 
-Abd (Business Analyst), 2026-12-25. Synthetic data only.
-
-**Field names.** Field names follow `cmon.catalogue/1`:
-- `application_id`, `resource_id`, `category`, `role`;
-- `data_center`, `owner_team`, `oncall_ref`, `monitored_by`;
-- `dependencies` with `from`, `to` and `type`.
-
-They will be aligned to Adam's `docs/next-phase/kb/kb-contract.md` when it lands. Any rename there wins.
+Abd (Business Analyst), 2026-12-25, v2. Aligned to `kb-contract.md` (ADR-014, 0b0f777). Synthetic data only.
 
 Expected test outcomes are in `kb-expected-outcomes.md`.
+
+Terms follow the contract:
+- entity types and `ci_type` values (§2.1);
+- relationship types (§2.1);
+- the fact fields, statuses and evidence classes (§2.2);
+- clarifications (§2.4) and versions (§2.5).
 
 ## 0. Principles
 
 - **P-1:** Extract only what a document states. Never invent facts, flows, impact or ownership.
-- **P-2:** Every extracted item carries its source: document ID, document version, and the sheet and row, or the page and section.
-- **P-3:** No knowledge category is mandatory. Missing knowledge reduces the capabilities on offer, as the modules already show. It is never an error.
-- **P-4:** Only **APPROVED and ACTIVE** items feed Noise, Gaps or correlation. Everything else is shown in "What CMON Understands" as a proposal.
-- **P-5:** Every upload is tagged by the admin with a country (or several) and, optionally, an application. This tag is ADMIN_PROVIDED context. It scopes what the document is about. It never decides identity by itself.
-- **P-6:** Out of scope:
-  - EOL dates, software versions, patch levels and version risk. Such columns or passages are listed as "not extracted (out of scope)" in the document report.
-  - Documented impact text never sets customer impact on alerts. Customer impact stays UNKNOWN unless a named evidence field supports it.
-- **P-7:** No external calls. Documents never leave the platform.
+- **P-2:** Every fact has at least one `provenance` item (contract §2.2).
+- **P-3:** No knowledge category is mandatory. Missing knowledge reduces capabilities and is shown as UNKNOWN. It is never an error.
+- **P-4:** Only APPROVED facts in the ACTIVE version, of class DOCUMENTED, APPROVED_ALIAS or ADMIN_PROVIDED, feed analysis (contract §4).
+- **P-5:** Each upload carries the admin's country scope, and optionally an application. The scope decides which country's draft a fact enters. It never decides identity by itself.
+- **P-6:** Not extracted in this delivery:
+  - EOL dates, software versions, patch levels and version risk;
+  - personal names and contact details (`no_personal_data`).
 
-## 1. Extraction rules (what may be extracted)
+  These are counted in the `reconciliation` as `skipped` with a reason, never silently dropped. Documented impact text never sets customer impact on alerts.
+- **P-7:** No external calls. The Owner has approved two local tools: pypdf for PDF text, and Tesseract OCR for embedded images. Text read by OCR is extracted under the text rules, so it starts as INFERRED.
+- **P-8 (Owner):** "Do not ask unnecessary questions where the information already exists in another uploaded document."
 
-| Category | May be extracted | Not extracted |
+## 1. Extraction rules
+
+**How each source is read**
+- **Tables** (Excel, CSV, Word and PDF tables) are read through a confirmed mapping. Their facts are **DOCUMENTED**, with `method: TABLE_MAPPING`.
+- **Sentences** (Word or PDF text, or OCR) are read through text rules. Their facts are **INFERRED** (MEDIUM or LOW) until an editor confirms them. A confirmed text fact becomes **DOCUMENTED**; the document states it, and the review confirms the reading. Its provenance keeps `method: TEXT_RULE`.
+
+| Category | May be extracted (contract terms) | Not extracted |
 |---|---|---|
-| Application dictionary | `application_id`, name, country, criticality (TIER1–3), customer_facing, owner_team, oncall_ref, business services, member components | Version, EOL, licence, cost |
-| Architecture | **Flows and dependencies:** `from` → `to` with a type (calls, stores_in, hosted_on, uses_storage, routes_via, load_balanced_by, publishes_to, consumes_from, authenticates_via, runs_on). **Integration points:** an external party plus the component that touches it. **Shared services:** see R-6. **Failover:** active/active, active/standby, single instance, with the stated DC. **Documented impact:** the quoted sentence, linked to the component and application | Inferred flows that no document states; impact "estimates" |
-| Infrastructure inventory | `resource_id`, hostname or FQDN, IP, country, `data_center`, `category`, `role`, owner_team, status (active, standby, retired) | OS version, EOL date, patch level, hardware lifecycle |
-| CMON / monitoring dictionary | **Aliases** (alias, target, country scope). **Abbreviations** (a glossary, never entities). **Metrics** with their units. **Severity maps** (tool, value, CMON severity). **Recovery terms** (problem word paired with recovery word) | Thresholds, which belong to Defined Alerts, not here |
-| Location and organisation | Data centres (ID, name, country), teams (name, country or region, oncall_ref), the country list | Personal names, phone numbers, e-mail addresses. Only role, team and on-call references are kept |
+| Application dictionary | `application` (identifiers.application_id, name, country, attributes: criticality TIER1–3, customer_facing, environment); `business_service`, with `supports` from the application; member CIs (`part_of`); `owned_by` team; oncall_ref | Version, EOL, licence, cost |
+| Architecture | **Flows:** `depends_on` (consumer → provider), or `communicates_with {port, protocol, direction}` when a port is stated. **Integration points:** an `external_system` plus a `depends_on` edge. **Failover:** `failover_of {mode: active_standby or active_active}`. **Shared services:** `shared_by` (§2, R-6). **Documented impact:** attribute `documented_impact`, holding the quoted sentence, on the CI and the application | Flows or impact that no document states |
+| Infrastructure inventory | `ci` with `ci_type`; identifiers (hostname, FQDN, resource_id); IP as an attribute; `located_in` a location (datacenter or site), with environment; `owned_by` team; status (active, standby, retired) | OS or software version, EOL, patch level |
+| CMON / monitoring dictionary | `monitored_as {tool, resource_id}` → CI; `alias` (name or abbreviation → entity, with a country scope); glossary abbreviations (not entities); metric units; severity maps (tool value → CMON severity); recovery terms (problem word paired with recovery word) | Thresholds, which belong to Defined Alerts |
+| Location and organisation | `location` (country, site, datacenter, environment); `team` (name, country or region, oncall_ref) | Personal names, phone numbers, e-mail addresses |
 
-**Format rules**
-- **Excel and CSV:** a column is extracted only through a header mapping that the admin confirms once per document type. This reuses the `cmon.mapping/1` idea.
-- **Word and PDF:** extract from tables, and from sentences that name an identifier together with a relationship or attribute. The sentence is quoted as evidence.
-- **Anything else:** a sentence that cannot be parsed into an item is not guessed. It is listed in the document report as "statement not extracted", with its location.
+**Alignment point AP-1 (for Adam):** metric units, severity maps and recovery terms have no entity type in contract §2.1. Proposal: store them as attribute facts on a `technical_service` that represents the monitoring tool.
 
 ## 2. Reconciliation (when two records are the same entity)
 
 | Rule | Basis | Result |
 |---|---|---|
-| R-1 Identifier match | The same `resource_id` or `application_id` after documented normalisation only: case, surrounding spaces, and a registered domain suffix (`xa-x01.xa.example` → `xa-x01`) | Merged automatically. The sources are listed, and attributes are compared under §3 |
-| R-2 Approved alias | The alias is APPROVED in the monitoring dictionary, within its country scope | Merged, with the evidence class APPROVED_ALIAS |
-| R-3 Alias in an uploaded document, not yet approved | — | **Proposal only:** "MBK-API-01 may be xa-mbk-api01 (alias in D5, pending approval)". Not merged |
-| R-4 Similar names | Names or identifiers that differ by a country prefix, a number or a word (`xa-sso01` and `xb-sso01`; two applications called "Mobile Banking") | **Never merged.** No proposal is made from similarity alone |
-| R-5 Same name, different country | — | Different entities unless the same identifier (R-1) or an approved alias (R-2) links them. The relationship "same product name" may be shown; it implies no shared infrastructure or root cause |
-| R-6 Shared component | A component counts as **shared** only when DOCUMENTED or ADMIN_PROVIDED evidence, by identifier or approved alias, shows it used by two or more countries or applications | **Direct use** gives `shared: DOCUMENTED`. **Reachable only through another shared component** gives `potentially shared: INFERRED`, a proposal |
-| R-7 Hosting country is not usage | — | `country` on an inventory row is where the component runs. It does not limit which countries use it |
+| R-1 Identifier, same country | An exact identifier after contract I-1 normalisation (case, trim, FQDN first label) | Merged automatically (I-2). Both provenance items are kept |
+| R-2 FQDN first label matches more than one entity | — | `ASSET_AMBIGUOUS`, which raises a question |
+| R-3 Approved monitoring alias | `monitored_as` confirmed | Linked, as APPROVED_ALIAS (I-6) |
+| R-4 Different names with corroborating attributes | For example, the same IP and country under a different name | **Not merged.** An IP is an attribute, not an identity key: IPs are reused across DR, NAT and time. It raises question type QT-4 |
+| R-5 Similar names | Token similarity (I-3) | A `merge_proposal` **within the same country only**. Across countries, nothing is proposed: a country prefix is not a typo. Numbered siblings are not proposed either: names that differ only in an instance number, such as api01 and api02, or db01 and db02. Never merged automatically |
+| R-6 Shared CI | `shared_by` is set only from an explicit statement ("shared", "used by XA and XB"), or from an admin answer. Until then, an identifier referenced from two countries' documents stays one entity per country, because the contract `entity_id` includes the country | The CI gets `country: null` and an `owning_country` (§5 A-1). A CI that merely appears in two applications' or two countries' documents raises **QT-2**. A backend reached only through another CI raises **QT-5** |
+| R-7 Same-name applications in different countries | — | Distinct (I-4). They may be shown as "same product name", which implies no shared infrastructure or root cause |
+| R-8 Hosting country is not usage | — | The country on an inventory row is where the CI runs. It does not limit which countries use it |
+
+**Alignment point AP-2:** R-4 (IP is not identity) and R-5 (no proposals across countries) tighten contract I-2 and I-3. Adam to confirm.
 
 ## 3. Conflicts, missing information and clarification questions
 
-**Conflict types**
-- **Attribute:** two sources give different values for one field.
-- **Relationship or failover mode:** for example, active/active against standby.
-- **Ownership.**
-- **Identity:** the same identifier with a different country or category.
-- **Alias:** one alias with two targets in the same scope.
-- **Correction against new document:** a document contradicts an approved admin correction.
+**Conflicts**
+- **C-1:** Equal values from several sources corroborate (§4). That is not a conflict.
+- **C-2:** When sources disagree on a single-valued predicate, the fact is CONFLICTING. Both values are kept, a question is raised, and there is no automatic winner.
+- **C-3:** A newer version of the **same** document supersedes only its own older facts.
+- **C-4:** A protected `correction` is never overwritten. A contradicting document raises a question (contract §2.5).
 
-**Conflict rules**
-- **C-1:** Identical values from several sources are not a conflict; they corroborate (§4).
-- **C-2:** There is no automatic winner between different documents. The item becomes CONFLICTING and does not feed analysis. Exception: an earlier approved value stays active, marked "under conflict", until the question is answered.
-- **C-3:** A newer version of the **same** document supersedes its older version. It does not supersede other documents.
-- **C-4:** An approved admin correction (ADMIN_PROVIDED) is never overwritten by a document. A differing document creates a CONFLICTING proposal and a question.
+**When CMON asks: Owner question types QT-1 to QT-5, plus conflicts**
 
-**Missing information**
-- **M-1:** Missing items are listed per entity ("not supplied: data_center"). Missing categories are listed per country as capability lines.
-- **M-2:** Missing information becomes a **question** only when one of these applies:
-  - a document reference cannot be resolved to any entity, and no alias candidate exists;
-  - a component used by two or more applications or countries has no owner_team;
-  - a missing value blocks a stated failover pair, for example a standby with no DC.
+| Type | Owner example (verbatim) | Trigger |
+|---|---|---|
+| QT-1 | "I identified two database servers but could not determine their active and standby roles." | Two or more `db_instance` CIs grouped as one pair or cluster, with no `failover_of` mode in any document |
+| QT-2 | "This server appears in two application documents. Is it shared infrastructure?" | The same CI identifier is referenced by documents of two or more applications or countries, with no explicit shared statement (R-6) |
+| QT-3 | "The architecture document references a middleware component that is missing from the inventory." | An architecture document references a CI identifier that is absent from the **supplied** inventory for that country. If no inventory was supplied, a capability line appears instead |
+| QT-4 | "The same resource has different names in the monitoring dictionary and infrastructure inventory. Are they the same component?" | A `monitored_as` entry, or an inventory row, has no identifier match but corroborating attributes (R-4); or R-2 applies |
+| QT-5 | "I could not determine whether this backend is shared across countries." | A backend CI belongs to an application with several countries, or is reachable from another country only through another CI, and nothing states which countries use it |
+| QC | (conflict) | C-2 or C-4 |
 
-  Otherwise it is listed, not asked. A component without its own owner is routed to its application's owner_team, shown as "via application", never as its owner.
+**Never asked (P-8)**
+- **N-1:** The value exists in any other uploaded document, approved or pending. CMON uses that value as a fact (with its own class) instead of asking.
+- **N-2:** The missing item is a field nobody needs, such as a blank business service. It is listed as UNKNOWN only.
+- **N-3:** A whole category is missing for a country, such as no inventory. One capability line covers it, not one question per CI.
+- **N-4:** A component has no owner of its own. Routing goes to its application's owner team, labelled "via application", never as its owner.
 
-**Clarification question rules**
-- **Q-1 Specific:** one entity and one attribute or relationship per question.
-- **Q-2 Evidence-linked:** cites each source (document, location, quoted value).
-- **Q-3 Never already answered:** before asking, CMON searches all approved and pending documents and answers. If one answers it, CMON proposes that answer instead of asking.
-- **Q-4 Answer options:** gives the candidate values from the documents, plus "other" and "unknown".
-- **Q-5 Recorded:** an answer is ADMIN_PROVIDED, and it goes through approval like any change.
-- **Q-6 Order:** questions on shared and TIER1 items come first, then conflicts, then unresolved references.
-
-**Examples** (synthetic; the full set is in `kb-expected-outcomes.md`)
-- "D2 §3 says xa-mbk-api01 and xa-mbk-api02 run active/active, but D4 row 4 gives xa-mbk-api02 status 'standby'. Which is correct? [active/active | active/standby | other | unknown]"
-- "rg-esb-01's owner team is 'Regional Middleware Team' in D4 row 6 and 'XB Integration Team' in D3 p.2. Which team owns it? [...]"
-- "D2 §2 says push notifications go through 'xa-push01', which is in neither D1 nor D4. Is it a component of APP-MBK-XA, and what is its role?"
-
-**Open question O-1:** the Owner's own question examples were not passed to me. Please supply them verbatim, and I will add them here and to the tests.
+**Question rules**
+- **Q-1 Specific:** one entity, and one relationship or attribute.
+- **Q-2 Evidence-linked:** `about` holds the fact and entity IDs; the text cites each document and locator, with the quoted value.
+- **Q-3 Answer options:** `options[]` gives the candidate values from the documents, plus "other" and "unknown". For QT-2 and QT-5 the options are "shared, owned by <country>" (one per country with documented ownership evidence), "not shared" and "unknown".
+- **Q-4 Recorded:** `asked_reason` holds QT-n or QC.
+- **Q-5 Answers:** an answer becomes an ADMIN_PROVIDED fact, which still needs approval (contract §2.4).
+- **Q-6 Order:** shared questions first (QT-2, QT-5), then conflicts (QC), then the rest. Within each group the order is deterministic.
 
 ## 4. Evidence classes and confidence
 
-| Class | Meaning | Feeds analysis when approved and active |
+| Class | Meaning | Reaches analysis when APPROVED and ACTIVE |
 |---|---|---|
-| DOCUMENTED | Stated in an uploaded document, with a source pointer | Yes |
-| APPROVED_ALIAS | Linked through an approved alias | Yes |
-| INFERRED | Derived by a stated rule: a transitive path, or a role suggested by a name or column. Always a proposal | Only after explicit approval of that item. The class stays INFERRED |
-| ADMIN_PROVIDED | Entered or corrected by an admin, or an answer to a question | Yes |
-| CONFLICTING | Two or more sources disagree | **No**, until resolved |
-| UNKNOWN | Referenced but not described, or the value is absent | **No** (the attribute shows as unknown) |
+| DOCUMENTED | A table fact through a confirmed mapping, or a text fact the editor confirmed | Yes |
+| APPROVED_ALIAS | A confirmed `monitored_as` or alias link | Yes |
+| INFERRED | A text-rule or OCR reading not yet confirmed; or a derivation by a stated rule (for example, reached through another CI) | **No** (contract §4) |
+| ADMIN_PROVIDED | An admin entry, a correction or a clarification answer | Yes |
+| CONFLICTING | Sources disagree | No |
+| UNKNOWN | Referenced but not described | No |
 
-**Confidence: a level and a stated basis, never a percentage**
+**Confidence** is a level plus a basis text (contract `confidence`). It is never a percentage.
 
-| Level | Basis (shown as text) |
+| Level | Basis |
 |---|---|
-| HIGH | ADMIN_PROVIDED; or DOCUMENTED by identifier in 2 or more documents that agree; or APPROVED_ALIAS backed by DOCUMENTED facts in 2 or more documents |
-| MEDIUM | DOCUMENTED by identifier in one document; or APPROVED_ALIAS backed by one document |
-| LOW | INFERRED |
-| none | CONFLICTING or UNKNOWN |
+| HIGH | ADMIN_PROVIDED; or DOCUMENTED by identifier in 2 or more documents that agree |
+| MEDIUM | DOCUMENTED in one document; or an INFERRED text fact naming both identifiers with a relationship verb from the vocabulary |
+| LOW | Any other INFERRED fact (a weak text pattern, OCR, a derivation). CONFLICTING and UNKNOWN are stored as LOW, but the class is what is shown |
 
-Example of a basis line: "HIGH: rg-cbs-db01 in XA-DC1, stated in D2 §3 and D4 row 7".
+Example basis line: "HIGH: rg-cbs-db01 located in XA-DC1, stated in D2 §3 (confirmed) and D4 row 7".
 
-## 5. Approval and lifecycle
+## 5. Approval and lifecycle (contract §2.3, §2.5, §6.2)
 
-**Roles** (per country, from the existing access control; nothing new outside the platform)
-- **KB Editor (maker):** uploads documents, confirms header mappings, corrects items, answers questions, and submits a change set.
-- **KB Approver (checker):** approves, rejects or returns a change set. Cannot approve a change set they submitted or edited (four-eyes). The hard rule applies.
+**Roles**
+- `kb_editor` (maker): uploads, confirms mappings, reviews facts, answers questions, creates and submits a version.
+- `kb_approver` (checker): approves, rejects or activates.
+
+**Four-eyes:** the approver must not be the editor of any fact, correction or answer in the version's diff.
 
 **Single versus group approval**
-- **A-1 Single:** items scoped to one country need one approver for that country.
-- **A-2 Group:** a shared item (R-6) needs one approver from **each** country that uses it. **Open question O-2:** would the Owner accept a regional approver instead?
-- **A-3 Rejection:** a rejection needs a reason code (incorrect, incomplete, duplicate, out of scope, other) and a free-text reason. Rejected items stay in history and never become active.
-- **A-4 Return:** a return for correction keeps the change set with the maker, together with the approver's comments.
+- **A-1:** One KB version per country (OP-6 proposal, which I support).
+  - A country-local fact is approved by that country's approver.
+  - **Shared components (Owner ruling on O-2).** Shared services are centralised, and each has an owner in one country.
+    - A shared CI has an **owning country**, held as the attribute `owning_country`. It comes from documented ownership, meaning the country of the approved owning team. Otherwise an admin sets it (ADMIN_PROVIDED).
+    - The shared CI and its facts live in the owning country's version. Only that country's approver approves them, with four-eyes.
+    - Consuming countries are shown as users (`shared_by` edges). They see the CI read-only in their own view and do not approve it.
+    - While `owning_country` is unknown or CONFLICTING, the `shared_by` facts cannot be approved. The QT-2 or QT-5 question asks for it.
+  - **Generic.** `owning_country` is data. No country is hard-coded.
+  - **Unchanged.** Country separation holds, and so does "same name is not the same infrastructure". A CI is shared only on evidence (R-6). Alerts and groups stay per country.
 
-**Item states:** EXTRACTED → PROPOSED → SUBMITTED → APPROVED (ACTIVE) or REJECTED or RETURNED. Later an item can become SUPERSEDED or RETIRED.
+**Rejection and return**
+- **A-2:** A rejection of a version or a fact needs a reason. A blank reason is refused. Rejected facts stay in history and never become active.
+- **A-3:** A returned version goes back to DRAFT, keeping the approver's comments.
 
 **Versioning**
-- **V-1:** Each approval creates a new KB version per country. Each analysis run records the KB version it used.
-- **V-2 No delete on absence:** an active item missing from a newer document is flagged "not in D4 v2", and it stays active. Only an approved change retires it.
-- **V-3 Corrections protected:** see C-4. A re-upload never resets an ADMIN_PROVIDED value.
-- **V-4 Rollback:** an approver can propose returning to an earlier KB version. The rollback is itself a maker-checker change. History is never erased.
-- **V-5 Document replacement:** a new version of a document is re-extracted, and the difference against the old version is shown before submission.
+- **V-1:** Every analysis result echoes `ActiveKB.version`.
+- **V-2 No delete on absence:** a fact whose document row is missing from a new document version is **not** removed from the draft. It is shown in the diff as "not in D4 v2 (still active)". Only an explicit reject or retire action removes it.
+  - **AP-3 (for Adam):** the contract's diff `removed` must not be filled automatically from absence.
+- **V-3:** Protected corrections are re-applied to every draft (C-4).
+- **V-4 Rollback:** reactivating an earlier approved version needs the approver role, a reason and an audit entry (contract §2.5).
+  - **AP-4:** I recommend that the person reactivating differs from whoever created that version. Adam to confirm.
 
-## 6. Acceptance criteria (summary; details in kb-expected-outcomes.md)
+## 6. Acceptance criteria
 
-1. Every extracted item has a source pointer: 100 % of items.
-2. 0 merges on similar names: every must-not-merge pair stays separate.
-3. Identifier and approved-alias merges happen exactly as listed. The pending alias is shown, not merged.
-4. Each listed conflict produces exactly one question with all cited sources. No question is asked that another document answers.
-5. Version and EOL columns are reported as "not extracted"; 0 such values are stored.
-6. Before approval, analysis output is identical to the run without the KB. After approval, it changes only through approved items.
-7. The submitter cannot approve. A rejection without a reason is refused.
-8. Re-uploading a document without a row does not deactivate that row's item. An admin correction survives a re-upload.
+1. 100 % of facts have provenance. `read = accepted + rejected + skipped + unresolved` holds for every container.
+2. 0 must-not-merge pairs are merged, and 0 merge proposals are made across countries.
+3. The questions raised are exactly those listed in `kb-expected-outcomes.md`, each with its QT type, all cited sources and options. 0 questions from the "must not ask" list.
+4. 0 version, EOL or personal-contact values are stored. All of them are counted as `skipped` with a reason.
+5. Analysis with no ACTIVE version, or with only pending facts, is byte-identical to the no-KB run. INFERRED, CONFLICTING and UNKNOWN facts never reach `reference()`.
+6. An editor cannot approve their own diff. A rejection without a reason is refused. A shared CI is approved only by an approver of its owning country. An approver of a consuming country cannot approve it, and does not need to.
+7. Re-uploading a document with a row removed does not deactivate that row's fact, and a protected correction survives the re-upload.
+8. The same rules and code produce the second, unrelated application's results, with no application-specific configuration.
 
 *Abd (Business Analyst)*

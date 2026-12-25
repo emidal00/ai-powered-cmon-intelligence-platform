@@ -1,255 +1,258 @@
-# Knowledge Base: synthetic documents and expected outcomes
+# Knowledge Base: synthetic documents and expected outcomes (v2)
 
-Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-rules.md` (rule IDs in brackets).
+Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-rules.md` v2 (rule IDs in brackets). Terms follow `kb-contract.md`.
 
-**For Nour.** Build each document in the stated format with **exactly** the facts below. Any other wording is free, but add no further identifiers.
+**For Nour.** Build each document in the stated format with **exactly** these facts. Any other wording is free, but add no further identifiers.
 - Countries: XA, XB, XC.
 - IPs come only from 192.0.2.x (XA), 198.51.100.x (XB) and 203.0.113.x (XC).
 - The prefix "mbk" is used so nothing collides with the bundled `mb-` samples (D-12).
+- XA plays the dominant, owning country. Nothing in code may depend on that.
 
-## A. Mobile Banking: XA and XB, with local and shared infrastructure
+**Upload scopes (P-5):** D1 XA+XB; D2 XA, APP-MBK-XA; D3 XB, APP-MBK-XB; D4 XA+XB; D5 XA+XB; D6 XA+XB; D7 and D8 XC, APP-HRP-XC.
 
-Each upload is tagged as follows (P-5):
-
-| Doc | Upload tag | Format |
-|---|---|---|
-| D1 | XA, XB; no application | Excel |
-| D2 | XA; APP-MBK-XA | Word |
-| D3 | XB; APP-MBK-XB | PDF |
-| D4 | XA, XB | CSV |
-| D5 | XA, XB | Excel |
-| D6 | XA, XB | CSV |
+## A. Mobile Banking (XA, XB)
 
 ### D1 `MBK_Application_Dictionary.xlsx`
 
 **Sheet Applications**
 
-| application_id | name | country | criticality | customer_facing | owner_team | oncall_ref | business_service_id | business_service |
+| application_id | name | country | serves_countries | criticality | customer_facing | owner_team | business_service_id | business_service |
 |---|---|---|---|---|---|---|---|---|
-| APP-MBK-XA | Mobile Banking | XA | TIER1 | Y | XA Digital Channels | oncall-xa-digital | BS-RMP | Retail mobile payments |
-| APP-MBK-XB | Mobile Banking | XB | TIER1 | Y | XB Digital Channels | oncall-xb-digital | BS-RMP | Retail mobile payments |
-| APP-CBS-RG | Core Banking | XA;XB | TIER1 | N | Regional Core Team | oncall-rg-core | | |
+| APP-MBK-XA | Mobile Banking | XA | | TIER1 | Y | XA Digital Channels | BS-RMP-XA | Retail mobile payments |
+| APP-MBK-XB | Mobile Banking | XB | | TIER1 | Y | XB Digital Channels | BS-RMP-XB | Retail mobile payments |
+| APP-CBS-RG | Core Banking | XA | XA;XB | TIER1 | N | Regional Core Team | | |
 
-**Sheet Components**
+**Sheet Components** (application_id, resource_id), one row each:
+- APP-MBK-XA: xa-mbk-gw01, xa-mbk-lb01, xa-mbk-api01, xa-mbk-api02, xa-sso01, xa-mbk-db01, xa-mbk-db02
+- APP-MBK-XB: xb-mbk-gw01, xb-mbk-api01, xb-sso01
+- APP-CBS-RG: rg-cbs-db01, rg-cbs-db02
 
-| application_id | resource_id |
-|---|---|
-| APP-MBK-XA | xa-mbk-gw01, xa-mbk-lb01, xa-mbk-api01, xa-mbk-api02, xa-sso01 (one row each) |
-| APP-MBK-XB | xb-mbk-gw01, xb-mbk-api01, xb-sso01 |
-| APP-CBS-RG | rg-esb-01, rg-cbs-db01, rg-cbs-db02 |
-
-**Expected:**
-- **Applications:** 3 entities. The two named "Mobile Banking" stay **separate** (R-4, R-5) and are linked only as "same product name".
-- **Business service:** BS-RMP is one entity, linked to both MBK applications by identifier (R-1).
-- **Components:** 11 entities, each with its application membership (DOCUMENTED).
-- **Questions:** none. In particular, nothing is asked about the blank business service for APP-CBS-RG (M-2).
+**Expected (all DOCUMENTED, TABLE_MAPPING):**
+- 3 applications and 2 business services, each with a `supports` edge.
+- 12 `part_of` edges.
+- The two "Mobile Banking" applications are distinct (R-7). So are the two "Retail mobile payments" services.
+- APP-CBS-RG has the attribute serves_countries XA;XB. Its CIs do not inherit sharedness from it, which raises QT-5 for rg-cbs-db01.
+- The blank business service for APP-CBS-RG is not asked about (N-2).
 
 ### D2 `MBK_Architecture_XA.docx`
 
-**§2 flow table** (from, type, to):
-1. xa-mbk-gw01 routes_via xa-mbk-lb01
-2. xa-mbk-api01 load_balanced_by xa-mbk-lb01
-3. xa-mbk-api02 load_balanced_by xa-mbk-lb01
-4. xa-mbk-api01 authenticates_via xa-sso01
-5. xa-mbk-api02 authenticates_via xa-sso01
-6. xa-mbk-api01 calls rg-esb-01
-7. xa-mbk-api02 calls rg-esb-01
-8. rg-esb-01 calls rg-cbs-db01
+**§2 flow table** (from, to, port):
 
-**Other §2 statements:**
+| # | From | To | Port |
+|---|---|---|---|
+| 1 | xa-mbk-gw01 | xa-mbk-lb01 | |
+| 2 | xa-mbk-lb01 | xa-mbk-api01 | |
+| 3 | xa-mbk-lb01 | xa-mbk-api02 | |
+| 4 | xa-mbk-api01 | xa-sso01 | |
+| 5 | xa-mbk-api02 | xa-sso01 | |
+| 6 | xa-mbk-api01 | rg-esb-01 | 8443/tcp |
+| 7 | xa-mbk-api02 | rg-esb-01 | 8443/tcp |
+| 8 | rg-esb-01 | rg-cbs-db01 | 1521/tcp |
+| 9 | xa-mbk-api01 | xa-mbk-db01 | |
+| 10 | xa-mbk-api02 | xa-mbk-db01 | |
+
+**§2 text:**
 - "Card payments reach the external Card Network (synthetic) through xa-mbk-gw01."
-- "Push notifications are sent through xa-push01."
+- "Push notifications are queued on the message broker xa-mbk-mq01."
 
-**§3 failover:**
+**§3 text:**
 - "xa-mbk-api01 and xa-mbk-api02 run active/active."
-- "rg-cbs-db01 is the primary database in XA-DC1. rg-cbs-db02 is its standby in XA-DC2."
+- "rg-cbs-db01 is the primary database in XA-DC1; rg-cbs-db02 is its standby in XA-DC2."
+- "Session data is stored in the database pair xa-mbk-db01 and xa-mbk-db02."
 
-**§4 impact:** "If rg-esb-01 is unavailable, fund transfers and balance enquiries fail for Mobile Banking."
+**§4 text:** "If rg-esb-01 is unavailable, fund transfers and balance enquiries fail for Mobile Banking."
 
-**§5 operations:** "Log shipping from MBK-API-01 runs hourly."
+**Embedded PNG diagram:** its only text is "Mobile Banking XA - logical view".
 
 **Expected:**
-- **Dependencies:** 8, all DOCUMENTED.
-- **Integration point:** 1, Card Network (synthetic) via xa-mbk-gw01 (entity type external party).
-- **New component:** xa-push01, DOCUMENTED, with its application membership UNKNOWN. This produces question Q4.
-- **Failover:** the api pair is active/active, which becomes CONFLICTING with D4 (C1). The db pair is primary in XA-DC1 with standby in XA-DC2.
-- **Documented impact:** the sentence is quoted and linked to rg-esb-01 and APP-MBK-XA. Customer impact on alerts stays UNKNOWN (P-6).
-- **"MBK-API-01"** is not merged with anything. After D5's alias is approved it links to xa-mbk-api01 (R-2, R-3).
+- **Table:** 10 `depends_on` (DOCUMENTED), plus 3 `communicates_with` on rows 6–8 (port, tcp, outbound).
+- **Text facts** (INFERRED until confirmed, MEDIUM):
+  - external_system Card Network, with `depends_on`;
+  - CI xa-mbk-mq01 (ci_type middleware, LOW), which raises **QT-3**;
+  - failover api02/api01 active_active, which is **CONFLICTING** with D4 (QC);
+  - failover rg-cbs-db02 → rg-cbs-db01 active_standby, corroborated by D4 statuses. It is HIGH once confirmed, and **no QT-1** is raised for this pair;
+  - db pair xa-mbk-db01/db02 with no mode, which raises **QT-1**;
+  - documented_impact on rg-esb-01 and APP-MBK-XA (quoted). Customer impact on alerts stays UNKNOWN.
+- **Image:** read by OCR, giving 0 facts (no identifiers). The block is counted in the reconciliation. If OCR is unavailable, it is `IMAGE_NOT_READ`.
 
-### D3 `MBK_Architecture_XB.pdf`
+### D3 `MBK_Architecture_XB.pdf` (text only, read with pypdf)
 
-**p.1 flow table:**
-1. xb-mbk-gw01 calls xb-mbk-api01
-2. xb-mbk-api01 authenticates_via xb-sso01
-3. xb-mbk-api01 calls rg-esb-01
-
-**p.1 statements:**
+**Sentences:**
+- "xb-mbk-gw01 depends on xb-mbk-api01."
+- "xb-mbk-api01 depends on xb-sso01."
+- "xb-mbk-api01 depends on rg-esb-01 on port 8443/tcp."
 - "xb-mbk-api01 is a single instance with no failover."
 - "xb-mbk-api01 runs in XB-DC1."
-
-**p.2 statements:**
 - "rg-esb-01 is owned by XB Integration Team."
 - "If rg-esb-01 is unavailable, Mobile Banking XB is fully down."
 
-**Expected:**
-- **Dependencies:** 3, DOCUMENTED.
-- **xb-mbk-api01:** failover "single instance" (MEDIUM). data_center XB-DC1 (MEDIUM, D3 only). This also answers D4's blank value, so no question is asked (Q-3).
-- **rg-esb-01 owner:** CONFLICTING with D4 (C2), producing question Q1.
-- **Documented impact:** the sentence is quoted and linked to rg-esb-01 and APP-MBK-XB.
+**Expected (all INFERRED MEDIUM until confirmed):**
+- 3 `depends_on` and 1 `communicates_with` (8443/tcp).
+- xb-mbk-api01: single instance; `located_in` XB-DC1. That fills D4's blank, so no question is asked (N-1).
+- **rg-esb-01 in the XB draft is a separate entity** (country XB) until QT-2 is answered (R-6). It is not merged with the XA rg-esb-01.
+- Owner "XB Integration Team" conflicts with D4 (QC).
+- documented_impact on rg-esb-01 (XB) and APP-MBK-XB.
+- If pypdf cannot read the file, the run must say so: `UNSUPPORTED_FORMAT` with a reason. In that case QT-2 and the owner QC are not raised, and the DC of xb-mbk-api01 is listed as UNKNOWN (still not asked).
 
 ### D4 `MBK_Infra_Inventory.csv`
 
-**Columns:** resource_id, hostname, ip, country, data_center, category, role, owner_team, os_name, os_version, eol_date, status.
+**Columns:** resource_id, hostname, ip, country, data_center, ci_type, environment, owner_team, os_name, os_version, eol_date, status.
 
-| # | resource_id | ip | country | data_center | category | role | owner_team | status |
+| # | resource_id | ip | country | data_center | ci_type | env | owner_team | status |
 |---|---|---|---|---|---|---|---|---|
-| 1 | xa-mbk-gw01 | 192.0.2.21 | XA | XA-DC1 | application | api_gateway | XA Middleware Team | active |
-| 2 | xa-mbk-api01 | 192.0.2.22 | XA | XA-DC1 | application | microservice | XA Digital Channels | active |
-| 3 | XA-MBK-API01 | 192.0.2.22 | XA | XA-DC1 | application | microservice | XA Digital Channels | active |
-| 4 | xa-mbk-api02 | 192.0.2.23 | XA | XA-DC2 | application | microservice | XA Digital Channels | **standby** |
-| 5 | xa-sso01 | 192.0.2.24 | XA | XA-DC1 | application | other | XA Identity Team | active |
-| 6 | rg-esb-01 | 192.0.2.30 | XA | XA-DC1 | middleware | other | Regional Middleware Team | active |
-| 7 | rg-cbs-db01 | 192.0.2.31 | XA | XA-DC1 | database | database | Regional Core Team | active |
-| 8 | rg-cbs-db02 | 192.0.2.32 | XA | XA-DC2 | database | database | Regional Core Team | standby |
-| 9 | xb-mbk-gw01 | 198.51.100.21 | XB | XB-DC1 | application | api_gateway | XB Middleware Team | active |
-| 10 | xb-mbk-api01 | 198.51.100.22 | XB | *(blank)* | application | microservice | XB Digital Channels | active |
-| 11 | xb-sso01 | 198.51.100.24 | XB | XB-DC1 | application | other | XB Identity Team | active |
+| 1 | xa-mbk-gw01 | 192.0.2.21 | XA | XA-DC1 | middleware | PROD | XA Middleware Team | active |
+| 2 | xa-mbk-lb01 | 192.0.2.20 | XA | XA-DC1 | load_balancer | PROD | XA Network Team | active |
+| 3 | xa-mbk-api01 | 192.0.2.22 | XA | XA-DC1 | vm | PROD | XA Digital Channels | active |
+| 4 | XA-MBK-API01 | 192.0.2.22 | XA | XA-DC1 | vm | PROD | XA Digital Channels | active |
+| 5 | xa-mbk-api02 | 192.0.2.23 | XA | XA-DC2 | vm | PROD | XA Digital Channels | **standby** |
+| 6 | xa-sso01 | 192.0.2.24 | XA | XA-DC1 | vm | PROD | XA Identity Team | active |
+| 7 | xa-mbk-db01 | 192.0.2.25 | XA | XA-DC1 | db_instance | PROD | XA DBA Team | active |
+| 8 | xa-mbk-db02 | 192.0.2.26 | XA | XA-DC2 | db_instance | PROD | XA DBA Team | active |
+| 9 | rg-esb-01 | 192.0.2.30 | XA | XA-DC1 | middleware | PROD | Regional Middleware Team | active |
+| 10 | rg-cbs-db01 | 192.0.2.31 | XA | XA-DC1 | db_instance | PROD | Regional Core Team | active |
+| 11 | rg-cbs-db02 | 192.0.2.32 | XA | XA-DC2 | db_instance | DR | Regional Core Team | standby |
+| 12 | xb-mbk-gw01 | 198.51.100.21 | XB | XB-DC1 | middleware | PROD | XB Middleware Team | active |
+| 13 | xb-mbk-api01 | 198.51.100.22 | XB | *(blank)* | vm | PROD | XB Digital Channels | active |
+| 14 | xb-sso01 | 198.51.100.24 | XB | XB-DC1 | vm | PROD | XB Identity Team | active |
 
 - **hostname:** `<resource_id>.<country lower>.example`.
-- **os_name, os_version, eol_date:** any synthetic values (for example SynthOS, 7.2, 2027-03-31).
+- **os_name, os_version, eol_date:** any synthetic values.
 
 **Expected:**
-- **Row 3** is merged with row 2 (R-1, case). There is no conflict, because the values are identical.
-- **Not extracted:** os_name, os_version and eol_date, 33 values. They are listed as "not extracted (out of scope)", and 0 are stored (P-6).
-- **rg-esb-01:** hosting country XA does **not** limit its users (R-7).
-- **Corroborated by D2 §3 at HIGH:** rg-cbs-db01 in XA-DC1, and rg-cbs-db02 in XA-DC2 as standby.
-- **Missing:** xa-mbk-lb01 is absent (no IP, DC, role or owner). It is listed, not asked (M-2). Routing goes "via application" to XA Digital Channels.
+- **Row 4** is `DUPLICATE_ROW`, giving one xa-mbk-api01 entity.
+- **Skipped values:** 42, the 3 out-of-scope columns × 14 rows (P-6).
+- **Located_in:** 12 DOCUMENTED (row 13 is blank, row 4 is a duplicate).
+- **Owned_by:** 13 DOCUMENTED. rg-esb-01's owner is CONFLICTING with D3.
+- **rg-esb-01** being hosted in XA does not limit its users (R-8).
+- **xa-mbk-lb01** is present, so no QT-3 is raised for it.
 
 ### D5 `CMON_Monitoring_Dictionary.xlsx`
 
-**Sheet Aliases** (alias, target, scope):
+**Sheet Monitoring IDs** (tool, monitored_name, ip, country, maps_to):
 
-| Alias | Target | Scope |
-|---|---|---|
-| MBK | APP-MBK-XA | XA |
-| MBK | APP-MBK-XB | XB |
-| ESB | rg-esb-01 | XA;XB |
-| MBK-API-01 | xa-mbk-api01 | XA |
-| CBS | APP-CBS-RG | XA;XB |
+| # | Tool | monitored_name | ip | country | maps_to |
+|---|---|---|---|---|---|
+| 1 | SynthMon | xa-mbk-gw01 | 192.0.2.21 | XA | xa-mbk-gw01 |
+| 2 | SynthMon | MBKAPI-PRD-1 | 192.0.2.22 | XA | *(blank)* |
+| 3 | SynthMon | xb-mbk-api01 | 198.51.100.22 | XB | xb-mbk-api01 |
 
-**Sheet Abbreviations:** LB = load balancer; SSO = single sign-on.
-
-**Sheet Metrics:** mem.used.pct (percent); disk.used.pct (percent); http.5xx.rate (per minute).
-
-**Sheet Severity** (tool SynthMon): P1 CRITICAL, P2 MAJOR, P3 MINOR, P4 WARNING.
-
-**Sheet Recovery:** unreachable/reachable; down/up.
-
-**Sheet Notes:** "SynthMon P4 alerts are informational (INFO)."
+**Other sheets:**
+- **Aliases:** MBK → APP-MBK-XA (XA); MBK → APP-MBK-XB (XB); CBS → APP-CBS-RG (XA).
+- **Abbreviations:** LB, SSO.
+- **Metrics:** mem.used.pct (percent), disk.used.pct (percent), http.5xx.rate (per minute).
+- **Severity** (SynthMon): P1 CRITICAL, P2 MAJOR, P3 MINOR, P4 WARNING.
+- **Recovery:** unreachable/reachable; down/up.
+- **Notes:** "SynthMon P4 alerts are informational (INFO)."
 
 **Expected:**
-- **Aliases:** 5 proposals, PROPOSED until approved. "MBK" is not an alias conflict, because its scopes differ.
-- **Abbreviations:** 2 glossary items, which are not entities.
-- **Metrics:** 3, with their units.
-- **Severity:** P1–P3 map normally. **P4 is CONFLICTING** within the same document (C3), producing question Q3.
-- **Recovery:** 2 pairs.
+- **Monitoring IDs rows 1 and 3:** `monitored_as` proposals (INFERRED). They are confirmed by review, not by a question.
+- **Row 2:** raises **QT-4** (candidate xa-mbk-api01, matching IP 192.0.2.22). It is not merged (R-4).
+- **Aliases:** 3. The repeated "MBK" is not a conflict, because the scopes differ.
+- **Glossary and metrics:** 2 glossary items and 3 metric units.
+- **Severity:** P4 is CONFLICTING (QC).
+- **Recovery:** 2 pairs. The AP-1 storage applies.
 
 ### D6 `Locations_and_Org.csv`
 
 **Columns:** type, id, name, country, oncall_ref, contact_name.
 
 **Rows:**
-- **Data centres:** XA-DC1, XA-DC2 (XA) and XB-DC1 (XB).
-- **Teams:** XA Digital Channels, XB Digital Channels, Regional Core Team (XA;XB), Regional Middleware Team (XA;XB), XB Integration Team, XA Identity Team, XB Identity Team, XA Middleware Team, XB Middleware Team.
-- **contact_name:** "Contact A" to "Contact L".
+- **Datacenters:** XA-DC1, XA-DC2 (XA); XB-DC1 (XB).
+- **Teams in XA:** XA Digital Channels, Regional Core Team, Regional Middleware Team, XA Identity Team, XA Middleware Team, XA Network Team, XA DBA Team.
+- **Teams in XB:** XB Digital Channels, XB Integration Team, XB Identity Team, XB Middleware Team.
+- **contact_name:** "Contact A" to "Contact N", 14 rows.
 
 **Expected:**
-- 3 DCs and 9 teams.
-- contact_name is **not extracted** (personal data), and its 12 values are listed as such.
-- The three Middleware teams stay separate (R-4).
+- 3 datacenters and 11 teams.
+- 14 contact_name values are skipped (personal data).
+- The Middleware teams of XA and XB and the Regional Middleware Team stay separate.
 
-### Consolidated "What CMON Understands" for Mobile Banking (before approval)
+### Clarification questions for Mobile Banking: exactly 8
 
-- **Entities:**
-  - 3 applications and 1 business service;
-  - 12 components (the 11 from D1 plus xa-push01);
-  - 1 external party, 3 DCs and 9 teams.
-- **Dependencies:** 11 (D2 8, D3 3).
-- **Shared:**
-  - rg-esb-01: **shared, DOCUMENTED, HIGH** (used by APP-MBK-XA in D2 rows 6–7 and by APP-MBK-XB in D3 row 3).
-  - rg-cbs-db01: **potentially shared, INFERRED, LOW** (XB reaches it only through rg-esb-01), as a proposal.
-  - Nothing else is shared.
-- **Conflicts:** 3 (C1 api02 mode, C2 rg-esb-01 owner, C3 P4 severity).
+| # | Type | Question (gist) | Evidence | Options |
+|---|---|---|---|---|
+| 1 | QT-2 | "rg-esb-01 appears in the XA and XB Mobile Banking architecture documents. Is it shared infrastructure?" | D2 §2 rows 6–8; D3; D4 row 9 | shared, owned by XA; shared, owned by XB; not shared; unknown |
+| 2 | QT-5 | "I could not determine whether backend rg-cbs-db01 is shared across countries." | D1 (APP-CBS-RG serves XA;XB); D2 row 8; D4 row 10 | shared, owned by XA; not shared; unknown |
+| 3 | QC | Owner of rg-esb-01 | D4 row 9 "Regional Middleware Team"; D3 "XB Integration Team" | the two teams; other; unknown |
+| 4 | QC | Is xa-mbk-api02 active/active with api01, or standby? | D2 §3; D4 row 5 | active_active; active_standby; other; unknown |
+| 5 | QC | Does SynthMon P4 map to WARNING or INFO? | D5 Severity; D5 Notes | WARNING; INFO; other; unknown |
+| 6 | QT-1 | "Two database servers, xa-mbk-db01 and xa-mbk-db02: active and standby roles not determined." | D2 §3; D4 rows 7–8 (both active) | db01 active/db02 standby; db02 active/db01 standby; active_active; unknown |
+| 7 | QT-3 | "D2 references middleware component xa-mbk-mq01, which is missing from the inventory." | D2 §2; D4 | add inventory details; not in scope; unknown |
+| 8 | QT-4 | "MBKAPI-PRD-1 (monitoring dictionary) and xa-mbk-api01 (inventory) share IP 192.0.2.22. Are they the same component?" | D5 Monitoring IDs row 2; D4 row 3 | same; different; unknown |
 
-**Questions (order per Q-6):** exactly 4.
+**Order (Q-6):** 1–2, then 3–5, then 6–8. Within each group the order is deterministic.
 
-| # | Question | Sources | Options |
-|---|---|---|---|
-| Q1 | Who owns shared rg-esb-01? | D4 row 6 "Regional Middleware Team"; D3 p.2 "XB Integration Team" | the two teams, other, unknown |
-| Q2 | Do xa-mbk-api01 and xa-mbk-api02 run active/active, or is api02 standby? | D2 §3; D4 row 4 | active/active, active/standby, other, unknown |
-| Q3 | Does SynthMon P4 map to WARNING or INFO? | D5 Severity row 4; D5 Notes | WARNING, INFO, other, unknown |
-| Q4 | Is xa-push01 (D2 §2) a component of APP-MBK-XA, and what is its role? | D2 §2; it is absent from D1 and D4 | yes with a role, no, unknown |
+**Interaction:** once Q3 is answered "Regional Middleware Team" (an XA team), Q1's options narrow to "shared, owned by XA", "not shared" and "unknown". No new question is raised.
 
-**Must not ask:**
-- the DC of xb-mbk-api01 (D3 answers it);
+**Must not ask** (P-8 controls):
+- the DC of xb-mbk-api01 (D3 has it);
+- the roles of rg-cbs-db01/db02 (D2 §3 with D4 agree);
+- inventory details for xa-mbk-lb01 (D4 row 2);
+- the monitoring names on D5 rows 1 and 3 (identifier match);
+- whether xa-sso01 or xb-sso01 is shared;
 - the business service of APP-CBS-RG;
-- anything about xa-mbk-lb01's missing attributes;
-- anything about D4 row 3;
-- anything about the "MBK" alias.
+- D4 row 4;
+- the "MBK" alias.
 
-**Must not merge:**
+**Must not merge, and no `merge_proposal`:**
 
 | # | Pair |
 |---|---|
 | 1 | xa-sso01 / xb-sso01 |
 | 2 | xa-mbk-gw01 / xb-mbk-gw01 |
 | 3 | xa-mbk-api01 / xb-mbk-api01 |
-| 4 | xa-mbk-api01 / xa-mbk-api02 |
-| 5 | APP-MBK-XA / APP-MBK-XB |
+| 4 | xa-mbk-api01 / xa-mbk-api02 (numbered siblings) |
+| 5 | xa-mbk-db01 / xa-mbk-db02 |
 | 6 | rg-cbs-db01 / rg-cbs-db02 |
-| 7 | XA / XB / Regional Middleware Team |
-| 8 | MBK-API-01 / xa-mbk-api01, **until** the D5 alias is approved |
-| 9 | rg-esb-01 / xc-esb-01 (section B) |
+| 7 | xa-mbk-db01 / rg-cbs-db01 |
+| 8 | APP-MBK-XA / APP-MBK-XB |
+| 9 | BS-RMP-XA / BS-RMP-XB |
+| 10 | the XA, XB and Regional Middleware Teams |
+| 11 | MBKAPI-PRD-1 / xa-mbk-api01 until Q8 is approved as "same" |
+| 12 | rg-esb-01 (XA) / rg-esb-01 (XB) until Q1 is approved as shared |
+| 13 | rg-esb-01 / xc-esb-01 (section B) |
 
 **Must merge:**
-- D4 row 3 with row 2;
-- BS-RMP across both applications;
-- MBK-API-01 with xa-mbk-api01 **after** the alias is approved.
+- D4 row 4 into row 3;
+- xa-mbk-api01's facts from D1, D2 and D4 (identifier, same country);
+- rg-esb-01's XA facts from D2 and D4.
 
-### Approval steps (A-1 to A-4, V-1 to V-4)
+### Approval walkthrough (A-1 to A-3, V-1 to V-4)
 
-1. Editor E1 submits D1–D6. When E1 tries to approve, the action is refused. Approver P-XA approves the XA-only items.
-   - Items touching rg-esb-01 stay SUBMITTED until P-XB also approves (A-2).
-2. While C1–C3 are open, they do not feed analysis. An analysis run with this KB:
-   - gives no owner for rg-esb-01;
-   - does not use the api02 mode;
-   - keeps the existing P4 mapping.
-   It records the KB version.
-3. E1 answers Q1 "Regional Middleware Team" (ADMIN_PROVIDED), and the answer is approved.
-4. A re-upload of D3, still saying "XB Integration Team", produces a CONFLICTING proposal. The approved answer stays active (C-4, V-3).
-5. D4 v2 is uploaded without row 11 (xb-sso01). xb-sso01 stays active, flagged "not in D4 v2" (V-2).
-6. A rejection with no reason is refused. A rejection with a code and text is stored, and the item stays inactive.
-7. A rollback to KB v1 is proposed and approved by a different person. History keeps v1, v2 and the rollback (V-4).
-8. Analysis on the same alerts **before** step 1's approval is byte-identical to the run without a KB (criterion 6).
+1. Editor E-XA processes D1–D6 and submits the XA draft. Editor E-XB submits the XB draft.
+   - E-XA cannot approve the XA version (four-eyes).
+   - Approver P-XA approves the XA version, and P-XB approves the XB version.
+2. Analysis with these versions active, but Q1–Q8 open:
+   - no `shared_by` for rg-esb-01 or rg-cbs-db01;
+   - no owner for rg-esb-01;
+   - no api02 mode;
+   - P4 stays as the current mapping;
+   - xa-mbk-mq01 and MBKAPI-PRD-1 are not used.
+   Every result echoes the KB version.
+3. E-XA answers Q3 "Regional Middleware Team", then Q1 "shared, owned by XA".
+   - rg-esb-01 becomes one CI with `country: null` and `owning_country: XA`, plus `shared_by` edges to XA/APP-MBK-XA and XB/APP-MBK-XB (ADMIN_PROVIDED). Its XB references (D3) attach to it.
+   - **The approval is done by an XA approver (P-XA) only.** P-XB is not asked. If P-XB tries to approve, the action is refused, because P-XB is not in the owning country.
+   - The XB view shows rg-esb-01 read-only, as "used by XB, owned by XA".
+4. A re-upload of D3, still saying "XB Integration Team", gives a CONFLICTING proposal. The approved answer stays active (C-4).
+5. D4 v2 is uploaded without row 14 (xb-sso01). xb-sso01 stays active, and the diff shows "not in D4 v2 (still active)" (V-2).
+6. A rejection with a blank reason is refused. A rejection with a reason is stored, and the fact stays inactive.
+7. Rollback of the XA version to v1: the approver gives a reason, and the rollback is audited. History keeps every version.
+8. Before step 1's approvals, the analysis output is byte-identical to the run without a KB.
 
-## B. Payroll in XC (an unrelated application, proving the rules are generic)
-
-Upload tag for both documents: XC; APP-HRP-XC. No MBK-specific configuration may be used.
+## B. Payroll (XC): the unrelated application, proving the rules are generic
 
 ### D7 `HRP_Dictionary.csv`
 
-**Columns:** application_id, name, country, criticality, customer_facing, owner_team, oncall_ref, component_ids, vendor_version.
+**Columns:** application_id, name, country, criticality, customer_facing, owner_team, component_ids, vendor_version.
 
-**Row:** APP-HRP-XC, Payroll, XC, TIER2, N, XC HR Systems, oncall-xc-hr, "xc-hrp-web01;xc-hrp-app01;xc-hrp-db01;xc-hrp-bat01", 4.1.
+**Row:** APP-HRP-XC, Payroll, XC, TIER2, N, XC HR Systems, "xc-hrp-web01;xc-hrp-app01;xc-hrp-db01;xc-hrp-bat01", 4.1.
 
-### D8 `HRP_Architecture.pdf`
+### D8 `HRP_Architecture.pdf` (text only)
 
-**p.1 flows:**
-1. xc-hrp-web01 calls xc-hrp-app01
-2. xc-hrp-app01 stores_in xc-hrp-db01
-3. xc-hrp-bat01 publishes_to xc-esb-01. The sentence reads: "the nightly payroll file goes to finance via the ESB (xc-esb-01)".
-
-**p.2 statements:**
+**Sentences:**
+- "xc-hrp-web01 depends on xc-hrp-app01."
+- "xc-hrp-app01 depends on xc-hrp-db01."
+- "The nightly payroll file goes from xc-hrp-bat01 to finance via the ESB (xc-esb-01)."
 - "xc-hrp-db01 has no standby."
 - "If xc-hrp-db01 is unavailable, payroll processing stops; staff are not affected until the monthly run."
 - "The payroll vendor release is 4.1 and reaches end of support in 2027."
@@ -258,30 +261,23 @@ Upload tag for both documents: XC; APP-HRP-XC. No MBK-specific configuration may
 
 - **Entities:**
   - 1 application;
-  - 5 components: 4 from D7, plus xc-esb-01 from D8, which is used by APP-HRP-XC but is not a member of it;
+  - 5 CIs: 4 that are `part_of` the application (DOCUMENTED), plus xc-esb-01 from D8 (INFERRED; ci_type middleware, LOW), which is not part_of the application;
   - 1 team.
-- **Dependencies:** 3.
-- **xc-hrp-db01:** failover "single, no standby" (MEDIUM); documented impact quoted.
-- **Not extracted (P-6):** vendor_version, and the D8 p.2 version/EOL sentence.
-- **"ESB" in D8:** resolved by its identifier. It is **not** linked to D5's alias, whose scope is XA;XB, and it is **not** merged with rg-esb-01. It also raises no alias conflict, because the scopes differ.
-- **Missing, shown as capability lines, not questions:**
-  - "XC: no infrastructure inventory, data centres or monitoring dictionary".
-  - Per component: data_center, ip and role are unknown.
-  - Routing goes "via application" to XC HR Systems.
+- **Relationships:** 3 `depends_on` (INFERRED MEDIUM). xc-hrp-db01 is a single instance; its documented_impact is quoted.
+- **Skipped (P-6):** the vendor_version value, and the version/EOL sentence.
+- **"ESB":** resolved by its identifier. It is not linked to anything in XA or XB, and there is no merge proposal with rg-esb-01 (R-5, across countries).
 - **Questions: 0.**
-- **Shared: none.** Payroll shares nothing with Mobile Banking.
+  - QT-3 does not apply: no XC inventory was supplied.
+  - QT-2 does not apply: only one application's documents mention xc-esb-01.
+  - Instead there is one capability line: "XC: no infrastructure inventory, locations or monitoring dictionary supplied" (N-3).
+- **No owning_country or shared facts.** Routing goes "via application" to XC HR Systems (N-4).
 
 ## C. Checks across both applications
 
-- Every item has a source pointer.
-- 0 must-not-merge pairs are merged.
-- Questions are exactly Q1–Q4 (Mobile Banking 4, Payroll 0).
-- 0 version or EOL values are stored.
-- 0 personal contact names are stored.
-- The same rules and code path apply to both applications.
-
-**Open questions for the Owner:**
-- **O-1:** please supply your clarification-question examples verbatim.
-- **O-2:** shared items: one approver per affected country, or a regional approver?
+- Every fact has provenance, and the reconciliation invariant holds.
+- 0 merges and 0 proposals on any must-not-merge pair.
+- Questions are exactly Q1–Q8 for Mobile Banking and 0 for Payroll. Every Owner question type QT-1 to QT-5 appears at least once.
+- 0 version, EOL or contact values are stored.
+- The same code path serves both applications, with no application-specific configuration.
 
 *Abd (Business Analyst)*
