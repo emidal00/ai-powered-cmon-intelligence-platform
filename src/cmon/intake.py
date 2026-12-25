@@ -443,6 +443,14 @@ def _row_ref(row: dict, index: int, fmt: str) -> str:
     return f"{sheet} {unit} {index}" if sheet else f"{unit} {index}"
 
 
+def _unread(r: "_Row", f: Field, raw: Any) -> None:
+    """Keep the source column and value of a field that could not be read (empty, not parseable, or not in its
+    value map), so a consumer can name the field and value (Abd G-E). Kept out of the dry-run report."""
+    r.provenance.setdefault("unread", []).append(
+        {"field": f.cmon_field, "column": f.column or ",".join(f.args),
+         "value": "" if _empty(raw) else (raw if isinstance(raw, (str, int, float)) else str(raw))})
+
+
 def _apply_row(m: Mapping, row: dict, index: int, source_name: str, phase: str = "P1") -> _Row:
     h = m.header
     sheet = row.get(SHEET_KEY)
@@ -484,6 +492,7 @@ def _apply_row(m: Mapping, row: dict, index: int, source_name: str, phase: str =
                 r.defaults.append(f.cmon_field)
                 continue
             r.absent.append((f.cmon_field, f.if_absent))
+            _unread(r, f, raw)
             if f.if_absent == "REFUSE_ROW":
                 where = f" (source {', '.join(f.args) if f.transform == 'first_non_empty' else repr(f.column)})"
                 r.reasons.append(f"required field {f.cmon_field} is empty{where}")
@@ -501,6 +510,7 @@ def _apply_row(m: Mapping, row: dict, index: int, source_name: str, phase: str =
                     continue
                 shown = str(raw).strip() if not isinstance(raw, list) else key
                 r.unlisted.append((f.cmon_field, shown, rule))
+                _unread(r, f, raw)
                 if rule == "UNKNOWN":
                     mapped.append("UNKNOWN")
                 elif rule == "OTHER":
@@ -655,7 +665,8 @@ def dry_run(mapping: Mapping, rows: list[dict], source_name: str, *, phase: str 
         "phase": phase,
         "phase_ignored_fields": sorted({f.cmon_field for f in mapping.fields if f.phase > phase}),
         "fallbacks_used": [{"field": f, "used": c, "count": n} for (f, c), n in sorted(fallbacks.items())],
-        "records_preview": [{"record": dict(r.record), "provenance": dict(r.provenance),
+        "records_preview": [{"record": dict(r.record),
+                             "provenance": {k: v for k, v in r.provenance.items() if k != "unread"},
                              "derived": sorted(r.defaults)} for r in res.loaded[:PREVIEW_MAX]],
         "missing_edges": missing_edges,
         "checks": {"rows_add_up": len(rows) == rows_loaded + refused,

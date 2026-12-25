@@ -475,7 +475,9 @@ def test_ag_s3_ml0_grouped_per_source_and_condition_and_no_alert_id_lost():
     keys = [(f["scope"]["sources"][0], f["counts"]["condition"]) for f in mc10]
     assert len(keys) == len(set(keys)), "one finding per source and condition"
     ids = [i for f in mc10 for e in f["evidence"] for i in e["statement"]["refs"]]
-    assert len(ids) == len(set(ids)) == body["summary"]["match_levels"]["ML-0"], "every ML-0 alert exactly once"
+    sm = body["summary"]
+    assert len(ids) == len(set(ids)) == sm["match_levels"]["ML-0"] - sm["ml0_not_linked"] - sm["ml0_recoveries_excluded"], \
+        "every ML-0 problem alert that is not an unlinked same-target alert, exactly once (Abd G-A, G-B)"
     svc = next(f for f in mc10 if f["scope"]["sources"] == ["svc-mon"])
     assert svc["scope"]["resource_ids"] == ["mb-svc-accounts", "mb-svc-payments"]
     assert svc["counts"] == {"condition": "downstream_timeout", "alerts": 2, "resources": 2, "critical": False,
@@ -571,7 +573,8 @@ def test_ag_s3_missing_knowledge_groups_lara_shape_and_every_finding_once():
     assert by[ag.NO_TOOL]["components"] == ["mb-svc-auth"] and by[ag.NO_TOOL]["conditions"] == {"hop_1": 1}
     assert by[ag.ORPHAN_EXPORT]["kind"] == "EXPORT" and by[ag.ORPHAN_EXPORT]["conditions"] == {"orphan_rule": 2}
     assert by["net-mon"]["components"] == ["mb-net-sw01"]
-    assert len(groups) == 9
+    assert by[ag.INCOMPLETE_EXPORT]["conditions"] == {"definition_incomplete": 2}  # app-crash-01, ping-legacy-02
+    assert len(groups) == 9  # G-B removed the array-health recovery group; G-E added the unreadable-fields export
 
 
 def test_ag_s3_coverage_block():
@@ -624,7 +627,9 @@ def test_ag_s3_performance_gc_restored_signature_kept_and_20k_alerts_fast():
     gc.enable()
     assert took < 5, took
     mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
-    assert sum(f["counts"]["alerts"] for f in mc10) == body["summary"]["match_levels"]["ML-0"]
+    sm = body["summary"]
+    assert sum(f["counts"]["alerts"] for f in mc10) == \
+        sm["match_levels"]["ML-0"] - sm["ml0_not_linked"] - sm["ml0_recoveries_excluded"]
 
 
 def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
@@ -636,3 +641,119 @@ def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
     assert "eol" not in text and "lifecycle" not in text
     assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
                                            "CONFIRMED_GAP": 3}
+
+
+# ---- Abd scenarios-v2 (business-validation.md 6a): G-A..G-E ---------------------------------------------------
+SCV2 = __import__("pathlib").Path(__file__).parents[1] / "docs/next-phase/sprint-2/validation/scenarios-v2"
+
+
+def _scenario(name):
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent / "qa_scale"))
+    import run_abd
+    sc = json.loads((SCV2 / name).read_text(encoding="utf-8"))
+    from cmon.models import alert_from_dict
+    from cmon.reference import empty_reference, reference_from_documents
+    alerts = [alert_from_dict(a) for a in sc["alerts"]]
+    know = sc.get("knowledge") or {}
+    out = {}
+    for c in sorted({a.country for a in alerts}):
+        cat = run_abd._fix_catalogue(know.get("catalogue"))
+        ref = reference_from_documents(c, catalogue=cat) if cat and cat.get("country") == c else empty_reference(c)
+        da = run_abd.defined_items(know.get("defined_alerts"), c) if know.get("defined_alerts") else None
+        out[c] = ag.alert_gaps_for(c, ref, [a for a in alerts if a.country == c], [], run_abd.ts(sc["as_of"]), "2h",
+                                   defined_alerts=da, telemetry=know.get("telemetry"))
+    return out
+
+
+def test_ag_g_a_g_b_g_c_sc14_alerts_not_linked_recoveries_ignored_no_orphans_without_catalogue():
+    body = _scenario("sc-14-maintenance-burst.json")["XA"]
+    texts = json.dumps([(f["title"], f["recommendation"]["text"]) for f in body["findings"]])
+    assert "add the" not in texts.lower() and "retirement" not in texts and "Host reachable" not in texts
+    (f,) = body["findings"]
+    assert (f["type"], f["assessment_class"], f["subtype"]) == ("ENHANCEMENT", "INSUFFICIENT_EVIDENCE",
+                                                                "alert_not_linked")
+    assert "could not be linked to mw-ping-01" in f["title"] and "(same source and target)" in f["title"]
+    assert f["recommendation"]["text"].startswith("Supply tool rule IDs in the feed or an alert dictionary")
+    assert f["scope"]["rule_ids"] == [f"mw-ping-0{i}" for i in range(1, 7)]
+    enh = {c["analysis"]: c for c in body["capabilities"]}["ENHANCEMENT"]
+    assert {"check": "MC-9", "status": "unavailable",
+            "reason": "orphan-rule check unavailable: no approved catalogue"} in enh["checks"]
+
+
+def test_ag_g_a_sc15_th_disk_not_told_to_add_a_definition():
+    body = _scenario("sc-15-defined-alerts-missing-thresholds.json")["XA"]
+    disk = [f for f in body["findings"] if "xa-th-srv02" in f["scope"]["resource_ids"] and f["type"] == "ENHANCEMENT"]
+    assert [f["subtype"] for f in disk] == ["alert_not_linked"] and disk[0]["scope"]["rule_ids"] == ["th-disk-01"]
+    assert not [f for f in body["findings"] if f.get("subtype") == "orphan_rule"]
+
+
+def test_ag_g_b_xa_recovery_alerts_never_alert_without_definition():
+    body = _xa("24h")
+    rec = {a for g in __import__("cmon.mobile_scenario", fromlist=["x"]).load_bundle("T2").alerts
+           for a in [g] if a.title.lower().endswith(("back to normal",))}
+    ids = {i for f in body["findings"] if f.get("subtype") == "alert_without_definition"
+           for e in f["evidence"] for i in e["statement"]["refs"]}
+    assert "MB-006" not in ids and "MB-025" not in ids and not ({a.alert_id for a in rec} & ids)
+
+
+def test_ag_g_d_sc16_catalogue_contradictions_are_missing_knowledge():
+    out = _scenario("sc-16-catalogue-contradicts-alerts.json")
+    xa = out["XA"]
+    kb = {f["subtype"]: f for f in xa["findings"] if f.get("mc") == "KB-CONTRADICTION"}
+    db, app = kb["catalogue_category_mismatch"], kb["catalogue_monitored_by_empty"]
+    assert db["scope"]["resource_ids"] == ["xa-ct-db01"] and db["assessment_class"] == "MISSING_KNOWLEDGE"
+    assert "catalogue says server" in db["title"] and "as database" in db["title"] and "stale" in db["title"]
+    assert "db-mon alerts on xa-ct-db01 but is not in its monitored_by" in db["missing_information"]
+    assert app["scope"]["resource_ids"] == ["xa-ct-app01"] and "apm-agent observed but not in monitored_by" in \
+        app["missing_information"]
+    assert all(f["recommendation"]["text"].startswith("Review the catalogue entry") for f in kb.values())
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" for c in out.values() for f in c["findings"])
+    assert not [f for f in xa["findings"] if f["type"] == "COMPONENT_UNMONITORED"]
+    assert not [f for f in out["XB"]["findings"] if f.get("mc") == "KB-CONTRADICTION"], "XA catalogue not used for XB"
+    cap = {c["analysis"]: c for c in xa["capabilities"]}["ENHANCEMENT"]
+    assert cap["status"] == "limited" and "catalogue contradictions only" in cap["reason"]
+
+
+def test_ag_g_e_sc15_every_unreadable_field_named_th_swap_not_dropped_and_r4():
+    body = _scenario("sc-15-defined-alerts-missing-thresholds.json")["XA"]
+    inc = {f["scope"]["rule_ids"][0]: f for f in body["findings"] if f.get("subtype") == "definition_incomplete"}
+    assert sorted(inc) == ["th-cpu-01", "th-disk-01", "th-mem-01", "th-swap-01"]
+    m = {k: " | ".join(f["missing_information"]) for k, f in inc.items()}
+    assert "'Condition' empty" in m["th-mem-01"]
+    assert "'Condition' unparseable ('> for 10m')" in m["th-disk-01"]
+    assert "'Condition' non-numeric ('tool default')" in m["th-cpu-01"]
+    assert "'Active' blank" in m["th-swap-01"] and "not counted as enabled or disabled" in m["th-swap-01"]
+    assert "th-mem-01 threshold unknown; cannot compare with th-mem-02" in m["th-mem-01"]  # R-4
+    assert all(f["assessment_class"] == "MISSING_KNOWLEDGE" for f in inc.values())
+    assert not [f for f in body["findings"] if f["assessment_class"] == "CONFIRMED_GAP"]
+    every = {f for x in body["findings"] for f in x["scope"]["rule_ids"]}
+    assert {"th-mem-01", "th-mem-02", "th-disk-01", "th-cpu-01", "th-swap-01", "th-pct-ctl"} - every <= {"th-mem-02"}
+
+
+def test_ag_g_e_intake_report_unchanged_by_unread_values():
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    rep = intake.dry_run(m, rows, name)
+    assert all("unread" not in r["provenance"] for r in rep["records_preview"])
+    res = intake.normalise(m, rows, name)
+    crash = next(r for r in res.loaded if r.record["tool_rule_id"] == "app-crash-01")
+    assert {"field": "threshold", "column": "Condition", "value": "rises sharply"} in crash.provenance["unread"]
+
+
+def test_ag_finding_keys_unique_in_every_payload():
+    for body in (_xa(), _xa("24h"), _run(None), *_scenario("sc-15-defined-alerts-missing-thresholds.json").values(),
+                 *_scenario("sc-14-maintenance-burst.json").values()):
+        keys = [f["finding_key"] for f in body["findings"]]
+        assert len(keys) == len(set(keys))
+
+
+def test_ag_r3_percent_unit_comes_from_the_declared_mapping_not_the_metric_name():
+    """Abd R-3: CONFIRMED 'can never fire' only when loaded knowledge (VM-UNIT in the mapping) states the unit."""
+    import copy
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    doc = copy.deepcopy(m.doc)
+    del doc["value_maps"]["VM-UNIT"]["values"]["volume.used.pct"]
+    for da, cls in ((intake.normalise(m, rows, name), "CONFIRMED_GAP"),
+                    (intake.normalise(intake.load_mapping(doc), rows, name), "INSUFFICIENT_EVIDENCE")):
+        (f,) = [x for x in _run(da)["findings"] if x.get("subtype") == "cannot_fire"]
+        assert f["assessment_class"] == cls and f["scope"]["rule_ids"] == ["stor-pct-01"]
