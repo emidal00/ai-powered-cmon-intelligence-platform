@@ -85,10 +85,12 @@ def compact_noise(b):
             "by_type": s.get("by_type"),
             "findings": [{"type": f["type"], "components": f["scope"]["resource_ids"], "value": f.get("value"),
                           "confidence": f["confidence"], "noise_candidate": f.get("noise_candidate"),
-                          "alerts": sorted({e.get("ref") for e in f.get("evidence", []) if e.get("ref")})[:12],
+                          # every referenced alert (B-9: an earlier [:12] cap here was a QA-runner truncation, not the engine)
+                          "alerts": sorted({e.get("ref") for e in f.get("evidence", []) if e.get("ref")}),
                           "title": f["title"][:160], "recommendation": f["recommendation"]["text"][:160]}
                          for f in b["findings"]],
             "capabilities": {c.get("analysis"): c["status"] for c in b.get("capabilities", [])},
+            "unpaired_recoveries": [x.get("text") for x in b.get("unpaired_recoveries") or []],
             "missing_knowledge": [m.get("text", m)[:140] if isinstance(m, dict) else str(m)[:140]
                                   for m in b.get("missing_knowledge", [])]}
 
@@ -103,6 +105,7 @@ def compact_gaps(b):
                           "potential_impact": f["potential_impact"]["text"][:120],
                           "missing_information": [m[:120] for m in f["missing_information"]]} for f in b["findings"]],
             "capabilities": {c.get("analysis"): c["status"] for c in b.get("capabilities", [])},
+            "unpaired_recoveries": [x.get("text") for x in b.get("unpaired_recoveries") or []],
             "missing_knowledge": [m.get("text", m)[:140] if isinstance(m, dict) else str(m)[:140]
                                   for m in b.get("missing_knowledge", [])]}
 
