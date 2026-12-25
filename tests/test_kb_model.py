@@ -59,6 +59,8 @@ def make_store(path=":memory:"):
     s.add_user("Cai Approver", ["kb_approver"], ["XB"])
     s.add_user("Dee Editor", ["kb_editor"], ["XB"])
     s.add_user("Eli Editor", ["kb_editor", "kb_approver"], ["XA"])
+    s.add_user("Val Validator", ["kb_validator"], ["XA"])
+    s.add_user("Vic Validator", ["kb_validator"], ["XB"])
     return s
 
 
@@ -88,6 +90,7 @@ def xa_docs(s):
 
 def approve_active(s, country, editor, approver, activator=None):
     v = s.create_draft(country, editor)
+    s.validate_version(v["version_id"], "Val Validator" if country == "XA" else "Vic Validator")
     s.submit(v["version_id"], editor)
     s.approve_version(v["version_id"], approver)
     return s.activate(v["version_id"], activator or approver)
@@ -211,15 +214,31 @@ def test_kb_end_to_end_versions_four_eyes_shared_ci_and_active_read():
     v1 = s.create_draft("XA", "Ana Editor")
     assert v1["status"] == "DRAFT" and v1["diff_summary"]["added"]
     assert v1["diff_summary"]["inferred_proposals"]  # the text-rule flow stays a proposal
+    with pytest.raises(KnowledgeError):
+        s.submit(v1["version_id"], "Ana Editor")  # contract 10 R-1: validate first
+    with pytest.raises(FourEyesError):
+        s.validate_version(v1["version_id"], "Ana Editor")  # not by the creator
+    v1 = s.validate_version(v1["version_id"], {"name": "Val Validator", "role": "kb_validator"})
+    assert v1["validated_by"] == "Val Validator" and v1["quality_checks"]["ruleset_version"]
+    assert "reconciliation_balanced" in v1["quality_checks"]["passed"]
     s.submit(v1["version_id"], "Ana Editor")
     with pytest.raises(FourEyesError):
         s.approve_version(v1["version_id"], "Ana Editor")
     with pytest.raises(RoleError):
         s.approve_version(v1["version_id"], "Cai Approver")  # XB approver: not scoped to XA
+    s.add_user("Val Validator", ["kb_validator", "kb_approver"], ["XA"])
+    with pytest.raises(FourEyesError):
+        s.approve_version(v1["version_id"], "Val Validator")  # three distinct people
+    with pytest.raises(RoleError):
+        s.approve_version(v1["version_id"], {"name": "Eli Editor", "role": "kb_editor"})  # acting as editor
     s.approve_version(v1["version_id"], "Ben Approver")
     with pytest.raises(FourEyesError):
         s.activate(v1["version_id"], "Ana Editor")  # AP-4: the creator does not activate
-    s.activate(v1["version_id"], "Ben Approver")
+    s.activate(v1["version_id"], {"name": "Ben Approver", "role": "kb_approver"}, reason="first version")
+    v1 = s._version(v1["version_id"])
+    assert (v1["created_by"], v1["validated_by"], v1["approved_by"], v1["activated_by"], v1["reason"]) == \
+        ("Ana Editor", "Val Validator", "Ben Approver", "Ben Approver", "first version")
+    assert any(a["role"] == "kb_approver" and a["action"] == "version_status" for a in s.audit_trail("Ben Approver"))
     kb = active_kb(s, "XA")
     assert kb.version.startswith("KB-XA-v1 (sha:")
     db01 = s.db.execute("SELECT entity_id FROM entities WHERE key = 'xa-db01'").fetchone()[0]
@@ -244,6 +263,7 @@ def test_kb_end_to_end_versions_four_eyes_shared_ci_and_active_read():
                                                        "'owner_team'", (esb["entity_id"],)))
     with pytest.raises(RoleError):
         s.edit(esb_fact, "Dee Editor", "XB thinks otherwise", value="XB Team")  # consumer: read-only
+    s.validate_version(xb["version_id"], "Vic Validator")
     s.submit(xb["version_id"], "Dee Editor")
     s.approve_version(xb["version_id"], "Cai Approver")
     s.activate(xb["version_id"], "Cai Approver")
@@ -275,6 +295,8 @@ def test_kb_new_document_version_changed_absent_retire_and_rollback():
     with pytest.raises(KnowledgeError):
         s.retire(v2["version_id"], diff["absent"][:1], "Ana Editor", " ")
     s.retire(v2["version_id"], diff["absent"], "Eli Editor", "xa-app01 decommissioned (change C-1)")
+    assert s._version(v2["version_id"])["editors"] == ["Eli Editor"]
+    s.validate_version(v2["version_id"], "Val Validator")
     s.submit(v2["version_id"], "Ana Editor")
     with pytest.raises(FourEyesError):
         s.approve_version(v2["version_id"], "Eli Editor")  # the retirer cannot approve
@@ -282,15 +304,26 @@ def test_kb_new_document_version_changed_absent_retire_and_rollback():
     s.activate(v2["version_id"], "Ben Approver")
     kb = active_kb(s, "XA")
     assert kb.entity(app01) is None
-    # rollback: a maker-checker change; history kept
-    rb = s.propose_rollback(v1["version_id"], "Eli Editor", "v2 retired the wrong host")
-    s.submit(rb["version_id"], "Eli Editor")
-    s.approve_version(rb["version_id"], "Ben Approver")
+    # an open draft while the rollback happens stays a draft, flagged
+    d3 = upload(s, "XA extra.xlsx", [table("t1", INV_COLS, [
+        ["xa-app05", "server", "XA", "XA-DC1", "", "XA Ops Team", "", "APP-XA-PAY", "", ""]])])
+    s.process("XA", [d3], "Ana Editor")
+    v3 = s.create_draft("XA", "Ana Editor")
+    s.validate_version(v3["version_id"], "Val Validator")
+    # rollback re-activates v1's stored snapshot (Lara ruling 2); reason required; not v1's creator
+    with pytest.raises(KnowledgeError):
+        s.rollback(v1["version_id"], "Ben Approver", " ")
     with pytest.raises(FourEyesError):
-        s.activate(rb["version_id"], "Ana Editor")  # created the target version v1
-    s.activate(rb["version_id"], "Ben Approver")
-    assert active_kb(s, "XA").entity(app01) is not None
-    assert [v["status"] for v in s.versions("XA")] == ["SUPERSEDED", "SUPERSEDED", "ACTIVE"]
+        s.rollback(v1["version_id"], "Ana Editor", "v2 retired the wrong host")
+    back = s.rollback(v1["version_id"], "Ben Approver", "v2 retired the wrong host")
+    assert back["status"] == "ACTIVE" and back["fact_ids"] == v1["fact_ids"] and back["activated_by"] == "Ben Approver"
+    assert active_kb(s, "XA").entity(app01) is not None and active_kb(s, "XA").version.startswith("KB-XA-v1 ")
+    assert [v["status"] for v in s.versions("XA")] == ["ACTIVE", "SUPERSEDED", "DRAFT"]
+    v3 = s._version(v3["version_id"])
+    assert v3["validated_by"] is None and v3["flags"][0].startswith("base version changed by rollback: review")
+    with pytest.raises(KnowledgeError):
+        s.submit(v3["version_id"], "Ana Editor")
+    assert s.audit_trail(object_id=v1["version_id"])[-1]["action"] in ("rollback", "draft_flagged", "version_status")
 
 
 def test_kb_correction_is_protected_against_a_reupload():
@@ -414,3 +447,133 @@ def test_kb_byte_identical_reupload_is_already_uploaded_and_not_extracted_again(
     assert s.db.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == facts
     assert s.db.execute("SELECT COUNT(*) FROM provenance").fetchone()[0] == prov
     assert s.db.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 2
+
+
+# --- contract 10 (Adam) and Lara's store rulings ---------------------------------------------------------------------
+def ent(s, key):
+    return s.db.execute("SELECT entity_id FROM entities WHERE key = ?", (key,)).fetchone()[0]
+
+
+def test_kb_retire_action_is_pending_until_an_approved_version_is_active():
+    s = make_store()
+    d1, d2 = xa_docs(s)
+    s.process("XA", [d1, d2], "Ana Editor")
+    approve_active(s, "XA", "Ana Editor", "Ben Approver")
+    fid = next(r["fact_id"] for r in s.db.execute("SELECT fact_id FROM facts WHERE subject = ? AND predicate = "
+                                                   "'owner_team'", (ent(s, "xa-db02"),)))
+    out = s.fact_actions({"action": "retire", "fact_ids": [fid], "reason": "team merged",
+                          "actor": {"name": "Eli Editor", "role": "kb_editor"}})
+    assert out["retirements"][0]["status"] == "PENDING"
+    assert fid in {f["fact_id"] for f in active_kb(s, "XA").facts()}  # still active until a version says so
+    with pytest.raises(KnowledgeError):
+        s.fact_actions({"action": "retire", "fact_ids": [fid], "reason": "again", "actor": "Eli Editor"})
+    v = s.create_draft("XA", "Ana Editor")
+    assert fid in v["diff_summary"]["retired"] and fid not in v["fact_ids"] and "Eli Editor" in v["editors"]
+    s.validate_version(v["version_id"], "Val Validator")
+    s.submit(v["version_id"], "Ana Editor")
+    with pytest.raises(FourEyesError):
+        s.approve_version(v["version_id"], "Eli Editor")
+    s.approve_version(v["version_id"], "Ben Approver")
+    assert s.pending_retirements("XA")[0]["status"] == "PENDING"
+    s.activate(v["version_id"], "Ben Approver")
+    assert s.pending_retirements("XA")[0]["status"] == "APPLIED"
+    assert fid not in {f["fact_id"] for f in active_kb(s, "XA").facts()}
+    assert s.fact(fid)["status"] == "APPROVED"  # never deleted
+
+
+def test_kb_propose_action_needs_existing_entities_and_is_a_protected_admin_fact():
+    s = make_store()
+    d1, d2 = xa_docs(s)
+    s.process("XA", [d1, d2], "Ana Editor")
+    with pytest.raises(KnowledgeError) as e:
+        s.fact_actions({"action": "propose", "kind": "relationship", "subject": ent(s, "xa-app01"),
+                        "predicate": "depends_on", "object": "nope", "reason": "map edge", "actor": "Ana Editor"})
+    assert e.value.http_status == 400
+    out = s.fact_actions({"action": "propose", "kind": "relationship", "subject": ent(s, "xa-app01"),
+                          "predicate": "depends_on", "object": ent(s, "xa-db02"), "reason": "drawn on the map",
+                          "actor": {"name": "Ana Editor", "role": "kb_editor"}})
+    f = s.fact(out["fact_id"])
+    assert (f["evidence_class"], f["status"], f["method"], f["protected"]) == ("ADMIN_PROVIDED", "PENDING_REVIEW",
+                                                                               "ADMIN", True)
+    p = f["provenance"][0]
+    assert (p["source"], p["actor"], p["reason"]) == ("admin", "Ana Editor", "drawn on the map") and p["ts"]
+    assert s.db.execute("SELECT COUNT(*) FROM corrections WHERE fact_id = ?", (f["fact_id"],)).fetchone()[0] == 1
+    v = s.create_draft("XA", "Eli Editor")
+    assert f["fact_id"] in v["fact_ids"] and "Ana Editor" in v["editors"]
+    s.validate_version(v["version_id"], "Val Validator")
+    s.submit(v["version_id"], "Eli Editor")
+    with pytest.raises(FourEyesError):  # holds kb_approver, but acted as editor on this version (Lara ruling 1)
+        s.approve_version(v["version_id"], "Ana Editor")
+
+
+def test_kb_batches_span_uploads_with_limits_and_close_on_processing_or_idle():
+    s = make_store()
+    a = s.upload(b"one", "a.txt", "txt", "Ana Editor", ["XA"])
+    b = s.upload(b"two", "b.txt", "txt", "Ana Editor", ["XA"], batch_id=a["batch_id"])
+    assert a["batch_id"] == b["batch_id"] and s.batch(a["batch_id"])["files"] == 2
+    with pytest.raises(KnowledgeError):
+        s.upload(b"x", "c.txt", "txt", "Eli Editor", ["XA"], batch_id=a["batch_id"])  # another uploader
+    s.add_blocks(a["document_id"], [])
+    s.process("XA", [a["document_id"]], "Ana Editor")
+    assert s.batch(a["batch_id"])["status"] == "CLOSED"
+    with pytest.raises(KnowledgeError):
+        s.upload(b"three", "d.txt", "txt", "Ana Editor", ["XA"], batch_id=a["batch_id"])
+    c = s.upload(b"four", "e.txt", "txt", "Ana Editor", ["XA"])
+    s._clock.t += timedelta(minutes=61)
+    assert s.batch(c["batch_id"])["closed_reason"] == "idle for 60 minutes"
+    many = s.upload(b"f0", "f0.txt", "txt", "Ana Editor", ["XA"])
+    for i in range(1, 50):
+        s.upload(f"f{i}".encode(), f"f{i}.txt", "txt", "Ana Editor", ["XA"], batch_id=many["batch_id"])
+    with pytest.raises(KnowledgeError):
+        s.upload(b"f50", "f50.txt", "txt", "Ana Editor", ["XA"], batch_id=many["batch_id"])
+
+
+def test_kb_consuming_country_raises_a_clarification_routed_to_the_owner():
+    s = make_store()
+    d1, d2 = xa_docs(s)
+    s.process("XA", [d1, d2], "Ana Editor")
+    s.add_user("Xen Viewer", ["kb_viewer"], ["XB"])
+    esb = ent(s, "rg-esb01")
+    qid = s.raise_clarification({"name": "Xen Viewer", "role": "kb_viewer"}, "XB", [esb],
+                                "Is rg-esb01 also used for XB card traffic?")
+    q = next(c for c in s.clarifications("XA") if c["q_id"] == qid)
+    assert q["country"] == "XA" and "routed to the owning country XA" in q["asked_reason"]
+    raised = [a for a in s.audit_trail(object_id=str(qid)) if a["action"] == "clarification_raised"]
+    assert raised and raised[0]["role"] == "kb_viewer" and raised[0]["country"] == "XB"
+    with pytest.raises(KnowledgeError):  # an XA-only item is not XB's to ask about
+        s.raise_clarification("Xen Viewer", "XB", [ent(s, "xa-db01")], "What is this?")
+    with pytest.raises(RoleError):  # the consumer cannot answer for the owner
+        s.answer(qid, "Dee Editor", "unknown")
+    s.answer(qid, "Ana Editor", "unknown")
+
+
+def test_kb_personal_data_in_any_extracted_value_is_rejected_and_not_stored():
+    s = make_store()
+    s.confirm_mapping(INV_COLS, INV_MAP, "Ana Editor", "XA")
+    d = upload(s, "inv.xlsx", [table("t1", INV_COLS, [
+        ["xa-x07", "server", "XA", "XA-DC1", "", "call 0790000000", "", "", "", ""],
+        ["xa-x08", "server", "XA", "XA-DC1", "", "ops.lead@example.org", "", "", "", ""]])])
+    run = s.process("XA", [d], "Ana Editor")
+    items = [i for b in run["reconciliation"][0]["blocks"] for i in b["items"]]
+    assert [i["reason_code"] for i in items] == ["PERSONAL_DATA", "PERSONAL_DATA"]
+    dump = " ".join(str(tuple(r)) for t in ("facts", "provenance", "entities") for r in s.db.execute(f"SELECT * FROM {t}"))
+    assert "0790000000" not in dump and "example.org" not in dump and "xa-x07" not in dump
+
+
+def test_kb_ingest_ocr_text_block_labels_match_known_entities_only():
+    s = make_store()
+    d1, d2 = xa_docs(s)
+    s.process("XA", [d1, d2], "Ana Editor")
+    n = s.db.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
+    blk = {"block_id": "D-x:B0002", "kind": "text", "locator": {"page": 2}, "method": "OCR", "confidence": "LOW",
+           "content": {"paragraphs": [{"index": 1, "text": "xa-db01", "locator": {"page": 2, "line": 1}},
+                                      {"index": 2, "text": "xa-0O1", "locator": {"page": 2, "line": 2}},
+                                      {"index": 3, "text": "xa-app0l depends on xa-db01", "locator": {"page": 2,
+                                                                                                    "line": 3}}],
+                       "text": "xa-db01\nxa-0O1\nxa-app0l depends on xa-db01"}}
+    d = upload(s, "scan.png", [blk])
+    run = s.process("XA", [d], "Ana Editor")
+    codes = [i["reason_code"] for b in run["reconciliation"][0]["blocks"] for i in b["items"]]
+    assert codes == ["OCR_LABEL_ONLY", "OCR_IDENTIFIER_UNVERIFIED", "OCR_IDENTIFIER_UNVERIFIED"]
+    assert s.db.execute("SELECT COUNT(*) FROM entities").fetchone()[0] == n and not s.merge_proposals()
+    assert len(s.candidates("XA")) == 2

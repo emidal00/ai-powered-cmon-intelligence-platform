@@ -1299,7 +1299,36 @@ class ReferenceData:
         return merge_vocabulary(dicts)
 
     def vocabulary_for(self, resource_id: str) -> Vocabulary:
-        return self._vocab.get((self.country, resource_id), BASE_VOCABULARY)
+        base = self._vocab.get((self.country, resource_id), BASE_VOCABULARY)
+        extra = getattr(self, "_tool_recovery", ())
+        if not extra:  # no Knowledge Base monitoring vocabulary: unchanged
+            return base
+        key = (self.country, resource_id, "tools")
+        hit = self._vocab.get(key)
+        if hit is None:
+            from dataclasses import replace
+            hit = self._vocab[key] = replace(base, recovery_phrases=base.recovery_phrases + extra,
+                                             provenance=base.provenance + (self._tool_recovery_ref,))
+        return hit
+
+    def add_monitoring(self, tools: Mapping[str, Mapping[str, Any]], ref: str) -> list[str]:
+        """Knowledge Base ``monitoring_tool`` vocabulary (``ActiveKB.monitoring_vocabulary()``): each tool's
+        ``recovery_terms`` become recovery phrases that apply only to alerts from that tool (``Phrase.sources``).
+        Severity maps and metric units are kept on ``self.monitoring`` for display; they change no grouping.
+        Returns the terms that could not be used (a phrase is lower-case words only)."""
+        phrases, skipped = [], []
+        for tool in sorted(tools):
+            for term in tools[tool].get("recovery_terms", ()):
+                t = " ".join(str(term).lower().split())
+                if re.fullmatch(r"[a-z]+(?: [a-z]+)*", t):
+                    phrases.append(Phrase(t, "tokens", (tool,)))
+                else:
+                    skipped.append(f"{tool}: {term!r}")
+        self.monitoring = MappingProxyType({k: dict(v) for k, v in sorted(tools.items())})
+        self._tool_recovery = tuple(phrases)
+        self._tool_recovery_ref = ref
+        self._vocab = {k: v for k, v in self._vocab.items() if len(k) == 2}
+        return skipped
 
     def condition(self, resource_id: str, condition_id: str | None) -> ConditionDef | None:
         if condition_id is None:
