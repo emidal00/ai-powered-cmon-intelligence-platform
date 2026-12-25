@@ -165,6 +165,24 @@ def state_stripped_tokens(
     Unlike :func:`condition_tokens` there is no exact-wording fallback: a title
     with nothing left returns an empty set.
     """
+    key = (title, resource_id, id(vocab), source)  # P-2: a storm repeats the same titles on many resources
+    hit = _STRIP_CACHE.get(key)
+    if hit is not None and hit[0] is vocab:
+        return hit[1]
+    out = _state_stripped_tokens(title, resource_id, vocab, source)
+    if len(_STRIP_CACHE) >= _STRIP_MAX:
+        _STRIP_CACHE.clear()
+    _STRIP_CACHE[key] = (vocab, out)
+    return out
+
+
+# Pure in (title, resource ID, vocabulary, source). Entries hold the vocabulary, so an id is never reused
+# while cached (as _PLAN_CACHE); cleared when it grows past _STRIP_MAX entries.
+_STRIP_CACHE: dict[tuple[str, str, int, str | None], tuple[Vocabulary, frozenset[str]]] = {}
+_STRIP_MAX = 65536
+
+
+def _state_stripped_tokens(title: str, resource_id: str, vocab: Vocabulary, source: str | None) -> frozenset[str]:
     text = title.lower().lstrip()
     prefix = matched_prefix(title, vocab.recovery_phrases, source)
     if prefix is not None:

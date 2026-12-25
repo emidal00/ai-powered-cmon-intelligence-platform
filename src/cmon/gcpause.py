@@ -39,8 +39,13 @@ def gc_paused() -> Iterator[None]:
     finally:
         with _lock:
             _depth -= 1
-            if _depth == 0 and _restore:
+            last = _depth == 0
+            if last and _restore:
                 gc.enable()
+        if last and _restore:
+            # P-2/PA-5: the cycles made while paused all sit in the youngest generation; collect it now, so they do
+            # not wait for a rare full collection and pile up across requests (cost: the objects made, not the heap)
+            gc.collect(0)
 
 
 def paused(fn: F) -> F:

@@ -43,7 +43,7 @@ import threading
 from collections import OrderedDict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from importlib import resources
 from typing import Any, Mapping
 from urllib.parse import parse_qs, unquote
@@ -106,8 +106,146 @@ def raw_briefing(alerts: list[Alert]) -> Briefing:
                     config=first.config)
 
 
-def make_store(alerts: list[Alert], **kwargs: Any) -> IncidentStore:
-    return IncidentStore(raw_briefing(alerts), **kwargs)
+def make_store(alerts: list[Alert] | None = None, *, buffer: Any = None, source: Any = None,
+               **kwargs: Any) -> IncidentStore:
+    """A raw-alert store. Uploaded mode (default, ``buffer=None``): every alert is analysed, as before.
+    Operational mode (O5, ``buffer`` a cmon.buffer.BufferConfig): only each country's buffer (its operational
+    horizon) is loaded and analysed; older alerts stay in their source (``source``: a re-readable callable, e.g.
+    cmon.buffer.jsonl_source; default the given list) and are read only by historical requests."""
+    if buffer is None:
+        return IncidentStore(raw_briefing(list(alerts if alerts is not None else source())), **kwargs)
+    from cmon.buffer import operational
+    src = source if source is not None else (lambda: alerts)
+    return buffered_store(*operational(src, buffer), buffer, **kwargs)
+
+
+def buffered_store(buf: list[Alert], history: Any, buffer: Any, **kwargs: Any) -> IncidentStore:
+    """An operational store from a buffer and its history (cmon.buffer.operational or jsonl_operational)."""
+    store = IncidentStore(raw_briefing(buf), **kwargs)
+    store.history, store.buffer_config = history, buffer
+    return store
+
+
+# O5: historical requests (a window starting before an operational buffer) read the history source; at most
+# one runs at a time, so they cannot pile up. Operational requests never wait on it.
+_HISTORICAL = threading.BoundedSemaphore(1)
+
+
+STREAM_OVER = 8 * 1024 * 1024  # P-2: a JSON body larger than this is streamed, not built whole
+
+
+def _json_parts(v: Any, depth: int = 0) -> Any:
+    """``json.dumps(v)`` in pieces: the top two levels of dicts (string keys) and lists are walked here and every
+    deeper value is encoded whole by json.dumps (the C encoder), so the joined pieces are byte-for-byte the same."""
+    if depth < 2 and isinstance(v, dict) and all(type(k) is str for k in v):
+        yield "{"
+        for i, (k, x) in enumerate(v.items()):
+            yield (", " if i else "") + json.dumps(k) + ": "
+            yield from _json_parts(x, depth + 1)
+        yield "}"
+    elif depth < 2 and type(v) in (list, tuple):
+        yield "["
+        for i, x in enumerate(v):
+            if i:
+                yield ", "
+            yield from _json_parts(x, depth + 1)
+        yield "]"
+    else:
+        yield json.dumps(v)
+
+
+def json_body(data: Any, limit: int = STREAM_OVER) -> tuple[bytes, Any]:
+    """The bytes of ``json.dumps(data)`` (UTF-8): (whole body, None) when it is at most ``limit`` bytes, else
+    (the first part, an iterator over the rest in about 1 MB chunks), so a storm-sized payload is never held as
+    one string plus its bytes. Same bytes either way (the output is ASCII)."""
+    chunks = _json_parts(data)
+    head: list[str] = []
+    size = 0
+    for part in chunks:
+        head.append(part)
+        size += len(part)
+        if size > limit:
+            def rest() -> Any:
+                buf, n = [], 0
+                for p in chunks:
+                    buf.append(p)
+                    n += len(p)
+                    if n >= 1 << 20:
+                        yield "".join(buf).encode("utf-8")
+                        buf, n = [], 0
+                if buf:
+                    yield "".join(buf).encode("utf-8")
+            return "".join(head).encode("utf-8"), rest()
+    return "".join(head).encode("utf-8"), None
+
+
+def _fork_available() -> bool:
+    import multiprocessing as mp
+    import sys
+    return sys.platform.startswith("linux") and "fork" in mp.get_all_start_methods()
+
+
+def run_historical(fn: Any, *args: Any) -> Any:
+    """Run ``fn(*args)`` for a historical request in a forked, lower-priority child process (R-4: history
+    never slows operations; a thread would share the interpreter lock with the operational requests). The child
+    reads the store copy-on-write and returns the result through a pipe. One historical request at a time.
+    Where fork is not available (not Linux), the call runs in this thread, still one at a time."""
+    if not _fork_available():
+        with _HISTORICAL:
+            return fn(*args)
+    import multiprocessing as mp
+    import os
+    import warnings
+    ctx = mp.get_context("fork")
+    with _HISTORICAL:
+        recv, send = ctx.Pipe(duplex=False)
+
+        def child() -> None:
+            global _HISTORICAL
+            from cmon import gcpause, intelligence
+            _HISTORICAL = threading.BoundedSemaphore(1)  # locks other threads held at fork time are not ours
+            intelligence._ANALYSE_LOCK = threading.Lock()
+            gcpause._lock, gcpause._depth, gcpause._restore = threading.Lock(), 0, False
+            try:
+                os.nice(10)
+            except OSError:
+                pass
+            try:
+                send.send(("ok", fn(*args)))
+            except BaseException as exc:  # noqa: BLE001 - reported to the parent, which raises it
+                send.send(("error", f"{type(exc).__name__}: {exc}"))
+
+        with warnings.catch_warnings():  # the server is threaded; the child touches only its own locks above
+            warnings.filterwarnings("ignore", message=".*fork.*", category=DeprecationWarning)
+            proc = ctx.Process(target=child, daemon=True)
+            proc.start()
+        send.close()
+        try:
+            kind, value = recv.recv()
+        except EOFError:
+            kind, value = "error", "the historical worker ended without a result"
+        finally:
+            recv.close()
+            proc.join()
+    if kind == "error":
+        raise RuntimeError(value)
+    return value
+
+
+def is_historical(store: IncidentStore, country: str | None, query: Mapping[str, str]) -> bool:
+    """True when ``query`` asks an operational buffer for a window that starts before the buffer (O5)."""
+    history = getattr(store, "history", None)
+    if history is None or country is None or history.cut.get(country) is None or not wants_window(query):
+        return False
+    from cmon.window import WindowError, parse_window
+    idx = country_index(store, country)
+    if idx.as_of is None:
+        return False
+    try:
+        win = parse_window({k: query[k] for k in ("window", "from", "to", "as_of") if k in query}, idx.as_of)
+    except (WindowError, ValueError):
+        return False  # the route answers 400
+    return win.start < history.cut[country] and history.counts.get(country) != 0
 
 
 @paused
@@ -203,7 +341,8 @@ class CountryIndex:
         capabilities that do not change with the window's contents."""
         if getattr(self, "_supplied", None) is None:
             from cmon.noise import supplied_knowledge
-            self._supplied = supplied_knowledge(self.reference, self.by_resource, bool(self.heartbeats))
+            rids = set(self.by_resource) | getattr(self, "history_resources", set())  # O5: the whole dataset
+            self._supplied = supplied_knowledge(self.reference, rids, bool(self.heartbeats))
         return self._supplied
 
     def _span(self, times: list, start: datetime, end: datetime) -> tuple[int, int]:
@@ -222,14 +361,18 @@ class CountryIndex:
         from cmon.classify import EventType, classify
         from cmon.vocabulary import BASE_VOCABULARY
         out: list[Alert] = []
+        history = getattr(self, "first_problem", None) or {}
         for _, rid in sorted(resources):
-            mine = self.by_resource.get(rid)
-            if not mine:
-                continue
-            for i in range(self._bisect.bisect_left(self.resource_times[rid], start) - 1, -1, -1):
+            mine = self.by_resource.get(rid) or []
+            found = False
+            for i in range(self._bisect.bisect_left(self.resource_times[rid], start) - 1, -1, -1) if mine else ():
                 out.append(mine[i])
                 if classify(mine[i], BASE_VOCABULARY).event_type is not EventType.RECOVERY:
+                    found = True
                     break
+            old = history.get(rid)  # O5: no problem in the buffer; the resource's earliest one in history
+            if not found and old is not None and old.timestamp < start:
+                out.append(old)
         return out
 
 
@@ -241,6 +384,9 @@ def country_index(store: IncidentStore, country: str) -> CountryIndex:
     hit = cache.get(country)
     if hit is None or hit[0] is not store.briefing or hit[1] != scenario:
         hit = cache[country] = (store.briefing, scenario, CountryIndex(analysis_inputs(store, country)))
+        history = getattr(store, "history", None)  # O5: history problems for S2-10, from the start-up index
+        hit[2].first_problem = history.first_problem.get(country, {}) if history is not None else {}
+        hit[2].history_resources = history.resources(country) if history is not None else set()
     return hit[2]
 
 
@@ -266,8 +412,18 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
         raise ValueError("no alerts to analyse")
     win = parse_window(query, idx.as_of)
     kept, beats = idx.window(win)
-    meta = win.to_dict(len(idx.alerts), len(kept))
+    history = getattr(store, "history", None)
+    older = []
+    if history is not None and history.cut.get(country) is not None and win.start < history.cut[country] \
+            and history.counts.get(country) != 0:  # None: not counted (no partition index), so read
+        older = list(history.alerts(country, win.start, win.end))  # O5: an explicit historical window
+        kept = older + list(kept)
+    total = len(idx.alerts) + ((history.counts.get(country) or 0) if history is not None else 0)
+    meta = win.to_dict(total, len(kept))
     meta["as_of_source"] = _as_of_source(store, query)
+    if history is not None:  # O5: which alerts the answer read (only operational stores have a history)
+        meta["source"] = "buffer and history" if older or is_historical(store, country, query) else "buffer"
+        meta["buffer"] = {**store.buffer_config.to_dict(), **history.describe(country), "buffer_alerts": len(idx.alerts)}
     meta["recoveries_problem_outside_window"] = []
     if not kept:
         return {"window": meta, "report": None, "reference": idx.reference, "heartbeats": beats,
@@ -289,6 +445,12 @@ def windowed(store: IncidentStore, country: str, query: dict[str, str]) -> dict[
 def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[str, str]) -> dict[str, Any]:
     """cmon.noise/1 (contracts 7.2). With no window parameter the dataset's declared mode applies
     (operational: last 2 h before as_of; uploaded: the whole dataset) and the echo says ``defaulted``."""
+    return noise_with_groups(store, country, dataset, query)[0]
+
+
+def noise_with_groups(store: IncidentStore, country: str, dataset: str,
+                      query: dict[str, str]) -> tuple[dict[str, Any], list[Any]]:
+    """:func:`noise_payload` and the analysed groups behind it (for the CSV severity filter, L-2)."""
     from cmon import noise
     from cmon.intelligence import analyse
     from cmon.window import default_query, scenario_mode, wants_window
@@ -309,11 +471,17 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
     if wants_window(q):
         w = windowed(store, country, q)
         win = {**w["window"], "defaulted": defaulted}
+        echo = {k: win.pop(k) for k in ("source", "buffer") if k in win}  # O5: once, on the payload's window
         supplied = country_index(store, country).supplied()
         if w["report"] is None:
-            return noise.empty(country, win, reference=w["reference"], supplied=supplied)
-        return noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
-                            ledger=store.ledger.entries(country), supplied=supplied)
+            out, groups = noise.empty(country, win, reference=w["reference"], supplied=supplied), []
+        else:
+            out = noise.assess(w["report"], w["reference"], heartbeats=w["heartbeats"], window=win,
+                               ledger=store.ledger.entries(country), supplied=supplied)
+            groups = list(w["report"].groups)
+        if echo and isinstance(out.get("window"), dict):
+            out["window"] = {**out["window"], **echo}
+        return out, groups
     inp = analysis_inputs(store, country)  # uploaded dataset, whole range
     total = len(inp["alerts"])
     if "as_of" in q:  # explicit reference time for an upload: alerts after it do not exist yet
@@ -323,7 +491,7 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
         inp["heartbeats"] = [h for h in inp["heartbeats"] if h.timestamp <= inp["as_of"]]
     supplied = country_index(store, country).supplied()
     if not inp["alerts"]:
-        return noise.empty(country, None, reference=inp["reference"], supplied=supplied)
+        return noise.empty(country, None, reference=inp["reference"], supplied=supplied), []
     first = min(a.timestamp for a in inp["alerts"])
     ref = {country: inp["reference"]} if inp["reference"] is not None else None
     report = analyse(inp["alerts"], inp["heartbeats"], ref, {country: inp["as_of"]},
@@ -336,7 +504,7 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
            "recoveries_problem_outside_window": [], "note": "whole dataset (uploaded mode)"
            + ("" if total == len(inp["alerts"]) else "; alerts after the requested as_of are not included")}
     return noise.assess(report, inp["reference"], heartbeats=inp["heartbeats"] or None, window=win,
-                        ledger=store.ledger.entries(country), supplied=supplied)
+                        ledger=store.ledger.entries(country), supplied=supplied), list(report.groups)
 
 
 def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str],
@@ -358,10 +526,65 @@ def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]
         mode = scenario_mode(dataset or "", None)
     except KeyError:
         mode = UPLOADED  # an upload with no declared mode: the whole dataset, as PortalData.mode()
+    hist = gap_history(store, country)  # O5-gaps: the cached time-sorted index; only the window is read
+    idx = country_index(store, country)
+    out = raw_alert_gaps(country, hist, (), idx.as_of, q, reference=idx.reference, mode=mode)
+    history = getattr(store, "history", None)
+    w = out.get("window")
+    if history is not None and isinstance(w, dict):  # O5: which alerts the answer read
+        w["source"] = "buffer and history" if is_historical(store, country, q) else "buffer"
+        w["buffer"] = {**store.buffer_config.to_dict(), **history.describe(country), "buffer_alerts": len(idx.alerts)}
+    return out
+
+
+def gap_history(store: IncidentStore, country: str) -> Any:
+    """The alert_gaps.GapHistory behind /api/alert-gaps (Dev-2, O5-gaps), cached on the CountryIndex. On an
+    operational buffer (O5) its whole-dataset facts (total, earliest alert, which tools alerted on which
+    resource) cover the history too, from the start-up summaries; history alerts are read only by a window that
+    starts before the buffer. Elsewhere (uploaded) it is GapHistory.of(index): every stored alert."""
     from cmon.alert_gaps import GapHistory
-    idx = country_index(store, country)  # O5-gaps: the cached time-sorted index; only the window is read
-    return raw_alert_gaps(country, GapHistory.of(idx, country), (), idx.as_of, q, reference=idx.reference,
-                          mode=mode)
+    idx = country_index(store, country)
+    history = getattr(store, "history", None)
+    if history is None:
+        return GapHistory.of(idx, country)
+    hit = getattr(idx, "_gap_history", None)
+    if not getattr(hit, "o5_buffered", False) or hit.country != country:
+        hit = idx._gap_history = _buffered_gap_history_class()(country, idx, history)
+    return hit
+
+
+_BUFFERED_GAP_HISTORY: list[type] = []
+
+
+def _buffered_gap_history_class() -> type:
+    if _BUFFERED_GAP_HISTORY:
+        return _BUFFERED_GAP_HISTORY[0]
+    from cmon.alert_gaps import GapHistory
+
+    class BufferedGapHistory(GapHistory):
+        """GapHistory over an operational buffer plus its history (O5)."""
+
+        o5_buffered = True
+
+        def __init__(self, country: str, idx: "CountryIndex", history: Any) -> None:
+            super().__init__(country, idx.alerts, idx.heartbeats, presorted=True)
+            self.history, self.cut = history, history.cut.get(country)
+            self.total = len(self.alerts) + (history.counts.get(country) or 0)
+            first = history.first.get(country)
+            if first is not None and (self.earliest is None or first < self.earliest):
+                self.earliest = first
+            self.seen = history.seen_all(country, self.alerts)
+
+        def window(self, start: datetime, end: datetime) -> tuple[list[Any], list[Any]]:
+            kept, beats = super().window(start, end)
+            if self.cut is not None and start < self.cut and self.history.counts.get(self.country) != 0:
+                older = sorted(self.history.alerts(self.country, start, end),
+                               key=lambda a: (a.timestamp, a.alert_id))
+                kept = older + kept
+            return kept, beats
+
+    _BUFFERED_GAP_HISTORY.append(BufferedGapHistory)
+    return BufferedGapHistory
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
@@ -450,7 +673,7 @@ class App:
     # never blocks the incident screens, and their responses are cached per query and store state: the
     # briefing and report objects, the portal data and the country's ledger version (any workflow write
     # changes it). Refusals, ledger reads and every write still run under the lock, unchanged.
-    ANALYSIS_ROUTES = frozenset({"/api/noise", "/api/alert-gaps", "/api/alert-gaps.csv"})
+    ANALYSIS_ROUTES = frozenset({"/api/noise", "/api/alert-gaps", "/api/alert-gaps.csv", "/api/noise.csv"})
     WINDOWED_ROUTES = frozenset({"/api/state", "/api/situations", "/api/progressive"})
     CACHE_SIZE = 32
 
@@ -476,7 +699,10 @@ class App:
             if hit is not None:
                 cache.move_to_end(key)
                 return hit[0], dict(hit[1])
-        status, data = self._route(method, path, body, query)
+        if is_historical(self.store, self.country, query):  # O5: never in the operational process's threads
+            status, data = run_historical(self._route, method, path, body, query)
+        else:
+            status, data = self._route(method, path, body, query)
         if status == 200:
             with self.lock:
                 cache[key] = (status, data)
@@ -701,7 +927,8 @@ class App:
                       query: dict[str, str]) -> tuple[int, dict[str, Any]]:
         """GET /api/kb, /api/intake/samples; POST /api/intake/dry-run. Country-scoped
         servers only (R10.11); another country's code is logged and gets the same 404 as /api/situations."""
-        if self.country is None or self.portal is None:
+        raw_csv = path == "/api/noise.csv" and self.portal is None  # L-2: a raw store serves the CSV too
+        if self.country is None or (self.portal is None and not raw_csv):
             return 404, {"error": "not found"}
         if method != PORTAL_ROUTES[path]:  # S1-32: the views are read-only; a write attempt changes nothing
             return 405, {"error": "method not allowed"}
@@ -720,11 +947,16 @@ class App:
             try:  # D-9: source, severity and application are honoured and stated; an unknown parameter is a 400
                 export.check_params(query, ("country", "window", "from", "to", "as_of", "minutes_per_alert_review",
                                             "cost_per_hour", "currency", *export.NOISE_FILTERS))
-                payload = self.portal.noise({k: v for k, v in query.items() if k != "country" and k not in export.NOISE_FILTERS},
-                                            ledger=self.store.ledger.entries(self.country))
+                if raw_csv:  # L-2: the same cmon.noise/1 payload as /api/noise on this store (no savings block)
+                    payload, groups = noise_with_groups(self.store, self.country, self.dataset, query)
+                    severity = {g.group_id: g.lead_alert.severity.name for g in groups}
+                else:
+                    payload = self.portal.noise({k: v for k, v in query.items() if k != "country" and k not in export.NOISE_FILTERS},
+                                                ledger=self.store.ledger.entries(self.country))
+                    severity = {g["group_id"]: g["severity"] for g in payload["groups"]}
             except ValueError as exc:  # WindowError, a bad savings assumption or an unknown parameter
                 return 400, {"error": str(exc)}
-            rows = export.noise_filter(payload["findings"], query, {g["group_id"]: g["severity"] for g in payload["groups"]})
+            rows = export.noise_filter(payload["findings"], query, severity)
             note = export.filter_comment(query, export.NOISE_FILTERS, len(rows), len(payload["findings"]))
             return 200, {"_csv": export.rows_csv(export.FINDING_COLUMNS, (export._row(f) for f in rows),
                                                  export.window_comment(self.country, payload["window"]) + "; " + note),
@@ -761,20 +993,26 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
         def log_message(self, fmt: str, *args: Any) -> None:  # keep the console quiet
             pass
 
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
+        def _send(self, status: int, body: bytes | None, content_type: str, rest: Any = None) -> None:
+            """``rest``: further byte chunks after ``body`` (a streamed body, sent without Content-Length; the
+            HTTP/1.0 connection closes after it)."""
             self.send_response(status)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
+            if rest is None:
+                self.send_header("Content-Length", str(len(body or b"")))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                              "script-src 'self' 'unsafe-inline'; img-src 'self' data:")
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(body or b"")
+            for chunk in rest or ():
+                self.wfile.write(chunk)
 
         def _json(self, status: int, data: dict[str, Any]) -> None:
-            self._send(status, json.dumps(data).encode("utf-8"), "application/json")
+            head, rest = json_body(data)
+            self._send(status, head, "application/json", rest)
 
         def do_GET(self) -> None:
             path, _, qs = self.path.partition("?")
@@ -875,6 +1113,27 @@ def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
         store = make_country_store(reports, country, roles)
         store.scenario = {"snapshot": args.snapshot, "variant": args.variant}  # storage scope (S1-36)
         return store, others
+    if getattr(args, "store", None):  # O5: a history store (cmon.buffer daily partitions), operational mode
+        if not country:
+            raise SystemExit("--store needs --country (one country per server)")
+        from cmon.buffer import BufferConfig, PartitionStore
+        cfg = BufferConfig(max_window=timedelta(hours=args.horizon_hours))
+        part = PartitionStore(args.store, country)
+        if not part.days:
+            raise SystemExit(f"no alerts for country {country} in the history store {args.store}")
+        return buffered_store(*part.operational(cfg), cfg, roles=roles or {"*": {country}}), {}
+    if getattr(args, "alerts", None):  # O5: alert files (JSON Lines); one country per server
+        if not country:
+            raise SystemExit("--alerts needs --country (one country per server)")
+        from cmon.buffer import BufferConfig, jsonl_operational, jsonl_source
+        src = jsonl_source(args.alerts)
+        mine_src = lambda: (a for a in src() if a.country == country)  # noqa: E731
+        if args.mode == "operational":
+            cfg = BufferConfig(max_window=timedelta(hours=args.horizon_hours))
+            store = buffered_store(*jsonl_operational(args.alerts, cfg, country), cfg, roles=roles or {"*": {country}})
+        else:  # uploaded (default, approved): the whole dataset, as before
+            store = make_store(source=mine_src, roles=roles or {"*": {country}})
+        return store, {}
     alerts = load_alerts(args.dataset, args.seed, args.incidents)
     if country is None:
         return make_store(alerts), {}
@@ -888,6 +1147,17 @@ def build(args: argparse.Namespace) -> tuple[IncidentStore, dict[str, str]]:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="CMON analyst web app (synthetic data only).")
     p.add_argument("--dataset", choices=["shift", "demo", "synthetic", "mobile"], default="shift")
+    p.add_argument("--alerts", nargs="+", metavar="FILE",
+                   help="serve these JSON Lines alert files instead of a bundled dataset (needs --country)")
+    p.add_argument("--store", metavar="DIR",
+                   help="serve one country from a history store (python -m cmon.buffer DIR FILE...) in operational "
+                        "mode: start-up reads only the operational buffer's days (needs --country)")
+    p.add_argument("--mode", choices=["uploaded", "operational"], default="uploaded",
+                   help="with --alerts: uploaded (default) analyses the whole dataset; operational loads only "
+                        "the operational buffer (O5) and reads older alerts only for historical windows")
+    p.add_argument("--horizon-hours", type=float, default=24.0,
+                   help="with --mode operational: the longest operational window (default 24, pending the "
+                        "Owner's decision); the buffer adds the recovery-link horizon and the flap window")
     p.add_argument("--country", help="serve or export one country only (mandatory for mobile)")
     p.add_argument("--snapshot", default="T2", help="mobile dataset snapshot (T1 or T2)")
     p.add_argument("--variant", default="base", help="mobile dataset variant")
@@ -923,10 +1193,14 @@ def main(argv: list[str] | None = None) -> None:
             fh.write(html)
         print(f"Wrote preview to {args.export}")
         return
-    portal = build_portal(args, store)
-    httpd = serve(store, args.dataset, args.host, args.port, country, others, portal)
+    dataset = args.dataset
+    if args.alerts or args.store:  # O5: the raw-store routes (no portal, which would load the whole dataset)
+        dataset, portal = ("feed" if args.store or args.mode == "operational" else "upload"), None
+    else:
+        portal = build_portal(args, store)
+    httpd = serve(store, dataset, args.host, args.port, country, others, portal)
     scope = f", country {country}" if country else ""
-    print(f"CMON analyst app ({args.dataset} data{scope}): http://{args.host}:{httpd.server_port}/")
+    print(f"CMON analyst app ({dataset} data{scope}): http://{args.host}:{httpd.server_port}/")
     if portal is not None:
         print(f"Intelligence portal: http://{args.host}:{httpd.server_port}/portal")
     if args.host not in ("127.0.0.1", "localhost"):
