@@ -694,3 +694,21 @@ def test_ag_g_b_xa_recovery_alerts_never_alert_without_definition():
     ids = {i for f in body["findings"] if f.get("subtype") == "alert_without_definition"
            for e in f["evidence"] for i in e["statement"]["refs"]}
     assert "MB-006" not in ids and "MB-025" not in ids and not ({a.alert_id for a in rec} & ids)
+
+
+def test_ag_g_d_sc16_catalogue_contradictions_are_missing_knowledge():
+    out = _scenario("sc-16-catalogue-contradicts-alerts.json")
+    xa = out["XA"]
+    kb = {f["subtype"]: f for f in xa["findings"] if f.get("mc") == "KB-CONTRADICTION"}
+    db, app = kb["catalogue_category_mismatch"], kb["catalogue_monitored_by_empty"]
+    assert db["scope"]["resource_ids"] == ["xa-ct-db01"] and db["assessment_class"] == "MISSING_KNOWLEDGE"
+    assert "catalogue says server" in db["title"] and "as database" in db["title"] and "stale" in db["title"]
+    assert "db-mon alerts on xa-ct-db01 but is not in its monitored_by" in db["missing_information"]
+    assert app["scope"]["resource_ids"] == ["xa-ct-app01"] and "apm-agent observed but not in monitored_by" in \
+        app["missing_information"]
+    assert all(f["recommendation"]["text"].startswith("Review the catalogue entry") for f in kb.values())
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" for c in out.values() for f in c["findings"])
+    assert not [f for f in xa["findings"] if f["type"] == "COMPONENT_UNMONITORED"]
+    assert not [f for f in out["XB"]["findings"] if f.get("mc") == "KB-CONTRADICTION"], "XA catalogue not used for XB"
+    cap = {c["analysis"]: c for c in xa["capabilities"]}["ENHANCEMENT"]
+    assert cap["status"] == "limited" and "catalogue contradictions only" in cap["reason"]

@@ -528,6 +528,42 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     + aev, f"Add the {t} rules for {rid}, or remove {t} from its monitored_by", "add_monitoring",
                     miss, rid=rid, mc="MC-3", sources=[t])
 
+    # --- Catalogue contradicts observations (Abd G-D): MISSING_KNOWLEDGE, never a gap; alerts keep their category ----
+    if has_cat:
+        obs: dict[str, list] = {}
+        for a, _ in alerts:
+            rid = K.resolve(a.resource_id)
+            if rid:
+                obs.setdefault(rid, []).append(a)
+        for rid, xs in sorted(obs.items()):
+            c = K.comps[rid]
+            tools = c.get("monitored_by") or []
+            cats = sorted({x.category.value for x in xs} - {c["category"]})
+            if cats:
+                odd = [x for x in xs if x.category.value != c["category"]]
+                srcs = sorted({x.source for x in odd})
+                add("ENHANCEMENT", "MISSING_KNOWLEDGE",
+                    f"{rid}: the catalogue says {c['category']} ({c['role']}) but {', '.join(srcs)} alerted on it as "
+                    f"{', '.join(cats)}; the catalogue may be stale",
+                    [_kb_ev(K, rid, f"{rid} category {c['category']}, role {c['role']}, monitored_by "
+                                    f"{', '.join(tools) or 'empty'} in {K.ref}"),
+                     _alerts_ev(odd, f"{len(odd)} alert(s) with category {', '.join(cats)}; each alert keeps its own "
+                                     f"category", full=True)],
+                    f"Review the catalogue entry for {rid} (category, role and monitored_by)", "review",
+                    [f"catalogue category {c['category']} contradicts the alerts' category {', '.join(cats)}"] +
+                    [f"{t} alerts on {rid} but is not in its monitored_by" for t in srcs if t not in tools],
+                    rid=rid, sources=srcs, subtype="catalogue_category_mismatch", mc="KB-CONTRADICTION")
+            elif not tools:
+                srcs = sorted({x.source for x in xs})
+                add("ENHANCEMENT", "MISSING_KNOWLEDGE",
+                    f"{rid}: {', '.join(srcs)} observed alerting, but the catalogue's monitored_by is empty; the "
+                    f"catalogue may be stale",
+                    [_kb_ev(K, rid, f"{rid} monitored_by is empty in {K.ref}"),
+                     _alerts_ev(xs, f"{len(xs)} alert(s) from {', '.join(srcs)}", full=True)],
+                    f"Review the catalogue entry for {rid}: add {', '.join(srcs)} to its monitored_by if it monitors "
+                    f"the component", "review", [f"{t} observed but not in monitored_by" for t in srcs],
+                    rid=rid, sources=srcs, subtype="catalogue_monitored_by_empty", mc="KB-CONTRADICTION")
+
     # --- RULE_DUPLICATE and RULE_CONFLICT (MC-7, MC-8) ---------------------------------------------------------
     if has_defs:
         by_tm: dict[tuple[str, str], list[dict]] = {}
@@ -1114,9 +1150,11 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
             needs_da if not has_defs else needs_cat if not has_cat else
             "the Defined Alerts name no alert source, so per-tool coverage (MC-3) cannot be checked" if not exported
             else "peer variant (MC-1, 75 % share) not run in v1"),
-        cap("ENHANCEMENT", "available" if has_defs and has_alerts else "limited" if has_defs else "unavailable",
+        cap("ENHANCEMENT", "available" if has_defs and has_alerts else "limited" if has_defs or has_cat
+            else "unavailable",
             "" if has_defs and has_alerts else "no alerts in the window: MC-10 needs observed alerts; MC-13 not run in "
-                                               "v1" if has_defs else needs_da,
+                                               "v1" if has_defs else
+            f"{needs_da}: catalogue contradictions only" if has_cat else needs_da,
             [] if has_cat else [{"check": "MC-9", "status": "unavailable",
                                  "reason": "orphan-rule check unavailable: no approved catalogue"}]),  # Abd G-C
         cap("RULE_CONFLICT", "available" if has_defs else "unavailable", "" if has_defs else needs_da,
