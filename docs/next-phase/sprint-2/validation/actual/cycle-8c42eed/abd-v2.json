@@ -1,0 +1,1389 @@
+{
+ "SC-09": {
+  "intake_dry_run": {
+   "rows_read": 7,
+   "accepted": 3,
+   "refused": 4,
+   "accepted_rows": {
+    "SINF-50101": {
+     "resource_id": "xa-rw-srv01",
+     "severity": "MAJOR",
+     "category": "server",
+     "timestamp": "2026-04-21T07:00:00Z"
+    },
+    "SINF-50105": {
+     "resource_id": "192.0.2.74",
+     "severity": "MINOR",
+     "category": "storage",
+     "timestamp": "2026-04-21T07:05:00Z"
+    },
+    "SINF-50106": {
+     "resource_id": "xa-rw-srv01",
+     "severity": "MAJOR",
+     "category": "server",
+     "timestamp": "2026-04-21T07:04:00Z"
+    }
+   },
+   "refused_rows": {
+    "row 2": [
+     "required field resource_id is empty (source Node, IP)"
+    ],
+    "row 3": [
+     "required field severity is empty (source 'Severity')"
+    ],
+    "row 4": [
+     "severity '7' not in VM-SEV-INFRA"
+    ],
+    "row 7": [
+     "state 'UNKNOWN' not in VM-STATE-INFRA"
+    ]
+   }
+  },
+  "XA whole": {
+   "noise": {
+    "summary": {
+     "alerts": 3,
+     "problem_alerts": 3,
+     "recovery_alerts": 0,
+     "problem_groups": 2,
+     "recovery_groups": 0,
+     "duplicates": 1,
+     "episodes": 2,
+     "situations": 2,
+     "line": "3 problem alerts -> 2 groups -> 2 situations",
+     "noise_findings": 1,
+     "message": null,
+     "grouping_reduction": "33.3%",
+     "situation_reduction": "33.3%",
+     "alerts_per_situation": 1.5
+    },
+    "by_type": {
+     "DUPLICATE": 1,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-rw-srv01"
+      ],
+      "value": 1,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "grp-8bc59031b429bb08"
+      ],
+      "title": "2 problem alerts grouped as duplicates on xa-rw-srv01 from 1 source(s) between 07:00 and 07:04",
+      "recommendation": "Source synthinfra repeats \"Database connection pool exhausted\" on xa-rw-srv01 2 times: review its re-notification"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": null,
+     "from": "2026-04-21T07:00:00Z",
+     "to": "2026-04-21T09:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-10": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 5,
+     "problem_alerts": 4,
+     "recovery_alerts": 1,
+     "problem_groups": 3,
+     "recovery_groups": 1,
+     "duplicates": 1,
+     "episodes": 3,
+     "situations": 3,
+     "line": "4 problem alerts -> 3 groups -> 3 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "25.0%",
+     "situation_reduction": "25.0%",
+     "alerts_per_situation": 1.67
+    },
+    "by_type": {
+     "DUPLICATE": 1,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-sv-db01"
+      ],
+      "value": 1,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "grp-380566a083f969db"
+      ],
+      "title": "2 problem alerts grouped as duplicates on xa-sv-db01 from 2 source(s) between 10:00 and 10:01",
+      "recommendation": "No notification change: duplicates of active CALL incident XA:V-01"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-22T09:00:00Z",
+     "to": "2026-04-22T11:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-11": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 6,
+     "problem_alerts": 6,
+     "recovery_alerts": 0,
+     "problem_groups": 6,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 6,
+     "situations": 6,
+     "line": "6 problem alerts -> 6 groups -> 6 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-23T08:00:00Z",
+     "to": "2026-04-23T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-12": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 4,
+     "problem_alerts": 3,
+     "recovery_alerts": 1,
+     "problem_groups": 2,
+     "recovery_groups": 1,
+     "duplicates": 1,
+     "episodes": 2,
+     "situations": 2,
+     "line": "3 problem alerts -> 2 groups -> 2 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "33.3%",
+     "situation_reduction": "33.3%",
+     "alerts_per_situation": 2.0
+    },
+    "by_type": {
+     "DUPLICATE": 1,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "DUPLICATE",
+      "components": [
+       "xa-sk-db01"
+      ],
+      "value": 1,
+      "confidence": "HIGH",
+      "noise_candidate": false,
+      "alerts": [
+       "grp-aab2965fe140662a"
+      ],
+      "title": "2 problem alerts grouped as duplicates on xa-sk-db01 from 2 source(s) between 10:18 and 10:20",
+      "recommendation": "No notification change: duplicates of active CALL incident XA:K-04"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-24T09:00:00Z",
+     "to": "2026-04-24T11:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "_shuffle_check": [
+   {
+    "seed": 1,
+    "identical": true
+   },
+   {
+    "seed": 2,
+    "identical": true
+   },
+   {
+    "seed": 3,
+    "identical": true
+   }
+  ]
+ },
+ "SC-13": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 19,
+     "problem_alerts": 19,
+     "recovery_alerts": 0,
+     "problem_groups": 19,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 19,
+     "situations": 19,
+     "line": "19 problem alerts -> 19 groups -> 19 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-25T02:00:00Z",
+     "to": "2026-04-25T04:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  },
+  "XB 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 20,
+     "problem_alerts": 20,
+     "recovery_alerts": 0,
+     "problem_groups": 20,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 20,
+     "situations": 20,
+     "line": "20 problem alerts -> 20 groups -> 20 situations",
+     "noise_findings": 1,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 1
+    },
+    "findings": [
+     {
+      "type": "STORM",
+      "components": [
+       "xb-sb-srv01",
+       "xb-sb-srv02",
+       "xb-sb-srv03",
+       "xb-sb-srv04",
+       "xb-sb-srv05",
+       "xb-sb-srv06",
+       "xb-sb-srv07",
+       "xb-sb-srv08",
+       "xb-sb-srv09",
+       "xb-sb-srv10",
+       "xb-sb-srv11",
+       "xb-sb-srv12",
+       "xb-sb-srv13",
+       "xb-sb-srv14",
+       "xb-sb-srv15",
+       "xb-sb-srv16",
+       "xb-sb-srv17",
+       "xb-sb-srv18",
+       "xb-sb-srv19",
+       "xb-sb-srv20"
+      ],
+      "value": 20,
+      "confidence": "HIGH",
+      "noise_candidate": true,
+      "alerts": [
+       "XB-B01",
+       "XB-B02",
+       "XB-B03",
+       "XB-B04",
+       "XB-B05",
+       "XB-B06",
+       "XB-B07",
+       "XB-B08",
+       "XB-B09",
+       "XB-B10",
+       "XB-B11",
+       "XB-B12"
+      ],
+      "title": "Alert storm: 20 problem alerts 03:00-03:03 on 20 resource(s), touching 20 situation(s)",
+      "recommendation": "Review the storm's leading situations first: XB:XB-B01, XB:XB-B02, XB:XB-B03; check for a planned change"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-25T02:00:00Z",
+     "to": "2026-04-25T04:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XB: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-14": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 12,
+     "problem_alerts": 6,
+     "recovery_alerts": 6,
+     "problem_groups": 6,
+     "recovery_groups": 6,
+     "duplicates": 0,
+     "episodes": 6,
+     "situations": 6,
+     "line": "6 problem alerts -> 6 groups -> 6 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 2.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 6,
+     "STORM": 0
+    },
+    "findings": [
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv01"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-6a465fec9a98"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv01 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv01 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv06"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-5d59770301e3"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv06 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv06 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv02"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-e3c285e7c189"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv02 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv02 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv04"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-376e17ac4b6e"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv04 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv04 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv05"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-7c99cef53989"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv05 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv05 (it has a CRITICAL alert); record the recovery in the incident"
+     },
+     {
+      "type": "SELF_RECOVERED",
+      "components": [
+       "xa-mw-srv03"
+      ],
+      "value": 1,
+      "confidence": "MEDIUM",
+      "noise_candidate": false,
+      "alerts": [
+       "EP-f6231588e59b"
+      ],
+      "title": "\"Host unreachable\" on xa-mw-srv03 recovered after 13 min (no action check: ledger not read) (recovery reported, not confirmed)",
+      "recommendation": "No notification change for \"Host unreachable\" on xa-mw-srv03 (it has a CRITICAL alert); record the recovery in the incident"
+     }
+    ],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-25T21:00:00Z",
+     "to": "2026-04-25T23:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 8,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 8,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-03"
+      ],
+      "title": "mw-ping-03: target xa-mw-srv03 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-03 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv03'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-02"
+      ],
+      "title": "mw-ping-02: target xa-mw-srv02 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-02 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv02'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "alert_without_definition",
+      "components": [
+       "xa-mw-srv01",
+       "xa-mw-srv02",
+       "xa-mw-srv03",
+       "xa-mw-srv04",
+       "xa-mw-srv05",
+       "xa-mw-srv06"
+      ],
+      "rules": [],
+      "title": "6 alert(s) from os-agent (\"Host unreachable\") on 6 resource(s) match no Defined Alert (ML-0): xa-mw-srv01, xa-mw-srv02, xa-mw-srv03, xa-mw-srv04, xa-mw-srv05 and 1 more",
+      "recommendation": "Add the os-agent definition for \"Host unreachable\" to the Defined Alerts export (covers 6 resources)",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no enabled definition from os-agent for \"Host unreachable\" on xa-mw-srv01, xa-mw-srv02, xa-mw-srv03, xa-mw-srv04, xa-mw-"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-04"
+      ],
+      "title": "mw-ping-04: target xa-mw-srv04 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-04 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv04'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-01"
+      ],
+      "title": "mw-ping-01: target xa-mw-srv01 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-01 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv01'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-05"
+      ],
+      "title": "mw-ping-05: target xa-mw-srv05 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-05 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv05'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "alert_without_definition",
+      "components": [
+       "xa-mw-srv01",
+       "xa-mw-srv02",
+       "xa-mw-srv03",
+       "xa-mw-srv04",
+       "xa-mw-srv05",
+       "xa-mw-srv06"
+      ],
+      "rules": [],
+      "title": "6 alert(s) from os-agent (\"Host reachable\") on 6 resource(s) match no Defined Alert (ML-0): xa-mw-srv01, xa-mw-srv02, xa-mw-srv03, xa-mw-srv04, xa-mw-srv05 and 1 more",
+      "recommendation": "Add the os-agent definition for \"Host reachable\" to the Defined Alerts export (covers 6 resources)",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no enabled definition from os-agent for \"Host reachable\" on xa-mw-srv01, xa-mw-srv02, xa-mw-srv03, xa-mw-srv04, xa-mw-sr"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "mw-ping-06"
+      ],
+      "title": "mw-ping-06: target xa-mw-srv06 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of mw-ping-06 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-mw-srv06'"
+      ]
+     }
+    ],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "available",
+     "RULE_CONFLICT": "available",
+     "RULE_DUPLICATE": "limited",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "limited"
+    },
+    "missing_knowledge": [
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-15": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 1,
+     "problem_alerts": 1,
+     "recovery_alerts": 0,
+     "problem_groups": 1,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 1,
+     "situations": 1,
+     "line": "1 problem alerts -> 1 groups -> 1 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-26T08:00:00Z",
+     "to": "2026-04-26T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 6,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 1
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 6,
+     "INSUFFICIENT_EVIDENCE": 1,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "th-pct-ctl"
+      ],
+      "title": "th-pct-ctl: target xa-th-srv04 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of th-pct-ctl to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-th-srv04'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "th-mem-01"
+      ],
+      "title": "th-mem-01: target xa-th-srv01 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of th-mem-01 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-th-srv01'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "th-cpu-01"
+      ],
+      "title": "th-cpu-01: target xa-th-srv03 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of th-cpu-01 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-th-srv03'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "alert_without_definition",
+      "components": [
+       "xa-th-srv02"
+      ],
+      "rules": [],
+      "title": "1 alert(s) from os-agent (\"Disk usage high on /data\") on 1 resource(s) match no Defined Alert (ML-0): xa-th-srv02",
+      "recommendation": "Add the os-agent definition for \"Disk usage high on /data\" to the Defined Alerts export on xa-th-srv02",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no enabled definition from os-agent for \"Disk usage high on /data\" on xa-th-srv02"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "th-mem-02"
+      ],
+      "title": "th-mem-02: target xa-th-srv01 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of th-mem-02 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-th-srv01'"
+      ]
+     },
+     {
+      "type": "ENHANCEMENT",
+      "class": "MISSING_KNOWLEDGE",
+      "confidence": "LOW",
+      "subtype": "orphan_rule",
+      "components": [],
+      "rules": [
+       "th-disk-01"
+      ],
+      "title": "th-disk-01: target xa-th-srv02 is not a catalogue component (orphan)",
+      "recommendation": "Map the target of th-disk-01 to a catalogue component, or review the rule for retirement",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "no catalogue component for 'xa-th-srv02'"
+      ]
+     },
+     {
+      "type": "THRESHOLD_SUSPECT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "cannot_fire",
+      "components": [],
+      "rules": [
+       "th-pct-ctl"
+      ],
+      "title": "th-pct-ctl: may never fire as configured (disk.used.pct gt 120 on a 0-100 % metric, if the metric is a percentage)",
+      "recommendation": "Review the threshold of th-pct-ctl with its owner; no new value is proposed",
+      "action_kind": "review",
+      "potential_impact": "Potential impact UNKNOWN: no documented application mapping",
+      "missing_information": [
+       "th-pct-ctl: no unit stated for disk.used.pct"
+      ]
+     }
+    ],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "available",
+     "RULE_CONFLICT": "available",
+     "RULE_DUPLICATE": "limited",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "limited"
+    },
+    "missing_knowledge": [
+     "No approved catalogue for XA: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "SC-16": {
+  "XA 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 3,
+     "problem_alerts": 3,
+     "recovery_alerts": 0,
+     "problem_groups": 3,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 3,
+     "situations": 2,
+     "line": "3 problem alerts -> 3 groups -> 2 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "33.3%",
+     "alerts_per_situation": 1.5
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "available",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "limited",
+     "cascading": "limited",
+     "potential impact": "available"
+    },
+    "missing_knowledge": [
+     "Catalogue entries for xa-ct-new01: absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-27T08:00:00Z",
+     "to": "2026-04-27T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 1,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 1,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [
+     {
+      "type": "BLIND_SPOT",
+      "class": "INSUFFICIENT_EVIDENCE",
+      "confidence": "LOW",
+      "subtype": "incident_m2",
+      "components": [
+       "xa-ct-mq01"
+      ],
+      "rules": [],
+      "title": "xa-ct-mq01, a direct provider of xa-ct-app01, has no alert or heartbeat since 09:00:00; its state is UNKNOWN",
+      "recommendation": "Add monitoring or a heartbeat for this provider",
+      "action_kind": "add_monitoring",
+      "potential_impact": "Potential (from knowledge): Card Services (synthetic) (APP-XA-CTX, TIER2, customer-facing, services BS-XA-CARD)",
+      "missing_information": [
+       "no Defined Alerts loaded: provider coverage judged from the catalogue only"
+      ]
+     }
+    ],
+    "capabilities": {
+     "BLIND_SPOT": "limited",
+     "COMPONENT_UNMONITORED": "limited",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts"
+    ]
+   }
+  },
+  "XB 2h": {
+   "noise": {
+    "summary": {
+     "alerts": 1,
+     "problem_alerts": 1,
+     "recovery_alerts": 0,
+     "problem_groups": 1,
+     "recovery_groups": 0,
+     "duplicates": 0,
+     "episodes": 1,
+     "situations": 1,
+     "line": "1 problem alerts -> 1 groups -> 1 situations",
+     "noise_findings": 0,
+     "message": null,
+     "grouping_reduction": "0.0%",
+     "situation_reduction": "0.0%",
+     "alerts_per_situation": 1.0
+    },
+    "by_type": {
+     "DUPLICATE": 0,
+     "FALSE_POSITIVE_CANDIDATE": 0,
+     "FLAPPING": 0,
+     "REPETITIVE": 0,
+     "SELF_RECOVERED": 0,
+     "STORM": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "DUPLICATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE": "limited",
+     "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+     "FLAPPING": "limited",
+     "REPETITIVE": "limited",
+     "SELF_RECOVERED": "limited",
+     "SELF_RECOVERED confirmation": "limited",
+     "STORM": "available",
+     "application breakdown": "unavailable",
+     "cascading": "unavailable",
+     "potential impact": "unavailable"
+    },
+    "missing_knowledge": [
+     "Catalogue (applications, components, dependencies): absent; it would add application context, dependencies, root cause, impact",
+     "Alert dictionary: absent; it would add defined conditions instead of title words, recovery linked by condition",
+     "Source registry: absent; it would add monitoring availability, validated recovery"
+    ]
+   },
+   "recoveries_problem_outside_window": [],
+   "alert_gaps": {
+    "window": {
+     "preset": "2h",
+     "from": "2026-04-27T08:00:00Z",
+     "to": "2026-04-27T10:00:00Z"
+    },
+    "by_type": {
+     "BLIND_SPOT": 0,
+     "COMPONENT_UNMONITORED": 0,
+     "COVERAGE_MISSING": 0,
+     "ENHANCEMENT": 0,
+     "RULE_CONFLICT": 0,
+     "RULE_DUPLICATE": 0,
+     "RULE_SILENT": 0,
+     "THRESHOLD_SUSPECT": 0
+    },
+    "by_class": {
+     "MISSING_KNOWLEDGE": 0,
+     "INSUFFICIENT_EVIDENCE": 0,
+     "POTENTIAL_GAP": 0,
+     "CONFIRMED_GAP": 0
+    },
+    "findings": [],
+    "capabilities": {
+     "BLIND_SPOT": "unavailable",
+     "COMPONENT_UNMONITORED": "unavailable",
+     "COVERAGE_MISSING": "unavailable",
+     "ENHANCEMENT": "unavailable",
+     "RULE_CONFLICT": "unavailable",
+     "RULE_DUPLICATE": "unavailable",
+     "RULE_SILENT": "unavailable",
+     "THRESHOLD_SUSPECT": "unavailable"
+    },
+    "missing_knowledge": [
+     "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and silent-rule analysis need Defined Alerts",
+     "No approved catalogue for XB: coverage, blind spots and peers are unavailable"
+    ]
+   }
+  }
+ },
+ "_runner_adaptations": []
+}
