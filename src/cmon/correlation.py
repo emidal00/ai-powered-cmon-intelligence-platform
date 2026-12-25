@@ -251,14 +251,22 @@ def build_situations(groups: Iterable[Any], episodes: Iterable[Any], reference: 
     ep_sorted = sorted(episodes, key=lambda e: (e.first_problem_at, min(e.problem_group_ids)))
     ep_of_group = {gid: e for e in ep_sorted for gid in e.problem_group_ids}
 
+    # Performance (D-10): eligibility is computed once per episode, not once per use.
+    is_elig = {e.episode_id: reference.is_mapped(e.resource_id) and e.max_severity >= cfg.min_severity
+               for e in ep_sorted}
+
     def eligible(e: Any) -> bool:
-        return reference.is_mapped(e.resource_id) and e.max_severity >= cfg.min_severity
+        return is_elig[e.episode_id]
 
     elig = [e for e in ep_sorted if eligible(e)]
     uf = _UnionFind([e.episode_id for e in elig])
     links: list[Link] = []
     for i, e in enumerate(elig):
         for f in elig[i + 1:]:
+            # elig is sorted by first problem time, so f starts no earlier than e and the first half of the
+            # overlap test always holds; once f starts beyond e's last problem + W, no later f can overlap.
+            if f.first_problem_at > e.last_problem_at + w:
+                break
             if not (e.first_problem_at <= f.last_problem_at + w and f.first_problem_at <= e.last_problem_at + w):
                 continue
             path: tuple[Dependency, ...] | None
@@ -292,6 +300,13 @@ def build_situations(groups: Iterable[Any], episodes: Iterable[Any], reference: 
         cluster_groups.append([g.group_id])
 
     index_of_group = {gid: n for n, gl in enumerate(cluster_groups) for gid in gl}
+    # D-10: the eligible clusters holding an episode on each resource, in cluster order, so an unlinked
+    # recovery looks only at those instead of every cluster (same first match per cluster, same best key).
+    clusters_on: dict[str, list[int]] = {}
+    for n, cl in enumerate(clusters):
+        if cl and eligible(cl[0]):
+            for rid in dict.fromkeys(e.resource_id for e in cl):
+                clusters_on.setdefault(rid, []).append(n)
     orphans: list[Any] = []
     for g in sorted((g for g in groups if _is_recovery(g)), key=lambda g: (_first_ts(g), g.group_id)):
         linked = getattr(g, "linked_group_id", None)
@@ -301,9 +316,8 @@ def build_situations(groups: Iterable[Any], episodes: Iterable[Any], reference: 
         r = _first_ts(g)
         best: int | None = None
         best_key: tuple | None = None
-        for n, cl in enumerate(clusters):
-            if not cl or not eligible(cl[0]):
-                continue
+        for n in clusters_on.get(g.resource_id, ()):
+            cl = clusters[n]
             for e in cl:
                 if e.resource_id == g.resource_id and e.first_problem_at - w <= r <= e.last_problem_at + w:
                     act = activity(cl)
@@ -320,9 +334,12 @@ def build_situations(groups: Iterable[Any], episodes: Iterable[Any], reference: 
         cluster_groups.append([g.group_id])
 
     situations = []
+    links_from: dict[str, list[Link]] = {}  # D-10: links by their first episode, instead of a scan per situation
+    for l in links:
+        links_from.setdefault(l.episode_a, []).append(l)
     for cl, gids in zip(clusters, cluster_groups):
-        eids = {e.episode_id for e in cl}
-        sit_links = tuple(sorted((l for l in links if l.episode_a in eids), key=lambda l: (l.episode_a, l.episode_b)))
+        sit_links = tuple(sorted((l for e in cl for l in links_from.get(e.episode_id, ())),
+                                 key=lambda l: (l.episode_a, l.episode_b)))
         situations.append(_assemble(country, cl, [gmap[g] for g in gids], sit_links, groups, heartbeats,
                                     reference, as_of, cfg))
     situations.sort(key=lambda s: (s.situation_key, s.situation_id))
@@ -388,8 +405,11 @@ def _rank(country: str, eps: list[Any], sit_groups: list[Any], all_groups: list[
     cat = reference.catalogue
     gmap = {g.group_id: g for g in sit_groups}
     comps: dict[str, _Comp] = {}
-    for rid in sorted({e.resource_id for e in eps}):
-        mine = [e for e in eps if e.resource_id == rid]
+    eps_on: dict[str, list[Any]] = {}  # D-10: episodes per resource, in eps order
+    for e in eps:
+        eps_on.setdefault(e.resource_id, []).append(e)
+    for rid in sorted(eps_on):
+        mine = eps_on[rid]
         palerts = sorted((a for e in mine for gid in e.problem_group_ids if gid in gmap for a in gmap[gid].alerts),
                          key=lambda a: (a.timestamp, a.alert_id))
         first_alert = palerts[0] if palerts else None

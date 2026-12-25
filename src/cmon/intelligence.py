@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import importlib
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -267,8 +269,58 @@ def _exceeds(value: Decimal, threshold: float, comparison: str) -> bool:
 # --------------------------------------------------------------------------------------
 
 
-@paused
+# D-10 (performance): the noise and gap engines analyse the same window of the same inputs; the last results are
+# kept and returned again for an exactly equal request (same alerts and heartbeats by value, the same reference
+# objects, as_of, coverage start and configuration). Reports are frozen and never modified by their readers.
+_ANALYSE_CACHE: "OrderedDict[tuple, dict[str, CountryReport]]" = OrderedDict()
+_ANALYSE_CACHE_SIZE = 2
+_ANALYSE_LOCK = threading.Lock()
+
+
+def _analyse_key(alerts: list, heartbeats: list, reference: Any, as_of: Any, coverage: Any, configs: dict) -> tuple | None:
+    try:
+        key = (frozenset(alerts), len(alerts), frozenset(heartbeats), len(heartbeats),
+               tuple(sorted((c, id(r)) for c, r in (reference or {}).items())),
+               tuple(sorted((as_of or {}).items())), tuple(sorted((coverage or {}).items())),
+               tuple(sorted(configs.items())))
+        hash(key)
+        return key
+    except TypeError:  # an unhashable configuration or input: not cached
+        return None
+
+
 def analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
+            reference: Mapping[str, ReferenceData] | None = None, as_of: Mapping[str, datetime] | None = None,
+            *, coverage_start: Mapping[str, datetime] | None = None, **configs: Any) -> dict[str, CountryReport]:
+    """One :class:`CountryReport` per country with alerts, in sorted country order.
+
+    ``configs`` may name ``grouping``, ``briefing``, ``lifecycle``, ``correlation``
+    and ``review`` configuration objects. ``as_of`` is per country; when absent,
+    the country's latest alert time is used. The clock is never read.
+    ``coverage_start`` is the optional per-country start of the supplied data (SD-3 K3,
+    W6d-Q7); when absent, the country's earliest alert or heartbeat is used.
+
+    Repeated identical requests return the cached reports (D-10).
+    """
+    alerts, heartbeats = list(alerts), list(heartbeats)
+    key = _analyse_key(alerts, heartbeats, reference, as_of, coverage_start, configs)
+    if key is not None:
+        with _ANALYSE_LOCK:
+            hit = _ANALYSE_CACHE.get(key)
+            if hit is not None and all(hit[1].get(c) is r for c, r in (reference or {}).items()):
+                _ANALYSE_CACHE.move_to_end(key)
+                return dict(hit[0])
+    out = _analyse(alerts, heartbeats, reference, as_of, coverage_start=coverage_start, **configs)
+    if key is not None:
+        with _ANALYSE_LOCK:
+            _ANALYSE_CACHE[key] = (out, dict(reference or {}))  # holds the references, so their ids stay unique
+            while len(_ANALYSE_CACHE) > _ANALYSE_CACHE_SIZE:
+                _ANALYSE_CACHE.popitem(last=False)
+    return dict(out)
+
+
+@paused
+def _analyse(alerts: Iterable[Alert], heartbeats: Iterable[Heartbeat] = (),
             reference: Mapping[str, ReferenceData] | None = None, as_of: Mapping[str, datetime] | None = None,
             *, coverage_start: Mapping[str, datetime] | None = None, **configs: Any) -> dict[str, CountryReport]:
     """One :class:`CountryReport` per country with alerts, in sorted country order.

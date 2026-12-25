@@ -667,10 +667,11 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
     ``supplied``: ``supplied_knowledge(...)`` for the country dataset; knowledge_basis and capabilities then
     describe it whatever the window holds (item 6). None: they describe the window's groups (as before)."""
     from cmon.intelligence import report_to_dict
-    from cmon.progressive import progressive_view
+    from cmon.progressive import knowledge_view
     cfg = config or NoiseConfig()
-    view = _with_supplied(progressive_view(report, reference, heartbeats=heartbeats), supplied)
     d = report_to_dict(report)
+    # D-10: only the knowledge blocks of the progressive view are used here (same function, same checks).
+    view = _with_supplied(knowledge_view(report, reference, heartbeats=heartbeats), supplied)
     x = _Ctx(report, reference, view, d, window, cfg, ledger)
     storms = _storms(x)
     dups = _fold_storm_duplicates(x, _duplicates(x), storms)

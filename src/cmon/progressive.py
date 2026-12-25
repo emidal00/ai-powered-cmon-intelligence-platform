@@ -385,6 +385,14 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
     span = {g.group_id: (min(x.timestamp for x in g.alerts), max(x.timestamp for x in g.alerts)) for g in problem}
     mins = int(window.total_seconds() // 60)
     out = []
+    linked_paths: dict[tuple[str, str], bool] = {}  # D-10: one catalogue path check per resource pair
+
+    def has_path(ra: str, rb: str) -> bool:
+        k = (ra, rb)
+        if k not in linked_paths:
+            linked_paths[k] = cat.path(ra, rb, hops) is not None or cat.path(rb, ra, hops) is not None
+        return linked_paths[k]
+
     # D-4: sweep in start order; a later-starting group can only pair while it starts within the window
     # after the earlier one ends. Each pair is still built with the lower group_id first, as before.
     by_start = sorted(problem, key=lambda g: (span[g.group_id][0], g.group_id))
@@ -395,25 +403,26 @@ def co_occurrence(report: Any, reference: Any) -> list[dict[str, Any]]:
             if span[gy.group_id][0] - window > x1:
                 break
             pairs.append((gx, gy) if gx.group_id < gy.group_id else (gy, gx))
+    mapped = {g.resource_id: _mapped(reference, g.resource_id) for g in problem}  # D-10: once per resource
+    iso = {t: t.isoformat() for sp in span.values() for t in sp}
     for ga, gb in pairs:
         if sit_of[ga.group_id] == sit_of[gb.group_id]:
             continue
         (a0, a1), (b0, b1) = span[ga.group_id], span[gb.group_id]
         if a0 - window > b1 or b0 - window > a1:
             continue
-        off = sorted({r for r in (ga.resource_id, gb.resource_id) if not _mapped(reference, r)})
+        off = sorted({r for r in (ga.resource_id, gb.resource_id) if not mapped[r]})
         row = {"group_ids": [ga.group_id, gb.group_id],
                "resource_ids": sorted({ga.resource_id, gb.resource_id}),
                "situation_keys": [sit_of[ga.group_id], sit_of[gb.group_id]],
-               "first": min(a0, b0).isoformat(), "last": max(a1, b1).isoformat(),
+               "first": iso[min(a0, b0)], "last": iso[max(a1, b1)],
                "window_s": int(window.total_seconds()), "linked": False, "label": "OBSERVED",
                "method": RULE_BASED, "confidence": "LOW"}
         if off:
             row.update(catalogued=False, reason=f"unmapped: {', '.join(off)}", title=CO_OCCURRENCE_TITLE,
                        text=f"Occurred within {mins} min; no documented dependency; not linked")
         else:
-            if ga.resource_id == gb.resource_id or cat.path(ga.resource_id, gb.resource_id, hops) is not None \
-                    or cat.path(gb.resource_id, ga.resource_id, hops) is not None:
+            if ga.resource_id == gb.resource_id or has_path(ga.resource_id, gb.resource_id):
                 reason = f"dependency path within {hops} hops exists ({cat.ref}); not joined by L1-L3"
             else:
                 reason = f"catalogued, no dependency path within {hops} hops ({cat.ref})"
@@ -438,23 +447,18 @@ def recurrence(report: Any, report_dict: dict[str, Any]) -> list[dict[str, Any]]
 
 def progressive_view(report: Any, reference: Any = None, *,
                      heartbeats: Iterable[Any] | None = None,
-                     window: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """``cmon.progressive/1`` for one country. ``reference``: the country's ReferenceData (None: no
+                     window: Mapping[str, Any] | None = None,
+                     report_dict: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``cmon.progressive/1`` for one country. ``report_dict``: ``report_to_dict(report)`` when the caller
+    already has it (D-10, read only here); otherwise it is built. ``reference``: the country's ReferenceData (None: no
     reference data, as ``empty_reference``). ``heartbeats``: the heartbeats supplied with the alerts;
     when not given, ``knowledge.heartbeats`` is null and no heartbeat line is claimed either way.
     ``window``: the analysis window the report was built from (cmon.window); echoed as ``window``.
     Without it the view has no ``window`` key and is unchanged."""
     from cmon.intelligence import report_to_dict
-    if reference is not None and reference.country != report.country:
-        raise ValueError(f"reference for {reference.country} given with the {report.country} report")
-    if reference is None and any(v.startswith("catalogue ") and not v.startswith("catalogue none")
-                                 for v in report.reference_versions):
-        raise ValueError(f"the {report.country} report used a catalogue; pass its reference data")
-    d = report_to_dict(report)
-    # Only this country's heartbeats count (a caller may pass every country's, as the mobile bundle has).
-    own = None if heartbeats is None else any(getattr(h, "country", report.country) == report.country
-                                              for h in heartbeats)
-    kb = knowledge(report, reference, own)
+    kv = knowledge_view(report, reference, heartbeats=heartbeats)
+    d = report_dict if report_dict is not None else report_to_dict(report)
+    kb = kv["knowledge"]
     groups = {g.group_id: g for g in report.groups}
     by_key = {a.situation.situation_key: a for a in report.assessments}
     co = co_occurrence(report, reference)
@@ -470,11 +474,26 @@ def progressive_view(report: Any, reference: Any = None, *,
         "co_occurrence": co,
         "recurrence": recurrence(report, d),
         "missing_knowledge_title": KNOWLEDGE_MISSING,
-        "missing_knowledge": _missing_knowledge(report, reference, kb),
+        "missing_knowledge": kv["missing_knowledge"],
     }
     if window is not None:
         view["window"] = dict(window)
     return view
+
+
+def knowledge_view(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | None = None) -> dict[str, Any]:
+    """The ``knowledge`` and ``missing_knowledge`` blocks of :func:`progressive_view` alone, with the same
+    checks (D-10: the noise engine needs only these, not the overview and co-occurrence pairs)."""
+    if reference is not None and reference.country != report.country:
+        raise ValueError(f"reference for {reference.country} given with the {report.country} report")
+    if reference is None and any(v.startswith("catalogue ") and not v.startswith("catalogue none")
+                                 for v in report.reference_versions):
+        raise ValueError(f"the {report.country} report used a catalogue; pass its reference data")
+    # Only this country's heartbeats count (a caller may pass every country's, as the mobile bundle has).
+    own = None if heartbeats is None else any(getattr(h, "country", report.country) == report.country
+                                              for h in heartbeats)
+    kb = knowledge(report, reference, own)
+    return {"knowledge": kb, "missing_knowledge": _missing_knowledge(report, reference, kb)}
 
 
 def kb_comparison(without: Any, with_kb: Any) -> dict[str, Any]:

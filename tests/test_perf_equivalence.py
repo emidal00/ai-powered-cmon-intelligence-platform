@@ -122,3 +122,35 @@ def test_o3_windowed_route_bisects_the_index_and_matches_a_full_scan():
     assert country_index(store, "JO") is idx  # cached for the next poll
     store.briefing = make_store(jo[:100]).briefing
     assert country_index(store, "JO") is not idx and len(country_index(store, "JO").alerts) <= 100
+
+
+def test_d10_analyse_cache_returns_the_same_reports_only_for_an_equal_request():
+    from cmon import intelligence
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    xa = [a for a in b.alerts if a.country == "XA"]
+    beats = [h for h in b.heartbeats if h.country == "XA"]
+    ref = {"XA": b.reference["XA"]}
+    intelligence._ANALYSE_CACHE.clear()
+    one = analyse(xa, beats, ref, {"XA": b.as_of["XA"]})["XA"]
+    two = analyse(list(reversed(xa)), list(beats), dict(ref), {"XA": b.as_of["XA"]})["XA"]
+    assert two is one  # equal request (any order): the cached report
+    fresh = intelligence._analyse(xa, beats, ref, {"XA": b.as_of["XA"]})["XA"]
+    assert json.dumps(report_to_dict(fresh), sort_keys=True, default=str) == \
+        json.dumps(report_to_dict(one), sort_keys=True, default=str)
+    assert analyse(xa[:-1], beats, ref, {"XA": b.as_of["XA"]})["XA"] is not one  # different alerts
+    assert analyse(xa, beats, ref, {"XA": b.as_of["XA"] + timedelta(minutes=1)})["XA"] is not one  # different as_of
+    other = load_bundle("T2").reference["XA"]
+    if other is not ref["XA"]:
+        assert analyse(xa, beats, {"XA": other}, {"XA": b.as_of["XA"]})["XA"] is not one  # other reference object
+    assert len(intelligence._ANALYSE_CACHE) <= intelligence._ANALYSE_CACHE_SIZE
+
+
+def test_d10_knowledge_view_equals_the_progressive_view_blocks():
+    from cmon.mobile_scenario import load_bundle
+    from cmon.progressive import knowledge_view, progressive_view
+    b = load_bundle("T2")
+    rep = analyse(b.alerts, b.heartbeats, b.reference, b.as_of)["XA"]
+    full = progressive_view(rep, b.reference["XA"], heartbeats=b.heartbeats)
+    kv = knowledge_view(rep, b.reference["XA"], heartbeats=b.heartbeats)
+    assert kv == {"knowledge": full["knowledge"], "missing_knowledge": full["missing_knowledge"]}
