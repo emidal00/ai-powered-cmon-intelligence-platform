@@ -166,6 +166,38 @@ Input: Nour's `cycle1/results/abd-v2.json`, with no runner adaptations. The expe
   - **SC-07 expectation unchanged: 5 CONFIRMED.** Nour adds a variant with G7-01 at 08:10, which expects POTENTIAL_GAP MEDIUM.
 - **R-4:** RULE_DUPLICATE 0 for th-mem-01 + th-mem-02 is acceptable (safe), but G-E's field line must say "threshold unknown; cannot compare".
 
+## 6b. Rulings on qa-report v2 (ef6dd3b), 2026-12-25
+
+**R-6. FP candidate volume: 496–784 per day in XA with the KB, against about 50 without.**
+
+*Is the volume plausible?* Yes. It is what my own workload profile produces, so this is not an over-broad rule:
+- A day in XA at 80 % has 5,600 alerts. About 3,750 are problem alerts, and after 30 % re-notification about 2,600 are distinct conditions.
+- Two in three recover, about 1,750. The profile puts about 55–60 % of those within the 15-minute `fp_transient_max`, about 1,000.
+- Removing CRITICAL alerts, flapping, mandatory escalations and alerts with impact evidence leaves 500–800.
+- Every one of these meets the spec rule: below CRITICAL, recovered within 15 minutes, no impact field, MONITOR or NO ACTION.
+- The profile's "half of all recoveries are transient" is an invented assumption. The real share is unknown until labelled data exists (§7).
+- The 50 without the KB is BR-V5 working as designed. In the dominant country, CRITICAL episodes happen often enough that the 10-minute overlap covers most of the day.
+
+*Is it useful to an operator?* Not as 500–800 separate items. At 3 minutes each, that is 25–40 hours of review a day, so nobody would read them, and the label would lose credibility. Even the 2-hour default view would show about 60–100.
+
+The fault is the unit of presentation, not the detection. The decision an owner can take ("does this alert definition need action?") is per condition, not per episode.
+
+**Ruling (detection unchanged, presentation only):**
+1. Keep the detection rule, the counts and the safety rules as they are. `by_type.FALSE_POSITIVE_CANDIDATE` stays per episode, so accuracy tests do not change.
+2. List FP candidates **per key**: country, source, resource and condition key. Each line gives the number of episodes in the window, the median time to recovery, and the lead title. Text: "Review whether <title> on <resource> from <source> needs action: N transient episodes, median M min".
+3. The headline KPI and the first screen count **keys at MEDIUM** (3 or more episodes on the key). LOW keys (1–2 episodes) are counted and sit behind one collapsed line, "N single transient episodes".
+4. Exports keep every episode, with the key as a column.
+
+The spec already supports this: LOW and MEDIUM are defined per key in ws1 §2 (MEDIUM needs at least 3 episodes on the same key).
+
+**Expected on Nour's weekly set:** I cannot compute this by hand. Nour reports the number of keys per day against the number of episodes. If XA still shows more than 50 MEDIUM keys a day, I re-open the question of whether the 15-minute `fp_transient_max` is too wide.
+
+**This needs sign-off.** If Adam or the coordinator classes it as new scope while requirements are frozen, it goes to the Owner as a presentation decision.
+
+**R-7. SC-07 expected file:** updated for G-A. G7-01 moves from MISSING_KNOWLEDGE to INSUFFICIENT_EVIDENCE: INSUFFICIENT_EVIDENCE goes from 3 to 4 and MISSING_KNOWLEDGE from 1 to 0, with the same totals.
+
+Wording point: G7-01 is in fact a filesystem alert with no rule. The G-A text should therefore name both outcomes: "could not be linked to <rules> … supply tool rule IDs or a dictionary; if no listed rule applies, add the definition".
+
 ## 7. Synthetic test accuracy versus expected operational accuracy (for qa-report v2)
 
 **What synthetic accuracy measures.** It measures agreement between the engine and labels that we wrote or injected ourselves. The generator and the engine share assumptions:

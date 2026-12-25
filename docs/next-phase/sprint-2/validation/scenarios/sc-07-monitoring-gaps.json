@@ -86,7 +86,8 @@
         "window": "[07:00Z, 09:00Z]",
         "findings_total": 9,
         "by_type": {"BLIND_SPOT": 1, "COMPONENT_UNMONITORED": 1, "COVERAGE_MISSING": 0, "RULE_DUPLICATE": 0, "RULE_CONFLICT": 1, "THRESHOLD_SUSPECT": 1, "RULE_SILENT": 4, "ENHANCEMENT": 1},
-        "by_class": {"CONFIRMED_GAP": 5, "POTENTIAL_GAP": 0, "INSUFFICIENT_EVIDENCE": 3, "MISSING_KNOWLEDGE": 1},
+        "by_class": {"CONFIRMED_GAP": 5, "POTENTIAL_GAP": 0, "INSUFFICIENT_EVIDENCE": 4, "MISSING_KNOWLEDGE": 0},
+        "ruling_note_by_class": "G-A (Abd, 2026-12-25): G7-01 moves from MISSING_KNOWLEDGE to INSUFFICIENT_EVIDENCE, so INSUFFICIENT_EVIDENCE 3 -> 4 and MISSING_KNOWLEDGE 1 -> 0. Totals unchanged",
         "findings": [
           {"type": "BLIND_SPOT", "component": "xa-gp-auth01", "application": "APP-XA-PAYX", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "provider of xa-gp-pay01 at 1 hop (authenticates_via); 0 enabled definitions; no alerts from any tool; relevant tools exported", "potential_impact": "potential, TIER1 customer-facing Payments Hub; customer impact UNKNOWN", "recommendation_gist": "add_monitoring: consider an availability or synthetic login check"},
           {"type": "COMPONENT_UNMONITORED", "component": "xa-gp-rpt02", "application": "APP-XA-RPTX", "class": "CONFIRMED_GAP", "confidence": "HIGH", "evidence_gist": "os-agent is in monitored_by and exported, but has no rule on rpt02; no alert from rpt02", "potential_impact": "potential, TIER3", "recommendation_gist": "add_monitoring for xa-gp-rpt02"},
@@ -96,7 +97,7 @@
           {"type": "RULE_SILENT", "summary_for_source": "os-agent", "rules": ["dbh-cpu-01"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW", "evidence_gist": "telemetry shows cpu.used >= 95 for only 5 min (08:20-08:24), below the 10 min duration, so the condition was not met; silence alone is not assessed"},
           {"type": "RULE_SILENT", "summary_for_source": "stor-mon", "rules": ["stor-lat-a", "stor-lat-b"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW", "note": "stor-pct-a is NOT in this summary; it is already a THRESHOLD_SUSPECT finding"},
           {"type": "RULE_SILENT", "summary_for_source": "svc-mon", "rules": ["svc-avail-01"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW"},
-          {"type": "ENHANCEMENT", "mc": "MC-10", "component": "xa-gp-dbh01", "alerts": ["G7-01"], "class": "MISSING_KNOWLEDGE", "confidence": "LOW", "recommendation_gist": "add the os-agent filesystem rule to the Defined Alerts export"}
+          {"type": "ENHANCEMENT", "mc": "MC-10", "component": "xa-gp-dbh01", "alerts": ["G7-01"], "class": "INSUFFICIENT_EVIDENCE", "confidence": "LOW", "recommendation_gist": "could not be linked to dbh-mem-01 or dbh-cpu-01 (same source and target; no tool rule ID or dictionary condition). Supply tool rule IDs or a dictionary; if neither rule applies, add the definition", "ruling_note": "G-A: was MISSING_KNOWLEDGE, 'add the os-agent filesystem rule'. That text was right for this alert, but CMON cannot know it without linking, so both outcomes are named"}
         ],
         "required_fields_every_finding": ["type", "assessment_class", "evidence", "confidence", "application and component", "potential_impact (customer impact UNKNOWN)", "recommendation (automatic false)", "missing_information (may be empty)"],
         "capabilities": {"MC-11 severity standards": "UNAVAILABLE: needs severity standards", "MC-12 schedule blind spot": "UNAVAILABLE: needs operating windows"}
