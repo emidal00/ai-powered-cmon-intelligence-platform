@@ -92,6 +92,7 @@ class _Ctx:
                 self.sit_of[gid] = s
         self.mandatory = {a.situation.situation_key for a in report.assessments if a.mandatory_call}
         self.withheld: list[dict] = []  # BR-V5 FP labels withheld, with the reason
+        self.fp_keys: list[dict] = []  # R-6: FP candidates presented per key (detection unchanged)
 
     def protected(self, gids: Iterable[str]) -> str | None:
         """Why these groups may never be noise-actioned (None: they may): CRITICAL, mandatory, CALL."""
@@ -431,6 +432,10 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
         per_key[k] = per_key.get(k, 0) + 1
     out = []
     guards = _fp_guards(x) if x.cat is None else []
+    keys: dict[tuple[str, str | None], dict[str, Any]] = {}  # R-6: per key, in first-episode order
+    for e in eps:
+        k = keys.setdefault((e["resource_id"], e["condition_id"]), {"episodes": [], "findings": []})
+        k["episodes"].append(e)
     for e in eps:
         gids = sorted(e["problem_group_ids"])
         near = _near_guard(x, e, guards)
@@ -451,7 +456,42 @@ def _false_positive_candidates(x: _Ctx) -> list[dict]:
                              rec=(f"Review whether this alert needs action: {cond} on {e['resource_id']}", "review"),
                              value=sum(x.groups[g]["problem_count"] for g in gids),
                              label="potentially non-actionable", episodes_on_key=on_key))
+        keys[(e["resource_id"], e["condition_id"])]["findings"].append(out[-1])
+    x.fp_keys = _fp_candidate_keys(x, keys, rec_first)
     return out
+
+
+def _fp_candidate_keys(x: _Ctx, keys: Mapping[tuple[str, str | None], Mapping[str, Any]],
+                       rec_first: Mapping[str, datetime]) -> list[dict]:
+    """Abd R-6 (business-validation §6b): the FP candidates presented per key, the unit an owner decides on
+    ("does this alert definition need action?"). The key is the one the per-key LOW/MEDIUM already uses (ws1 §2):
+    this country's (resource, condition); the sources that alerted on it are listed. ``episodes`` is the same count
+    as the findings' ``episodes_on_key`` (it includes episodes whose label is withheld, BR-V5), so ``level`` always
+    equals the findings' confidence. ``median_recovery_min``: per episode, the longest time from a problem group's
+    first alert to its first linked recovery (the quantity fp_transient_max bounds). Detection is unchanged; a key
+    whose every episode is withheld lists no line."""
+    from statistics import median
+    rows = []
+    for (rid, cond_id), k in keys.items():
+        if not k["findings"]:
+            continue
+        eps = k["episodes"]
+        n = len(eps)
+        rec = [max((rec_first[g] - _ts(x.groups[g]["first_seen"])).total_seconds() for g in e["problem_group_ids"]) / 60
+               for e in eps]
+        med = round(median(rec), 1)
+        srcs = sorted({s for f in k["findings"] for s in f["scope"]["sources"]})
+        title = _alert_title(x, eps[0]["problem_group_ids"])
+        level = "MEDIUM" if n >= 3 else "LOW"
+        rows.append({"country": x.report.country, "sources": srcs, "resource_id": rid, "condition_key": cond_id,
+                     "title": title, "episodes": n, "median_recovery_min": med, "level": level,
+                     "finding_ids": [f["finding_id"] for f in k["findings"]],
+                     "withheld_episodes": n - len(k["findings"]),
+                     "text": (f"Review whether {title} on {rid} from {', '.join(srcs) or 'an unknown source'} needs "
+                              f"action: {n} transient episode{'s' if n != 1 else ''}, median {med:g} min"),
+                     "label": "potentially non-actionable", "method": "RULE-BASED"})
+    return sorted(rows, key=lambda r: (r["level"] != "MEDIUM", -r["episodes"], r["resource_id"],
+                                       r["condition_key"] or ""))
 
 
 def _span(e: Mapping[str, Any]) -> tuple[datetime, datetime]:
@@ -689,6 +729,7 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
         "fp_withheld": len(x.withheld),
+        "fp_candidate_keys_medium": sum(1 for k in x.fp_keys if k["level"] == "MEDIUM"),  # R-6: the headline count
         "recoveries_without_problem": len(unpaired := unpaired_recoveries(report.groups, window)),
         "duplicates_in_storms": sum(f.get("duplicate_alerts", 0) for f in found if f["type"] == "STORM"),
         "duplicates_within_call": {
@@ -707,7 +748,8 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
             "window": dict(window) if window else None, "knowledge_basis": x.basis, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": capabilities(view, window), "summary": summary,
             "trend": trend(groups, *_trend_span(window, groups, d["as_of"]), noisy),
-            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld, "unpaired_recoveries": unpaired,
+            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld, "fp_candidate_keys": x.fp_keys,
+            "unpaired_recoveries": unpaired,
             "missing_knowledge": view["missing_knowledge"],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
 
@@ -733,7 +775,7 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
                         "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
-                        "recoveries_without_problem": 0,
+                        "fp_candidate_keys_medium": 0, "recoveries_without_problem": 0,
                         "duplicates_in_storms": 0, "duplicates_within_call": {"findings": 0, "alerts": 0},
                         "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
@@ -741,6 +783,6 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
             "trend": trend((), *_trend_span(window, [], None)),
-            "breakdowns": {}, "findings": [], "fp_withheld": [], "unpaired_recoveries": [],
+            "breakdowns": {}, "findings": [], "fp_withheld": [], "fp_candidate_keys": [], "unpaired_recoveries": [],
             "missing_knowledge": missing,
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}

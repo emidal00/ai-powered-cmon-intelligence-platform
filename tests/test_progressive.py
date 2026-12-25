@@ -274,7 +274,7 @@ def test_s1_19_shuffled_input_gives_identical_output(nb, level):
 def test_s1_20_progressive_has_no_network_or_third_party_import():
     src = (ROOT / "src/cmon/progressive.py").read_text(encoding="utf-8")
     imports = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z_][\w.]*)", src, re.M))
-    assert {i.split(".")[0] for i in imports} <= {"__future__", "datetime", "typing", "cmon"}, imports
+    assert {i.split(".")[0] for i in imports} <= {"__future__", "bisect", "datetime", "heapq", "typing", "cmon"}, imports
     for word in ("urllib", "socket", "http.client", "requests", "openai", "anthropic"):
         assert word not in src
 
@@ -282,7 +282,8 @@ def test_s1_20_progressive_has_no_network_or_third_party_import():
 # --- Contract section 1: schema, basis, raw-alert stores, route -------------------------------
 
 def test_contract_schema_keys_and_basis_none_partial_full(nb):
-    keys = ["schema", "country", "as_of", "knowledge", "noise", "overview", "co_occurrence", "recurrence",
+    keys = ["schema", "country", "as_of", "knowledge", "noise", "overview", "co_occurrence", "co_occurrence_total",
+            "co_occurrence_truncated", "co_occurrence_note", "recurrence",
             "missing_knowledge_title", "missing_knowledge"]
     bases = {}
     for name, level in (("hand", "none"), ("hand", "partial"), ("gen-s1", "full")):
