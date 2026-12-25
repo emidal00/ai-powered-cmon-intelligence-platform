@@ -65,7 +65,15 @@ Runs are background jobs with a status; one run per country at a time.
 - `location`, with `loc_type` one of: country, site, datacenter, environment
   (PROD/DR/...);
 - `team`;
-- `alias`.
+- `alias`;
+- `monitoring_tool` (AP-1, decided 2026-12-25).
+  - Keyed by the tool name, as in `Alert.source`.
+  - It holds the attribute facts `severity_map`, `metric_unit` (per metric)
+    and `recovery_terms`.
+  - `ActiveKB.reference()` compiles them into the existing vocabulary used by
+    `vocabulary_for`.
+  - These attributes are kept off `technical_service`, so monitoring
+    vocabulary never mixes with service topology.
 
 **Relationship types:**
 - `depends_on`, `hosted_on`, `runs_on`, `part_of`, `supports`;
@@ -83,6 +91,13 @@ attributes{}, status, evidence_class}`.
 - A CI that spans countries has `country: null` and is linked through
   `shared_by`. That edge is APPROVED only, as in
   correlation-prediction-engine D-10. Alerts and groups stay per country.
+- **Shared CIs are owned by one country** (Owner, 2026-12-25).
+  - Every shared CI has a required `owning_country`. Centralised services
+    are owned in JO, for example.
+  - Only an approver scoped to the owning country may approve its facts,
+    with four-eyes.
+  - Consuming countries can read it, and see it in their `ActiveKB`, but
+    cannot edit or approve it. They raise clarifications instead.
 
 ### 2.2 Fact: the unit of review, approval and evidence
 
@@ -123,8 +138,13 @@ attributes{}, status, evidence_class}`.
 - **Version record:** `kb_version {version_id, country, number, status,
   created_from_run, parent_version, fact_ids (frozen set), diff_summary,
   approved_by, activated_at}`.
-- **Diff:** `{added, removed, changed}` facts and entities against the
-  parent.
+- **Diff:** `{added, changed, absent, retired}` facts and entities against
+  the parent (AP-3, decided).
+  - A fact that is missing from the new source is **`absent`**, shown as
+    "absent from new version: review". It is carried forward with its
+    earlier provenance, and is **never deleted or removed automatically**.
+  - Only an explicit admin action, `retire` with a reason, moves a fact to
+    `retired`, and that action goes through four-eyes.
 - **Rollback:** reactivating an earlier approved version is audited and
   needs the approver role.
 - **Protected manual corrections:** an admin edit is stored as a
@@ -143,6 +163,16 @@ attributes{}, status, evidence_class}`.
 - **I-2 Exact identifier, same country.** Two documents with an exact
   identifier match in the same country refer to the same entity. The merge
   is automatic, recorded as DOCUMENTED, and both provenance items are kept.
+- **I-2a An IP address is not an identity key** (AP-2, decided). IPs are
+  reused, NATed and duplicated in DR.
+  - An IP is an attribute.
+  - It may support a proposal, but it never merges entities or proposes a
+    merge on its own.
+- **I-2b No merge proposals across countries** (AP-2). Cross-country
+  sharing comes only from approved `shared_by` facts by the owning country.
+- **I-2c No merge proposals between numbered siblings** (AP-2). Names that
+  differ only in a numeric or index token (`api01`/`api02`, `db-a`/`db-b`)
+  are never proposed for merging.
 - **I-3 Similar names only propose.** Name similarity, or a token Jaccard
   score at or above a configurable threshold, only creates a
   `merge_proposal {a, b, score, basis}`. The admin confirms or rejects it,
@@ -247,10 +277,15 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 - **Four-eyes:** the approver of a version must not be the editor of any
   fact, correction or answer in that version's diff. This reuses the
   `workflow.py` rule.
+- **AP-4 (decided):** whoever activates or rolls back to a version must not
+  be the person who created it. A rollback also needs a reason and an audit
+  entry.
+- **Shared CIs:** approval follows `owning_country` (§2.1).
 - **Audit:** every mutating call writes
   `{ts, actor, role, country, action, object_ids, before_hash, after_hash, reason}`.
 - **OP-1 Identity is not authenticated today** (`server.py:6`–`15`; names
-  are typed in). The role checks are enforced in code, but they are not
+  are typed in). The Owner accepted the "prototype roles" label for now on
+  2026-12-25. The role checks are enforced in code, but they are not
   access control until bank SSO or directory integration exists.
   - That integration is an Owner and security decision.
   - The UI must say "prototype roles", as `index.html` does today.
@@ -275,18 +310,18 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 | XLSX | stdlib `zipfile` plus `xml.etree`: sheets, shared strings, merged cells. Formulas use the **cached value**, flagged `formula` and never evaluated | Supported; deterministic |
 | DOCX | stdlib `zipfile` plus `xml.etree`: paragraphs, heading styles as sections, tables as table blocks | Supported; deterministic |
 | TXT, MD, JSON | stdlib | Supported |
-| PDF (text) | **OP-2**: there is no robust stdlib option. A minimal stdlib reader (`zlib` Flate streams, Tj/TJ operators) handles simple text PDFs only. It gives low confidence, and fails visibly as `UNSUPPORTED_FORMAT` with a reason, never with partial silence | Limited |
-| PDF (tables) | **OP-2** | Not supported |
-| Images, scans, diagrams (PNG/JPG/Visio, embedded images) | Flagged `IMAGE_NOT_READ` | **Not supported** unless a local OCR option is approved (OP-3) |
+| PDF (text) | **pypdf** (BSD-3-Clause; Owner approved 2026-12-25), installed as the optional extra `kb` (`pip install -e ".[kb]"`). Without it, PDFs give `UNSUPPORTED_FORMAT` with the reason "pypdf not installed" | Supported with the extra |
+| PDF (tables) | pypdf gives text only. Tables come from text rules: `INFERRED`, LOW, flagged "layout not preserved" | Limited |
+| Images (PNG/JPG, scanned pages, embedded images) | **Local Tesseract** (Apache-2.0; Owner approved 2026-12-25), run as a local binary with no network. Facts carry `method: OCR` and stay `INFERRED` until confirmed. If Tesseract is missing, the result is `IMAGE_NOT_READ` with that reason | Supported, as INFERRED |
+| Diagrams (Visio, drawn topology) | OCR reads box labels only. **Connections, arrows and layout are never interpreted**; the result is `DIAGRAM_EDGES_NOT_READ` | Labels only |
 | XLSM, DOCM, encrypted or password-protected files, XLS, DOC | Macros never run. XLSM and DOCM are read for data only, flagged `macro_present`. Encrypted files and the binary formats are rejected with a reason | Partial or rejected |
 
-- **OP-2 (Owner decision): PDF libraries.** Candidates:
-  - **pypdf** (BSD-3-Clause): pure Python, text extraction;
-  - **pdfplumber** (MIT), built on **pdfminer.six** (MIT): tables and layout.
-  Both run fully locally with no network. They are needed only if PDF
-  architecture documents are in scope for the first delivery.
-- **OP-3 (Owner decision): OCR.** Candidate: Tesseract (Apache-2.0), run
-  locally. Until it is approved, images are flagged and never interpreted.
+- **OP-2 and OP-3 are decided** (above).
+  - The core stays stdlib-only: `dependencies = []` is unchanged.
+  - pypdf and Tesseract are used only in `cmon.kb.readers`, behind
+    availability checks.
+  - Tesseract is called as a subprocess with a fixed argument list, a
+    timeout, a per-page limit and temporary files in a private directory.
 - **LLM/SLM:** an interface `kb.extractors.llm` exists as a stub, **disabled
   by default and not available today**.
   - Enabling it needs Owner approval and the on-prem AI zone
@@ -314,10 +349,9 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 - **Personal data:** extracted personal data is flagged with the existing
   `no_personal_data` check (`reference.py:175`). Owner and team names are
   only allowed as `team` entities.
-- **OP-4: request body cap.** Uploads need a body cap of 20 MB on the
-  upload route only. The existing 64 KB cap (`server.py:56`) stays on every
-  other route. Raising it on one route changes an existing security
-  control, so **the Owner must approve it.**
+- **OP-4 (Owner approved, 2026-12-25): body cap.** The cap is 20 MB on
+  `POST /api/kb/documents` only. The existing 64 KB cap (`server.py:56`)
+  stays on every other route. Nour tests both caps.
 
 ## 8. Reuse
 
@@ -334,10 +368,10 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 
 | OP | Point | Who decides |
 |---|---|---|
-| OP-1 | Real authentication (SSO/directory). Until then, prototype roles | Owner + security |
-| OP-2 | PDF library (pypdf BSD-3; pdfplumber/pdfminer.six MIT), or PDF out of first scope | Owner |
-| OP-3 | Local OCR (Tesseract, Apache-2.0), or images flagged only | Owner |
-| OP-4 | 20 MB body cap on the upload route only | Owner |
+| OP-1 | Real authentication (SSO/directory) | Owner + security. "Prototype roles" accepted for now |
+| OP-2 | PDF | **Decided:** pypdf, as the optional extra `kb` |
+| OP-3 | OCR | **Decided:** local Tesseract. Results INFERRED; diagram edges never read |
+| OP-4 | Upload cap | **Decided:** 20 MB, upload route only |
 | OP-5 | Where Defined Alerts live: a KB table or a separate loader. Proposal: separate table, same DB, linked by `entity_id` | Adam, with Dev-2, this week |
 | OP-6 | Whether one KB version covers one country or several. Proposal: one version per country; shared CIs referenced from each | Adam + Abd |
 
