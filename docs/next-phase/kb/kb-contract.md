@@ -375,6 +375,54 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 | OP-5 | Where Defined Alerts live: a KB table or a separate loader. Proposal: separate table, same DB, linked by `entity_id` | Adam, with Dev-2, this week |
 | OP-6 | Whether one KB version covers one country or several. Proposal: one version per country; shared CIs referenced from each | Adam + Abd |
 
+## 10. Rulings on 062443e (Adam, 2026-12-25)
+
+- **R-1 The three-person rule is kept, and no person is faked.**
+  - Compiled reference data goes through the existing `approval` validator
+    unchanged (`reference.py:181`).
+  - It maps to `submitted_by = kb_version.created_by`,
+    `validated_by = kb_version.validated_by` and
+    `approved_by = kb_version.approved_by`. All three must be distinct real
+    people.
+  - `validated_by` is a person with role `kb_validator`, or any `kb_editor`
+    other than the creator. That person signs `POST /versions/{id}/validate`
+    after reviewing the reconciliation and conflicts.
+  - Submit for approval is refused until the version has been validated.
+  - Automated checks are recorded as
+    `quality_checks {ruleset_version, passed, failed[]}` on the version.
+    They are never put in a person field.
+  - Reason: the catalogue's three-person rule is an existing control. A
+    synthetic validator name would pass the check without meeting its
+    intent.
+- **R-2 Field names.**
+  - `kb_version` fields: `created_by`, `editors[]` (everyone who edited,
+    corrected or answered anything in the diff; sorted and de-duplicated),
+    `validated_by`, `approved_by`, `activated_by`, and `reason` for
+    activation and rollback.
+  - Four-eyes: `approved_by` is not in `editors[]` and not `created_by`, and
+    `activated_by` is not `created_by` (AP-4).
+  - Entity field: `owning_country`, required when `country` is null.
+  - Every mutating body carries `actor: {name, role}`. The audit record
+    uses the same `actor`.
+  - `POST /facts/actions` accepts `{action: "retire", fact_ids[], reason}`.
+    It records a pending retirement, which takes effect only in an approved
+    version (AP-3).
+- **R-3 Edits from the map before a fact exists** use
+  `POST /facts/actions {action: "propose", kind, subject, predicate, object,
+  attributes, reason}`.
+  - The proposal creates an `ADMIN_PROVIDED` fact with status
+    `PENDING_REVIEW` and `method: ADMIN`.
+  - Its provenance is `{source: "admin", actor, reason, ts}`.
+  - It is stored as a protected correction, so later drafts keep it.
+  - A subject or object that is not an existing entity is refused with 400.
+    Propose the entity first.
+- **R-4 Batches span requests.**
+  - A single request is at most 20 MB (OP-4).
+  - The first response returns `batch_id`. Later uploads pass `batch_id`.
+  - The server enforces the batch limits of 100 MB and 50 files across
+    requests.
+  - A batch closes after `POST /runs`, or after 60 min of inactivity.
+
 **Owners to start in parallel:**
 - Dev-2: store, readers, pipeline, intake reuse.
 - Omar: classification and mapping suggestion, text rules, entity resolution.
