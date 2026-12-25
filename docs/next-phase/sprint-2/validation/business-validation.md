@@ -194,6 +194,11 @@ The spec already supports this: LOW and MEDIUM are defined per key in ws1 §2 (M
 
 **This needs sign-off.** If Adam or the coordinator classes it as new scope while requirements are frozen, it goes to the Owner as a presentation decision.
 
+**R-6 outcome (Omar, weekly set):**
+- **Result:** XA with the KB gives about 432 FP episodes a day, which fall into 325 keys: 19 MEDIUM (15–26 a day) and 306 LOW. No key has more than 8 episodes.
+- **The limit stays.** 19 MEDIUM keys is about one hour of owner review a day, well under the threshold of 50, so the 15-minute `fp_transient_max` stays.
+- **Key accepted:** the key is (country, resource, condition), with sources listed on each line. This keeps a key's level consistent with the confidence of its findings, as ws1 §2 defines MEDIUM per key.
+
 **R-7. SC-07 expected file:** updated for G-A. G7-01 moves from MISSING_KNOWLEDGE to INSUFFICIENT_EVIDENCE: INSUFFICIENT_EVIDENCE goes from 3 to 4 and MISSING_KNOWLEDGE from 1 to 0, with the same totals.
 
 Wording point: G7-01 is in fact a filesystem alert with no rule. The G-A text should therefore name both outcomes: "could not be linked to <rules> … supply tool rule IDs or a dictionary; if no listed rule applies, add the definition".
