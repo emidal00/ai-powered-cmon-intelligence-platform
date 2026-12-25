@@ -104,8 +104,9 @@ Severity of problem alerts:
 
 **Re-notification:** 30 % of problem alerts repeat an open condition every 5 to 15 minutes.
 
-**Recovery share.** About 40 % of all alerts are recovery messages (OK, CLEARED or RESOLVED), so about two in three problems get a recovery.
-- How often each tool sends a recovery:
+**Recovery share.** About 33 % of all alerts are recovery messages (OK, CLEARED or RESOLVED); 31–34 % is acceptable. About two in three distinct problem conditions get a recovery, and re-notifications get none. That gives 0.7 × 2/3 ≈ 0.47 recoveries per problem alert, which is about 32 % of all alerts.
+- *Correction, 2026-12-25:* my first figure of 40 % applied the recovery rate to re-notifications too, so it was unreachable with 30 % re-notification. I accept Nour's measured 33 %.
+- How often each tool sends a recovery, as a share of distinct problem conditions. These rates are indicative; the 33 % total is what counts:
   - net-mon and os-agent: 95 % of problems;
   - db-mon: 70 %;
   - apm-agent: 50 %;

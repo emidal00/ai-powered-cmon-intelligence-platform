@@ -86,4 +86,78 @@ Nour rescores against these. Each scenario file keeps the original value in a `r
 | WS1 Noise: FP and self-recovery | **Not yet acceptable for business use.** D-8, B-1, and the decisions on BR-V1, V2, V5 and V6 are needed first. Safety holds (nothing suppressed, CRITICAL never FP), but the labels can mislead owners |
 | Savings | **Not validated.** Not in the output; it must apply the exclusions first |
 
+## 6. Integrated build tala-ui-v2 8c42eed (2026-12-25)
+
+**Status of the scenario checks.**
+- **SC-01..SC-08** at 059cb5b: 173 of 178 values match. All 5 DIFFs are SC-05 XB values (episodes, situations, situation reduction, alerts per situation, and the spec-reading REPETITIVE). They are the per-condition episode reading I already accepted in §1, so there is no open business DIFF.
+- **SC-09..SC-16** (scenarios-v2) and SC-01..08 on 8c42eed: awaiting Nour's actual output. Scoring rule: every `must_not_flag` hit is a business FAIL, whatever the counts say.
+
+**Savings (src/cmon/savings.py and portal.html at 8c42eed), checked against savings-realism.md**
+
+| Check | Result |
+|---|---|
+| Recovery alerts excluded | **PASS** (uses problem alerts only) |
+| FP candidates count 0 | **PASS** (not in the formula) |
+| CALL / protected duplicates excluded (B-1) | **PASS** (`excluded_duplicates`, with the line "N duplicates inside active incidents not counted") |
+| CRITICAL excluded | **PASS by dependency.** Rule 1 makes every CRITICAL a CALL, so B-1 covers it. Nour: one check that a CRITICAL duplicate always has `noise_candidate: false` |
+| No double counting inside storms | **PASS** (P − G counts each collapsed alert once) |
+| Storm and flapping savings (N-11b) | **Not built; conservative.** Only the duplicate floor is shown: SC-03 shows 36 min against 64 min in the business view, SC-02 shows 0 against 18 min. Acceptable for the preview if it is labelled "floor: duplicates only" (S-2) |
+| No money figure before the D10 baseline | **FAIL (S-1).** A cost appears as soon as a cost per hour is typed, even while minutes per alert is still the 3-minute placeholder (portal.html `savings()`, savings.py `estimate`) |
+
+**Defects (to the coordinator)**
+- **S-1 (business, medium):** while the minutes per alert come from the placeholder, do not compute `cost_saved`, and show "Cost: enter the measured triage minutes (D10) first". A value typed on screen is acceptable and stays echoed as "entered on screen". Keep savings.py and portal.html in step.
+- **S-2 (low):** label the figure "Estimated floor: duplicates only; storm and flapping consolidation not yet counted".
+
+**Rulings**
+- **R-1, recovery share:** I accept Nour's measured 33 % (31–34 % passes). My 40 % was an arithmetic error, and workload-profile.md is corrected.
+- **R-2, missing-knowledge grouping:** XA shows 18 findings in 9 groups, 27 findings in total. I accept this if it meets five conditions:
+  - (a) the KPI and class counts stay per finding (27), with "in N groups" beside them;
+  - (b) each group expands to all its findings, each with its own reason line;
+  - (c) a group never spans countries or classes, and its key names the missing source or field;
+  - (d) CSV and JSON exports list every finding individually, with a group column;
+  - (e) exports follow the active filter (the "Confirmed gaps shows 3, CSV has 28" defect). Nour checks (e) on 8c42eed.
+
+## 7. Synthetic test accuracy versus expected operational accuracy (for qa-report v2)
+
+**What synthetic accuracy measures.** It measures agreement between the engine and labels that we wrote or injected ourselves. The generator and the engine share assumptions:
+- clean state fields;
+- consistent title wording;
+- recoveries that use the expected words;
+- an accurate catalogue;
+- synchronised clocks.
+
+So a high synthetic score shows that **the rules are implemented as specified and behave safely at boundaries**. It does not show that they are right about real alerts. Every accuracy figure in qa-report v2 must carry the tag "synthetic test result".
+
+**What can be claimed today** (proven on synthetic data):
+- country separation;
+- no lost evidence;
+- deterministic output;
+- nothing is suppressed, and CRITICAL is never an FP candidate;
+- exact boundary behaviour (storm 19/20, window edges);
+- safe degradation with stated reasons when knowledge is missing;
+- the scenario counts match hand-computed expectations;
+- the processing times measured on the synthetic workload profile.
+
+**What cannot be claimed today:**
+- a noise-reduction percentage for the bank's real alerts;
+- precision or recall of FP candidates, flapping, self-recovery or REPETITIVE;
+- real coverage-gap accuracy;
+- recommendation usefulness;
+- any saving in minutes or money.
+
+Real results will likely be lower where tools word conditions differently, omit states or skew clocks, and where catalogues are stale. The challenges B-7 and sc-10..sc-12, sc-16 cover exactly these cases.
+
+**What is needed to state operational accuracy.** All of it stays inside the bank's environment. None of it enters this repository, which stays synthetic only.
+
+| Need | Minimum | Gives |
+|---|---|---|
+| Labelled review sample per country (start with the dominant country) | 2 weeks of alerts; analysts label at least 200 findings per noise type, about ±7 % at 95 % confidence | precision per finding type |
+| Audit of unflagged groups | 200 random groups with no finding, reviewed by analysts | missed detections (recall estimate) |
+| Administrator feedback through the four-eyes workflow | accept or reject with a reason code on every FP candidate, recommendation and gap finding; at least 50 decisions per type before a rate is quoted | acceptance rate; the basis for learning from approved decisions |
+| Owner confirmation of gap findings | each CONFIRMED and POTENTIAL gap confirmed or rejected by the rule owner within one review cycle | gap precision per class |
+| D10 baseline | measured triage minutes by tool and severity; share of alerts actually opened; staffing; cost rate | realistic savings |
+| Approved catalogues, dictionaries or aliases, and a change calendar per country | as each country onboards | operational accuracy with a KB; maintenance recognition |
+
+**Until these exist,** reports state: "Accuracy measured on synthetic data only; operational accuracy not yet measured."
+
 *Abd (Business Analyst). Show me what the analyst sees at 3 a.m.*
