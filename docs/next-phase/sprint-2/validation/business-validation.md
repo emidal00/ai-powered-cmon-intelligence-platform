@@ -154,7 +154,9 @@ Input: Nour's `cycle1/results/abd-v2.json`, with no runner adaptations. The expe
 | B-10 | Low | SC-14 has no line saying change or maintenance correlation is unavailable | Capability line "change correlation unavailable: change calendar not supplied" |
 
 **Rulings**
-- **R-3, unit for THRESHOLD_SUSPECT:** I accept INSUFFICIENT_EVIDENCE when no knowledge source states the metric's unit. A unit guessed from the metric name (".pct") would be assumed knowledge. My SC-15 expectation is revised from CONFIRMED 1 to 0. **Dev-2:** confirm that SC-07's CONFIRMED stor-pct-a took its unit from loaded knowledge; otherwise the two results are inconsistent.
+- **R-3, unit for THRESHOLD_SUSPECT:** I accept INSUFFICIENT_EVIDENCE when no knowledge source states the metric's unit. A unit guessed from the metric name (".pct") would be assumed knowledge. My SC-15 expectation is revised from CONFIRMED 1 to 0. **Closed, 2026-12-25:**
+- Dev-2 confirmed that stor-pct-a's unit (`volume.used.pct`) is declared as percent in the loaded XA mapping, and a test proves that removing that entry drops the finding to INSUFFICIENT. So SC-07 and SC-15 are consistent.
+- `disk.used.pct` is deliberately left out of the SC-15 mapping, because that scenario tests the case where no unit is stated.
 - **R-5, D-11 (SC-07 regression from G-A): ruling reversed in part. dbh-mem-01 stays CONFIRMED.**
   - I agree with the principle: a same-source, same-target alert that cannot be linked to a rule makes TELEMETRY-4 ("no alert matched the rule") unproven, and the finding becomes POTENTIAL_GAP MEDIUM with the caveat "supply tool rule IDs to confirm".
   - But TELEMETRY-4 is scoped to the breach: from breach start to breach end + 5 min grace. Only an unlinked alert inside that span can be the rule's alert for that breach.
