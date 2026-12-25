@@ -874,7 +874,8 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 f"from titles",
                 [_alerts_ev([a for a, _ in xs], f"{len(xs)} alert(s); candidate rules {', '.join(rules)}", full=True)]
                 + [_rule_ev(next(it for it in defs if it["record"]["tool_rule_id"] == c)) for c in rules],
-                "Supply tool rule IDs in the feed or an alert dictionary, so these alerts can be linked to their rules",
+                "Supply tool rule IDs in the feed or an alert dictionary, so these alerts can be linked to their rules; "
+                "if no listed rule applies, add the definition",
                 "review", ["the alerts carry no tool_rule_id (ML-1)"] +
                 ([f"no alert dictionary condition for {cond}"] if any(g.condition_id is None for _, g in xs) else []) +
                 [f"{c}: condition unknown in the Defined Alerts" for c in rules
@@ -1442,7 +1443,7 @@ def unavailable(country: str, alerts: list, as_of: datetime | None, query: Any =
     elif query:
         parse_window(query, datetime(1970, 1, 1, tzinfo=timezone.utc))  # same validation and messages
     reason = (f"No catalogue, Defined Alerts or telemetry are supplied for {country}, so alert gap analysis cannot "
-              f"run on this upload. Load them through Intake to enable it.")
+              f"run on this dataset. Load them through Intake to enable it.")
     return {
         "schema": SCHEMA, "country": country, "read_only": True, "available": False, "reason": reason,
         "window": win, "excluded_outside_window": excluded, "knowledge_basis": "NONE",

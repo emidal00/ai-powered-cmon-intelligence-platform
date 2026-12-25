@@ -670,12 +670,15 @@ def _scenario(name):
 def test_ag_g_a_g_b_g_c_sc14_alerts_not_linked_recoveries_ignored_no_orphans_without_catalogue():
     body = _scenario("sc-14-maintenance-burst.json")["XA"]
     texts = json.dumps([(f["title"], f["recommendation"]["text"]) for f in body["findings"]])
-    assert "add the" not in texts.lower() and "retirement" not in texts and "Host reachable" not in texts
+    assert "add the os-agent definition" not in texts.lower() and "retirement" not in texts \
+        and "Host reachable" not in texts
     (f,) = body["findings"]
     assert (f["type"], f["assessment_class"], f["subtype"]) == ("ENHANCEMENT", "INSUFFICIENT_EVIDENCE",
                                                                 "alert_not_linked")
     assert "could not be linked to mw-ping-01" in f["title"] and "(same source and target)" in f["title"]
-    assert f["recommendation"]["text"].startswith("Supply tool rule IDs in the feed or an alert dictionary")
+    assert f["recommendation"]["text"] == ("Supply tool rule IDs in the feed or an alert dictionary, so these alerts "
+                                           "can be linked to their rules; if no listed rule applies, add the "
+                                           "definition")  # Abd: both outcomes
     assert f["scope"]["rule_ids"] == [f"mw-ping-0{i}" for i in range(1, 7)]
     enh = {c["analysis"]: c for c in body["capabilities"]}["ENHANCEMENT"]
     assert {"check": "MC-9", "status": "unavailable",
@@ -893,7 +896,7 @@ def test_ag_d12_synthetic_xa_raw_store_gets_no_mobile_scenario_findings():
     bodies.append(PortalData.from_alerts(xa, "shift", "XA").gaps({}))
     bodies.append(ag.raw_alert_gaps("XA", xa, [], max(a.timestamp for a in xa)))
     for b in bodies:
-        assert b["available"] is False and b["findings"] == [] and "reason" in b
+        assert b["available"] is False and b["findings"] == [] and "on this dataset" in b["reason"]
         assert all(c["status"] == "unavailable" for c in b["capabilities"])
         assert "mb-" not in json.dumps(b)
     # an explicit Intake load for the dataset still runs the analysis
