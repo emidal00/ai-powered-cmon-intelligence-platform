@@ -13,7 +13,7 @@ from cmon.kb import kb_view, load_proposals
 from cmon.mobile_scenario import load_bundle
 from cmon.reference import ReferenceDataError, default_reference_root, empty_reference, load_reference_dir
 
-FIX = Path(kb.__file__).parents[1] / "fixtures" / "kb"  # cmon/fixtures/kb (kb is a package since the KB ingest layer)
+FIX = Path(kb.__file__).resolve().parents[1] / "fixtures" / "kb"  # cmon.kb is a package since kb-dev2
 
 
 @pytest.fixture(scope="module")

@@ -1,0 +1,603 @@
+"""Knowledge store: persistence, prototype roles, audit, documents, processing runs and entity resolution.
+
+kb-contract v2 sections 1, 2, 3 and 5; business rules sections 1, 2 and 4. Review, versions and the read
+interface are in :mod:`cmon.kb.model.review` and :mod:`cmon.kb.model.active`; quality checks and clarifications
+in :mod:`cmon.kb.model.quality`.
+
+Determinism: documents are processed in ``(document sha256, block order, row)`` order, fact IDs are content
+hashes (``kind|subject|predicate|object|value|attributes``) and entity IDs are ``type|country|key`` hashes, so
+the same documents, mappings and corrections give the same entities, facts and diff whatever the upload order.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterable
+
+from cmon.kb.model import extract as X
+from cmon.kb.model.normalise import (DEFAULT_PROPOSAL_THRESHOLD, first_label, norm_id, norm_key, norm_text,
+                                     proposal_score, short_hash)
+from cmon.kb.model.schema import (ADMIN_PROVIDED, APPROVED, APPROVED_ALIAS, DOC_EXTRACTED, DOC_FAILED, DOC_PROCESSING,
+                                  DOC_UPLOADED, DOCUMENTED, INFERRED, MIGRATIONS, PENDING_REVIEW, REJECTED, ROLES)
+from cmon.workflow import person_key
+
+GENESIS = "0" * 64
+LIVE = (PENDING_REVIEW, "REQUIRES_CLARIFICATION", APPROVED)
+
+
+class KnowledgeError(ValueError):
+    pass
+
+
+class FourEyesError(KnowledgeError):
+    pass
+
+
+class RoleError(KnowledgeError):
+    """A prototype-role check failed (kb-contract 6.2, OP-1: names are typed in, not authenticated)."""
+
+
+def j(v: Any) -> str:
+    return json.dumps(v, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def sha(v: Any) -> str:
+    return hashlib.sha256(j(v).encode()).hexdigest()
+
+
+def qin(values: Iterable[str]) -> str:
+    return "(" + ",".join("'" + str(v).replace("'", "''") + "'" for v in values) + ")"
+
+
+class StoreBase:
+    def __init__(self, path: str = ":memory:", *, clock: Callable[[], datetime] | None = None,
+                 proposal_threshold: float = DEFAULT_PROPOSAL_THRESHOLD) -> None:
+        self.path = str(path)
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self.proposal_threshold = proposal_threshold
+        self.db = sqlite3.connect(self.path, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        if self.path != ":memory:":
+            self.db.execute("PRAGMA journal_mode = WAL")
+        self._depth = 0
+        self._cache: dict[str, Any] = {}
+        self._migrate()
+
+    def _migrate(self) -> None:
+        self.db.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT)")
+        have = self.db.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]
+        for n, ddl in MIGRATIONS:  # forward only
+            if n > have:
+                self.db.executescript("BEGIN;" + ddl + f"INSERT INTO schema_version VALUES ({n}, '{self._now()}');"
+                                      "COMMIT;")
+
+    def close(self) -> None:
+        self.db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    @contextmanager
+    def tx(self):
+        if self._depth:
+            self._depth += 1
+            try:
+                yield
+            finally:
+                self._depth -= 1
+            return
+        self.db.execute("BEGIN IMMEDIATE")
+        self._depth = 1
+        try:
+            yield
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        else:
+            self.db.execute("COMMIT")
+        finally:
+            self._depth = 0
+
+    def _now(self) -> str:
+        return self._clock().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    # --- prototype roles (contract 6.2) --------------------------------------------------------------------
+    def add_user(self, name: str, roles: Iterable[str], countries: Iterable[str]) -> None:
+        roles, countries = sorted(set(roles)), sorted({c.upper() for c in countries})
+        bad = [r for r in roles if r not in ROLES]
+        if bad or not person_key(name):
+            raise KnowledgeError(f"unknown role {bad}" if bad else "a user needs a name")
+        with self.tx():
+            self.db.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?, ?)",
+                            (person_key(name), norm_text(name), j(roles), j(countries)))
+            self.audit(name, None, None, "user_set", [person_key(name)], after={"roles": roles,
+                                                                               "countries": countries})
+
+    def require(self, actor: str, role: str, country: str | None) -> None:
+        r = self.db.execute("SELECT * FROM users WHERE person_key = ?", (person_key(actor),)).fetchone()
+        if r is None or role not in json.loads(r["roles"]):
+            raise RoleError(f"{actor} does not have the {role} role (prototype roles)")
+        if country is not None and country not in json.loads(r["countries"]):
+            raise RoleError(f"{actor} is not scoped to {country} (prototype roles)")
+
+    @staticmethod
+    def four_eyes(checker: str, makers: Iterable[str], what: str) -> None:
+        if not person_key(checker):
+            raise FourEyesError(f"{what}: the approver must be named")
+        clash = sorted({m for m in makers if m and person_key(m) == person_key(checker)})
+        if clash:
+            raise FourEyesError(f"{what}: {checker} made or edited part of it, so cannot approve it (four-eyes)")
+
+    # --- audit (append-only, hash-chained) ---------------------------------------------------------------
+    def audit(self, actor: str, role: str | None, country: str | None, action: str, object_ids: list,
+              before: Any = None, after: Any = None, reason: str | None = None, **detail: Any) -> None:
+        last = self.db.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
+        prev = last["hash"] if last else GENESIS
+        row = [self._now(), actor, role, country, action, j(object_ids),
+               sha(before) if before is not None else None, sha(after) if after is not None else None, reason,
+               j(detail)]
+        h = hashlib.sha256(j([prev] + row).encode()).hexdigest()
+        self.db.execute("INSERT INTO audit (ts, actor, role, country, action, object_ids, before_hash, after_hash, "
+                        "reason, detail, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        row + [prev, h])
+
+    def verify_audit(self) -> dict:
+        prev, n = GENESIS, 0
+        for r in self.db.execute("SELECT * FROM audit ORDER BY seq"):
+            n += 1
+            row = [r["ts"], r["actor"], r["role"], r["country"], r["action"], r["object_ids"], r["before_hash"],
+                   r["after_hash"], r["reason"], r["detail"]]
+            if r["prev_hash"] != prev or r["hash"] != hashlib.sha256(j([prev] + row).encode()).hexdigest():
+                return {"ok": False, "entries": n, "first_bad_seq": r["seq"]}
+            prev = r["hash"]
+        return {"ok": True, "entries": n, "first_bad_seq": None}
+
+    def audit_trail(self, actor: str | None = None, object_id: str | None = None) -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT * FROM audit ORDER BY seq"):
+            d = {**dict(r), "object_ids": json.loads(r["object_ids"]), "detail": json.loads(r["detail"])}
+            if actor and person_key(d["actor"]) != person_key(actor):
+                continue
+            if object_id and object_id not in [str(x) for x in d["object_ids"]]:
+                continue
+            out.append(d)
+        return out
+
+
+class KnowledgeStoreCore(StoreBase):
+    # --- documents ------------------------------------------------------------------------------------------
+    def upload(self, content: bytes, name: str, type: str, actor: str, countries: Iterable[str],
+               applications: Iterable[str] = (), title: str | None = None) -> dict:
+        """Store an uploaded file as a blob (never written to a path). The same sha256 is the same document: a
+        new upload event is recorded and no duplicate is created. ``countries`` and ``applications`` are the
+        admin's scope tag (business rules P-5): ADMIN_PROVIDED context, never identity."""
+        countries = sorted({c.upper() for c in countries})
+        if not countries:
+            raise KnowledgeError("an upload is tagged with at least one country")
+        for c in countries:
+            self.require(actor, "kb_editor", c)
+        doc_id = hashlib.sha256(content).hexdigest()
+        with self.tx():
+            old = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
+            self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
+                                                                                           self._now())) \
+                if old else None
+            if old:
+                self.audit(actor, "kb_editor", countries[0], "upload_repeated", [doc_id])
+                return {**self.document(doc_id), "duplicate": True, "message": "already uploaded"}
+            series = j([countries, norm_key((title or name).rsplit(".", 1)[0])])
+            seq = (self.db.execute("SELECT MAX(series_seq) FROM documents WHERE series_key = ?", (series,))
+                   .fetchone()[0] or 0) + 1
+            self.db.execute("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                            (doc_id, norm_text(name), len(content), type, actor, self._now(), j(countries),
+                             j(sorted({norm_text(a) for a in applications})), series, seq, DOC_UPLOADED))
+            self.db.execute("INSERT INTO blobs VALUES (?, ?)", (doc_id, content))
+            self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
+                                                                                           self._now()))
+            self.audit(actor, "kb_editor", countries[0], "uploaded", [doc_id], after={"name": name, "size": len(content)})
+            return {**self.document(doc_id), "duplicate": False, "message": "uploaded"}
+
+    def document(self, doc_id: str) -> dict:
+        r = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
+        if r is None:
+            raise KnowledgeError(f"no document {doc_id}")
+        return {**dict(r), "countries": json.loads(r["countries"]), "applications": json.loads(r["applications"])}
+
+    def add_blocks(self, doc_id: str, blocks: list[dict], actor: str = "reader") -> None:
+        """The reader's output (``cmon.kb.ingest``): UPLOADED -> PROCESSING -> EXTRACTED."""
+        with self.tx():
+            d = self.document(doc_id)
+            if d["status"] != DOC_UPLOADED:
+                raise KnowledgeError(f"document {doc_id[:12]} is {d['status']}; blocks are added once")
+            self._doc_status(doc_id, DOC_PROCESSING, actor)
+            for i, b in enumerate(blocks):
+                if b.get("document_id") not in (None, doc_id):
+                    raise KnowledgeError(f"block {b.get('block_id')} belongs to another document")
+                self.db.execute("INSERT INTO blocks VALUES (?, ?, ?, ?, ?, ?)",
+                                (doc_id, str(b["block_id"]), b["kind"], j(b.get("locator") or {}),
+                                 j(b.get("content") or {}), i))
+            self._doc_status(doc_id, DOC_EXTRACTED, actor)
+
+    def fail_document(self, doc_id: str, reason: str, actor: str = "reader") -> None:
+        with self.tx():
+            self._doc_status(doc_id, DOC_FAILED, actor, reason)
+            self.db.execute("UPDATE documents SET reason = ? WHERE document_id = ?", (reason, doc_id))
+
+    def _doc_status(self, doc_id: str, new: str, actor: str, reason: str | None = None) -> None:
+        old = self.document(doc_id)["status"]
+        ok = {DOC_UPLOADED: {DOC_PROCESSING, DOC_FAILED}, DOC_PROCESSING: {DOC_EXTRACTED, DOC_FAILED}}
+        if new not in ok.get(old, set()):
+            raise KnowledgeError(f"document {doc_id[:12]}: {old} -> {new} is not allowed")
+        self.db.execute("UPDATE documents SET status = ? WHERE document_id = ?", (new, doc_id))
+        self.audit(actor, None, None, "document_status", [doc_id], before=old, after=new, reason=reason)
+
+    def blocks(self, doc_id: str) -> list[dict]:
+        return [{"block_id": r["block_id"], "document_id": doc_id, "kind": r["kind"],
+                 "locator": json.loads(r["locator"]), "content": json.loads(r["content"])}
+                for r in self.db.execute("SELECT * FROM blocks WHERE document_id = ? ORDER BY ord", (doc_id,))]
+
+    def confirm_mapping(self, columns: list, mapping: dict, actor: str, country: str) -> str:
+        """The admin's confirmed mapping for a header set; reused for every table with the same headers."""
+        self.require(actor, "kb_editor", country)
+        m = X.validate_mapping(mapping)
+        unknown = [c for c in m["columns"] if c not in {norm_text(x) for x in columns}]
+        if unknown:
+            raise X.MappingError(f"mapped columns not in the table: {', '.join(unknown)}")
+        sig = X.mapping_signature(columns)
+        with self.tx():
+            old = self.db.execute("SELECT mapping FROM mappings WHERE signature = ?", (sig,)).fetchone()
+            self.db.execute("INSERT OR REPLACE INTO mappings VALUES (?, ?, ?, ?)", (sig, j(m), actor, self._now()))
+            self.audit(actor, "kb_editor", country, "mapping_confirmed", [sig],
+                       before=json.loads(old["mapping"]) if old else None, after=m)
+        return sig
+
+    def _mappings(self) -> dict:
+        return {r["signature"]: json.loads(r["mapping"]) for r in self.db.execute("SELECT * FROM mappings")}
+
+    # --- processing --------------------------------------------------------------------------------------
+    def process(self, country: str, document_ids: Iterable[str], actor: str, *, reprocess: bool = False) -> dict:
+        """One run: extraction from confirmed mappings and text-rule candidates, entity resolution, facts with
+        provenance, quality checks and clarifications. Writes a reconciliation in which every read item is
+        accepted, rejected, skipped or unresolved, with a reason code (nothing silently ignored). A document
+        already processed for this country is not extracted again (listed under ``already_processed``) unless
+        ``reprocess`` is set, for example after a new mapping was confirmed."""
+        country = country.upper()
+        self.require(actor, "kb_editor", country)
+        with self.tx():
+            if self.db.execute("SELECT 1 FROM runs WHERE country = ? AND status = 'RUNNING'", (country,)).fetchone():
+                raise KnowledgeError(f"a run for {country} is already in progress")
+            docs = sorted({str(d) for d in document_ids})
+            for d in docs:
+                doc = self.document(d)
+                if country not in doc["countries"]:
+                    raise KnowledgeError(f"document {d[:12]} is not tagged for {country}")
+                if doc["status"] != DOC_EXTRACTED:
+                    raise KnowledgeError(f"document {d[:12]} is {doc['status']}, not {DOC_EXTRACTED}")
+            run = self.db.execute("INSERT INTO runs (country, document_ids, status, actor, started_at) VALUES "
+                                  "(?, ?, 'RUNNING', ?, ?)", (country, j(docs), actor, self._now())).lastrowid
+            self.audit(actor, "kb_editor", country, "run_started", [run], after={"documents": docs})
+            mappings = self._mappings()
+            recon = []
+            done = set()
+            if not reprocess:
+                for r in self.db.execute("SELECT document_ids FROM runs WHERE country = ? AND status = 'DONE'",
+                                         (country,)):
+                    done |= set(json.loads(r["document_ids"]))
+            skipped_docs = [d for d in docs if d in done]
+            docs = [d for d in docs if d not in done]
+            for d in docs:
+                doc = self.document(d)
+                items, not_extracted = X.read(d, self.blocks(d), mappings, country)
+                for it in items:
+                    if it.outcome is None:
+                        self._accept(it, doc, country, run, actor)
+                recon.append(_reconcile(doc, items, not_extracted))
+            self.db.execute("UPDATE runs SET status = 'DONE', finished_at = ?, reconciliation = ? WHERE run_id = ?",
+                            (self._now(), j(recon), run))
+            self.audit(actor, "kb_editor", country, "run_done", [run],
+                       after={"documents": len(docs), "read": sum(r["counts"]["read"] for r in recon)})
+            clar = self.refresh_checks(country, actor=actor)
+            return {"run_id": run, "country": country, "reconciliation": recon, "clarifications": clar,
+                    "merge_proposals": self.merge_proposals(country),
+                    "already_processed": [{"document_id": d, "document": self.document(d)["name"],
+                                           "message": "already processed; not extracted again"}
+                                          for d in skipped_docs]}
+
+    def reconciliation(self, run_id: int) -> list[dict]:
+        r = self.db.execute("SELECT reconciliation FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        return json.loads(r["reconciliation"]) if r and r["reconciliation"] else []
+
+    def _accept(self, it: X.Item, doc: dict, country: str, run: int, actor: str) -> None:
+        refs: dict[X.Ref, tuple[str, str]] = {}
+        shared = any(c.predicate in ("owning_country", "shared_by") for c in it.claims)
+        subject = it.claims[0].subject if it.claims else None
+        ocr = any("OCR" in c.flags for c in it.claims)
+        for c in it.claims:
+            for ref in (c.subject, c.object):
+                if ref is None or ref in refs:
+                    continue
+                res = self._resolve(ref, country, shared=shared and ref == subject, actor=actor, create=not ocr)
+                if res is None:  # OCR identifier matching nothing known: a candidate, never a new component
+                    self._ocr_candidate(it, doc, country, run, actor, ref.id)
+                    return
+                if isinstance(res, str):  # ambiguity: never guess
+                    it.close("unresolved", "AMBIGUOUS_IDENTITY", res)
+                    return
+                refs[ref] = res
+        prov = {"document_id": doc["document_id"], "document_version": doc["series_seq"], "block_id": it.block_id,
+                "locator": it.locator, "text": it.text, "run_id": run}
+        makers = sorted({doc["uploaded_by"], actor})
+        for c in it.claims:
+            sid, s_cls = refs[c.subject]
+            oid, o_cls = refs[c.object] if c.object is not None else (None, None)
+            cls = c.evidence_class
+            if cls == DOCUMENTED and APPROVED_ALIAS in (s_cls, o_cls):
+                cls = APPROVED_ALIAS
+            self.put_fact(c.kind, sid, c.predicate, oid, c.value, c.attributes, cls, c.method, makers,
+                          {**prov, "method": c.method}, confidence=c.confidence, flags=c.flags)
+            if c.predicate == "alias" and c.kind == "attribute":
+                self._alias(sid, str(c.value), None, None, makers[0], f"document {doc['name']}")
+            if c.predicate == "monitored_as":
+                self._alias(oid, c.attributes.get("resource_id", ""), self._entity(sid)["primary_id"],
+                            c.attributes.get("resource_id"), makers[0], f"document {doc['name']}")
+        it.close("accepted")
+
+    def _ocr_candidate(self, it: X.Item, doc: dict, country: str, run: int, actor: str, ident: str) -> None:
+        claims = j([{"kind": c.kind, "subject": vars(c.subject), "predicate": c.predicate,
+                     "object": vars(c.object) if c.object else None, "value": c.value, "attributes": c.attributes}
+                    for c in it.claims])
+        cur = self.db.execute("INSERT OR IGNORE INTO candidates (country, document_id, block_id, locator, text, claims, "
+                              "method, reason, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'OCR', ?, ?, ?)",
+                              (country, doc["document_id"], it.block_id, j(it.locator), str(it.text or "")[:500],
+                               claims, f"OCR identifier {ident!r} matches no known entity", run, self._now()))
+        if cur.rowcount:
+            self.audit(actor, "kb_editor", country, "ocr_candidate_held", [doc["document_id"], it.block_id],
+                       after={"identifier": ident})
+        it.close("unresolved", "OCR_IDENTIFIER_UNVERIFIED",
+                 f"OCR read {ident!r}, which matches no known entity; kept as an INFERRED candidate for review")
+
+    def candidates(self, country: str, status: str = "PENDING_REVIEW") -> list[dict]:
+        """OCR candidates awaiting review (they never create components, merges or questions on their own)."""
+        return [{**dict(r), "locator": json.loads(r["locator"]), "claims": json.loads(r["claims"])}
+                for r in self.db.execute("SELECT * FROM candidates WHERE country = ? AND status = ? ORDER BY "
+                                         "candidate_id", (country.upper(), status))]
+
+    # --- facts --------------------------------------------------------------------------------------------
+    def put_fact(self, kind: str, subject: str, predicate: str, obj: str | None, value: Any, attributes: dict,
+                 evidence_class: str, method: str, makers: list[str], prov: dict, *, confidence: str | None = None,
+                 flags: Iterable[str] = (), protected: bool = False, country: str | None = "subject") -> str:
+        """Insert a fact, or add a provenance item to the identical fact (C-1: identical values corroborate).
+        Never resurrects a rejected fact. Returns the fact ID."""
+        val = j(value) if value is not None else None
+        attrs = j(attributes or {})
+        # an admin item is its own fact (protected, own provenance), even when a document states the same value
+        fid = short_hash(kind, subject, predicate, obj, val, attrs, *(["admin"] if evidence_class == ADMIN_PROVIDED
+                                                                       else []))
+        if country == "subject":  # a fact belongs to its subject's country; None for a shared CI (owning country)
+            country = self._entity(subject)["country"]
+        old = self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone()
+        now = self._now()
+        if old is None:
+            self.db.execute(
+                "INSERT INTO facts (fact_id, kind, subject, predicate, object, value, attributes, country, "
+                "evidence_class, status, confidence, method, protected, makers, edited_by, confirmed_by, review_flags, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)",
+                (fid, kind, subject, predicate, obj, val, attrs, country, evidence_class, PENDING_REVIEW, confidence,
+                 method, int(protected), j(sorted(set(makers))), j(sorted(set(flags))), now))
+            self.audit(makers[0], None, country, "fact_created", [fid],
+                       after={"kind": kind, "subject": subject, "predicate": predicate, "object": obj, "value": value,
+                              "evidence_class": evidence_class})
+        else:
+            upd = {"makers": j(sorted(set(json.loads(old["makers"])) | set(makers))),
+                   "review_flags": j(sorted(set(json.loads(old["review_flags"])) | set(flags)))}
+            if old["evidence_class"] == INFERRED and evidence_class == DOCUMENTED:
+                upd["evidence_class"] = DOCUMENTED  # now stated in a document as well
+            self.db.execute("UPDATE facts SET " + ", ".join(f"{k} = ?" for k in upd) + " WHERE fact_id = ?",
+                            list(upd.values()) + [fid])
+        self.db.execute("INSERT OR IGNORE INTO provenance (fact_id, document_id, document_version, block_id, locator, "
+                        "text, method, extracted_at, run_id, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (fid, prov.get("document_id"), prov.get("document_version"), prov.get("block_id"),
+                         j(prov.get("locator") or {}), str(prov.get("text") or "")[:500], prov.get("method", method),
+                         now, prov.get("run_id"), prov.get("ref")))
+        return fid
+
+    def fact(self, fid: str) -> dict:
+        r = self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone()
+        if r is None:
+            raise KnowledgeError(f"no fact {fid}")
+        d = dict(r)
+        for k in ("attributes", "makers", "edited_by", "confirmed_by", "review_flags"):
+            d[k] = json.loads(d[k])
+        d["value"] = json.loads(d["value"]) if d["value"] is not None else None
+        d["protected"] = bool(d["protected"])
+        d["provenance"] = self.provenance(fid)
+        return d
+
+    def provenance(self, fid: str) -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT p.*, d.name FROM provenance p LEFT JOIN documents d ON d.document_id = "
+                                 "p.document_id WHERE p.fact_id = ? ORDER BY p.id", (fid,)):
+            out.append({"document_id": r["document_id"], "document": r["name"], "document_version": r["document_version"],
+                        "block_id": r["block_id"], **json.loads(r["locator"]), "text": r["text"], "method": r["method"],
+                        "extracted_at": r["extracted_at"], **({"ref": r["ref"]} if r["ref"] else {})})
+        return out
+
+    def _set_fact(self, fid: str, actor: str, why: str | None = None, /, **cols: Any) -> None:
+        before = {k: v for k, v in dict(self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone())
+                  .items() if k in cols}
+        if before == cols:
+            return
+        self.db.execute("UPDATE facts SET " + ", ".join(f"{k} = ?" for k in cols) + " WHERE fact_id = ?",
+                        list(cols.values()) + [fid])
+        self.audit(actor, None, self.db.execute("SELECT country FROM facts WHERE fact_id = ?", (fid,)).fetchone()[0],
+                   "fact_updated", [fid], before=before, after=cols, reason=why)
+
+    # --- entity resolution (contract 3, business rules 2) --------------------------------------------------
+    def _entity(self, eid: str) -> dict:
+        r = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (eid,)).fetchone()
+        if r is None:
+            raise KnowledgeError(f"no entity {eid}")
+        return dict(r)
+
+    def _follow(self, eid: str) -> str:
+        seen = set()
+        while eid not in seen:
+            seen.add(eid)
+            nxt = self._entity(eid)["merged_into"]
+            if nxt is None:
+                return eid
+            eid = nxt
+        return eid
+
+    def _resolve(self, ref: X.Ref, country: str, *, shared: bool, actor: str,
+                 create: bool = True) -> tuple[str, str] | str | None:
+        """``(entity_id, evidence_class)`` or an ambiguity reason. Exact key in the same country, then a shared
+        CI by exact key, then the first FQDN label (I-1, ambiguity -> ASSET_AMBIGUOUS), then an APPROVED alias
+        (R-2). Otherwise a new entity; similar identifiers in the same country only get a merge PROPOSAL."""
+        key = norm_id(ref.id)
+        if not key:
+            return "empty identifier"
+        if ref.type == "location" and ref.subtype == "country":  # noqa: SIM102
+            cc = key.upper()
+            return self._create(ref, cc, cc.casefold(), actor), DOCUMENTED
+        cc = None if shared else (ref.country or country)
+        scopes = [cc] if cc is None else [cc, None]
+
+        def by_key(k: str, kind: str | None = None) -> list[dict]:
+            q = ("SELECT e.* FROM entity_keys k JOIN entities e ON e.entity_id = k.entity_id WHERE k.key = ? AND "
+                 "e.type = ? AND e.merged_into IS NULL" + (" AND k.kind = ?" if kind else ""))
+            rows = [dict(r) for r in self.db.execute(q, (k, ref.type) + ((kind,) if kind else ()))]
+            return [r for r in rows if r["country"] in scopes]
+
+        exact = [e for e in by_key(key, "primary")]
+        for scope in scopes:
+            hit = [e for e in exact if e["country"] == scope]
+            if hit:
+                return hit[0]["entity_id"], DOCUMENTED
+        label = first_label(key)
+        cands = {e["entity_id"]: e for e in (by_key(label, "primary") if label else [])}
+        cands.update({e["entity_id"]: e for e in by_key(key, "first_label")})
+        if len(cands) > 1:
+            return (f"ASSET_AMBIGUOUS: {ref.id} matches {', '.join(sorted(e['primary_id'] for e in cands.values()))} "
+                    f"by its first label")
+        if len(cands) == 1:
+            return next(iter(cands)), DOCUMENTED
+        al = [dict(r) for r in self.db.execute(
+            "SELECT e.* FROM aliases a JOIN entities e ON e.entity_id = a.entity_id WHERE a.alias_key = ? AND "
+            "a.status = 'APPROVED' AND a.tool IS NULL AND e.type = ?", (key, ref.type))]
+        al = {self._follow(e["entity_id"]) for e in al if e["country"] in scopes}
+        if len(al) > 1:
+            return f"{ref.id} is an approved alias of several entities"
+        if al:
+            return next(iter(al)), APPROVED_ALIAS
+        if not create:
+            return None
+        return self._create(ref, cc, key, actor), DOCUMENTED
+
+    def _create(self, ref: X.Ref, cc: str | None, key: str, actor: str) -> str:
+        eid = short_hash(ref.type, cc or "", key)
+        if self.db.execute("SELECT 1 FROM entities WHERE entity_id = ?", (eid,)).fetchone():
+            return eid
+        self.db.execute("INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                        (eid, ref.type, ref.subtype, cc, norm_text(ref.id), key, None, self._now()))
+        self.db.execute("INSERT INTO entity_keys VALUES (?, ?, 'primary')", (key, eid))
+        lab = first_label(key)
+        if lab and lab != key:
+            self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, 'first_label')", (lab, eid))
+        self.audit(actor, None, cc, "entity_created", [eid], after={"type": ref.type, "subtype": ref.subtype,
+                                                                     "country": cc, "identifier": ref.id})
+        if cc is not None and ref.type != "location":  # I-2b: never across countries, never for shared CIs
+            for o in self.db.execute("SELECT * FROM entities WHERE type = ? AND country = ? AND entity_id != ? AND "
+                                     "merged_into IS NULL", (ref.type, cc, eid)).fetchall():
+                s = proposal_score(key, o["key"], self.proposal_threshold)
+                if s:
+                    a, b = sorted((eid, o["entity_id"]))
+                    cur = self.db.execute("INSERT OR IGNORE INTO merge_proposals (a, b, score, basis, status, "
+                                          "proposed_by, created_at) VALUES (?, ?, ?, ?, 'PROPOSED', ?, ?)",
+                                          (a, b, s[0], s[1], actor, self._now()))
+                    if cur.rowcount:
+                        self.audit("system", None, cc, "merge_proposed", [cur.lastrowid, a, b],
+                                   after={"score": s[0], "basis": s[1]})
+        return eid
+
+    def _alias(self, eid: str | None, alias: str, tool: str | None, resource_id: str | None, maker: str,
+               source: str) -> None:
+        """R-3 / I-6: a document alias or monitoring alias is a PROPOSAL; approving its fact approves it."""
+        if eid is None or not norm_id(alias):
+            return
+        self.db.execute("INSERT OR IGNORE INTO aliases (entity_id, alias_key, alias_text, tool, resource_id, country, "
+                        "status, maker, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?)",
+                        (eid, norm_id(alias), norm_text(alias), tool, resource_id, self._entity(eid)["country"],
+                         maker, source, self._now()))
+
+    def merge_proposals(self, country: str | None = None, status: str = "PROPOSED") -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT * FROM merge_proposals WHERE status = ? ORDER BY a, b", (status,)):
+            a, b = self._entity(r["a"]), self._entity(r["b"])
+            if country and a["country"] != country:
+                continue
+            out.append({**dict(r), "a_id": a["primary_id"], "b_id": b["primary_id"], "type": a["type"],
+                        "country": a["country"]})
+        return out
+
+    def decide_merge(self, proposal_id: int, actor: str, decision: str, reason: str) -> None:
+        """Confirm or reject a merge proposal. Confirming moves b's facts to a (as ADMIN-confirmed merges keep
+        provenance), records b's key as an approved alias of a, and keeps b (``merged_into``)."""
+        if decision not in ("confirm", "reject") or not norm_text(reason):
+            raise KnowledgeError("decision is confirm or reject, with a reason")
+        with self.tx():
+            p = self.db.execute("SELECT * FROM merge_proposals WHERE id = ?", (proposal_id,)).fetchone()
+            if p is None or p["status"] != "PROPOSED":
+                raise KnowledgeError(f"merge proposal {proposal_id} is not open")
+            a, b = self._entity(p["a"]), self._entity(p["b"])
+            self.require(actor, "kb_editor", a["country"])
+            if decision == "confirm":
+                for f in self.db.execute("SELECT fact_id FROM facts WHERE (subject = ? OR object = ?) AND status != ?",
+                                         (b["entity_id"], b["entity_id"], REJECTED)).fetchall():
+                    old = self.fact(f["fact_id"])
+                    s = a["entity_id"] if old["subject"] == b["entity_id"] else old["subject"]
+                    o = a["entity_id"] if old["object"] == b["entity_id"] else old["object"]
+                    for pv in old["provenance"]:
+                        self.put_fact(old["kind"], s, old["predicate"], o, old["value"], old["attributes"],
+                                      old["evidence_class"], old["method"], old["makers"] + [actor],
+                                      {**pv, "locator": {k: pv[k] for k in ("sheet", "table", "row", "page", "section")
+                                                         if k in pv}, "ref": f"merge proposal {proposal_id}"})
+                    if old["status"] != APPROVED:
+                        self._set_fact(old["fact_id"], actor, f"merged into {a['primary_id']}", status=REJECTED,
+                                       reject_code="duplicate", reason=f"merge proposal {proposal_id}")
+                self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (a["entity_id"],
+                                                                                          b["entity_id"]))
+                self.db.execute("INSERT OR IGNORE INTO aliases (entity_id, alias_key, alias_text, country, status, "
+                                "maker, approved_by, source, created_at) VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?)",
+                                (a["entity_id"], b["key"], b["primary_id"], a["country"], p["proposed_by"], actor,
+                                 f"merge proposal {proposal_id}", self._now()))
+            self.db.execute("UPDATE merge_proposals SET status = ?, decided_by = ?, decided_at = ?, reason = ? WHERE "
+                            "id = ?", ("CONFIRMED" if decision == "confirm" else "REJECTED", actor, self._now(),
+                                       reason, proposal_id))
+            self.audit(actor, "kb_editor", a["country"], f"merge_{decision}ed", [proposal_id, a["entity_id"],
+                                                                                b["entity_id"]], reason=reason)
+            self.refresh_checks(a["country"], actor=actor)
+
+
+def _reconcile(doc: dict, items: list[X.Item], not_extracted: list) -> dict:
+    """Per document, block and row: ``read = accepted + rejected + skipped + unresolved``."""
+    def counts(xs):
+        c = {"read": len(xs), "accepted": 0, "rejected": 0, "skipped": 0, "unresolved": 0}
+        for x in xs:
+            c[x.outcome] += 1
+        return c
+    blocks = []
+    for bid in dict.fromkeys(i.block_id for i in items):
+        xs = [i for i in items if i.block_id == bid]
+        blocks.append({"block_id": bid, "container": xs[0].container, "counts": counts(xs),
+                       "items": [{"locator": x.locator, "outcome": x.outcome, "reason_code": x.reason_code,
+                                  "reason": x.reason} for x in xs if x.outcome != "accepted"]})
+    return {"document_id": doc["document_id"], "document": doc["name"], "counts": counts(items), "blocks": blocks,
+            "not_extracted": not_extracted}
