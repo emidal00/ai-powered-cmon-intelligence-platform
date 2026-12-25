@@ -212,7 +212,7 @@ def test_ag_no_defined_alerts_reuses_m2_and_says_what_is_missing():
 def test_ag_matching_never_crosses_source():
     body = _xa()
     # db-slowq-01 is a dba-probe rule; db-mon's slow_query alerts on mb-db-01 do not match it (ML-0)
-    assert any(f["type"] == "ENHANCEMENT" and "db-mon on mb-db-01 (slow_query)" in f["title"] for f in body["findings"])
+    assert any(f["type"] == "ENHANCEMENT" and "from db-mon (slow_query)" in f["title"] and "mb-db-01" in f["title"] for f in body["findings"])
 
 
 def test_ag_deterministic_shuffled_and_writes_nothing():
@@ -466,3 +466,173 @@ def test_ag_b5_blind_spot_says_a_dependent_alerts_only_when_it_did():
         if f["type"] == "BLIND_SPOT" and " while " in text:
             dependent = text.split(" while ", 1)[1].split(" alerts", 1)[0]
             assert any(a.resource_id == dependent for a in b.alerts if a.country == "XA"), text
+
+
+def test_ag_s3_ml0_grouped_per_source_and_condition_and_no_alert_id_lost():
+    """Owner S3 item 2: one MC-10 finding per (source, condition), resources and counts inside, every alert ID kept."""
+    body = _xa("24h")
+    mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
+    keys = [(f["scope"]["sources"][0], f["counts"]["condition"]) for f in mc10]
+    assert len(keys) == len(set(keys)), "one finding per source and condition"
+    ids = [i for f in mc10 for e in f["evidence"] for i in e["statement"]["refs"]]
+    assert len(ids) == len(set(ids)) == body["summary"]["match_levels"]["ML-0"], "every ML-0 alert exactly once"
+    svc = next(f for f in mc10 if f["scope"]["sources"] == ["svc-mon"])
+    assert svc["scope"]["resource_ids"] == ["mb-svc-accounts", "mb-svc-payments"]
+    assert svc["counts"] == {"condition": "downstream_timeout", "alerts": 2, "resources": 2, "critical": False,
+                             "per_resource": {"mb-svc-accounts": 1, "mb-svc-payments": 1}}
+    assert svc["affected"]["component"] == "mb-svc-accounts;mb-svc-payments"
+    for f in mc10:
+        assert f["assessment_class"] == "MISSING_KNOWLEDGE" and f["counts"]["alerts"] == sum(
+            f["counts"]["per_resource"].values())
+
+
+def test_ag_s3_ml0_grouping_keeps_all_ids_beyond_fifty():
+    from datetime import datetime, timedelta, timezone
+    from cmon.mobile_scenario import load_bundle
+    from cmon.models import Alert
+    b = load_bundle("T2")
+    t0 = datetime(2026, 3, 10, 9, 30, tzinfo=timezone.utc)
+    extra = [Alert(alert_id=f"SYN-{i:03d}", timestamp=t0 + timedelta(seconds=i), country="XA",
+                   resource_id=f"xa-syn-{i % 7:02d}", source="syn-tool", title="Synthetic queue depth high",
+                   severity="MAJOR", category="middleware") for i in range(120)]
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    body = ag.alert_gaps_for("XA", b.reference["XA"], list(b.alerts) + extra, b.heartbeats, b.as_of["XA"], "2h",
+                             defined_alerts=intake.normalise(m, rows, name))
+    (f,) = [x for x in body["findings"] if x.get("mc") == "MC-10" and x["scope"]["sources"] == ["syn-tool"]]
+    assert sorted(i for e in f["evidence"] for i in e["statement"]["refs"]) == sorted(a.alert_id for a in extra)
+    assert f["counts"]["resources"] == 7 and "and 2 more" in f["title"]
+
+
+def test_ag_s3_raw_upload_without_sources_is_200_with_every_capability_unavailable():
+    """Owner S3 item 1: the JO shift (a raw upload, no Intake sources) gets a 200 payload, not a 404."""
+    import argparse
+    from cmon.web import server as srv
+    store, others = srv.build(argparse.Namespace(dataset="shift", country="JO", snapshot="T2", variant="base",
+                                                 roles=None, seed=42, incidents=40))
+    app = srv.App(store, "shift", "JO", {**others})
+    state = json.dumps(store.to_state(), sort_keys=True)
+    code, body = app.handle("GET", "/api/alert-gaps", None, {"country": "JO"})
+    assert code == 200 and body["schema"] == "cmon.alert-gaps/1" and body["available"] is False
+    assert body["findings"] == [] and body["reason"]
+    assert sorted(c["analysis"] for c in body["capabilities"]) == sorted(ag.TYPES)
+    assert all(c["status"] == "unavailable" and c["reason"] == ag.NEEDS_INTAKE for c in body["capabilities"])
+    noise = app.handle("GET", "/api/noise", None, {"country": "JO"})[1]
+    assert (body["window"]["from"], body["window"]["to"]) == (noise["window"]["from"], noise["window"]["to"]), \
+        "same reference time and default window as /api/noise"
+    assert app.handle("GET", "/api/alert-gaps", None, {"country": "JO", "window": "9h"})[0] == 400
+    code, csv_body = app.handle("GET", "/api/alert-gaps.csv", None, {"country": "JO"})
+    assert code == 200 and csv_body["_csv"].count("\r\n") == 2  # comment row + header
+    assert json.dumps(store.to_state(), sort_keys=True) == state
+
+
+def test_ag_s3_raw_upload_with_intake_sources_runs_the_analysis():
+    """A raw upload of XA alerts: Intake supplies XA's Defined Alerts and telemetry, so gap analysis runs (with no
+    catalogue: no coverage or silent-rule assessment), and every rule still applies."""
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    xa = [a for a in b.alerts if a.country == "XA"]
+    as_of = max(a.timestamp for a in xa)  # the upload's reference time, as /api/noise
+    body = ag.raw_alert_gaps("XA", xa, [], as_of)
+    assert body["available"] is True and body["knowledge_basis"] == "PARTIAL"
+    assert body["window"]["kind"] == "full" and body["window"]["excluded_outside_window"] == 0
+    assert {f["type"] for f in body["findings"]} >= {"RULE_CONFLICT", "ENHANCEMENT"}
+    assert not [f for f in body["findings"] if f["type"] in ("RULE_SILENT", "COMPONENT_UNMONITORED", "BLIND_SPOT")]
+    assert all(f["assessment_class"] != "CONFIRMED_GAP" or f["type"] in ("RULE_CONFLICT", "RULE_DUPLICATE",
+                                                                         "THRESHOLD_SUSPECT")
+               for f in body["findings"]), "definition-only facts only"
+    none = ag.raw_alert_gaps("XA", xa, [], as_of, sources={})
+    assert none["available"] is False
+
+
+def test_ag_s3_portal_raw_upload_gaps():
+    from cmon.mobile_scenario import load_bundle
+    from cmon.synthetic import generate_dataset
+    from cmon.web.portal import PortalData
+    jo = PortalData.from_alerts(list(generate_dataset(25, seed=7).alerts), "shift", "JO")
+    g = jo.gaps({})
+    assert g["available"] is False and all(c["status"] == "unavailable" for c in g["capabilities"])
+    assert jo.boot()["gaps_available"] is True
+    xa = PortalData.from_alerts(list(load_bundle("T2").alerts), "shift", "XA").gaps({})
+    assert xa["available"] is True and xa["findings"]
+
+
+def test_ag_s3_missing_knowledge_groups_lara_shape_and_every_finding_once():
+    body = _xa()
+    groups = body["missing_knowledge_groups"]
+    mk = {f["finding_key"] for f in body["findings"] if f["assessment_class"] == "MISSING_KNOWLEDGE"}
+    keys = [k for g in groups for k in g["finding_keys"]]
+    assert sorted(keys) == sorted(mk) and len(keys) == len(set(keys)), "every MK finding in exactly one group"
+    for g in groups:
+        assert set(g) == {"tool", "kind", "finding_keys", "components", "conditions", "count", "recommendation"}
+        assert g["kind"] in ("TOOL", "EXPORT", "NONE") and g["recommendation"]["automatic"] is False
+        assert g["count"] == len(g["finding_keys"]) == sum(g["conditions"].values())
+    assert [(-g["count"], g["tool"]) for g in groups] == sorted((-g["count"], g["tool"]) for g in groups)
+    by = {g["tool"]: g for g in groups}
+    assert by[ag.NO_TOOL]["components"] == ["mb-svc-auth"] and by[ag.NO_TOOL]["conditions"] == {"hop_1": 1}
+    assert by[ag.ORPHAN_EXPORT]["kind"] == "EXPORT" and by[ag.ORPHAN_EXPORT]["conditions"] == {"orphan_rule": 2}
+    assert by["net-mon"]["components"] == ["mb-net-sw01"]
+    assert len(groups) == 9
+
+
+def test_ag_s3_coverage_block():
+    body = _xa()
+    cov = body["coverage"]
+    assert cov["layers"] == list(ag.LAYERS)
+    rows = {r["application_id"]: r["cells"] for r in cov["rows"]}
+    st = rows["APP-XA-MB"]["storage"]
+    assert st["components"] == ["mb-stor-01"] and st["with_definition"] == 1
+    assert sum(st["findings"].values()) == len({f["finding_key"] for f in body["findings"]
+                                                if "mb-stor-01" in f["scope"]["resource_ids"]})
+    assert rows["APP-XA-BKP"]["storage"]["with_definition"] == 0  # bk-stor-02 has no enabled rule
+    assert cov["unmapped"] == {"components": ["xa-lab-srv99"], "alerts": 1}
+    empty = _xa("15m")["coverage"]
+    assert [r["application_id"] for r in empty["rows"]] == [r["application_id"] for r in cov["rows"]]
+    assert {k: v["components"] for k, v in rows["APP-XA-MB"].items()} == \
+        {k: v["components"] for k, v in {r["application_id"]: r["cells"] for r in empty["rows"]}["APP-XA-MB"].items()}
+    assert _run_nocat(None)["coverage"] is None
+
+
+def test_ag_s3_performance_gc_restored_signature_kept_and_20k_alerts_fast():
+    """S3 item 3: per-rule scans are indexed and the cyclic GC is paused during assess (state restored)."""
+    import gc
+    import inspect
+    import random
+    import time
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from cmon.grouping import group_alerts
+    from cmon.kb import kb_view
+    from cmon.mobile_scenario import load_bundle
+    from cmon.models import Alert
+    assert {"telemetry", "as_of", "dataset_alerts"} <= set(inspect.signature(ag.assess).parameters)
+    b = load_bundle("T2")
+    base = [a for a in b.alerts if a.country == "XA"]
+    rnd, end = random.Random(5), datetime(2026, 3, 10, 9, 45, tzinfo=timezone.utc)
+    alerts = list(base) + [Alert(alert_id=f"P-{i:06d}", timestamp=end - timedelta(seconds=rnd.randrange(7200)),
+                                 country="XA", resource_id=a.resource_id if rnd.random() < .6 else f"xa-p-{i % 900}",
+                                 source=a.source, title=a.title, severity=a.severity, category=a.category)
+                           for i, a in enumerate(rnd.choice(base) for _ in range(20000))]
+    rep = SimpleNamespace(groups=group_alerts(alerts), episodes=[], assessments=[], as_of=end, country="XA")
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    da = intake.normalise(m, rows, name)
+    for state in (True, False):
+        (gc.enable if state else gc.disable)()
+        t = time.perf_counter()
+        body = ag.assess(da, rep, kb_view(b.reference["XA"]), "2h", as_of=end, dataset_alerts=alerts)
+        took = time.perf_counter() - t
+        assert gc.isenabled() is state
+    gc.enable()
+    assert took < 5, took
+    mc10 = [f for f in body["findings"] if f.get("mc") == "MC-10"]
+    assert sum(f["counts"]["alerts"] for f in mc10) == body["summary"]["match_levels"]["ML-0"]
+
+
+def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
+    """KB integration in scope: the Intake inventory (P1, assets only) adds MC-14 to missing_knowledge; no lifecycle."""
+    body = _xa()
+    mc14 = [m for m in body["missing_knowledge"] if m["code"] == "MC-14"]
+    assert [m["refs"] for m in mc14] == [["CI-1007"]] and "xa-old-srv01" in mc14[0]["text"]
+    text = json.dumps(body).lower()
+    assert "eol" not in text and "lifecycle" not in text
+    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
+                                           "CONFIRMED_GAP": 3}

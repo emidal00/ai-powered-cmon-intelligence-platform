@@ -339,15 +339,28 @@ def noise_payload(store: IncidentStore, country: str, dataset: str, query: dict[
                         ledger=store.ledger.entries(country), supplied=supplied)
 
 
-def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]) -> dict[str, Any] | None:
-    """cmon.alert-gaps/1 for a mobile store: the scenario's alerts, reference data, heartbeats and the bundled
-    Defined Alerts / location samples (Dev-2, alert_gaps.sample_alert_gaps). None for a raw-alert store.
-    Raises ValueError for a malformed window (400)."""
-    if store.report is None or not getattr(store, "scenario", None):
-        return None
-    from cmon.alert_gaps import sample_alert_gaps
+def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str],
+                       dataset: str | None = None) -> dict[str, Any] | None:
+    """cmon.alert-gaps/1. A mobile store: the scenario's alerts, reference data, heartbeats and the bundled
+    Defined Alerts / location samples (Dev-2, alert_gaps.sample_alert_gaps). A raw-alert store (an upload):
+    the same inputs and as_of as /api/noise (analysis_inputs: the last alert) and whatever Intake supplies for
+    the country; with nothing supplied, a 200 payload whose capabilities are all unavailable. None only for a
+    report store without its scenario. Raises ValueError for a malformed window (400)."""
     q = {k: query[k] for k in ("window", "from", "to", "as_of") if k in query}  # an empty value is a 400, as noise
-    return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
+    if store.report is not None and getattr(store, "scenario", None):
+        from cmon.alert_gaps import sample_alert_gaps
+        return sample_alert_gaps(country, q, snapshot=store.scenario["snapshot"], variant=store.scenario["variant"])
+    if store.report is not None:
+        return None
+    from cmon.alert_gaps import raw_alert_gaps
+    from cmon.window import UPLOADED, scenario_mode
+    try:
+        mode = scenario_mode(dataset or "", None)
+    except KeyError:
+        mode = UPLOADED  # an upload with no declared mode: the whole dataset, as PortalData.mode()
+    inp = analysis_inputs(store, country)
+    return raw_alert_gaps(country, inp["alerts"], inp["heartbeats"], inp["as_of"], q, reference=inp["reference"],
+                          mode=mode)
 
 
 def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
@@ -586,7 +599,7 @@ class App:
             try:
                 if path.endswith(".csv"):  # D-9: filters are honoured and stated; an unknown parameter is a 400
                     export.check_params(query, ("country", "window", "from", "to", "as_of", *export.GAP_FILTERS))
-                view = alert_gaps_payload(st, self.country, query)
+                view = alert_gaps_payload(st, self.country, query, self.dataset)
                 rows = export.gap_filter(view["findings"], query) if (view is not None and path.endswith(".csv")) else None
             except ValueError as exc:
                 return 400, {"error": str(exc)}  # same text as /api/noise (cmon.window)

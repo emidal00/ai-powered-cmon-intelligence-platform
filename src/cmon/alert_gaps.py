@@ -197,10 +197,11 @@ def _rule_ev(it: dict) -> dict:
                        text=_rule_text(it["record"]), refs=[it["record"]["tool_rule_id"]], code="RULE")
 
 
-def _alerts_ev(alerts: list, text: str) -> dict:
+def _alerts_ev(alerts: list, text: str, *, full: bool = False) -> dict:
+    """Alert evidence; ``full`` keeps every alert ID in ``refs`` (grouped findings lose nothing)."""
     ids = sorted({a.alert_id for a in alerts})
     return fx.evidence("alert", ";".join(ids[:12]) + (f" (+{len(ids) - 12})" if len(ids) > 12 else ""),
-                       text=text, refs=ids[:50], code="ALERTS")
+                       text=text, refs=ids if full else ids[:50], code="ALERTS")
 
 
 def _kb_ev(kb: _KB, rid: str, text: str) -> dict:
@@ -283,6 +284,26 @@ def _validate_trigger(r: dict, readings: list, interval: timedelta | None = None
 # --------------------------------------------------------------------------------------
 
 
+def _gc_paused(fn):
+    """Pause the cyclic garbage collector while ``fn`` runs (S3 performance: the analysed report is a large live
+    heap, so the GC passes triggered by the function's own short-lived allocations dominated its run time at 30k+
+    alerts). The previous state is always restored; the signature is kept (``functools.wraps``)."""
+    import functools
+    import gc
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            if was:
+                gc.enable()
+    return run
+
+
+@_gc_paused
 def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None, *, as_of: datetime | None = None,
            telemetry: Iterable[Mapping[str, Any]] | None = None, heartbeats: Iterable[Any] = (),
            mode: str = "operational", config: GapConfig = GapConfig(), excluded_outside_window: int = 0,
@@ -309,6 +330,9 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     alerts = [(a, g) for g in groups_all for a in g.alerts if in_win(a.timestamp)]
     excluded = excluded_outside_window + sum(1 for g in groups_all for a in g.alerts if not in_win(a.timestamp))
     problem = [(a, g) for a, g in alerts if not g.is_recovery]
+    problem_by_res: dict[str, list] = {}  # indexes (S3 performance): per-rule scans become lookups
+    for a, g in problem:
+        problem_by_res.setdefault(a.resource_id, []).append((a, g))
     beats = [h for h in heartbeats if in_win(h.timestamp)]
     tele = _telemetry(telemetry, start, end)
     items = _items(defined_alerts)
@@ -324,7 +348,8 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     def add(kind: str, cls: str, title: str, ev: list[dict], rec: str, action: str, missing: list[str], *,
             rid: str | None = None, rids: Iterable[str] = (), rule_ids: Iterable[str] = (),
             sources: Iterable[str] = (), group_ids: Iterable[str] = (), subtype: str = "", mc: str = "",
-            confidence: str | None = None, method: str = "RULE-BASED", context: str | None = None) -> None:
+            confidence: str | None = None, method: str = "RULE-BASED", context: str | None = None,
+            counts: dict | None = None) -> None:
         assert kind in TYPES and cls in CLASSES
         conf = confidence or CLASS_CONFIDENCE[cls]
         if context and cls == "POTENTIAL_GAP":
@@ -340,7 +365,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             knowledge_basis=basis, rule_version=RULE_VERSION, assessment_class=cls,
             subtype=subtype or None, mc=mc or None, affected=K.affected(rid or (resources[0] if resources else None)),
             potential_impact=K.impact(resources), missing_information=list(missing),
-            operational_context=context)
+            operational_context=context, **({"counts": counts} if counts else {}))
         out.append(f)
 
     # --- matching ladder ----------------------------------------------------------------------------------
@@ -530,7 +555,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             if r.get("threshold_type") == "dynamic":
                 continue
             gids = {g.group_id for a, g in fired.get(r["tool_rule_id"], []) if not g.is_recovery}
-            eps = [e for e in episodes if gids & set(e.problem_group_ids)]
+            eps = [e for e in episodes if not gids.isdisjoint(e.problem_group_ids)]
             if len(eps) < config.min_episodes:
                 continue
             mc6_ran = True
@@ -581,9 +606,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 summary.setdefault(f"not_reporting:{src}", []).append(it)
                 continue
             cond = r.get("condition_id") if r.get("condition_id") != "UNKNOWN" else None
-            related = [a for a, g in problem if a.resource_id == t and a.source != src and (
+            related_pairs = [(a, g) for a, g in problem_by_res.get(t, ()) if a.source != src and (
                 (cond and g.condition_id == cond) or (r.get("check_type") == "availability"
                                                       and g.condition_id == "host_unreachable"))]
+            related = [a for a, _ in related_pairs]
             met, why, run = _validate_trigger(r, tele["series"].get((t, r.get("metric")), []), tele["interval"])
             tool_ok = src in reporting if src else None
             interval = _dec(r.get("expected_interval"))
@@ -622,7 +648,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 f"no alerts observed in window ({span_text}); telemetry suggests its condition was met, not proven"
                 if met in (True, "boundary") else
                 f"no alerts observed in window ({span_text}) while "
-                f"{', '.join(sorted({g.condition_id or '?' for a, g in problem if a in related}))} was reported on "
+                f"{', '.join(sorted({g.condition_id or '?' for _, g in related_pairs}))} was reported on "
                 f"{t}" if related else f"no alerts observed in window ({span_text})"), ev,
                 f"Check {rid_rule} against {t}'s readings and its tool's evaluation" if cls == "CONFIRMED_GAP" else
                 f"Investigate whether {rid_rule} evaluates as defined; not proven to work, not proven ineffective",
@@ -668,27 +694,49 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 cur = amb.setdefault((a.source, a.resource_id), ([], set()))
                 cur[0].append(a)
                 cur[1].update(ids)
-        for (src, rid), xs in sorted(unmatched.items()):
-            mapped = K.resolve(rid)
-            conds = sorted({g.condition_id or f"\"{a.title}\"" for a, g in xs})
-            disabled = [it["record"]["tool_rule_id"] for it in defs if it["record"].get("enabled") is not True
-                        and tgt[it["record"]["tool_rule_id"]] == mapped
-                        and it["record"].get("condition_id") in {g.condition_id for _, g in xs}]
+        # One finding per source and condition (Owner: group the missing-knowledge findings); the resources and
+        # every alert ID stay inside it: one evidence item per resource, with all of its alert IDs.
+        by_cond: dict[tuple[str, str], list] = {}
+        for (src, rid), xs in unmatched.items():
+            for a, g in xs:
+                by_cond.setdefault((src, g.condition_id or f"\"{a.title}\""), []).append((a, g))
+        for (src, cond), xs in sorted(by_cond.items()):
+            per: dict[str, list] = {}
+            for a, g in xs:
+                per.setdefault(a.resource_id, []).append((a, g))
+            rids = sorted(per)
+            mapped = {r: K.resolve(r) for r in rids}
+            conds = {g.condition_id for _, g in xs}
+            disabled = sorted({it["record"]["tool_rule_id"] for it in defs if it["record"].get("enabled") is not True
+                               and tgt[it["record"]["tool_rule_id"]] in set(mapped.values())
+                               and it["record"].get("condition_id") in conds})
+            on = ", ".join(rids[:5]) + (f" and {len(rids) - 5} more" if len(rids) > 5 else "")
             missing = [f"Defined Alerts for {src} not supplied" if src not in exported else
-                       f"no enabled definition from {src} for {', '.join(conds)} on {rid}"]
+                       f"no enabled definition from {src} for {cond} on {on}"]
             if disabled:
                 missing.append(f"disabled definition(s) {', '.join(disabled)} cover this condition; the export may be "
                                f"out of date")
-            if mapped is None and has_cat:
-                missing.append(f"{rid} is not in the catalogue")
+            if has_cat:
+                missing += [f"{r} is not in the catalogue" for r in rids if mapped[r] is None]
             crit = any(a.severity >= Severity.CRITICAL for a, _ in xs)
-            add("ENHANCEMENT", "MISSING_KNOWLEDGE", f"{len(xs)} alert(s) from {src} on {rid} ({', '.join(conds)}) "
-                f"match no Defined Alert (ML-0)",
-                [_alerts_ev([a for a, _ in xs], f"{len(xs)} alert(s), no definition qualifies" +
-                            ("; a CRITICAL alert keeps its Rule 1 CALL" if crit else ""))],
-                f"Add the {src} definition for {', '.join(conds)} on {rid} to the Defined Alerts export",
-                "add_monitoring", missing, rid=mapped or rid, sources=[src], rule_ids=disabled,
-                group_ids=[g.group_id for _, g in xs], subtype="alert_without_definition", mc="MC-10")
+            ev = [_alerts_ev([a for a, _ in per[r]], f"{r}: {len(per[r])} alert(s), no definition qualifies" +
+                             ("; a CRITICAL alert keeps its Rule 1 CALL" if any(
+                                 a.severity >= Severity.CRITICAL for a, _ in per[r]) else ""), full=True)
+                  for r in rids]
+            resolved = sorted({mapped[r] or r for r in rids})
+            add("ENHANCEMENT", "MISSING_KNOWLEDGE",
+                f"{len(xs)} alert(s) from {src} ({cond}) on {len(rids)} resource(s) match no Defined Alert (ML-0): {on}",
+                ev, f"Add the {src} definition for {cond} to the Defined Alerts export"
+                    + (f" (covers {len(rids)} resources)" if len(rids) > 1 else f" on {rids[0]}"),
+                "add_monitoring", missing, rid=resolved[0] if len(resolved) == 1 else None, rids=resolved,
+                sources=[src], rule_ids=disabled, group_ids=sorted({g.group_id for _, g in xs}),
+                subtype="alert_without_definition", mc="MC-10", counts={
+                    "condition": cond, "alerts": len(xs), "resources": len(rids),
+                    "per_resource": {r: len(per[r]) for r in rids}, "critical": crit})
+            if len(resolved) > 1:
+                apps = sorted({x for r in resolved for x in K.apps_of(r)})
+                out[-1]["affected"] = {"application": ";".join(apps) if apps else
+                                       (UNMAPPED if K.ref else NO_CATALOGUE), "component": ";".join(resolved)}
         for (src, rid), (xs, cands) in sorted(amb.items()):
             add("ENHANCEMENT", "INSUFFICIENT_EVIDENCE", f"{len(xs)} alert(s) from {src} on {rid} match "
                 f"{len(cands)} definitions (ML-A); none is picked",
@@ -752,12 +800,86 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     "components_with_definition": len(covered & set(K.comps))},
         "breakdowns": {"by_application": dict(sorted(by_app.items())), "by_component": dict(sorted(by_comp.items()))},
         "findings": findings, "missing_knowledge": missing_knowledge, "capabilities": caps,
+        "missing_knowledge_groups": _mk_groups(findings, K, seen_on),
+        "coverage": _coverage(K, covered, findings, alerts) if has_cat else None,
         "limits": [f"Analysis window starts at {win['from']}; earlier events are not included",
                    f"Silence over {span_text} is not evidence that a rule is ineffective"],
         "method_note": "RULE-BASED unless a finding says STATISTICAL. Recommendations only: nothing changes "
                        "monitoring configuration, alerts or decisions. Confirmed means confirmed from the supplied "
                        "data.",
     }
+
+
+LAYERS = ("application", "database", "middleware", "network", "server", "storage")
+NO_TOOL = "No monitoring tool named"
+ORPHAN_EXPORT = "Defined Alerts export (orphan rules)"
+
+
+def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, list]]) -> list[dict]:
+    """Lara's ``missing_knowledge_groups`` (HANDOFF-components.md): the MISSING_KNOWLEDGE findings grouped by tool or
+    export. Groups only reference findings (``finding_keys``); ``findings[]`` keeps every row. The tool is
+    ``scope.sources[0]``; otherwise a tool that alerted on the component, then one in its monitored_by; a tool only
+    inferred from peers is not named, so such a finding goes under "No monitoring tool named"."""
+    groups: dict[tuple[str, str], dict] = {}
+    for f in findings:
+        if f["assessment_class"] != "MISSING_KNOWLEDGE":
+            continue
+        sub = f.get("subtype") or ""
+        if sub == "orphan_rule":
+            kind, tool = "EXPORT", ORPHAN_EXPORT
+        elif f["scope"]["sources"]:
+            kind, tool = "TOOL", f["scope"]["sources"][0]
+        else:
+            rids = f["scope"]["resource_ids"]
+            named = sorted({t for r in rids for t in seen_on.get(r, {})}) or \
+                sorted({t for r in rids for t in (K.comps.get(r) or {}).get("monitored_by") or []})
+            kind, tool = ("TOOL", named[0]) if named else ("NONE", NO_TOOL)
+        g = groups.setdefault((kind, tool), {"tool": tool, "kind": kind, "finding_keys": [], "components": set(),
+                                             "conditions": {}})
+        g["finding_keys"].append(f["finding_key"])
+        g["components"].update(f["scope"]["resource_ids"])
+        cond = sub if sub in ("alert_without_definition", "orphan_rule") or sub.startswith("hop_") else f["type"]
+        g["conditions"][cond] = g["conditions"].get(cond, 0) + 1
+    out = []
+    for g in groups.values():
+        comps = sorted(g["components"])
+        on = ", ".join(comps[:5]) + (f" and {len(comps) - 5} more" if len(comps) > 5 else "")
+        text = {"TOOL": f"Refresh the {g['tool']} Defined Alerts export and confirm the catalogue's monitored_by"
+                        + (f" for {on}" if comps else ""),
+                "EXPORT": "Map each orphan rule's target to a catalogue component, or review the rule for retirement",
+                "NONE": f"Name the monitoring tool for {on or 'these findings'} in the catalogue (monitored_by), then "
+                        f"supply its Defined Alerts"}[g["kind"]]
+        out.append({**g, "components": comps, "conditions": dict(sorted(g["conditions"].items())),
+                    "count": len(g["finding_keys"]),
+                    "recommendation": {"text": text, "action_kind": "review", "automatic": False}})
+    return sorted(out, key=lambda g: (-g["count"], g["tool"]))
+
+
+def _coverage(K: _KB, covered: set, findings: list[dict], alerts: list) -> dict:
+    """Coverage heatmap (Lara): applications x layers; each cell lists its catalogued components, how many have an
+    enabled Defined Alert, and the window's findings on them by class. Configuration, so it renders on an empty
+    window too; alerting resources outside the catalogue go to ``unmapped``."""
+    by_res: dict[str, list[dict]] = {}
+    for f in findings:
+        for r in f["scope"]["resource_ids"]:
+            by_res.setdefault(r, []).append(f)
+    rows = []
+    for aid in sorted({a for c in K.comps.values() for a in c["application_ids"]} | set(K.apps)):
+        cells = {}
+        for layer in LAYERS:
+            comps = sorted(r for r, c in K.comps.items() if aid in c["application_ids"] and c["category"] == layer)
+            seen, counts = set(), {}
+            for r in comps:
+                for f in by_res.get(r, []):
+                    if f["finding_key"] not in seen:
+                        seen.add(f["finding_key"])
+                        counts[f["assessment_class"]] = counts.get(f["assessment_class"], 0) + 1
+            cells[layer] = {"components": comps, "with_definition": sum(1 for r in comps if r in covered),
+                            "findings": dict(sorted(counts.items()))}
+        rows.append({"application_id": aid, "cells": cells})
+    unmapped = [a for a, _ in alerts if K.resolve(a.resource_id) is None]
+    return {"layers": list(LAYERS), "rows": rows,
+            "unmapped": {"components": sorted({a.resource_id for a in unmapped}), "alerts": len(unmapped)}}
 
 
 def _telemetry_needed(group: list[dict], tgt: dict, tele: dict) -> list[str]:
@@ -1030,21 +1152,92 @@ def sample_alert_gaps(country: str, query: Mapping[str, str] | str | None = None
         except KeyError:  # contracts 3.6: declared, never guessed
             raise ValueError(f"dataset 'mobile' variant {variant!r} declares no mode (operational or uploaded); "
                              f"pass window=<preset> or from= and to=") from None
-    from cmon.intake import intake_samples, load_mapping, normalise
     from cmon.mobile_scenario import load_bundle
     from cmon.reference import empty_reference
     b = load_bundle(snapshot, variant)
-    found: dict[str, Any] = {}
-    for s in intake_samples(country)["samples"]:
-        m = load_mapping(s["mapping"])
-        key = {"defined_alerts": "defined_alerts", "location_mapping": "location"}.get(m.kind)
-        if key:
-            found[key] = normalise(m, s["rows"], s["title"])
+    found = {k: v for k, v in intake_sources(country).items() if k != "telemetry"}
     ref = (b.reference or {}).get(country) or empty_reference(country)
     if country not in b.as_of:
         raise ValueError(f"no data for country {country}")
     return alert_gaps_for(country, ref, b.alerts, b.heartbeats, b.as_of[country], query, mode=mode,
                           telemetry=sample_telemetry(country) if telemetry is None else telemetry, **found)
+
+
+NEEDS_INTAKE = "needs a catalogue, Defined Alerts or telemetry supplied through Intake"
+
+
+def intake_sources(country: str) -> dict:
+    """What Intake supplies for ``country`` today: the bundled Defined Alerts and location samples (normalised by
+    their declared mappings) and the telemetry document. Empty for a country with no Intake sources (e.g. JO)."""
+    from cmon.intake import intake_samples, load_mapping, normalise
+    found: dict[str, Any] = {}
+    for s in intake_samples(country)["samples"]:
+        m = load_mapping(s["mapping"])
+        key = {"defined_alerts": "defined_alerts", "location_mapping": "location", "inventory": "inventory"}.get(m.kind)
+        if key:  # inventory at P1 (the default phase): assets only, lifecycle and EOL stay hidden
+            found[key] = normalise(m, s["rows"], s["title"])
+    tele = sample_telemetry(country)
+    if tele:
+        found["telemetry"] = tele
+    return found
+
+
+def raw_alert_gaps(country: str, alerts: Iterable[Any], heartbeats: Iterable[Any], as_of: datetime | None,
+                   query: Mapping[str, str] | str | None = None, *, reference: Any = None, mode: str = "uploaded",
+                   sources: Mapping[str, Any] | None = None) -> dict:
+    """Gap analysis for a raw uploaded alert set. ``as_of`` is the caller's reference time (the web layer passes
+    the one /api/noise uses: the last alert of the upload). Runs whenever a catalogue (``reference``), Defined
+    Alerts or telemetry are supplied (``sources``, default :func:`intake_sources`); otherwise a valid payload with
+    no findings and every capability "unavailable", with the reason."""
+    from cmon.reference import empty_reference
+    alerts = [a for a in alerts if a.country == country]
+    heartbeats = [h for h in heartbeats if h.country == country]
+    srcs = dict(intake_sources(country) if sources is None else sources)
+    has_cat = getattr(reference, "catalogue", None) is not None
+    if as_of is not None and (has_cat or srcs.get("defined_alerts") is not None or srcs.get("telemetry")):
+        return {**alert_gaps_for(country, reference if has_cat else empty_reference(country), alerts, heartbeats,
+                                 as_of, query, mode=mode, defined_alerts=srcs.get("defined_alerts"),
+                                 location=srcs.get("location"), telemetry=srcs.get("telemetry") or []),
+                "available": True}
+    return unavailable(country, alerts, as_of, query, mode=mode)
+
+
+def unavailable(country: str, alerts: list, as_of: datetime | None, query: Any = None, *,
+                mode: str = "uploaded") -> dict:
+    """``cmon.alert-gaps/1`` when nothing to compare against was supplied: no findings, every capability
+    unavailable with its reason. The window is still parsed, so a bad window is still a 400."""
+    from cmon import window as W
+    win, excluded = None, 0
+    if as_of is not None:
+        win = parse_window(query, as_of, mode=mode, earliest=min((a.timestamp for a in alerts), default=None))
+        start, end = _ts(win["from"]), _ts(win["to"])
+        kept, _, echo = W.apply(alerts, (), W.AnalysisWindow(start, end, win["preset"]), as_of)
+        win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
+        excluded = len(alerts) - len(kept)
+    elif query:
+        parse_window(query, datetime(1970, 1, 1, tzinfo=timezone.utc))  # same validation and messages
+    reason = (f"No catalogue, Defined Alerts or telemetry are supplied for {country}, so alert gap analysis cannot "
+              f"run on this upload. Load them through Intake to enable it.")
+    return {
+        "schema": SCHEMA, "country": country, "read_only": True, "available": False, "reason": reason,
+        "window": win, "excluded_outside_window": excluded, "knowledge_basis": "NONE",
+        "knowledge": {"catalogue_ref": None, "versions": [], "defined_alerts": [], "exported_tools": []},
+        "parameters": GapConfig().echo(),
+        "summary": {"findings": 0, "by_type": {t: 0 for t in TYPES}, "by_class": {c: 0 for c in CLASSES},
+                    "by_confidence": {"HIGH": 0, "MEDIUM": 0, "LOW": 0}, "definitions": 0, "definitions_enabled": 0,
+                    "definitions_fired": 0, "alerts_in_window": len(alerts) - excluded, "problem_alerts": None,
+                    "match_levels": None, "components": 0, "components_with_definition": 0},
+        "breakdowns": {"by_application": {}, "by_component": {}}, "findings": [],
+        "missing_knowledge": [
+            {"label": "UNKNOWN", "text": "No Defined Alerts loaded: coverage, duplicate, conflict, threshold and "
+                                         "silent-rule analysis need Defined Alerts", "refs": [], "code": "MK-DA"},
+            {"label": "UNKNOWN", "text": f"No approved catalogue for {country}: coverage, blind spots and peers are "
+                                         f"unavailable", "refs": [], "code": "MK-CAT"}],
+        "capabilities": [{"analysis": t, "status": "unavailable", "reason": NEEDS_INTAKE, "checks": []}
+                         for t in TYPES],
+        "limits": [reason],
+        "method_note": "Recommendations only: nothing changes monitoring configuration, alerts or decisions.",
+    }
 
 
 def sample_telemetry(country: str) -> dict | list:

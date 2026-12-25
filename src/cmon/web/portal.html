@@ -423,7 +423,7 @@ async function loadGaps(query){
     const j = await r.json();
     if (r.status === 404 && !GP.data) { GP.data = {available: false, reason: 'No Defined Alerts are loaded for this dataset, so alert gap analysis cannot run.'}; return; }
     if (!r.ok) { GP.err = j.error || String(r.status); return; }
-    GP.data = {...j, available: true}; GP.win = query ? (query.match(/^window=(\w+)$/) || [])[1] || 'custom' : null;
+    GP.data = {...j, available: j.available !== false};  // a raw upload with nothing supplied says why (Dev-2 S3-1) GP.win = query ? (query.match(/^window=(\w+)$/) || [])[1] || 'custom' : null;
   } catch (e) { GP.err = e.message; }
 }
 function viewGaps(){
