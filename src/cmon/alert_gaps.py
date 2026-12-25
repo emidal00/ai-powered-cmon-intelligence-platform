@@ -330,6 +330,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     tgt = {it["record"]["tool_rule_id"]: K.resolve(it["record"].get("target")) for it in defs}
     exported = sorted({it["record"]["source"] for it in defs if it["record"].get("source") not in (None, "UNKNOWN")})
     out: list[dict] = []
+    keys: set[str] = set()
     subjects: set[tuple[str, str]] = set()
 
     def add(kind: str, cls: str, title: str, ev: list[dict], rec: str, action: str, missing: list[str], *,
@@ -353,6 +354,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             subtype=subtype or None, mc=mc or None, affected=K.affected(rid or (resources[0] if resources else None)),
             potential_impact=K.impact(resources), missing_information=list(missing),
             operational_context=context, **({"counts": counts} if counts else {}))
+        if f["finding_key"] in keys:  # same type and scope as an earlier finding: keep keys unique (subtype added)
+            k = fx.finding_key(kind, country, f["scope"], f"{RULE_VERSION}|{subtype}")
+            f["finding_key"], f["finding_id"] = k, f"{k}-{f['finding_id'].rsplit('-', 1)[1]}"
+        keys.add(f["finding_key"])
         out.append(f)
 
     # --- matching ladder ----------------------------------------------------------------------------------
@@ -563,6 +568,43 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     f"Review the catalogue entry for {rid}: add {', '.join(srcs)} to its monitored_by if it monitors "
                     f"the component", "review", [f"{t} observed but not in monitored_by" for t in srcs],
                     rid=rid, sources=srcs, subtype="catalogue_monitored_by_empty", mc="KB-CONTRADICTION")
+
+    # --- Defined Alert fields that could not be read (Abd G-E, R-4): one MISSING_KNOWLEDGE finding per rule -------
+    if has_defs:
+        for it in defs:
+            r = it["record"]
+            unread = {u["field"]: u for u in it["provenance"].get("unread", ()) if u["field"] in ("threshold", "enabled")}
+            if not unread:
+                continue
+            rid_rule = r["tool_rule_id"]
+            lines, cols = [], []
+            if "threshold" in unread:
+                u = unread["threshold"]
+                v = str(u["value"])
+                desc = "empty" if not v.strip() else "unparseable" if any(ch.isdigit() for ch in v) or \
+                    any(op in v for op in "<>=") else "non-numeric"
+                cols.append(u["column"])
+                lines.append(f"'{u['column']}' {desc}" + (f" ({v!r})" if v.strip() else "") +
+                             ": threshold and duration unknown; no threshold, conflict, duplicate or silent-rule "
+                             "conclusion is drawn from this rule")
+                same = sorted(o["record"]["tool_rule_id"] for o in enabled if o is not it
+                              and (tgt[o["record"]["tool_rule_id"]] or o["record"].get("target"))
+                              == (tgt[rid_rule] or r.get("target")) and o["record"].get("metric") == r.get("metric"))
+                if same:
+                    lines.append(f"{rid_rule} threshold unknown; cannot compare with {', '.join(same)} (same target "
+                                 f"and metric)")
+            if "enabled" in unread:
+                u = unread["enabled"]
+                v = str(u["value"])
+                cols.append(u["column"])
+                lines.append(f"'{u['column']}' " + (f"value {v!r} not recognised" if v.strip() else "blank") +
+                             ": whether the rule is enabled is unknown; it is not counted as enabled or disabled")
+            add("ENHANCEMENT", "MISSING_KNOWLEDGE",
+                f"{rid_rule}: {' and '.join(repr(c) for c in cols)} could not be read; the rule is not assessed",
+                [_rule_ev(it)], f"Correct {' and '.join(repr(c) for c in cols)} of {rid_rule} in the Defined Alerts "
+                                f"export", "review", lines, rid=tgt[rid_rule], rule_ids=[rid_rule],
+                sources=[r["source"]] if r.get("source") not in (None, "UNKNOWN") else [],
+                subtype="definition_incomplete", mc="DEF-FIELD")
 
     # --- RULE_DUPLICATE and RULE_CONFLICT (MC-7, MC-8) ---------------------------------------------------------
     if has_defs:
@@ -887,6 +929,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
 LAYERS = ("application", "database", "middleware", "network", "server", "storage")
 NO_TOOL = "No monitoring tool named"
 ORPHAN_EXPORT = "Defined Alerts export (orphan rules)"
+INCOMPLETE_EXPORT = "Defined Alerts export (unreadable fields)"
 
 
 def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, list]]) -> list[dict]:
@@ -901,6 +944,8 @@ def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, 
         sub = f.get("subtype") or ""
         if sub == "orphan_rule":
             kind, tool = "EXPORT", ORPHAN_EXPORT
+        elif sub == "definition_incomplete":
+            kind, tool = "EXPORT", INCOMPLETE_EXPORT
         elif f["scope"]["sources"]:
             kind, tool = "TOOL", f["scope"]["sources"][0]
         else:
@@ -912,7 +957,9 @@ def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, 
                                              "conditions": {}})
         g["finding_keys"].append(f["finding_key"])
         g["components"].update(f["scope"]["resource_ids"])
-        cond = sub if sub in ("alert_without_definition", "orphan_rule") or sub.startswith("hop_") else f["type"]
+        cond = sub if sub in ("alert_without_definition", "orphan_rule", "definition_incomplete",
+                              "catalogue_category_mismatch", "catalogue_monitored_by_empty") \
+            or sub.startswith("hop_") else f["type"]
         g["conditions"][cond] = g["conditions"].get(cond, 0) + 1
     out = []
     for g in groups.values():
@@ -920,7 +967,9 @@ def _mk_groups(findings: list[dict], K: _KB, seen_on: Mapping[str, Mapping[str, 
         on = ", ".join(comps[:5]) + (f" and {len(comps) - 5} more" if len(comps) > 5 else "")
         text = {"TOOL": f"Refresh the {g['tool']} Defined Alerts export and confirm the catalogue's monitored_by"
                         + (f" for {on}" if comps else ""),
-                "EXPORT": "Map each orphan rule's target to a catalogue component, or review the rule for retirement",
+                "EXPORT": "Correct the unreadable fields of these rules in the Defined Alerts export"
+                          if g["tool"] == INCOMPLETE_EXPORT else
+                          "Map each orphan rule's target to a catalogue component, or review the rule for retirement",
                 "NONE": f"Name the monitoring tool for {on or 'these findings'} in the catalogue (monitored_by), then "
                         f"supply its Defined Alerts"}[g["kind"]]
         out.append({**g, "components": comps, "conditions": dict(sorted(g["conditions"].items())),

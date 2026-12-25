@@ -573,7 +573,8 @@ def test_ag_s3_missing_knowledge_groups_lara_shape_and_every_finding_once():
     assert by[ag.NO_TOOL]["components"] == ["mb-svc-auth"] and by[ag.NO_TOOL]["conditions"] == {"hop_1": 1}
     assert by[ag.ORPHAN_EXPORT]["kind"] == "EXPORT" and by[ag.ORPHAN_EXPORT]["conditions"] == {"orphan_rule": 2}
     assert by["net-mon"]["components"] == ["mb-net-sw01"]
-    assert len(groups) == 8  # 9 before Abd G-B: the array-health recovery is no longer an alert without definition
+    assert by[ag.INCOMPLETE_EXPORT]["conditions"] == {"definition_incomplete": 2}  # app-crash-01, ping-legacy-02
+    assert len(groups) == 9  # G-B removed the array-health recovery group; G-E added the unreadable-fields export
 
 
 def test_ag_s3_coverage_block():
@@ -638,7 +639,7 @@ def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
     assert [m["refs"] for m in mc14] == [["CI-1007"]] and "xa-old-srv01" in mc14[0]["text"]
     text = json.dumps(body).lower()
     assert "eol" not in text and "lifecycle" not in text
-    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 16, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
+    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
                                            "CONFIRMED_GAP": 3}
 
 
@@ -712,3 +713,47 @@ def test_ag_g_d_sc16_catalogue_contradictions_are_missing_knowledge():
     assert not [f for f in out["XB"]["findings"] if f.get("mc") == "KB-CONTRADICTION"], "XA catalogue not used for XB"
     cap = {c["analysis"]: c for c in xa["capabilities"]}["ENHANCEMENT"]
     assert cap["status"] == "limited" and "catalogue contradictions only" in cap["reason"]
+
+
+def test_ag_g_e_sc15_every_unreadable_field_named_th_swap_not_dropped_and_r4():
+    body = _scenario("sc-15-defined-alerts-missing-thresholds.json")["XA"]
+    inc = {f["scope"]["rule_ids"][0]: f for f in body["findings"] if f.get("subtype") == "definition_incomplete"}
+    assert sorted(inc) == ["th-cpu-01", "th-disk-01", "th-mem-01", "th-swap-01"]
+    m = {k: " | ".join(f["missing_information"]) for k, f in inc.items()}
+    assert "'Condition' empty" in m["th-mem-01"]
+    assert "'Condition' unparseable ('> for 10m')" in m["th-disk-01"]
+    assert "'Condition' non-numeric ('tool default')" in m["th-cpu-01"]
+    assert "'Active' blank" in m["th-swap-01"] and "not counted as enabled or disabled" in m["th-swap-01"]
+    assert "th-mem-01 threshold unknown; cannot compare with th-mem-02" in m["th-mem-01"]  # R-4
+    assert all(f["assessment_class"] == "MISSING_KNOWLEDGE" for f in inc.values())
+    assert not [f for f in body["findings"] if f["assessment_class"] == "CONFIRMED_GAP"]
+    every = {f for x in body["findings"] for f in x["scope"]["rule_ids"]}
+    assert {"th-mem-01", "th-mem-02", "th-disk-01", "th-cpu-01", "th-swap-01", "th-pct-ctl"} - every <= {"th-mem-02"}
+
+
+def test_ag_g_e_intake_report_unchanged_by_unread_values():
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    rep = intake.dry_run(m, rows, name)
+    assert all("unread" not in r["provenance"] for r in rep["records_preview"])
+    res = intake.normalise(m, rows, name)
+    crash = next(r for r in res.loaded if r.record["tool_rule_id"] == "app-crash-01")
+    assert {"field": "threshold", "column": "Condition", "value": "rises sharply"} in crash.provenance["unread"]
+
+
+def test_ag_finding_keys_unique_in_every_payload():
+    for body in (_xa(), _xa("24h"), _run(None), *_scenario("sc-15-defined-alerts-missing-thresholds.json").values(),
+                 *_scenario("sc-14-maintenance-burst.json").values()):
+        keys = [f["finding_key"] for f in body["findings"]]
+        assert len(keys) == len(set(keys))
+
+
+def test_ag_r3_percent_unit_comes_from_the_declared_mapping_not_the_metric_name():
+    """Abd R-3: CONFIRMED 'can never fire' only when loaded knowledge (VM-UNIT in the mapping) states the unit."""
+    import copy
+    m, rows, name = intake.load_sample("XA", "MAP-XA-DEFALERTS-1")
+    doc = copy.deepcopy(m.doc)
+    del doc["value_maps"]["VM-UNIT"]["values"]["volume.used.pct"]
+    for da, cls in ((intake.normalise(m, rows, name), "CONFIRMED_GAP"),
+                    (intake.normalise(intake.load_mapping(doc), rows, name), "INSUFFICIENT_EVIDENCE")):
+        (f,) = [x for x in _run(da)["findings"] if x.get("subtype") == "cannot_fire"]
+        assert f["assessment_class"] == cls and f["scope"]["rule_ids"] == ["stor-pct-01"]
