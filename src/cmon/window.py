@@ -24,6 +24,7 @@ OPERATIONAL, UPLOADED = "operational", "uploaded"
 OPERATIONAL_DEFAULT = "2h"
 SCENARIO_MODES: dict[tuple[str, str], str] = {
     ("shift", "-"): UPLOADED, ("demo", "-"): UPLOADED, ("synthetic", "-"): UPLOADED,
+    ("upload", "-"): UPLOADED, ("feed", "-"): OPERATIONAL,  # --alerts files: --mode uploaded / operational (O5)
     ("mobile", "base"): OPERATIONAL,
     ("mobile", "V-IMPACT-HI"): UPLOADED, ("mobile", "V-IMPACT-LO"): UPLOADED,  # the customer-impact scenario
     **{("mobile", v): OPERATIONAL for v in ("V-ALIAS", "V-ALIAS-NOFILE", "V-CAT", "V-DB", "V-NEGATION", "V-NET",

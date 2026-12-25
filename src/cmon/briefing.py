@@ -211,20 +211,26 @@ def _observations(groups: list[AlertGroup], cfg: BriefingConfig) -> tuple[dict[s
     buckets: dict[tuple, list[AlertGroup]] = {}
     for g in groups:
         buckets.setdefault((g.country, g.category), []).append(g)
-    for bucket in buckets.values():
+    within = _minutes(gap)
+    threshold = cfg.similarity_threshold
+    for (country, category), bucket in buckets.items():
         bucket.sort(key=lambda g: (g.first_seen, g.group_id))
+        # P-2: a note about b reads the same for every a in the bucket (same country and category), so it is
+        # formatted once per group, not once per concurrent pair (a storm has hundreds of thousands of pairs).
+        about = {b.group_id: (b.group_id, (f"Same condition on another {country} {category.value} resource, "
+                                           f"{b.resource_id} ({b.group_id}), {_span(b)}, within {within} of this "
+                                           f"group. Not established whether related.")) for b in bucket}
         live: list[AlertGroup] = []
         for y in bucket:
-            live = [x for x in live if x.last_seen + gap >= y.first_seen]
+            ys = y.first_seen
+            live = [x for x in live if x.last_seen + gap >= ys]
+            # every x in live is concurrent with y: x starts no later than y (sort order) and x.last_seen + gap
+            # >= y.first_seen (the filter above), which is _concurrent(x, y, gap)
+            y_tok, y_notes, y_about = tokens[y.group_id], notes[y.group_id], about[y.group_id]
             for x in live:
-                if (x.resource_id != y.resource_id and _concurrent(x, y, gap)
-                        and jaccard(tokens[x.group_id], tokens[y.group_id]) >= cfg.similarity_threshold):
-                    for a, b in ((x, y), (y, x)):
-                        notes[a.group_id].append((b.group_id, (
-                            f"Same condition on another {a.country} {a.category.value} resource, "
-                            f"{b.resource_id} ({b.group_id}), "
-                            f"{_span(b)}, within {_minutes(gap)} of this group. "
-                            f"Not established whether related.")))
+                if x.resource_id != y.resource_id and jaccard(tokens[x.group_id], y_tok) >= threshold:
+                    notes[x.group_id].append(y_about)
+                    y_notes.append(about[x.group_id])
             live.append(y)
 
     if cfg.check_resource_country_prefix:

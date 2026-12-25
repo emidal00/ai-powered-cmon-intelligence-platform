@@ -450,7 +450,23 @@ python -m cmon.web --host 0.0.0.0        # reachable from a phone on the same tr
 python -m cmon.web --country JO --export preview.html  # self-contained preview of one country, no server needed
 python -m cmon.web --country JO          # one country only: /api/state then needs ?country=JO
 python -m cmon.web --dataset mobile --snapshot T2 --country XA   # mobile-banking scenario (one country)
+python -m cmon.web --alerts xa.jsonl --country XA                # your synthetic alert file, uploaded mode (whole file)
+python -m cmon.buffer store/ xa.jsonl && python -m cmon.web --store store/ --country XA   # operational mode (O5)
 ```
+
+**Operational buffer (O5).** `python -m cmon.buffer DIR FILE...` ingests JSON Lines alert files
+into a history store: one directory per country, one file per UTC day, plus small indexes. It can be
+run again to add more alerts. `--store DIR --country CC` serves that country in operational mode.
+Start-up loads only the buffer, which is the last 24 h (`--horizon-hours`, default 24) plus the 24 h
+recovery-link horizon and the 60 min flap window, counted back from the latest alert. Start-up time and
+memory therefore depend on the buffer, not on how much history is stored. Operational windows (15m to
+24h) never read the history. A window that starts before the buffer is historical: it reads only the
+day files it needs, in a separate lower-priority process, so it does not slow operational requests.
+Answers are the same as from a store holding everything. Totals, the S2-10 "problem outside window"
+note and the gap analysis's "which tools alerted on this resource" also cover the history, through the
+indexes. Each window echo adds `source` (`buffer`, or `buffer and history`) and `buffer`. Uploaded
+mode (`--alerts FILE`, or `--alerts FILE --mode operational` for a file scan) is unchanged. A
+raw-alert server also serves `/api/noise.csv` with the same filters as the portal (L-2).
 
 **Country scope.** `--country` limits a server or an export to one country;
 `--dataset mobile` always needs it. A scoped server answers `/api/state` only
