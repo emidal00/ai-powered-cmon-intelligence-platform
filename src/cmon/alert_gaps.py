@@ -622,6 +622,12 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
     # --- THRESHOLD_SUSPECT (MC-6, and an impossible threshold on a percent metric) -----------------------------
     episodes = [e for e in (report.episodes if report is not None else ()) if in_win(e.first_problem_at)]
     calls = _call_groups(report)
+    # Performance (S3): episode positions per problem group, so each rule's episodes are a lookup, not a scan of
+    # every episode; the positions are sorted, so the episodes keep their order.
+    ep_at: dict[str, list[int]] = {}
+    for i, e in enumerate(episodes):
+        for gid in e.problem_group_ids:
+            ep_at.setdefault(gid, []).append(i)
     mc6_ran = False
     if has_defs:
         for it in enabled:
@@ -639,7 +645,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             if r.get("threshold_type") == "dynamic":
                 continue
             gids = {g.group_id for a, g in fired.get(r["tool_rule_id"], []) if not g.is_recovery}
-            eps = [e for e in episodes if not gids.isdisjoint(e.problem_group_ids)]
+            eps = [episodes[i] for i in sorted({i for gid in gids for i in ep_at.get(gid, ())})]
             if len(eps) < config.min_episodes:
                 continue
             mc6_ran = True

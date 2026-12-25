@@ -611,6 +611,42 @@ def _propagation_notes(c: _Comp, comps: Mapping[str, _Comp], cref: str) -> list[
     return out
 
 
+# Performance (S3, KB path): C10/C11 used to sort every group and heartbeat of the country for each candidate
+# component. The per-resource lists below are built once per input list (identity and length checked) and keep
+# the same order: groups by (first alert, group ID), heartbeats by (timestamp, source), stable as before.
+_INDEX_CACHE: dict[str, list] = {"groups": [None, -1, {}], "beats": [None, -1, {}]}
+
+
+def _cached(slot: str, items: Any, build: Any) -> dict:
+    entry = _INDEX_CACHE[slot]
+    if isinstance(items, (list, tuple)) and entry[0] is items and entry[1] == len(items):
+        return entry[2]
+    index = build(items)
+    if isinstance(items, (list, tuple)):
+        _INDEX_CACHE[slot] = [items, len(items), index]
+    return index
+
+
+def _unlinked_recoveries(all_groups: Any) -> dict[str, list[Any]]:
+    def build(groups: Any) -> dict[str, list[Any]]:
+        out: dict[str, list[Any]] = {}
+        for g in sorted(groups, key=lambda g: (_first_ts(g), g.group_id)):
+            if _is_recovery(g) and getattr(g, "linked_group_id", None) is None:
+                out.setdefault(g.resource_id, []).append(g)
+        return out
+    return _cached("groups", all_groups, build)
+
+
+def _healthy_beats(heartbeats: Any) -> dict[str, list[Any]]:
+    def build(beats: Any) -> dict[str, list[Any]]:
+        out: dict[str, list[Any]] = {}
+        for h in sorted(beats, key=lambda h: (h.timestamp, h.source)):
+            if h.healthy is True:
+                out.setdefault(h.resource_id, []).append(h)
+        return out
+    return _cached("beats", heartbeats, build)
+
+
 def _conflicts(c: _Comp, role: str, comps: Mapping[str, _Comp], roles: Mapping[str, str], ranked: list[_Comp],
                other_eps: list[Any], all_groups: list[Any], heartbeats: list[Any], reference: ReferenceData,
                as_of: datetime, cfg: CorrelationConfig, unexplained: list[str], shared: Statement | None,
@@ -667,9 +703,7 @@ def _conflicts(c: _Comp, role: str, comps: Mapping[str, _Comp], roles: Mapping[s
                              (c.first_alert,), "C9"))
     # C10 / C11: unlinked recoveries and healthy checks on c.
     end = c.recovery or as_of
-    for g in sorted(all_groups, key=lambda g: (_first_ts(g), g.group_id)):
-        if not _is_recovery(g) or getattr(g, "linked_group_id", None) is not None or g.resource_id != c.rid:
-            continue
+    for g in _unlinked_recoveries(all_groups).get(c.rid, ()):
         for a in sorted(g.alerts, key=lambda a: (a.timestamp, a.alert_id)):
             if c.first <= a.timestamp <= end:
                 out.append(Statement(Label.INFERRED, f"{a.source} reported a recovery ({a.title!r}) at "
@@ -679,8 +713,8 @@ def _conflicts(c: _Comp, role: str, comps: Mapping[str, _Comp], roles: Mapping[s
                 out.append(Statement(Label.INFERRED, f"A recovery from {a.source} at {_hms(a.timestamp)} precedes the "
                                                      f"first problem on {c.rid} by {_dur(c.first - a.timestamp)} "
                                                      f"(possible clock skew)", (a.alert_id,), "C11"))
-    for h in sorted(heartbeats, key=lambda h: (h.timestamp, h.source)):
-        if h.resource_id == c.rid and h.healthy is True and h.source not in c.sources and c.first <= h.timestamp <= end:
+    for h in _healthy_beats(heartbeats).get(c.rid, ()):
+        if h.source not in c.sources and c.first <= h.timestamp <= end:
             out.append(Statement(Label.INFERRED, f"{h.source} reported healthy at {_hms(h.timestamp)} while the "
                                                  f"problem on {c.rid} was open",
                                  (f"heartbeat {h.source} {c.rid} {h.timestamp.isoformat()}",), "C10"))
