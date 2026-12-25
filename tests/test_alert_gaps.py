@@ -528,13 +528,14 @@ def test_ag_s3_raw_upload_without_sources_is_200_with_every_capability_unavailab
 
 
 def test_ag_s3_raw_upload_with_intake_sources_runs_the_analysis():
-    """A raw upload of XA alerts: Intake supplies XA's Defined Alerts and telemetry, so gap analysis runs (with no
-    catalogue: no coverage or silent-rule assessment), and every rule still applies."""
+    """A raw upload of XA alerts with an explicit Intake load of XA's Defined Alerts and telemetry: gap analysis runs
+    (with no catalogue: no coverage or silent-rule assessment), and every rule still applies. Since D-12 the
+    samples are applied only when passed explicitly."""
     from cmon.mobile_scenario import load_bundle
     b = load_bundle("T2")
     xa = [a for a in b.alerts if a.country == "XA"]
     as_of = max(a.timestamp for a in xa)  # the upload's reference time, as /api/noise
-    body = ag.raw_alert_gaps("XA", xa, [], as_of)
+    body = ag.raw_alert_gaps("XA", xa, [], as_of, sources=ag.intake_sources("XA"))
     assert body["available"] is True and body["knowledge_basis"] == "PARTIAL"
     assert body["window"]["kind"] == "full" and body["window"]["excluded_outside_window"] == 0
     assert {f["type"] for f in body["findings"]} >= {"RULE_CONFLICT", "ENHANCEMENT"}
@@ -555,7 +556,7 @@ def test_ag_s3_portal_raw_upload_gaps():
     assert g["available"] is False and all(c["status"] == "unavailable" for c in g["capabilities"])
     assert jo.boot()["gaps_available"] is True
     xa = PortalData.from_alerts(list(load_bundle("T2").alerts), "shift", "XA").gaps({})
-    assert xa["available"] is True and xa["findings"]
+    assert xa["available"] is False and not xa["findings"]  # D-12: mobile samples are not this upload's knowledge
 
 
 def test_ag_s3_missing_knowledge_groups_lara_shape_and_every_finding_once():
@@ -872,3 +873,29 @@ def test_ag_d11_r5_sc07_variant_unlinked_alert_inside_breach_span_is_potential_w
     # the grace edge: breach end 08:12 + 5 min is still inside, one minute later is not
     assert _silent(_sc07("2026-04-20T08:17:00Z"), "dbh-mem-01")[0]["assessment_class"] == "POTENTIAL_GAP"
     assert _silent(_sc07("2026-04-20T08:18:00Z"), "dbh-mem-01")[0]["assessment_class"] == "CONFIRMED_GAP"
+
+
+
+def test_ag_d12_synthetic_xa_raw_store_gets_no_mobile_scenario_findings():
+    """Tala D-12: a raw XA store or upload with no supplied knowledge falls back to "unavailable, with reason"; the
+    bundled mobile Defined Alerts, assets and locations (mb-gw-01, mb-stor-01, ...) are never applied to it."""
+    from cmon.briefing import build_briefing
+    from cmon.grouping import group_alerts
+    from cmon.synthetic import generate_dataset
+    from cmon.web import server
+    from cmon.web.portal import PortalData
+    from cmon.workflow import IncidentStore
+    import dataclasses
+    xa = [dataclasses.replace(a, country="XA", alert_id=f"XA-{a.alert_id}")
+          for a in generate_dataset(200, seed=11).alerts]
+    store = IncidentStore(build_briefing(group_alerts(xa)))
+    bodies = [server.alert_gaps_payload(store, "XA", q) for q in ({}, {"window": "2h"}, {"window": "full"})]
+    bodies.append(PortalData.from_alerts(xa, "shift", "XA").gaps({}))
+    bodies.append(ag.raw_alert_gaps("XA", xa, [], max(a.timestamp for a in xa)))
+    for b in bodies:
+        assert b["available"] is False and b["findings"] == [] and "reason" in b
+        assert all(c["status"] == "unavailable" for c in b["capabilities"])
+        assert "mb-" not in json.dumps(b)
+    # an explicit Intake load for the dataset still runs the analysis
+    loaded = ag.raw_alert_gaps("XA", xa, [], max(a.timestamp for a in xa), sources=ag.intake_sources("XA"))
+    assert loaded["available"] is True

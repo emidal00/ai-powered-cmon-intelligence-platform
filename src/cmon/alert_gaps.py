@@ -1401,13 +1401,15 @@ def raw_alert_gaps(country: str, alerts: Iterable[Any], heartbeats: Iterable[Any
                    sources: Mapping[str, Any] | None = None) -> dict:
     """Gap analysis for a raw uploaded alert set. ``as_of`` is the caller's reference time (the web layer passes
     the one /api/noise uses: the last alert of the upload). Runs whenever a catalogue (``reference``), Defined
-    Alerts or telemetry are supplied (``sources``, default :func:`intake_sources`); otherwise a valid payload with
-    no findings and every capability "unavailable", with the reason."""
+    Alerts or telemetry are supplied for this dataset (``sources``: an explicit Intake load, e.g.
+    :func:`intake_sources` for the scenario it belongs to); otherwise a valid payload with no findings and every
+    capability "unavailable", with the reason. Nothing is supplied by default (Tala D-12): the bundled samples
+    describe the mobile scenario's components, not an upload's."""
     from cmon.reference import empty_reference
     if not (isinstance(alerts, GapHistory) and alerts.country == country):  # a GapHistory is read by window only
         alerts = [a for a in (alerts.alerts if isinstance(alerts, GapHistory) else alerts) if a.country == country]
         heartbeats = [h for h in heartbeats if h.country == country]
-    srcs = dict(intake_sources(country) if sources is None else sources)
+    srcs = dict(sources or {})
     has_cat = getattr(reference, "catalogue", None) is not None
     if as_of is not None and (has_cat or srcs.get("defined_alerts") is not None or srcs.get("telemetry")):
         return {**alert_gaps_for(country, reference if has_cat else empty_reference(country), alerts, heartbeats,
