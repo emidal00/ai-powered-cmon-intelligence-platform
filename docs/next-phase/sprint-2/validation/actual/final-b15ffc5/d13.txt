@@ -1,0 +1,8 @@
+storm ready 7.46s | first /portal 200 5.283092 29212943 | second /portal 200 0.012690 | /api/progressive 2h 200 3.915429 7610317 | /api/noise 2h 200 2.160682 235770249 | peak RSS 501 MB
+s100k ready 17.35s | first /portal 200 1.234419 10679084 | second /portal 200 0.006482 | /api/progressive 2h 200 1.326259 3311259 | /api/noise 2h 200 0.358088 35013514 | peak RSS 461 MB
+week ready 5.12s | first /portal 200 0.441637 4769576 | second /portal 200 0.003346 | /api/progressive 2h 200 0.219053 1692952 | /api/noise 2h 200 0.133198 5287662 | peak RSS 218 MB
+run 1 ready 6.47s; peak after start 243 MB, after /portal 501 MB, after /api/noise 501 MB
+run 2 ready 5.67s; peak after start 243 MB, after /portal 501 MB, after /api/noise 501 MB
+storm store cold 2h noise 200 5.310434s 235770249B gaps 200 0.268748s
+storm store cold 24h noise 200 5.930726s 13630960B gaps 200 0.002388s
+peak 497 MB

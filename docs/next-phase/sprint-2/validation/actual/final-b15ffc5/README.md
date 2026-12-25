@@ -1,0 +1,1 @@
+Closing retest on tala-ui-v2 b15ffc5 (synthetic data only): D-13 storm/100k/week stores (d13.txt), R-6 engine per day (r6_kb.txt) and screen versus engine (r6_ui.txt), D-11 variants, Abd v1/v2, edge cases, pytest, e2e, D-9, S-1/S-2.

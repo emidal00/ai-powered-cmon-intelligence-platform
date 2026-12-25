@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Final build tested | `tala-ui-v2` **4a41ca9** (team branch 142e069 plus the UI) |
-| Comprehensive cycle | `tala-ui-v2` 8c42eed, then retests on 75ce47a, 3ffdcad and 4a41ca9 |
+| Final build tested | `tala-ui-v2` **b15ffc5** (team branch e3b4e80 plus the UI) |
+| Comprehensive cycle | `tala-ui-v2` 8c42eed, then retests on 75ce47a, 3ffdcad, 4a41ca9 and b15ffc5 |
 | Test machine | 4 cores, 16 GB; every server bound to 127.0.0.1 |
-| Results and tools | branch `nour-qa-v2`; raw results in `actual/cycle-8c42eed/` and `actual/final-4a41ca9/` |
+| Results and tools | branch `nour-qa-v2`; raw results in `actual/cycle-8c42eed/`, `actual/final-4a41ca9/` and `actual/final-b15ffc5/` |
 
 ## 1. Summary for the Owner
 
@@ -24,16 +24,18 @@
   - Start-up takes about 7 s and memory stays near 360 MB, whatever the history.
   - Small countries answer in under 0.05 s.
 - **The UI is complete end to end.** Every browser walkthrough passes on desktop and phone, including the new history-store mode.
-- **Tests:** 1,765 automated tests pass.
+- **False-positive candidates are now shown per alert condition (R-6).** About 450 transient episodes a day in XA collapse to about 330 keys, of which 18–30 a day need review (MEDIUM). The rest are collapsed. The screen matches the engine.
+- **Tests:** 1,795 automated tests pass.
+- **No defect is open.** The last one, D-13 (a history-store server failing to start during a storm), was found in the closing pass, fixed and retested.
 
 **What is not ready:**
 
-1. **D-13 (open, high).** During a large alert storm, a history-store server does not start: its memory grows past 6 GB. This is a new regression from the change that added the portal page to store mode. It must be fixed before acceptance; the cause and a fix are with the developers.
-2. **Storm and high-volume limits** (section 5):
-   - a 10,000-alert storm in 2 hours takes 4.7 s to analyse and 5.9–6.7 s over HTTP;
+1. **Storm and high-volume limits** (section 5):
+   - a 10,000-alert storm in 2 hours takes 4.7 s to analyse and 5.3–6.7 s over HTTP, because the response is about 236 MB;
+   - in that storm, server memory peaks at 497–501 MB, right on the 500 MB line;
    - a whole-day view at twice normal volume takes 19–21 s;
    - monthly and yearly history analysis with the Knowledge Base takes minutes, or is not practical.
-3. **Accuracy on real alerts is not yet known.** It needs labelled real history and administrator feedback (section 7).
+2. **Accuracy on real alerts is not yet known.** It needs labelled real history and administrator feedback (section 7).
 
 **Decisions for the Owner:**
 
@@ -44,9 +46,9 @@
 
 ### 2.1 Abd's business scenarios (expected results written by Abd before execution)
 
-| Set | Result on 4a41ca9 | Notes |
+| Set | Result on b15ffc5 | Notes |
 |---|---|---|
-| SC-01..SC-08 (178 checks) | **171 / 178 match** | 5 differences are SC-05: per-condition episodes, which Abd accepted. 2 are SC-07: an alert with no rule ID is now "could not be linked" (INSUFFICIENT) rather than MISSING_KNOWLEDGE. That is Abd's own G-A ruling; the expected file predates it |
+| SC-01..SC-08 (178 checks) | **173 / 178 match** | All 5 differences are SC-05: per-condition episodes, which Abd accepted. SC-07 matches Abd's updated expected file (R-7: after G-A, an alert with no rule ID is "could not be linked") |
 | SC-09..SC-16 (new: raw rows, severity and state traps, look-alike titles, clock skew and order, storm threshold 19/20, maintenance burst, missing thresholds, catalogue contradicting alerts) | **All pass** (Abd's verdicts on 8c42eed, retested by QA) | **0 of 29 "must not flag" items hit.** Gaps on SC-14/15/16 failed on 8c42eed (G-A..G-E) and pass on the final build |
 | Edge cases E1..E10 (expectations pre-registered by QA) | **10 / 10 correct** | Missing fields, mixed severities, recoveries with no problem, look-alike titles (B-7 fixed), clock skew, duplicate IDs, unknown source, casing and languages, storm 19/20 boundary, flapping at exactly 60 min (flap count fixed) |
 | Shuffle check (SC-12) | 3 of 3 seeds give identical output | |
@@ -57,7 +59,9 @@
 |---|---|---|---|
 | D-9 CSV export follows the screen filter | Rows = cards shown, for every filter | All classification, confidence and source filters match | PASS |
 | D-11 SC-07 telemetry gap | dbh-mem-01 CONFIRMED; POTENTIAL if an unlinked alert falls in the breach + 5 min grace | 08:30 CONFIRMED (SC-07 back to 5 CONFIRMED); 08:10 and 08:17 POTENTIAL MEDIUM with the caveat; 08:18 CONFIRMED | PASS |
-| D-12 bundled samples do not leak | Synthetic XA store or upload: no `mb-` findings | 0 findings, gaps "unavailable" with the reason | PASS |
+| D-12 bundled samples do not leak | Synthetic XA store or upload: no `mb-` findings | 0 findings, gaps "unavailable … on this dataset" with the reason | PASS |
+| D-13 store start-up during a storm | Starts; memory within PA-5 | Storm store (10k-alert storm): ready in 5.7–7.5 s; first `/portal` 5.3 s, then 0.01 s; `/api/progressive` 3.9 s; peak 497–501 MB. Co-occurrence shows 500 of 2,190,296 pairs, with the exact total and "supporting context only, not evidence". 100k store: ready in 17.4 s, 461 MB | PASS (memory margin thin, section 8) |
+| R-6 FP candidates per key | Keys partition the FP episodes; headline = MEDIUM keys; MEDIUM first, LOW collapsed | Engine, weekly XA set with KB, 7 days: 0 errors (exact partition, level = confidence, no duplicate key, no CRITICAL). UI: the MEDIUM lines match the engine in order and count, the LOW keys sit behind one closed line, the headline equals `fp_candidate_keys_medium`, and there are no per-episode FP cards (store 24h: 45 keys, 8 MEDIUM) | PASS |
 | S-1 no money before measured minutes | Rate alone gives no cost, plus the D10 note; typed minutes give a cost "entered on screen" | As expected; clearing the minutes withdraws the cost | PASS |
 | S-2 savings labelled a floor | "Estimated floor: duplicates only; …" | Shown on the card and the executive summary | PASS |
 | Overview order | CALL, MONITOR, NO ACTION; CRITICAL first | Correct on 4 data variants | PASS |
@@ -85,7 +89,12 @@
 
 - **Planted data:** 0 false alarms and 0 misses on the final build.
 - **Missed detection found and fixed in this cycle:** D-11. A gap that telemetry proved real disappeared after the G-A change. It is fixed under Abd's ruling R-5.
-- **For Abd's attention (not a defect):** with the Knowledge Base, XA gets 496–784 false-positive *candidates* per 24h, against about 50 without it. Each is a recommendation for review, and nothing is suppressed. Whether that volume is useful to an operator can only be judged on real data (section 7).
+- **False-positive candidate volume (R-6, Abd's ruling).** With the Knowledge Base, XA gets about 400–800 false-positive *candidate* episodes a day, against about 50 without it. Nothing is suppressed. Abd ruled that the owner decides per alert condition, so the screen now shows one line per (country, resource, condition) key.
+  - QA's weekly set, XA at 80%, gives 401–515 episodes a day.
+  - These fall into 308–374 keys a day.
+  - **MEDIUM keys (3 or more episodes): 18–30 a day, mean 24.** The rest are LOW. No key has more than 10 episodes.
+  - Omar measured 15–26 a day. Both are under Abd's threshold of 50, so the 15-minute transient limit stays.
+  - Whether these keys are useful to an operator can only be judged on real data (section 7).
 
 ## 5. Processing time and scalability
 
@@ -112,11 +121,11 @@
 |---|---|---|---|
 | PA-1 2h view, history 0 to 1 year | p95 < 2 s; ≤ 10% slower with history | XA p95 0.33–0.43 s. Medians: noise 0.32 s (1 day) → 0.28 s (7 days) → 0.29 s (1 year); gaps 0.21–0.23 s. Flat once the buffer is full | **PASS.** Omar's earlier 13% / 26% history slow-down: on 8c42eed I measured +35% for gaps. After O5 it is gone |
 | *Abd's proposal: 2h view < 5 s* | | Same as PA-1 | **PASS** |
-| PA-2 24h p95 < 5 s; storm day < 15 s | | XA normal day: 24h noise 3.7–7.8 s in store mode (7.8 s at 7 days stored). With 2x volume (100k set): 20.7 s. Storm-day store: D-13, server does not start | **FAIL on 5 s at normal volume**, borderline. Storm day open (D-13) |
+| PA-2 24h p95 < 5 s; storm day < 15 s | | XA normal day: 24h noise 3.7–7.8 s in store mode (7.8 s at 7 days stored). With 2x volume (100k set): 20.7 s. Storm day: 24h 5.9 s | **FAIL on 5 s at normal volume** (borderline); **storm day PASS** |
 | *Abd's proposal: whole day < 15 s* | | Normal day 3.7–7.8 s; 2x volume 19–21 s | **PASS at normal volume; FAIL at 2x** |
-| PA-3 10k alerts in 2h: view < 5 s | | Analysis in memory: noise 4.7 s, gaps 0.3 s. Over HTTP: 5.9–6.7 s (the response is large: 236 MB per Omar's measurement) | **PASS in the engine; FAIL over HTTP**. Recorded as a limitation (output contract unchanged before acceptance) |
+| PA-3 10k alerts in 2h: view < 5 s | | Analysis in memory: noise 4.7 s, gaps 0.3 s. Over HTTP: 5.3–6.7 s (the response is 236 MB, measured by QA on the storm store) | **PASS in the engine; FAIL over HTTP**. Recorded as a limitation (output contract unchanged before acceptance) |
 | PA-4 12 countries, XA storm: small-country p95 < 2 s, within 20% of baseline | | Small countries p95 ≤ 0.06 s during the storm (baseline ≤ 0.07 s); XA 6.0 s | **PASS** |
-| PA-5 memory < 500 MB, flat with history | | Store mode: 192–358 MB from 2 h to 1 year. In memory during the storm: 424 MB. Store-mode storm: D-13 (> 6 GB) | **PASS except D-13** |
+| PA-5 memory < 500 MB, flat with history | | Store mode: 192–358 MB from 2 h to 1 year. In memory during the storm: 424 MB. Storm store: 497–501 MB (243 MB after start; the first `/portal` takes it to 501 MB) | **PASS with history; marginal on the storm** (501 MB in 2 of 3 runs) |
 | PA-6 ingestion ≥ 50 alerts/s | | 25,000–166,000 alerts/s (`cmon.buffer`) | **PASS** |
 | PA-7 daily aggregate < 60 s | | Historical Analytics aggregates are not built yet | **NOT TESTED** |
 | PA-8 monthly / yearly summaries < 1 s / 2 s | | Not built. Ad hoc history with KB: 30 days 181–260 s and 3.7–4.8 GB. A year with KB is not practical (estimated > 50 GB); 7 days of a year set 42 s | **FAIL / not built**. This needs the separate Historical Analytics design |
@@ -134,7 +143,7 @@
   - 29–36 s noise and under 1 s gaps;
   - on 8c42eed it was 629 s and 694 s (D-10, fixed).
 - **100k stress test (XA only):**
-  - store start-up 29.7 s (D-13 regression; 16.6 s before);
+  - store start-up 17.4 s at 461 MB (29.7 s during the D-13 regression);
   - 2h noise 1.5 s;
   - 24h 20.7 s.
 - **Concurrency (12 country servers, weekly set):**
@@ -149,7 +158,8 @@
 | D-10 | With KB, long windows were quadratic (week: 629 s) | Fixed, 29–36 s |
 | D-11 | A telemetry-proven gap vanished after G-A | Fixed under R-5, PASS |
 | D-12 | Bundled samples leaked into synthetic XA stores and uploads | Fixed, PASS |
-| **D-13** | **Store-mode start-up during a storm: memory > 6 GB, no start** (portal boot, `progressive.co_occurrence`) | **Open, reported with the cause and a fix** |
+| D-13 | Store-mode start-up during a storm: memory > 6 GB, no start. Cause: portal boot ran `progressive.co_occurrence`, which built every pair (2.2M in the storm) | Fixed: lazy boot, pairs swept in one pass, 500-row cap with the exact total. Ready in 5.7–7.5 s, 497–501 MB |
+| R-6 | 500–800 FP candidate episodes a day were unreadable as separate items (Abd's challenge) | Added: per-key view, headline counts MEDIUM keys; detection, counts and exports unchanged. PASS |
 | S-1 / S-2 | Money shown on placeholder minutes; savings not labelled a floor | Fixed, PASS |
 | G-A..G-E | Gaps told owners to "add" rules that exist; orphan noise without a catalogue; recoveries counted; contradictions unreported; blank rule fields dropped silently | Fixed, PASS on SC-14/15/16 |
 | B-7, flap count | Look-alike titles merged; cycle count off by one | Fixed (E4, E10 correct) |
@@ -211,15 +221,15 @@ Until these exist, every report states: "Accuracy measured on synthetic data onl
 
 ## 8. Remaining limitations
 
-1. **D-13 (open).** A store-mode server does not start during a large storm.
-2. **PA-3 storm over HTTP takes 5.9–6.7 s**, because the response repeats the window object in each of about 2,350 findings (236 MB, Omar's measurement; QA measured 35.6 MB for the 100k 2h view). The output contract is unchanged before acceptance.
+1. **PA-3 storm over HTTP takes 5.3–6.7 s**, because the noise payload is about 236–238 MB: it repeats the window object in each of about 2,350 findings. QA measured 235.8 MB on the storm store, and 35 MB for the 100k 2h view. The output contract is unchanged before acceptance.
+2. **The memory margin is thin.** The storm store peaks at 497–501 MB against the 500 MB PA-5 line: about 243 MB after start, and the rest from the first `/portal` render.
 3. **The 100k stress test's 24h noise view takes 19–21 s**, about twice a normal XA day.
 4. **Historical analytics are not built.** Monthly or yearly analysis with the KB takes minutes (30 days: 3–4 min, about 4 GB), and a year is not practical in process. PA-7 and PA-8 need the separate Historical Analytics design.
 5. **Gap analysis on uploads and stores cannot yet attach an Intake knowledge load**, so it shows "unavailable, with reason".
-6. **The "on this upload" wording also appears on history stores.**
+6. **The CSV export has no per-key column yet** (R-6 keys appear on screen and in the JSON only). This is a contract 7.4 change, deferred.
 7. **The Incidents tab is not yet restyled** to the new UI.
 8. **The 24-hour operational cap is a configured default awaiting the Owner's decision.**
-9. **No measured operational accuracy** (section 7). With the KB, the volume of false-positive candidates (about 500–800 a day in XA) needs real-data review.
+9. **No measured operational accuracy** (section 7). With the KB, the 18–30 MEDIUM false-positive keys a day in XA (from about 450 episodes) need real-data review.
 10. **Synthetic recovery share is 33%**, against Abd's corrected profile (31–34% accepted).
 
 ## 9. How to reproduce
@@ -236,3 +246,4 @@ Tools are on `nour-qa-v2`: `tests/qa_ops/` and `tests/qa_scale/`. Datasets are r
 | CRITICAL rules | `critical_check.py` |
 | S-1 / S-2 probe | `probes/probe_s12.js` |
 | D-9 export filter | `tests/e2e/qa_export_filter.js` |
+| R-6 engine / screen | `r6_check.py`, `probes/probe_r6.js` |
