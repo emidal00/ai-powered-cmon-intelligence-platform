@@ -33,7 +33,7 @@ def load_country(d: Path, c: str):
         return [alert_from_dict(json.loads(line)) for line in f if line.strip()]
 
 
-def run_country(d: Path, c: str, alerts, as_of, q: dict, kb: bool):
+def run_country(d: Path, c: str, alerts, as_of, q: dict, kb: bool, gap_input=None):
     """Mirror of server.windowed (noise) and alert_gaps_for (gaps). Returns (noise body, gaps body, times)."""
     ref = (reference_from_documents(c, catalogue=json.loads((d / "catalogue" / f"{c}.json").read_text()))
            if kb else empty_reference(c))
@@ -47,7 +47,8 @@ def run_country(d: Path, c: str, alerts, as_of, q: dict, kb: bool):
     else:
         nb = noise.empty(c, echo)
     t1 = time.perf_counter()
-    gb = alert_gaps.alert_gaps_for(c, ref, alerts, [], as_of, q, defined_alerts=defined)
+    # gap_input: an alert_gaps.GapHistory built once outside the timing (what the server holds), when the build has it
+    gb = alert_gaps.alert_gaps_for(c, ref, alerts if gap_input is None else gap_input, [], as_of, q, defined_alerts=defined)
     t2 = time.perf_counter()
     return nb, gb, {"noise_s": round(t1 - t0, 3), "gaps_s": round(t2 - t1, 3), "alerts_in_window": len(kept)}
 

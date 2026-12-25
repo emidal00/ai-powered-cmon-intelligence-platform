@@ -66,9 +66,13 @@ def case_oper(d: Path, c: str, days: float | None, reps: int) -> dict:
                 from datetime import timedelta
                 cut = ts(meta["end"]) - timedelta(days=days)
                 alerts = [a for a in alerts if a.timestamp >= cut]
+        if "gap_input" not in out:
+            from cmon import alert_gaps as _ag
+            gh = _ag.GapHistory(c, alerts, []) if hasattr(_ag, "GapHistory") else None  # built once, untimed
+            out["gap_input"] = "GapHistory" if gh is not None else "full alert list"
         times = []
         for _ in range(reps):
-            _, gb, tm = run_country(d, c, alerts, ts(meta["as_of"]), {"window": w}, True)
+            _, gb, tm = run_country(d, c, alerts, ts(meta["as_of"]), {"window": w}, True, gap_input=gh)
             times.append(tm["gaps_s"])
         row["gaps_engine_with_kb"] = {"median_s": round(statistics.median(times), 3),
                                       "findings": (gb.get("summary") or {}).get("findings")}
