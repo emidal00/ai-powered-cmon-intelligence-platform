@@ -1,0 +1,4 @@
+{"mode": "pa1", "country": "XA", "history_days": 0.0833, "/api/noise": {"median_s": 0.241, "p95_s": 0.249}, "/api/alert-gaps": {"median_s": 0.21, "p95_s": 0.242}}
+{"mode": "pa1", "country": "XA", "history_days": 1.0, "/api/noise": {"median_s": 0.317, "p95_s": 0.426}, "/api/alert-gaps": {"median_s": 0.214, "p95_s": 0.263}}
+{"mode": "pa1", "country": "XA", "history_days": 7.0, "/api/noise": {"median_s": 0.284, "p95_s": 0.335}, "/api/alert-gaps": {"median_s": 0.234, "p95_s": 0.278}}
+{"mode": "pa1", "country": "XA", "history_days": 365.0, "/api/noise": {"median_s": 0.287, "p95_s": 0.344}, "/api/alert-gaps": {"median_s": 0.23, "p95_s": 0.298}}
