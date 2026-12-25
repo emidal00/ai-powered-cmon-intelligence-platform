@@ -245,14 +245,15 @@ def test_m_shuffle_identical_and_country_scope():
 
 def test_m_savings_assumptions_echoed():
     """N-11 (Tala, contracts §7.3): with portal data the response carries `savings`; every assumption is echoed,
-    the tag is "synthetic test result", and cost is absent unless a rate is supplied."""
+    the tag is "synthetic test result", and cost is absent unless a rate is supplied (with measured minutes: S-1)."""
     pytest.importorskip("cmon.savings", reason="savings estimator is Tala's (contracts §7.3)")
-    for q, has_cost in (({"window": "24h"}, False), ({"window": "24h", "cost_per_hour": "40", "currency": "XAU"}, True)):
+    for q, has_cost in (({"window": "24h"}, False), ({"window": "24h", "cost_per_hour": "40", "currency": "XAU"}, False),
+                        ({"window": "24h", "minutes_per_alert_review": "3", "cost_per_hour": "40", "currency": "XAU"}, True)):
         e = _mobile_noise("base", "T2", q).get("savings")
         assert isinstance(e, dict), "a savings estimate is present"
         assert set(e["assumptions"]) >= {"minutes_per_alert_review", "cost_per_hour", "currency", "source"}
         assert e["tag"] == "synthetic test result"
-        assert ("cost_saved" in e) is has_cost, "N-11 cost only with a supplied rate"
+        assert ("cost_saved" in e) is has_cost, "N-11 cost only with a supplied rate and measured minutes (S-1)"
         # B-1 (ruled): duplicates inside an active CALL or protected situation are incident evidence and are
         # excluded from savings, so avoided = max(0, P - G - excluded duplicates).
         ex = e["excluded"]["duplicates"]

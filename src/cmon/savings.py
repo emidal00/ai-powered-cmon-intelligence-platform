@@ -3,7 +3,9 @@ labelled DERIVED with method RULE-BASED; never shown as measured. Every assumpti
 
 alerts_avoided_review = P - review_actions when review actions are supplied, otherwise P - G.
 minutes_saved = alerts_avoided_review x minutes_per_alert_review.
-cost_saved = minutes_saved / 60 x cost_per_hour, only when a rate is supplied.
+cost_saved = minutes_saved / 60 x cost_per_hour, only when a rate is supplied AND the minutes per alert review
+are supplied (measured, D10). With the placeholder minutes no cost is computed (S-1: no cost before the D10
+baseline); ``cost_note`` says what is needed instead.
 
 B-1 (Adam, adopted): duplicates that are not noise candidates (DUPLICATE findings with noise_candidate false,
 i.e. inside an active CALL or protected situation) are incident evidence, so they are subtracted from
@@ -14,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any
 
 PLACEHOLDER = "assumption — replace with the D10 baseline"
+COST_NEEDS_MINUTES = "Cost: enter the measured triage minutes (D10) first"
 DEFAULTS = {"minutes_per_alert_review": 3.0, "cost_per_hour": None, "currency": None}
 
 
@@ -63,18 +66,23 @@ def estimate(counts: Mapping[str, int], assumptions: Mapping[str, Any] | None = 
     exf = int(_num(counts.get("excluded_findings", 0), "excluded_findings"))
     avoided = max(0, (p - int(ra) if ra is not None else p - g) - ex)
     minutes = round(avoided * mins, 2)
+    measured = "minutes_per_alert_review" in given  # S-1: cost only on supplied minutes, never on the placeholder
+    costed = rate is not None and measured
     a = {"minutes_per_alert_review": mins, "cost_per_hour": rate, "currency": currency,
-         "source": "supplied" if "minutes_per_alert_review" in given else PLACEHOLDER,
-         "cost_source": ("supplied" if rate is not None else "not supplied")}
+         "source": "supplied" if measured else PLACEHOLDER,
+         "cost_source": ("supplied" if costed else "withheld: minutes per alert review are the placeholder"
+                         if rate is not None else "not supplied")}
     out = {"label": "DERIVED", "method": "RULE-BASED", "kind": "Estimate",
            "formula": ("(P - review actions" if ra is not None else "(P - G") + (" - duplicates inside active incidents)" if ex else ")")
                       + " x minutes per alert review"
-                      + (" ; cost = minutes / 60 x cost per hour" if rate is not None else ""),
+                      + (" ; cost = minutes / 60 x cost per hour" if costed else ""),
            "inputs": {"problem_alerts": p, "problem_groups": g, "review_actions": ra},
            "excluded": {"duplicates": ex, "findings": exf, "text": excluded_text(ex),
                         "reason": "B-1: duplicates inside an active CALL or protected situation are incident evidence, not noise"},
            "alerts_avoided_review": avoided, "minutes_saved": minutes, "hours_saved": round(minutes / 60, 2),
            "assumptions": a, "tag": "synthetic test result"}
-    if rate is not None:
+    if costed:
         out["cost_saved"] = round(minutes / 60 * rate, 2)
+    elif rate is not None:
+        out["cost_note"] = COST_NEEDS_MINUTES
     return out

@@ -91,7 +91,7 @@ def test_n11_savings_formula_and_assumptions_echoed():
     assert (s["alerts_avoided_review"], s["minutes_saved"]) == (3, 9.0)
     assert s["assumptions"]["source"] == PLACEHOLDER and s["tag"] == "synthetic test result"
     assert s["label"] == "DERIVED" and s["kind"] == "Estimate" and "cost_saved" not in s
-    c = estimate({"problem_alerts": 8, "problem_groups": 5}, {"cost_per_hour": "60", "currency": "XYZ"})
+    c = estimate({"problem_alerts": 8, "problem_groups": 5}, {"minutes_per_alert_review": "3", "cost_per_hour": "60", "currency": "XYZ"})
     assert c["cost_saved"] == 9.0 and c["assumptions"]["currency"] == "XYZ"
     assert estimate({"problem_alerts": 8, "problem_groups": 5, "review_actions": 2})["alerts_avoided_review"] == 6
     for bad in ({"minutes_per_alert_review": -1}, {"cost_per_hour": "abc"}):
@@ -315,3 +315,17 @@ def test_d9_noise_csv_honours_and_states_filters():
     assert _csv_rows(app.handle("GET", "/api/noise.csv", None, {"country": "XA"})[1]["_csv"])[0].endswith("findings") 
     st, err = app.handle("GET", "/api/noise.csv", None, {"country": "XA", "sources": src})
     assert st == 400 and "unknown parameter" in err["error"]
+
+
+def test_s1_no_cost_while_minutes_are_the_placeholder():
+    """S-1 (Abd): a cost per hour on the placeholder minutes gives no cost (no cost before the D10 baseline);
+    the note says what is needed. Measured minutes supplied with the rate give the cost."""
+    from cmon.savings import COST_NEEDS_MINUTES
+    p = estimate({"problem_alerts": 8, "problem_groups": 5}, {"cost_per_hour": "60", "currency": "XYZ"})
+    assert "cost_saved" not in p and p["cost_note"] == COST_NEEDS_MINUTES
+    assert p["cost_note"] == "Cost: enter the measured triage minutes (D10) first"
+    assert p["assumptions"]["source"] == PLACEHOLDER and p["assumptions"]["cost_source"].startswith("withheld")
+    assert "cost" not in p["formula"] and p["minutes_saved"] == 9.0, "time estimate unchanged"
+    m = estimate({"problem_alerts": 8, "problem_groups": 5}, {"minutes_per_alert_review": "4", "cost_per_hour": "60"})
+    assert m["cost_saved"] == 12.0 and "cost_note" not in m and m["assumptions"]["source"] == "supplied"
+    assert "cost_saved" not in estimate({"problem_alerts": 8, "problem_groups": 5}) and "cost_note" not in estimate({"problem_alerts": 8, "problem_groups": 5})
