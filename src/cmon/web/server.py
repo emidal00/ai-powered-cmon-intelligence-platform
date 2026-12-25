@@ -358,8 +358,9 @@ def alert_gaps_payload(store: IncidentStore, country: str, query: dict[str, str]
         mode = scenario_mode(dataset or "", None)
     except KeyError:
         mode = UPLOADED  # an upload with no declared mode: the whole dataset, as PortalData.mode()
-    inp = analysis_inputs(store, country)
-    return raw_alert_gaps(country, inp["alerts"], inp["heartbeats"], inp["as_of"], q, reference=inp["reference"],
+    from cmon.alert_gaps import GapHistory
+    idx = country_index(store, country)  # O5-gaps: the cached time-sorted index; only the window is read
+    return raw_alert_gaps(country, GapHistory.of(idx, country), (), idx.as_of, q, reference=idx.reference,
                           mode=mode)
 
 

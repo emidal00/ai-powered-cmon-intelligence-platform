@@ -471,8 +471,17 @@ class PortalData:
             if raw is None:
                 return self._unavailable("cmon.alert-gaps/1", "cmon.alert_gaps")
             ref = self.reference if getattr(self.reference, "catalogue", None) is not None else None
-            return raw(self.country, self.alerts, self.heartbeats, self.as_of, q, reference=ref, mode=self.mode())
+            return raw(self.country, self._gap_history(), (), self.as_of, q, reference=ref, mode=self.mode())
         return {**fn(self.country, q, snapshot=self.snapshot, variant=self.variant), "available": True}
+
+    def _gap_history(self) -> Any:
+        """O5-gaps: the time-sorted history the gaps engine reads by window, built once per alert list."""
+        from cmon.alert_gaps import GapHistory
+        key = (id(self.alerts), len(self.alerts), id(self.heartbeats), len(self.heartbeats))
+        hit = self.__dict__.get("_gaps_hist")
+        if hit is None or hit[0] != key:
+            hit = self.__dict__["_gaps_hist"] = (key, GapHistory(self.country, self.alerts, self.heartbeats))
+        return hit[1]
 
     def gaps_presets(self) -> dict[str, Any]:
         out = {"default": self.gaps({})}

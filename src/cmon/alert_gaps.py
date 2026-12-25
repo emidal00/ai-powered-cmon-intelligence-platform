@@ -415,10 +415,16 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
 
     # "Relevant tools exported" (Abd, 2026-12-24): alerts anywhere in the supplied data, not only the window
     seen_on: dict[str, dict[str, list[str]]] = {}
-    for a in (dataset_alerts if dataset_alerts is not None else [x for g in groups_all for x in g.alerts]):
-        if a.country == country or not K.country:
-            key = K.resolve(a.resource_id) or a.resource_id
-            seen_on.setdefault(key, {}).setdefault(a.source, []).append(a.alert_id)
+    if isinstance(dataset_alerts, GapHistory):  # O5-gaps: per-resource summary built once, not a scan per request
+        for raw, by_src in dataset_alerts.seen.items():  # shared lists, copied only when two names resolve alike
+            mine = seen_on.setdefault(K.resolve(raw) or raw, {})
+            for src_, ids in by_src.items():
+                mine[src_] = ids if src_ not in mine else [*mine[src_], *ids]
+    else:
+        for a in (dataset_alerts if dataset_alerts is not None else [x for g in groups_all for x in g.alerts]):
+            if a.country == country or not K.country:
+                key = K.resolve(a.resource_id) or a.resource_id
+                seen_on.setdefault(key, {}).setdefault(a.source, []).append(a.alert_id)
 
     def coverage_class(rid: str, tools: list[str]) -> tuple[str, list[str], list[dict]]:
         """CONFIRMED only when every relevant tool (monitored_by, tools alerting on it, tools alerting on
@@ -486,12 +492,15 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
 
     # --- COMPONENT_UNMONITORED (MC-1) and COVERAGE_MISSING (MC-3) -----------------------------------------------
     if has_cat:
+        defs_by_tgt: dict[str, list[dict]] = {}  # O5-gaps: one pass over the rules, not one per component
+        for it in defs:
+            defs_by_tgt.setdefault(tgt[it["record"]["tool_rule_id"]], []).append(it)
         for rid, c in sorted(K.comps.items()):
             if ("component", rid) in subjects:
                 continue  # one finding per subject: BLIND_SPOT wins
             tools = c.get("monitored_by") or []
-            mine = [it for it in enabled if tgt[it["record"]["tool_rule_id"]] == rid]
-            disabled = [it for it in defs if tgt[it["record"]["tool_rule_id"]] == rid and it not in mine]
+            mine = [it for it in defs_by_tgt.get(rid, ()) if it["record"].get("enabled") is True]
+            disabled = [it for it in defs_by_tgt.get(rid, ()) if it["record"].get("enabled") is not True]
             if not has_defs:
                 if rid in seen_on:
                     continue  # it sends alerts: observed, never reported unmonitored
@@ -1014,11 +1023,13 @@ def _coverage(K: _KB, covered: set, findings: list[dict], alerts: list) -> dict:
 def _telemetry_needed(group: list[dict], tgt: dict, tele: dict) -> list[str]:
     """Contracts 7.3: one item per rule target and metric saying which telemetry would let the rule be assessed."""
     out = []
-    for key in sorted({(tgt[it["record"]["tool_rule_id"]] or it["record"].get("target") or "no target",
-                        it["record"].get("metric") or "no metric") for it in group}):
-        rules = sorted(it["record"]["tool_rule_id"] for it in group
-                       if ((tgt[it["record"]["tool_rule_id"]] or it["record"].get("target") or "no target"),
-                           it["record"].get("metric") or "no metric") == key)
+    by_key: dict[tuple[str, str], list[str]] = {}  # one pass, not one scan of the group per key (O5-gaps)
+    for it in group:
+        r = it["record"]
+        by_key.setdefault((tgt[r["tool_rule_id"]] or r.get("target") or "no target", r.get("metric") or "no metric"),
+                          []).append(r["tool_rule_id"])
+    for key, rules in sorted(by_key.items()):
+        rules = sorted(rules)
         have = key in tele["series"]
         out.append(f"telemetry for {key[0]}/{key[1]} " + ("in the window does not show the condition for the "
                    "required span" if have else "not supplied") + f" ({', '.join(rules)})")
@@ -1235,20 +1246,69 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
 # --------------------------------------------------------------------------------------
 
 
+class GapHistory:
+    """O5-gaps: one country's stored alerts and heartbeats, time-sorted once, with the only whole-dataset facts the
+    gap analysis reads (count, earliest alert, which sources alerted on which resource). An operational request
+    then reads the window by bisection; the cost no longer grows with stored history. Built from a CountryIndex
+    (:meth:`of`, reusing its sorted lists and cached on it) or from plain lists. The output is the same as passing
+    the full lists to :func:`alert_gaps_for`."""
+
+    def __init__(self, country: str, alerts: Iterable[Any], heartbeats: Iterable[Any] = (), *,
+                 presorted: bool = False) -> None:
+        import bisect
+        self._bisect = bisect
+        self.country = country
+        a = [x for x in alerts if x.country == country]
+        h = [x for x in heartbeats if x.country == country]
+        self.alerts = a if presorted else sorted(a, key=lambda x: (x.timestamp, x.alert_id))
+        self.heartbeats = h if presorted else sorted(h, key=lambda x: x.timestamp)
+        self.times = [x.timestamp for x in self.alerts]
+        self.beat_times = [x.timestamp for x in self.heartbeats]
+        self.total = len(self.alerts)
+        self.earliest = self.times[0] if self.times else None
+        seen: dict[str, dict[str, list[str]]] = {}
+        for x in self.alerts:
+            seen.setdefault(x.resource_id, {}).setdefault(x.source, []).append(x.alert_id)
+        self.seen = seen
+
+    @classmethod
+    def of(cls, index: Any, country: str) -> "GapHistory":
+        """The GapHistory of a web CountryIndex (time-sorted alerts and heartbeats), cached on the index."""
+        hit = getattr(index, "_gap_history", None)
+        if hit is None or hit.country != country:
+            hit = cls(country, index.alerts, index.heartbeats, presorted=True)
+            index._gap_history = hit
+        return hit
+
+    def window(self, start: datetime, end: datetime) -> tuple[list[Any], list[Any]]:
+        b = self._bisect
+        return (self.alerts[b.bisect_left(self.times, start):b.bisect_right(self.times, end)],
+                self.heartbeats[b.bisect_left(self.beat_times, start):b.bisect_right(self.beat_times, end)])
+
+
 def alert_gaps_for(country: str, reference: Any, alerts: Iterable[Any], heartbeats: Iterable[Any], as_of: datetime,
                    query: Mapping[str, str] | str | None = None, *, mode: str = "operational", defined_alerts: Any = None,
                    location: Any = None, inventory: Any = None, telemetry: Any = None,
                    config: GapConfig = GapConfig()) -> dict:
-    """Window -> analyse() over the in-window alerts -> kb_view(enrichment) -> assess."""
+    """Window -> analyse() over the in-window alerts -> kb_view(enrichment) -> assess. ``alerts`` may be a
+    :class:`GapHistory` (``heartbeats`` is then ignored): only the window is read (O5-gaps)."""
     from cmon.intelligence import analyse
     from cmon.kb import build_enrichment, kb_view
-    alerts = [a for a in alerts if a.country == country]
-    heartbeats = [h for h in heartbeats if h.country == country]
-    earliest = min((a.timestamp for a in alerts), default=None)
     from cmon import window as W
+    hist = alerts if isinstance(alerts, GapHistory) and alerts.country == country else None
+    if hist is None:
+        alerts = [a for a in (alerts.alerts if isinstance(alerts, GapHistory) else alerts) if a.country == country]
+        heartbeats = [h for h in heartbeats if h.country == country]
+        earliest, total = min((a.timestamp for a in alerts), default=None), len(alerts)
+    else:
+        earliest, total = hist.earliest, hist.total
     win = parse_window(query, as_of, mode=mode, earliest=earliest)
     start, end = _ts(win["from"]), _ts(win["to"])
-    kept, beats, echo = W.apply(alerts, heartbeats, W.AnalysisWindow(start, end, win["preset"]), as_of)
+    if hist is None:
+        kept, beats, echo = W.apply(alerts, heartbeats, W.AnalysisWindow(start, end, win["preset"]), as_of)
+    else:
+        kept, beats = hist.window(start, end)
+        echo = W.AnalysisWindow(start, end, win["preset"]).to_dict(total, len(kept))
     win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
     w_as_of = _ts(win["as_of"])
     reports = analyse(kept, beats, reference={country: reference}, as_of={country: w_as_of},
@@ -1258,8 +1318,8 @@ def alert_gaps_for(country: str, reference: Any, alerts: Iterable[Any], heartbea
         if any(x is not None for x in (inventory, location, da_result)) else None
     kb = kb_view(reference, alert_resources=sorted({a.resource_id for a in kept}), enrichment=enr)
     return assess(defined_alerts, reports.get(country), kb, win, as_of=w_as_of, telemetry=telemetry,
-                  heartbeats=beats, mode=mode, config=config, excluded_outside_window=len(alerts) - len(kept),
-                  dataset_alerts=alerts, source_intervals=_intervals(reference))
+                  heartbeats=beats, mode=mode, config=config, excluded_outside_window=total - len(kept),
+                  dataset_alerts=alerts if hist is None else hist, source_intervals=_intervals(reference))
 
 
 def _intervals(reference: Any) -> dict[str, timedelta]:
@@ -1323,8 +1383,9 @@ def raw_alert_gaps(country: str, alerts: Iterable[Any], heartbeats: Iterable[Any
     Alerts or telemetry are supplied (``sources``, default :func:`intake_sources`); otherwise a valid payload with
     no findings and every capability "unavailable", with the reason."""
     from cmon.reference import empty_reference
-    alerts = [a for a in alerts if a.country == country]
-    heartbeats = [h for h in heartbeats if h.country == country]
+    if not (isinstance(alerts, GapHistory) and alerts.country == country):  # a GapHistory is read by window only
+        alerts = [a for a in (alerts.alerts if isinstance(alerts, GapHistory) else alerts) if a.country == country]
+        heartbeats = [h for h in heartbeats if h.country == country]
     srcs = dict(intake_sources(country) if sources is None else sources)
     has_cat = getattr(reference, "catalogue", None) is not None
     if as_of is not None and (has_cat or srcs.get("defined_alerts") is not None or srcs.get("telemetry")):
@@ -1341,12 +1402,20 @@ def unavailable(country: str, alerts: list, as_of: datetime | None, query: Any =
     unavailable with its reason. The window is still parsed, so a bad window is still a 400."""
     from cmon import window as W
     win, excluded = None, 0
+    hist = alerts if isinstance(alerts, GapHistory) else None
+    total = hist.total if hist else len(alerts)
     if as_of is not None:
-        win = parse_window(query, as_of, mode=mode, earliest=min((a.timestamp for a in alerts), default=None))
+        win = parse_window(query, as_of, mode=mode, earliest=hist.earliest if hist else
+                           min((a.timestamp for a in alerts), default=None))
         start, end = _ts(win["from"]), _ts(win["to"])
-        kept, _, echo = W.apply(alerts, (), W.AnalysisWindow(start, end, win["preset"]), as_of)
+        aw = W.AnalysisWindow(start, end, win["preset"])
+        if hist:
+            kept = hist.window(start, end)[0]
+            echo = aw.to_dict(total, len(kept))
+        else:
+            kept, _, echo = W.apply(alerts, (), aw, as_of)
         win = {**echo, "kind": win["kind"], "note": win["note"], "defaulted": win["defaulted"]}
-        excluded = len(alerts) - len(kept)
+        excluded = total - len(kept)
     elif query:
         parse_window(query, datetime(1970, 1, 1, tzinfo=timezone.utc))  # same validation and messages
     reason = (f"No catalogue, Defined Alerts or telemetry are supplied for {country}, so alert gap analysis cannot "
@@ -1358,7 +1427,7 @@ def unavailable(country: str, alerts: list, as_of: datetime | None, query: Any =
         "parameters": GapConfig().echo(),
         "summary": {"findings": 0, "by_type": {t: 0 for t in TYPES}, "by_class": {c: 0 for c in CLASSES},
                     "by_confidence": {"HIGH": 0, "MEDIUM": 0, "LOW": 0}, "definitions": 0, "definitions_enabled": 0,
-                    "definitions_fired": 0, "alerts_in_window": len(alerts) - excluded, "problem_alerts": None,
+                    "definitions_fired": 0, "alerts_in_window": total - excluded, "problem_alerts": None,
                     "match_levels": None, "components": 0, "components_with_definition": 0},
         "breakdowns": {"by_application": {}, "by_component": {}}, "findings": [],
         "missing_knowledge": [

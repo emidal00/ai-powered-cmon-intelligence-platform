@@ -757,3 +757,59 @@ def test_ag_r3_percent_unit_comes_from_the_declared_mapping_not_the_metric_name(
                     (intake.normalise(intake.load_mapping(doc), rows, name), "INSUFFICIENT_EVIDENCE")):
         (f,) = [x for x in _run(da)["findings"] if x.get("subtype") == "cannot_fire"]
         assert f["assessment_class"] == cls and f["scope"]["rule_ids"] == ["stor-pct-01"]
+
+
+# ---- O5-gaps: the operational path reads only the window (Nour PA-1) --------------------------------------------
+def _with_history(days):
+    """The T2 bundle with ``days`` of synthetic history before it: copies of its alerts shifted back a day at a
+    time (new IDs), so the window's contents never change and only stored history grows."""
+    import dataclasses
+    from datetime import timedelta
+    from cmon.mobile_scenario import load_bundle
+    b = load_bundle("T2")
+    hist = [dataclasses.replace(a, alert_id=f"H{d}-{a.alert_id}", timestamp=a.timestamp - timedelta(days=d))
+            for d in range(1, days + 1) for a in b.alerts]
+    return b, hist + list(b.alerts)
+
+
+@pytest.mark.parametrize("window", ["2h", "15m", "24h", "full", {"from": "2026-04-26T07:00:00Z",
+                                                                 "to": "2026-04-26T09:30:00Z"}])
+def test_ag_o5_gap_history_output_identical_to_full_lists(window):
+    import random
+    b, alerts = _with_history(3)
+    random.Random(7).shuffle(alerts)
+    da = intake.normalise(*intake.load_sample("XA", "MAP-XA-DEFALERTS-1"))
+    full = ag.alert_gaps_for("XA", b.reference["XA"], alerts, b.heartbeats, b.as_of["XA"], window, defined_alerts=da)
+    h = ag.GapHistory("XA", alerts, b.heartbeats)
+    fast = ag.alert_gaps_for("XA", b.reference["XA"], h, (), b.as_of["XA"], window, defined_alerts=da)
+    assert json.dumps(fast, sort_keys=True, default=str) == json.dumps(full, sort_keys=True, default=str)
+    assert fast["window"]["alerts_total"] == sum(a.country == "XA" for a in alerts)
+
+
+def test_ag_o5_operational_window_does_not_read_history():
+    """The 2 h analysis gets only the window's alerts from a GapHistory: analyse() and assess() never see the
+    stored history, whatever its size."""
+    from unittest import mock
+    from cmon import intelligence
+    b, alerts = _with_history(5)
+    h = ag.GapHistory("XA", alerts, b.heartbeats)
+    seen = []
+    real = intelligence.analyse
+    with mock.patch.object(intelligence, "analyse", lambda a, *x, **k: (seen.append(len(a)), real(a, *x, **k))[1]):
+        ag.alert_gaps_for("XA", b.reference["XA"], h, (), b.as_of["XA"], "2h")
+    in_2h = [a for a in b.alerts if a.country == "XA" and b.as_of["XA"] - __import__("datetime").timedelta(hours=2) <= a.timestamp
+             <= b.as_of["XA"]]
+    assert seen == [len(in_2h)]
+
+
+def test_ag_o5_raw_upload_route_and_portal_use_gap_history_same_payload():
+    from cmon.web.portal import PortalData
+    b, alerts = _with_history(2)
+    rep = b.reference["XA"]
+    plain = ag.raw_alert_gaps("XA", alerts, b.heartbeats, b.as_of["XA"], {"window": "2h"}, reference=rep)
+    hist = ag.raw_alert_gaps("XA", ag.GapHistory("XA", alerts, b.heartbeats), (), b.as_of["XA"], {"window": "2h"},
+                             reference=rep)
+    assert json.dumps(hist, sort_keys=True, default=str) == json.dumps(plain, sort_keys=True, default=str)
+    none = ag.raw_alert_gaps("XB", ag.GapHistory("XB", [], []), (), None, {"window": "2h"}, sources={})
+    assert none["available"] is False and none["window"] is None
+    assert hasattr(PortalData, "_gap_history")
