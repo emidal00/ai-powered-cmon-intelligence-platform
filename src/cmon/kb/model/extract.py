@@ -28,14 +28,22 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from cmon.intake import _personal
-from cmon.kb.model.normalise import norm_key, norm_text, short_hash
+from cmon.intake import _personal as _personal_text
+from cmon.kb.ingest.classify import header_signature
+from cmon.kb.ingest.model import col_letter
+from cmon.kb.model.normalise import norm_key, norm_text
+from cmon.kb.model.sentences import identifiers, statements
 from cmon.kb.model.schema import (CI_TYPES, DOCUMENTED, ENTITY_TYPES, INFERRED, LOC_TYPES, OUT_OF_SCOPE_HEADERS,
                                   RELATIONSHIP_TYPES)
 
 _SPLIT = re.compile(r"\s*[,;\n]\s*")
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
 FREE_TEXT_FIELDS = ("name", "owner_team", "oncall_ref", "description", "contact", "notes")
+
+
+def _personal(v: Any) -> bool:
+    """The existing ``no_personal_data`` rule (``reference.py``; ``intake._personal``): '@' or 6+ digits."""
+    return _personal_text(v)
 
 
 class MappingError(ValueError):
@@ -48,6 +56,7 @@ class Ref:
     id: str
     subtype: str | None = None
     country: str | None = None  # a row's own country column, when mapped
+    loose: bool = False  # a text-rule identifier: its type is taken from a known entity with that key, if any
 
 
 @dataclass
@@ -76,6 +85,7 @@ class Item:
     outcome: str | None = None  # accepted | rejected | skipped | unresolved
     reason_code: str | None = None
     reason: str = ""
+    labels: list = field(default_factory=list)  # OCR identifier tokens with no statement (matched, never trusted)
 
     def close(self, outcome: str, code: str | None = None, reason: str = "") -> "Item":
         if self.outcome is None:
@@ -84,7 +94,21 @@ class Item:
 
 
 def mapping_signature(columns: list) -> str:
-    return short_hash(*sorted(norm_key(c) for c in columns), n=24)
+    """The ingest classifier's ``header_signature`` (ordered, normalised header texts): one confirmation is
+    reused for every table with the same headers."""
+    return header_signature([c if isinstance(c, str) else c.get("text", "") for c in columns])
+
+
+def column_names(columns: list) -> list[str]:
+    """Column names as ``cmon.kb.ingest.rows_as_dicts`` gives them (a blank header is ``column C``; a repeated
+    header gets `` (2)``). ``columns`` are header texts or ingest header dicts ``{col, text}``."""
+    out, seen = [], {}
+    for i, c in enumerate(columns):
+        text, col = (c, i + 1) if isinstance(c, str) else (c.get("text", ""), c.get("col", i + 1))
+        base = norm_text(text) or f"column {col_letter(col)}"
+        seen[base] = seen.get(base, 0) + 1
+        out.append(base if seen[base] == 1 else f"{base} ({seen[base]})")
+    return out
 
 
 def _type(t: Any) -> str:
@@ -94,10 +118,21 @@ def _type(t: Any) -> str:
     raise MappingError(f"unknown entity type {t!r}; one of {', '.join(ENTITY_TYPES + ('monitoring_tool',))}")
 
 
+# Common wording for CI types in inventories (generic vocabulary, not a scenario list).
+SUBTYPE_SYNONYMS = {"virtual_machine": "vm", "database": "db_instance", "db": "db_instance",
+                    "database_instance": "db_instance", "database_server": "db_instance", "mq": "middleware",
+                    "esb": "middleware", "message_queue": "middleware", "integration": "middleware",
+                    "network": "network_device", "switch": "network_device", "router": "network_device",
+                    "firewall": "network_device", "lb": "load_balancer", "san": "storage", "nas": "storage",
+                    "physical_server": "server", "data_center": "datacenter", "data_centre": "datacenter",
+                    "dc": "datacenter"}
+
+
 def _subtype(t: str, s: Any) -> str | None:
     if s in (None, ""):
         return None
     k = norm_key(s)
+    k = SUBTYPE_SYNONYMS.get(k, k)
     allowed = CI_TYPES if t == "ci" else LOC_TYPES if t == "location" else None
     if allowed is not None and k not in allowed:
         raise MappingError(f"unknown {t} subtype {s!r}; one of {', '.join(allowed)}")
@@ -114,6 +149,10 @@ def validate_mapping(m: dict) -> dict:
         f = str(f).strip()
         head = f.split(":")
         if f in ("id", "name", "country", "subtype", "owning_country", "shared_by", "alias", "skip", "out_of_scope"):
+            pass
+        elif head[0] == "relattr" and len(head) == 2 and norm_key(head[1]):
+            f = f"relattr:{norm_key(head[1])}"
+        elif head[0] == "vocab" and len(head) == 2 and head[1] in VOCAB_FIELDS:
             pass
         elif head[0] == "attr" and len(head) == 2 and norm_key(head[1]):
             f = f"attr:{norm_key(head[1])}"
@@ -136,27 +175,48 @@ def validate_mapping(m: dict) -> dict:
 
 def _ref(d: dict) -> Ref:
     t = _type(d.get("type"))
-    return Ref(t, norm_text(d.get("id") or ""), _subtype(t, d.get("subtype")), d.get("country"))
+    return Ref(t, norm_text(d.get("id") or ""), _subtype(t, d.get("subtype")), d.get("country"), bool(d.get("loose")))
 
 
 def read(document_id: str, blocks: list[dict], mappings: dict[str, dict], country: str) -> tuple[list[Item], list]:
-    """Items in ``(block order, row)`` order, and the out-of-scope columns (P-6) as ``{block_id, column}``."""
+    """Items in ``(block order, row or paragraph)`` order, and the out-of-scope columns (P-6) as
+    ``{block_id, column}``. Accepts ``cmon.kb.extract/1`` blocks (``cmon.kb.ingest``) and the compact test shape."""
     items, not_extracted = [], []
     for b in blocks:
         kind, bid, loc = b.get("kind"), str(b["block_id"]), dict(b.get("locator") or {})
         content = b.get("content") or {}
-        container = {k: loc[k] for k in ("sheet", "table", "page", "section") if k in loc}
+        container = {k: loc[k] for k in ("sheet", "table", "page", "section", "image", "part") if k in loc}
+        ocr = b.get("method") == "OCR" or (kind == "image" and "candidates" in content)
         if kind == "table":
             _table(document_id, bid, container, content, mappings, country, items, not_extracted)
+        elif kind == "text" and "paragraphs" in content:
+            for p in content["paragraphs"]:
+                _paragraph(Item(document_id, bid, container, {**loc, **(p.get("locator") or {})}, ""),
+                           p.get("text") or "", ocr, items)
+        elif kind == "image" and "candidate_labels" in content:  # ingest image: OCR text is its own text block
+            st = (content.get("ocr") or {}).get("status")
+            it = Item(document_id, bid, container, loc, "")
+            if st == "read":
+                it.close("skipped", "OCR_LABEL_ONLY", "labels read by OCR are processed from the OCR text block")
+            else:
+                it.close("unresolved", "IMAGE_NOT_READ", (content.get("ocr") or {}).get("reason") or "image not read")
+            items.append(it)
+            items.append(Item(document_id, bid, container, {**loc, "part": "edges"}, "").close(
+                "skipped", "DIAGRAM_EDGES_NOT_READ", "connections, arrows and layout are never interpreted"))
         elif kind in ("text", "image"):
-            it = Item(document_id, bid, container, loc, norm_text(content.get("text") or "")[:500])
-            ocr = kind == "image"
+            text = norm_text(content.get("text") or "")
+            it = Item(document_id, bid, container, loc, "" if _personal(text) else text[:500])
+            if _personal(text):
+                items.append(it.close("skipped", "PERSONAL_DATA", "text looks like personal data; not stored"))
+                continue
             for c in content.get("candidates") or []:
                 cl = _candidate(c, ocr)
                 if cl is None:
                     not_extracted.append({"block_id": bid, "column": c.get("predicate"), "reason": "out of scope"})
                     continue
                 it.claims.append(cl)
+            if not it.claims and "candidates" not in content and text:
+                it.claims += [c for c in (_candidate(st.candidate(), ocr) for st in statements(text)[0]) if c]
             if kind == "image" and not it.claims:
                 it.close("skipped", "IMAGE_NOT_READ", content.get("reason") or "image not read")
             elif not it.claims:
@@ -171,11 +231,36 @@ def read(document_id: str, blocks: list[dict], mappings: dict[str, dict], countr
     return items, not_extracted
 
 
+def _paragraph(it: Item, text: str, ocr: bool, items: list) -> None:
+    """One paragraph: text-rule statements (INFERRED), or for OCR text the identifier labels (QA ruling: OCR
+    identifiers are matched against known entities only, never trusted alone)."""
+    items.append(it)
+    text = norm_text(text)
+    if not text:
+        it.close("skipped", "EMPTY", "empty paragraph")
+        return
+    if _personal(text):  # contract 7.2: the no_personal_data rule on extracted values; the text is not stored
+        it.close("skipped", "PERSONAL_DATA", "paragraph looks like personal data ('@' or 6+ digits); not stored")
+        return
+    it.text = text[:500]
+    found, notes = statements(text)
+    it.claims = [c for c in (_candidate(st.candidate(), ocr) for st in found) if c is not None]
+    if not it.claims and ocr:
+        it.labels = identifiers(text)
+        if not it.labels:
+            it.close("skipped", "OCR_LABEL_ONLY", "OCR text with no identifier; nothing extracted")
+    elif not it.claims:
+        it.close("skipped", "STATEMENT_NOT_EXTRACTED",
+                 "; ".join(notes) or "no rule recognised a statement; nothing guessed")
+
+
 def _candidate(c: dict, ocr: bool) -> Claim | None:
     pred = norm_key(c.get("predicate") or "")
     if pred in OUT_OF_SCOPE_HEADERS:
         return None
     subj = _ref(c.get("subject") or {})
+    if _personal(subj.id) or (c.get("object") and _personal((c["object"] or {}).get("id"))) or _personal(c.get("value")):
+        return None  # personal data is never an identifier or a value
     method = "OCR" if ocr else "TEXT_RULE"
     conf = "LOW" if ocr else (c.get("confidence") or "MEDIUM")
     flags = ("OCR",) if ocr else ("TEXT_RULE",)
@@ -194,17 +279,37 @@ def _val(v: Any) -> Any:
 
 
 def _table(doc_id, bid, container, content, mappings, country, items, not_extracted) -> None:
-    columns = [norm_text(c) for c in content.get("columns") or []]
-    rows = content.get("rows") or []
-    m = mappings.get(mapping_signature(columns))
+    if "headers" in content:  # cmon.kb.extract/1
+        heads = content["headers"]
+        columns = column_names(heads)
+        sig = mapping_signature(heads)
+        pos = {h["col"]: i for i, h in enumerate(heads)}
+        rows, numbers = [], []
+        for r in content.get("rows") or []:
+            vals = [""] * len(columns)
+            for c in r["cells"]:
+                if c["col"] in pos and c.get("value") is not None:
+                    vals[pos[c["col"]]] = c["value"] if isinstance(c["value"], str) else _cell_text(c["value"])
+            rows.append(vals)
+            numbers.append(r["row"])
+    else:
+        columns = column_names(content.get("columns") or [])
+        sig = mapping_signature(content.get("columns") or [])
+        rows = content.get("rows") or []
+        numbers = list(range(1, len(rows) + 1))
+    m = mappings.get(sig)
     for c in columns:
         if norm_key(c) in OUT_OF_SCOPE_HEADERS or (m and m["columns"].get(c) == "out_of_scope"):
             not_extracted.append({"block_id": bid, "column": c, "reason": "out of scope (P-6)"})
     seen = set()
+    def kept(c: str) -> bool:  # only mapped, in-scope values are ever stored as evidence text
+        return bool(m) and m["columns"].get(c, "skip") not in ("skip", "out_of_scope") \
+            and norm_key(c) not in OUT_OF_SCOPE_HEADERS
     for r_i, row in enumerate(rows):
-        loc = {**container, "row": r_i + 1}
+        loc = {**container, "row": numbers[r_i]}
         cells = {c: norm_text(v) if v is not None else "" for c, v in zip(columns, row)}
-        it = Item(doc_id, bid, container, loc, " | ".join(f"{c}={v}" for c, v in cells.items() if v)[:500])
+        it = Item(doc_id, bid, container, loc,
+                  " | ".join(f"{c}={v}" for c, v in cells.items() if v and kept(c) and not _personal(v))[:500])
         items.append(it)
         if not any(cells.values()):
             it.close("skipped", "EMPTY", "empty row")
@@ -236,9 +341,10 @@ def _row(it: Item, m: dict, cells: dict, country: str) -> None:
     if row_cc and row_cc != country and not shared and owner is None:
         it.close("skipped", "OUT_OF_SCOPE_COUNTRY", f"row is for {row_cc}; this run is for {country}")
         return
-    for c, v in cells.items():
-        if v and f[c] in ("name", "attr:owner_team", "attr:oncall_ref") and _personal(v):
-            it.close("rejected", "INVALID_VALUE", f"{c} looks like personal data ('@' or 6+ digits); value not shown")
+    for c, v in cells.items():  # contract 7.2: no_personal_data on every extracted value
+        if v and f[c] not in ("skip", "out_of_scope") and norm_key(c) not in OUT_OF_SCOPE_HEADERS and _personal(v):
+            it.text = ""
+            it.close("rejected", "PERSONAL_DATA", f"{c} looks like personal data ('@' or 6+ digits); value not stored")
             return
     et = m["entity_type"]
     st = m.get("subtype")
@@ -254,10 +360,14 @@ def _row(it: Item, m: dict, cells: dict, country: str) -> None:
         claims.append(Claim("attribute", subj, "owning_country", value=owner))
     for cc in shared:
         claims.append(Claim("relationship", subj, "shared_by", Ref("location", cc, "country", cc)))
+    rel_attrs = {f[c][8:]: v for c, v in cells.items() if v and f[c].startswith("relattr:")}
+    vocab = {f[c][6:]: v for c, v in cells.items() if v and f[c].startswith("vocab:")}
+    if vocab:
+        claims += _vocab_claims(subj, vocab)
     for c, v in cells.items():
         kind = f[c]
         if not v or kind in ("id", "country", "subtype", "skip", "out_of_scope", "owning_country", "shared_by") \
-                or norm_key(c) in OUT_OF_SCOPE_HEADERS:
+                or kind.startswith(("relattr:", "vocab:")) or norm_key(c) in OUT_OF_SCOPE_HEADERS:
             continue
         if kind == "name":
             claims.append(Claim("attribute", subj, "name", value=v))
@@ -279,6 +389,30 @@ def _row(it: Item, m: dict, cells: dict, country: str) -> None:
                 if not part:
                     continue
                 other = Ref(tt, part, rest[0] if rest else None)
-                claims.append(Claim("relationship", subj, rt, other) if mode == "rel"
-                              else Claim("relationship", other, rt, subj))
+                claims.append(Claim("relationship", subj, rt, other, attributes=dict(rel_attrs)) if mode == "rel"
+                              else Claim("relationship", other, rt, subj, attributes=dict(rel_attrs)))
     it.claims = claims
+
+
+VOCAB_FIELDS = ("metric", "unit", "tool_severity", "cmon_severity", "recovery")
+
+
+def _vocab_claims(tool: Ref, v: dict) -> list[Claim]:
+    """A monitoring-dictionary row: one ``severity_map`` / ``metric_unit`` / ``recovery_terms`` fact per entry
+    on the ``monitoring_tool`` entity (contract v2), merged by ``ActiveKB.monitoring_vocabulary``."""
+    out = []
+    if v.get("tool_severity") and v.get("cmon_severity"):
+        out.append(Claim("attribute", tool, "severity_map",
+                         value={norm_text(v["tool_severity"]).casefold(): norm_text(v["cmon_severity"]).upper()}))
+    if v.get("metric") and v.get("unit"):
+        out.append(Claim("attribute", tool, "metric_unit", value={norm_text(v["metric"]): norm_text(v["unit"])}))
+    for term in _SPLIT.split(v.get("recovery") or ""):
+        if term:
+            out.append(Claim("attribute", tool, "recovery_terms", value=norm_text(term).casefold()))
+    return out
+
+
+def _cell_text(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return str(v)

@@ -22,6 +22,7 @@ from typing import Any, Iterable
 from cmon.kb.model.normalise import norm_key, norm_text
 from cmon.kb.model.schema import (ADMIN_PROVIDED, APPROVED, CONFLICTING, MULTI_VALUED_ATTRIBUTES, PENDING_REVIEW,
                                   REJECTED, REQUIRES_CLARIFICATION, SINGLE_VALUED_RELATIONSHIPS)
+from cmon.kb.model.extract import _personal
 from cmon.kb.model.store import KnowledgeError, j, qin
 
 NOT_USAGE = ("shared_by", "monitored_as", "located_in", "owned_by", "failover_of")
@@ -412,18 +413,35 @@ class QualityMixin:
         return rows
 
     def raise_clarification(self, actor: str, country: str, about: list[str], question: str) -> int:
-        """A consuming country cannot edit a shared CI: it raises a question for the owning country instead."""
-        self.require(actor, "kb_editor", country)
-        if not norm_text(question):
+        """``POST /clarifications`` (Lara ruling 3). A user of a consuming country cannot edit a shared item:
+        they raise a question, which is routed to the owning country and audited. Viewers and editors of the
+        user's country may raise one about their own country's items or a shared item."""
+        country = country.upper()
+        self.require(actor, ("kb_viewer", "kb_editor", "kb_validator", "kb_approver"), country)
+        question = norm_text(question)
+        if not question:
             raise KnowledgeError("a question is required")
+        if not about:
+            raise KnowledgeError("about: at least one entity_id")
+        if _personal(question):
+            raise KnowledgeError("the question looks like personal data ('@' or 6+ digits)")
         with self.tx():
-            owner = next((self._owner(e) for e in about if self._entity(e)["country"] is None), None)
+            for e in about:
+                ent = self._entity(e)
+                if ent["country"] not in (None, country):
+                    raise KnowledgeError(f"{ent['primary_id']} belongs to {ent['country']}, not {country}")
+            shared = [e for e in about if self._entity(e)["country"] is None]
+            owner = next((self._owner(e) for e in shared), None)
+            route = owner or country
             qid = self.db.execute(
                 "INSERT INTO clarifications (key, kind, country, about, question, options, asked_reason, evidence, "
-                "priority, status, created_at) VALUES (?, 'RAISED', ?, ?, ?, ?, ?, '[]', 1, 'OPEN', ?)",
-                (f"RAISED|{actor}|{self._now()}|{question}", owner or country, j({"entity_ids": about, "fact_ids": []}),
-                 norm_text(question), j(OPTIONS_TAIL), f"raised by {actor} ({country})", self._now())).lastrowid
-            self.audit(actor, "kb_editor", country, "clarification_raised", [qid], after={"question": question})
+                "priority, status, created_at) VALUES (?, 'RAISED', ?, ?, ?, ?, ?, '[]', ?, 'OPEN', ?)",
+                (f"RAISED|{actor}|{self._now()}|{question}", route, j({"entity_ids": about, "fact_ids": []}),
+                 question, j(OPTIONS_TAIL), f"raised by {actor} ({country})" + (f"; routed to the owning country "
+                                                                               f"{route}" if shared else ""),
+                 0 if shared else 1, self._now())).lastrowid
+            self.audit(actor, None, country, "clarification_raised", [qid] + list(about),
+                       after={"question": question, "routed_to": route, "raised_from": country})
             return qid
 
     def answer(self, q_id: int, actor: str, choice: str, *, value: Any = None, facts: Iterable[dict] = (),
@@ -530,6 +548,9 @@ class QualityMixin:
     def _admin(self, subject: str, predicate: str, value: Any, obj: str | None, actor: str, prov: dict, reason: str,
                *, kind: str | None = None, attributes: dict | None = None, method: str = "CLARIFICATION") -> str:
         kind = kind or ("relationship" if obj else "attribute")
+        # contract 10 R-3: admin provenance is {source: admin, actor, reason, ts}
+        prov = {**prov, "locator": {"source": "admin", "actor": actor, "reason": reason[:500], "ts": self._now(),
+                                    **({"ref": prov["ref"]} if prov.get("ref") else {})}}
         fid = self.put_fact(kind, subject, norm_key(predicate), obj, value, attributes or {}, ADMIN_PROVIDED, method,
                             [actor], prov, confidence="HIGH", protected=True)
         self.db.execute("INSERT INTO corrections (match_key, subject, field, value, object, fact_id, by, reason, at, "

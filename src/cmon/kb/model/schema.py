@@ -13,7 +13,9 @@ FACT_STATES = (PENDING_REVIEW, REQUIRES_CLARIFICATION, APPROVED, REJECTED)
 DRAFT, ACTIVE, SUPERSEDED = "DRAFT", "ACTIVE", "SUPERSEDED"
 VERSION_STATES = (DRAFT, PENDING_REVIEW, APPROVED, ACTIVE, SUPERSEDED, REJECTED)
 VERSION_TRANSITIONS = {DRAFT: {PENDING_REVIEW, REJECTED}, PENDING_REVIEW: {APPROVED, REJECTED, DRAFT},
-                       APPROVED: {ACTIVE, REJECTED}, ACTIVE: {SUPERSEDED}, SUPERSEDED: set(), REJECTED: set()}
+                       APPROVED: {ACTIVE, REJECTED}, ACTIVE: {SUPERSEDED},
+                       SUPERSEDED: {ACTIVE},  # only by rollback: the stored snapshot is re-activated (Lara ruling 2)
+                       REJECTED: set()}
 FACT_TRANSITIONS = {PENDING_REVIEW: {REQUIRES_CLARIFICATION, APPROVED, REJECTED},
                     REQUIRES_CLARIFICATION: {PENDING_REVIEW, REJECTED}, APPROVED: set(), REJECTED: set()}
 # An approved fact is never rejected or deleted; it leaves active knowledge only by an explicit retire (four-eyes).
@@ -36,16 +38,19 @@ RELATIONSHIP_TYPES = ("depends_on", "hosted_on", "runs_on", "part_of", "supports
                       "calls", "stores_in", "uses_storage", "routes_via", "load_balanced_by", "publishes_to",
                       "consumes_from", "authenticates_via")
 SINGLE_VALUED_RELATIONSHIPS = ("hosted_on", "runs_on", "located_in", "owned_by")
-MULTI_VALUED_ATTRIBUTES = ("monitored_by", "ip_address", "business_services", "application_ids")
+MULTI_VALUED_ATTRIBUTES = ("monitored_by", "ip_address", "business_services", "application_ids",
+                           # monitoring_tool vocabulary: one fact per entry, merged by ActiveKB
+                           "severity_map", "metric_unit", "recovery_terms")
 # P-6: never extracted, whatever the mapping says. Listed as "not extracted (out of scope)".
 OUT_OF_SCOPE_HEADERS = ("eol", "end_of_life", "eol_date", "end_of_support", "version", "software_version",
                         "os_version", "patch", "patch_level", "firmware", "firmware_version", "licence", "license",
                         "cost", "hardware_lifecycle")
 REASON_CODES = ("UNSUPPORTED_FORMAT", "IMAGE_NOT_READ", "NO_MAPPING", "EMPTY", "DUPLICATE_ROW", "INVALID_VALUE",
                 "AMBIGUOUS_IDENTITY", "CONFLICT", "OUT_OF_SCOPE_COUNTRY", "ADMIN_SKIPPED", "OUT_OF_SCOPE_FIELD",
-                "STATEMENT_NOT_EXTRACTED", "OCR_IDENTIFIER_UNVERIFIED")
+                "STATEMENT_NOT_EXTRACTED", "OCR_IDENTIFIER_UNVERIFIED", "OCR_LABEL_ONLY", "PERSONAL_DATA",
+                "DIAGRAM_EDGES_NOT_READ")
 REJECT_CODES = ("incorrect", "incomplete", "duplicate", "out_of_scope", "other")  # business rules A-3
-ROLES = ("kb_viewer", "kb_editor", "kb_approver", "kb_auditor")
+ROLES = ("kb_viewer", "kb_editor", "kb_validator", "kb_approver", "kb_auditor")  # kb_validator: contract 10 R-1
 
 MIGRATIONS = [
     (1, """
@@ -128,6 +133,29 @@ CREATE TABLE candidates (candidate_id INTEGER PRIMARY KEY, country TEXT NOT NULL
     run_id INTEGER, created_at TEXT NOT NULL, decided_by TEXT, decided_at TEXT,
     UNIQUE (country, document_id, block_id, claims));
 CREATE INDEX ix_candidates_country ON candidates (country, status);
+"""),
+    # 3: contract 10 (Adam, 2026-12-25): validation signature and automated checks on versions, activated_by,
+    # pending retirements, multi-request batches; persistent ingest registry and extraction cache.
+    (3, """
+ALTER TABLE kb_versions ADD COLUMN validated_by TEXT;
+ALTER TABLE kb_versions ADD COLUMN validated_at TEXT;
+ALTER TABLE kb_versions ADD COLUMN activated_by TEXT;
+ALTER TABLE kb_versions ADD COLUMN quality_checks TEXT;
+ALTER TABLE documents ADD COLUMN sha256 TEXT;
+ALTER TABLE documents ADD COLUMN batch_id TEXT;
+ALTER TABLE blocks ADD COLUMN method TEXT;
+ALTER TABLE blocks ADD COLUMN confidence TEXT;
+CREATE TABLE pending_retirements (fact_id TEXT NOT NULL REFERENCES facts(fact_id), country TEXT NOT NULL,
+    by TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL, status TEXT NOT NULL, version_id TEXT,
+    PRIMARY KEY (fact_id, status, at));
+CREATE INDEX ix_pending_retirements ON pending_retirements (country, status);
+CREATE TABLE batches (batch_id TEXT PRIMARY KEY, actor TEXT NOT NULL, countries TEXT NOT NULL,
+    opened_at TEXT NOT NULL, last_at TEXT NOT NULL, files INTEGER NOT NULL, bytes INTEGER NOT NULL,
+    status TEXT NOT NULL, closed_reason TEXT);
+CREATE TABLE ingest_uploads (event INTEGER PRIMARY KEY, record TEXT NOT NULL);
+CREATE TABLE extraction_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE document_meta (document_id TEXT PRIMARY KEY REFERENCES documents(document_id), format TEXT,
+    suggestion TEXT, flags TEXT NOT NULL, reconciliation TEXT NOT NULL, notes TEXT NOT NULL, upload_event TEXT);
 """),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]

@@ -90,7 +90,8 @@ class ActiveKB:
                     attrs[f["predicate"]] = f["value"]
         cls = sorted({f["evidence_class"] for f in fs or []})
         aliases = sorted(f["value"] for f in fs or [] if f["predicate"] == "alias")
-        return {"entity_id": entity_id, "type": e["type"], "subtype": e["subtype"], "country": e["country"],
+        isa = next((f["value"] for f in fs or [] if f["kind"] == "entity" and f["value"] != e["type"]), None)
+        return {"entity_id": entity_id, "type": e["type"], "subtype": isa or e["subtype"], "country": e["country"],
                 "identifiers": {"primary": e["primary_id"], "aliases": aliases}, "name": attrs.get("name"),
                 "attributes": attrs, "status": "ACTIVE" if fs else "UNKNOWN",
                 "evidence_class": cls[0] if len(cls) == 1 else ("DOCUMENTED" if cls else "UNKNOWN"),
@@ -124,13 +125,20 @@ class ActiveKB:
         return None
 
     def monitoring_vocabulary(self) -> dict:
-        """``monitoring_tool`` facts: severity maps, metric units and recovery terms, per tool."""
+        """``monitoring_tool`` facts per tool: ``severity_map`` and ``metric_unit`` (merged dicts) and
+        ``recovery_terms`` (sorted list). One fact per entry, so two documents never overwrite each other."""
         out: dict[str, dict] = {}
-        for f in self._facts.values():
+        for f in sorted(self._facts.values(), key=lambda f: f["fact_id"]):
             e = self.store._entity(f["subject"])
-            if e["type"] == "monitoring_tool" and f["predicate"] in ("severity_map", "metric_unit", "recovery_terms"):
-                out.setdefault(e["primary_id"], {})[f["predicate"]] = f["value"]
-        return dict(sorted(out.items()))
+            if e["type"] != "monitoring_tool":
+                continue
+            t = out.setdefault(e["primary_id"], {})
+            if f["predicate"] in ("severity_map", "metric_unit") and isinstance(f["value"], dict):
+                t.setdefault(f["predicate"], {}).update(f["value"])
+            elif f["predicate"] == "recovery_terms":
+                t["recovery_terms"] = sorted(set(t.get("recovery_terms", [])) | {str(f["value"])})
+        return {k: {p: (dict(sorted(v.items())) if isinstance(v, dict) else v) for p, v in sorted(t.items())}
+                for k, t in sorted(out.items())}
 
     def understanding(self) -> list[dict]:
         """Contract 6.3: template statements over ACTIVE facts only, each with the fact IDs it rests on."""
@@ -208,10 +216,9 @@ class ActiveKB:
                 deps.append({"from": by_eid[f["subject"]], "to": by_eid[f["object"]], "type": f["predicate"]})
         v = self._v
         doc = {"schema": "cmon.catalogue/1", "country": cc, "version": int(v["number"]),
-               # KB approval is two-person (maker, checker) per version; the catalogue format wants three names.
-               # validated_by names the automated KB checks, never a person (open point for Adam).
+               # contract 10 R-1: three real, distinct people; the existing approval validator is unchanged
                "approval": {"status": "APPROVED", "submitted_by": v["created_by"],
-                            "validated_by": "cmon-kb quality checks", "approved_by": v["approved_by"],
+                            "validated_by": v["validated_by"] or "", "approved_by": v["approved_by"] or "",
                             "approved_at": v["activated_at"], "change_reason": f"compiled from {self.version}"},
                "data_centers": [{"dc_id": d, "name": d} for d in sorted(dcs)], "applications": apps,
                "business_services": [], "components": [comps[k] for k in sorted(comps)],
@@ -227,6 +234,10 @@ class ActiveKB:
                     doc["dependencies"] = []
         if self._ref is None:
             self._ref = empty_reference(cc)
+        mon = self.monitoring_vocabulary()
+        if mon:
+            for bad in self._ref.add_monitoring(mon, f"kb {self.version}"):
+                ex.append({"reason": f"recovery term not usable as a phrase: {bad}"})
         return self._ref
 
 

@@ -29,15 +29,38 @@ LIVE = (PENDING_REVIEW, "REQUIRES_CLARIFICATION", APPROVED)
 
 
 class KnowledgeError(ValueError):
-    pass
+    """A refused request. ``http_status`` is what the KB routes return (400 by default)."""
+    http_status = 400
 
 
 class FourEyesError(KnowledgeError):
-    pass
+    http_status = 403
 
 
 class RoleError(KnowledgeError):
     """A prototype-role check failed (kb-contract 6.2, OP-1: names are typed in, not authenticated)."""
+    http_status = 403
+
+
+class NotFound(KnowledgeError):
+    http_status = 404
+
+
+BATCH_IDLE_MINUTES = 60  # contract 10 R-4
+
+
+def actor_of(actor: Any) -> tuple[str, str | None]:
+    """``actor: {name, role}`` (contract 10 R-2) or a plain name -> ``(name, role)``."""
+    if isinstance(actor, dict):
+        name, role = norm_text(actor.get("name") or ""), actor.get("role")
+        if not name:
+            raise KnowledgeError("actor.name is required")
+        if role is not None and role not in ROLES:
+            raise KnowledgeError(f"actor.role must be one of {', '.join(ROLES)}")
+        return name, role
+    if not isinstance(actor, str) or not norm_text(actor):
+        raise KnowledgeError("an actor is required")
+    return norm_text(actor), None
 
 
 def j(v: Any) -> str:
@@ -64,6 +87,7 @@ class StoreBase:
         if self.path != ":memory:":
             self.db.execute("PRAGMA journal_mode = WAL")
         self._depth = 0
+        self._roles: list[str | None] = []  # the acting role of the current mutation (actor.role)
         self._cache: dict[str, Any] = {}
         self._migrate()
 
@@ -120,12 +144,30 @@ class StoreBase:
             self.audit(name, None, None, "user_set", [person_key(name)], after={"roles": roles,
                                                                                "countries": countries})
 
-    def require(self, actor: str, role: str, country: str | None) -> None:
+    @property
+    def acting_role(self) -> str | None:
+        return next((r for r in reversed(self._roles) if r), None)
+
+    def require(self, actor: str, role: str | tuple[str, ...], country: str | None) -> str:
+        """The role the actor uses for this action (one of ``role``). When the request names ``actor.role``,
+        that role must be held and must be one the action accepts."""
+        need = (role,) if isinstance(role, str) else tuple(role)
         r = self.db.execute("SELECT * FROM users WHERE person_key = ?", (person_key(actor),)).fetchone()
-        if r is None or role not in json.loads(r["roles"]):
-            raise RoleError(f"{actor} does not have the {role} role (prototype roles)")
+        held = set(json.loads(r["roles"])) if r else set()
+        acting = self.acting_role
+        if acting is not None:
+            if acting not in held:
+                raise RoleError(f"{actor} does not have the {acting} role (prototype roles)")
+            if acting not in need:
+                raise RoleError(f"acting as {acting}; this action needs {' or '.join(need)} (prototype roles)")
+            use = acting
+        else:
+            use = next((x for x in need if x in held), None)
+        if use is None:
+            raise RoleError(f"{actor} does not have the {' or '.join(need)} role (prototype roles)")
         if country is not None and country not in json.loads(r["countries"]):
             raise RoleError(f"{actor} is not scoped to {country} (prototype roles)")
+        return use
 
     @staticmethod
     def four_eyes(checker: str, makers: Iterable[str], what: str) -> None:
@@ -138,6 +180,7 @@ class StoreBase:
     # --- audit (append-only, hash-chained) ---------------------------------------------------------------
     def audit(self, actor: str, role: str | None, country: str | None, action: str, object_ids: list,
               before: Any = None, after: Any = None, reason: str | None = None, **detail: Any) -> None:
+        role = self.acting_role or role
         last = self.db.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
         prev = last["hash"] if last else GENESIS
         row = [self._now(), actor, role, country, action, j(object_ids),
@@ -174,7 +217,7 @@ class StoreBase:
 class KnowledgeStoreCore(StoreBase):
     # --- documents ------------------------------------------------------------------------------------------
     def upload(self, content: bytes, name: str, type: str, actor: str, countries: Iterable[str],
-               applications: Iterable[str] = (), title: str | None = None) -> dict:
+               applications: Iterable[str] = (), title: str | None = None, *, batch_id: str | None = None) -> dict:
         """Store an uploaded file as a blob (never written to a path). The same sha256 is the same document: a
         new upload event is recorded and no duplicate is created. ``countries`` and ``applications`` are the
         admin's scope tag (business rules P-5): ADMIN_PROVIDED context, never identity."""
@@ -183,31 +226,82 @@ class KnowledgeStoreCore(StoreBase):
             raise KnowledgeError("an upload is tagged with at least one country")
         for c in countries:
             self.require(actor, "kb_editor", c)
-        doc_id = hashlib.sha256(content).hexdigest()
+        digest = hashlib.sha256(content).hexdigest()
+        doc_id = "D-" + digest[:16]  # cmon.kb.ingest.model.document_id: one ID for the same bytes, team-wide
         with self.tx():
+            batch_id = self._batch(batch_id, actor, countries, len(content))
             old = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
             self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
                                                                                            self._now())) \
                 if old else None
             if old:
                 self.audit(actor, "kb_editor", countries[0], "upload_repeated", [doc_id])
-                return {**self.document(doc_id), "duplicate": True, "message": "already uploaded"}
+                return {**self.document(doc_id), "duplicate": True, "message": "already uploaded",
+                        "batch_id": batch_id}
             series = j([countries, norm_key((title or name).rsplit(".", 1)[0])])
             seq = (self.db.execute("SELECT MAX(series_seq) FROM documents WHERE series_key = ?", (series,))
                    .fetchone()[0] or 0) + 1
-            self.db.execute("INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            self.db.execute("INSERT INTO documents (document_id, name, size, type, uploaded_by, uploaded_at, countries, "
+                            "applications, series_key, series_seq, status, reason, sha256, batch_id) VALUES (?, ?, ?, "
+                            "?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
                             (doc_id, norm_text(name), len(content), type, actor, self._now(), j(countries),
-                             j(sorted({norm_text(a) for a in applications})), series, seq, DOC_UPLOADED))
+                             j(sorted({norm_text(a) for a in applications})), series, seq, DOC_UPLOADED, digest,
+                             batch_id))
             self.db.execute("INSERT INTO blobs VALUES (?, ?)", (doc_id, content))
             self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
                                                                                            self._now()))
             self.audit(actor, "kb_editor", countries[0], "uploaded", [doc_id], after={"name": name, "size": len(content)})
-            return {**self.document(doc_id), "duplicate": False, "message": "uploaded"}
+            return {**self.document(doc_id), "duplicate": False, "message": "uploaded", "batch_id": batch_id}
+
+    # --- batches (contract 10 R-4) -----------------------------------------------------------------------
+    def _batch(self, batch_id: str | None, actor: str, countries: list, size: int) -> str:
+        from cmon.kb.ingest.safety import Limits
+        lim = Limits()
+        if size > lim.max_file_bytes:
+            raise KnowledgeError(f"file is {size} bytes; the limit is {lim.max_file_bytes} per file")
+        now = self._now()
+        self._expire_batches(now)
+        if batch_id is None:
+            n = self.db.execute("SELECT COUNT(*) FROM batches").fetchone()[0] + 1
+            batch_id = f"B-{short_hash(actor, now, n, n=12)}"
+            self.db.execute("INSERT INTO batches VALUES (?, ?, ?, ?, ?, 0, 0, 'OPEN', NULL)",
+                            (batch_id, actor, j(countries), now, now))
+            self.audit(actor, "kb_editor", countries[0], "batch_opened", [batch_id])
+        b = self.db.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        if b is None:
+            raise NotFound(f"no batch {batch_id}")
+        if b["status"] != "OPEN":
+            raise KnowledgeError(f"batch {batch_id} is closed ({b['closed_reason']}); start a new batch")
+        if person_key(b["actor"]) != person_key(actor):
+            raise KnowledgeError(f"batch {batch_id} belongs to another uploader")
+        if b["files"] + 1 > lim.max_batch_files:
+            raise KnowledgeError(f"batch {batch_id}: the limit is {lim.max_batch_files} files per batch")
+        if b["bytes"] + size > lim.max_batch_bytes:
+            raise KnowledgeError(f"batch {batch_id}: the limit is {lim.max_batch_bytes} bytes per batch")
+        self.db.execute("UPDATE batches SET files = files + 1, bytes = bytes + ?, last_at = ? WHERE batch_id = ?",
+                        (size, now, batch_id))
+        return batch_id
+
+    def _expire_batches(self, now: str) -> None:
+        from datetime import timedelta
+        t = datetime.fromisoformat(now.replace("Z", "+00:00")) - timedelta(minutes=BATCH_IDLE_MINUTES)
+        cut = t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        self.db.execute("UPDATE batches SET status = 'CLOSED', closed_reason = 'idle for 60 minutes' WHERE status = "
+                        "'OPEN' AND last_at < ?", (cut,))
+
+    def batch(self, batch_id: str) -> dict:
+        self._expire_batches(self._now())
+        b = self.db.execute("SELECT * FROM batches WHERE batch_id = ?", (batch_id,)).fetchone()
+        if b is None:
+            raise NotFound(f"no batch {batch_id}")
+        return {**dict(b), "countries": json.loads(b["countries"]),
+                "document_ids": [r[0] for r in self.db.execute("SELECT document_id FROM documents WHERE batch_id = ? "
+                                                               "ORDER BY document_id", (batch_id,))]}
 
     def document(self, doc_id: str) -> dict:
         r = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
         if r is None:
-            raise KnowledgeError(f"no document {doc_id}")
+            raise NotFound(f"no document {doc_id}")
         return {**dict(r), "countries": json.loads(r["countries"]), "applications": json.loads(r["applications"])}
 
     def add_blocks(self, doc_id: str, blocks: list[dict], actor: str = "reader") -> None:
@@ -220,9 +314,10 @@ class KnowledgeStoreCore(StoreBase):
             for i, b in enumerate(blocks):
                 if b.get("document_id") not in (None, doc_id):
                     raise KnowledgeError(f"block {b.get('block_id')} belongs to another document")
-                self.db.execute("INSERT INTO blocks VALUES (?, ?, ?, ?, ?, ?)",
+                self.db.execute("INSERT INTO blocks (document_id, block_id, kind, locator, content, ord, method, "
+                                "confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                 (doc_id, str(b["block_id"]), b["kind"], j(b.get("locator") or {}),
-                                 j(b.get("content") or {}), i))
+                                 j(b.get("content") or {}), i, b.get("method"), b.get("confidence")))
             self._doc_status(doc_id, DOC_EXTRACTED, actor)
 
     def fail_document(self, doc_id: str, reason: str, actor: str = "reader") -> None:
@@ -240,14 +335,21 @@ class KnowledgeStoreCore(StoreBase):
 
     def blocks(self, doc_id: str) -> list[dict]:
         return [{"block_id": r["block_id"], "document_id": doc_id, "kind": r["kind"],
-                 "locator": json.loads(r["locator"]), "content": json.loads(r["content"])}
+                 "locator": json.loads(r["locator"]), "content": json.loads(r["content"]), "method": r["method"],
+                 "confidence": r["confidence"]}
                 for r in self.db.execute("SELECT * FROM blocks WHERE document_id = ? ORDER BY ord", (doc_id,))]
+
+    def blocks_headers(self, doc_id: str, block_id: str) -> list:
+        b = next((x for x in self.blocks(doc_id) if x["block_id"] == block_id), None)
+        if b is None or b["kind"] != "table":
+            raise NotFound(f"no table {block_id} in {doc_id}")
+        return b["content"].get("headers") or b["content"].get("columns") or []
 
     def confirm_mapping(self, columns: list, mapping: dict, actor: str, country: str) -> str:
         """The admin's confirmed mapping for a header set; reused for every table with the same headers."""
         self.require(actor, "kb_editor", country)
         m = X.validate_mapping(mapping)
-        unknown = [c for c in m["columns"] if c not in {norm_text(x) for x in columns}]
+        unknown = [c for c in m["columns"] if c not in {norm_text(x) for x in X.column_names(columns)}]
         if unknown:
             raise X.MappingError(f"mapped columns not in the table: {', '.join(unknown)}")
         sig = X.mapping_signature(columns)
@@ -280,6 +382,9 @@ class KnowledgeStoreCore(StoreBase):
                     raise KnowledgeError(f"document {d[:12]} is not tagged for {country}")
                 if doc["status"] != DOC_EXTRACTED:
                     raise KnowledgeError(f"document {d[:12]} is {doc['status']}, not {DOC_EXTRACTED}")
+            for b in sorted({self.document(d)["batch_id"] for d in docs} - {None}):
+                self.db.execute("UPDATE batches SET status = 'CLOSED', closed_reason = 'processing started' WHERE "
+                                "batch_id = ? AND status = 'OPEN'", (b,))
             run = self.db.execute("INSERT INTO runs (country, document_ids, status, actor, started_at) VALUES "
                                   "(?, ?, 'RUNNING', ?, ?)", (country, j(docs), actor, self._now())).lastrowid
             self.audit(actor, "kb_editor", country, "run_started", [run], after={"documents": docs})
@@ -319,6 +424,17 @@ class KnowledgeStoreCore(StoreBase):
         shared = any(c.predicate in ("owning_country", "shared_by") for c in it.claims)
         subject = it.claims[0].subject if it.claims else None
         ocr = any("OCR" in c.flags for c in it.claims)
+        if it.labels and not it.claims:  # OCR identifier labels: matched against known entities, never trusted
+            known, unknown = [], []
+            for tok in it.labels:
+                res = self._resolve(X.Ref("ci", tok, loose=True), country, shared=False, actor=actor, create=False)
+                (known if isinstance(res, tuple) else unknown).append(tok)
+            if unknown:
+                self._ocr_candidate(it, doc, country, run, actor, ", ".join(unknown))
+            else:
+                it.close("skipped", "OCR_LABEL_ONLY", f"OCR label(s) {', '.join(known)} match known entities; "
+                                                      f"nothing new is stated")
+            return
         for c in it.claims:
             for ref in (c.subject, c.object):
                 if ref is None or ref in refs:
@@ -342,6 +458,9 @@ class KnowledgeStoreCore(StoreBase):
                 cls = APPROVED_ALIAS
             self.put_fact(c.kind, sid, c.predicate, oid, c.value, c.attributes, cls, c.method, makers,
                           {**prov, "method": c.method}, confidence=c.confidence, flags=c.flags)
+            if c.kind == "entity" and c.subject.subtype and cls != INFERRED:  # a documented type fills a blank one
+                self.db.execute("UPDATE entities SET subtype = ? WHERE entity_id = ? AND subtype IS NULL",
+                                (c.subject.subtype, sid))
             if c.predicate == "alias" and c.kind == "attribute":
                 self._alias(sid, str(c.value), None, None, makers[0], f"document {doc['name']}")
             if c.predicate == "monitored_as":
@@ -352,7 +471,7 @@ class KnowledgeStoreCore(StoreBase):
     def _ocr_candidate(self, it: X.Item, doc: dict, country: str, run: int, actor: str, ident: str) -> None:
         claims = j([{"kind": c.kind, "subject": vars(c.subject), "predicate": c.predicate,
                      "object": vars(c.object) if c.object else None, "value": c.value, "attributes": c.attributes}
-                    for c in it.claims])
+                    for c in it.claims] or [{"labels": it.labels, "locator": it.locator}])
         cur = self.db.execute("INSERT OR IGNORE INTO candidates (country, document_id, block_id, locator, text, claims, "
                               "method, reason, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'OCR', ?, ?, ?)",
                               (country, doc["document_id"], it.block_id, j(it.locator), str(it.text or "")[:500],
@@ -477,6 +596,15 @@ class KnowledgeStoreCore(StoreBase):
             return [r for r in rows if r["country"] in scopes]
 
         exact = [e for e in by_key(key, "primary")]
+        if ref.loose and not exact:  # text rule: the type comes from a known entity with this exact key
+            rows = [dict(x) for x in self.db.execute(
+                "SELECT e.* FROM entity_keys k JOIN entities e ON e.entity_id = k.entity_id WHERE k.key = ? AND "
+                "k.kind = 'primary' AND e.merged_into IS NULL AND e.type NOT IN ('location', 'monitoring_tool')",
+                (key,))]
+            rows = [x for x in rows if x["country"] in scopes]
+            if len({x["type"] for x in rows}) > 1:
+                return f"ASSET_AMBIGUOUS: {ref.id} is known as {', '.join(sorted({x['type'] for x in rows}))}"
+            exact = rows
         for scope in scopes:
             hit = [e for e in exact if e["country"] == scope]
             if hit:
