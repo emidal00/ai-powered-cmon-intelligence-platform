@@ -13,6 +13,9 @@ dependencies = []
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+# Knowledge Base PDF reading (Owner-approved, kb-contract OP-2). Optional: without it a PDF is rejected as
+# UNSUPPORTED_FORMAT, "pypdf not installed". The core imports and its tests run without it.
+kb = ["pypdf>=5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

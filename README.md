@@ -31,6 +31,7 @@ Requires Python 3.11+. The core uses only the standard library.
 
 ```bash
 pip install -e ".[test]"
+pip install -e ".[kb]"     # optional: pypdf, for Knowledge Base PDF reading (Owner-approved)
 ```
 
 ## Run the demo
@@ -422,7 +423,7 @@ decision logic.
   or JSON source; `dry_run()` returns a `cmon.intake-report/1` draft report (rows read = loaded + refused, refused
   rows with reasons, unlisted values, absent fields, MISSING edges). It writes nothing and never guesses.
   `draft_catalogue()` builds a DRAFT `cmon.catalogue/1`, which loads only with `allow_draft=True`.
-- `src/cmon/kb.py`: `kb_view(reference, proposals)` returns `cmon.kb/1` (applications, components, edges
+- `src/cmon/kb/__init__.py` (was `kb.py`; same module, now a package): `kb_view(reference, proposals)` returns `cmon.kb/1` (applications, components, edges
   DOCUMENTED / INFERRED / MISSING with provenance, gaps). INFERRED edges come only from an optional
   `proposals.json` that no loader or rule reads.
 - Samples (synthetic, documentation IPs only): `src/cmon/fixtures/intake/XA/`, `src/cmon/fixtures/kb/XA/`.
@@ -440,6 +441,57 @@ python -m cmon.intake src/cmon/fixtures/intake/XA/mappings/MAP-XA-ARCH-1.json \
 
 Expected: a JSON report with `rows_read` 7, `rows_loaded` 5, two refused rows, and the MISSING edge
 "unmapped interaction type 'SAML redirect' (document v3.2 §4.3)".
+
+## Knowledge Base document ingestion (`cmon.kb.ingest`, next phase)
+
+Uploaded documents are untrusted data. They are read into a neutral `cmon.kb.extract/1` structure
+(kb-contract §1, §7) and never executed or evaluated. Nothing is stored here; the KB store keeps documents
+and blocks.
+
+| Format | Reader | Notes |
+|---|---|---|
+| .xlsx, .xlsm | stdlib `zipfile` + `xml.etree` | Every sheet; shared and inline strings; dates (1900 and 1904 systems); formulas use the cached value and are flagged; merged ranges repeat the top-left value (`merged_from`); hidden sheets, macros (`macro_present`, never run) and external links are flagged; images go to OCR |
+| .csv, .tsv | stdlib `csv` | Encoding from the BOM, then UTF-8, then Windows-1252; Latin-1 as a flagged last resort. Delimiter sniffed (`,` `;` tab `\|`). Values that look like formulas are kept as text and flagged |
+| .docx, .docm | stdlib `zipfile` + `xml.etree` | Title, headings as section paths, paragraphs, tables (gridSpan and vMerge), tracked changes (inserted text read, deleted not), embedded images to OCR; charts, objects, comments, headers and footers flagged as not read |
+| .txt, .md, .json | stdlib | Markdown headings as sections and pipe tables as tables; a JSON list of objects is a table |
+| .pdf | pypdf (optional extra `kb`) | Text per page (layout mode). Column-aligned lines become a table: `LOW`, `INFERRED`, flagged `LAYOUT_NOT_PRESERVED`. Image-only pages are flagged `scanned_page` and go to OCR. Encrypted PDFs are rejected and never decrypted. Without pypdf: `UNSUPPORTED_FORMAT`, "pypdf not installed" |
+| .png, .jpg | local Tesseract binary | `method: OCR`, `INFERRED`, `LOW` and review-needed. Box labels only; connections are never read (`DIAGRAM_EDGES_NOT_READ`). If Tesseract is missing: `IMAGE_NOT_READ`, "image not read (OCR unavailable)" |
+
+- **Blocks:** `{block_id, document_id, kind: table|text|image|unsupported, locator, content, method,
+  confidence}`. Every cell has `{sheet|page|section, table, row, col}` and an `A1` ref; every paragraph has
+  `{page|section, paragraph}`. `document_id` is `D-` plus the first 16 hex characters of the sha256.
+- **Reconciliation:** each document, sheet, page, table, section, paragraph, image and row is counted as read,
+  then as accepted, rejected, skipped or unresolved (`read = accepted + rejected + skipped + unresolved`). Each
+  item not accepted is listed with its locator, reason code and reason.
+- **Safety:** 20 MB per file, 100 MB and 50 files per batch; ZIP limits of 2,000 entries, 200 MB in total and a
+  ratio of 100:1, enforced while reading. Member paths cannot leave the container. XML with any DOCTYPE or
+  ENTITY is refused (UTF-16 parts included). Images over 40 Mpixel are refused before OCR. The extension,
+  declared MIME type and magic bytes must agree. Logs carry only document ids, formats, counts and reason
+  codes.
+- **OCR:** Tesseract runs as a subprocess with a fixed argument list, the image on stdin, a 30 s timeout, one
+  thread, a minimal environment and a private temporary directory that is removed afterwards. At most 20
+  images per PDF page and 200 per file are read.
+- **OCR identifiers (QA ruling):** OCR misreads identifiers (`api01` as `api0l`). Every OCR label is an
+  INFERRED, review-needed candidate with `may_create_entity`, `may_merge` and `may_raise_question` set to false.
+  Identifier-like tokens are listed and flagged `OCR_IDENTIFIER_REVIEW`.
+- **Change detection:** with `registry=UploadRegistry()`, a byte-identical re-upload returns `status:
+  "ALREADY_UPLOADED"` with the existing `document_id` and is not extracted again. The registry also reports
+  same-name-but-changed files (`supersedes`). `ExtractionCache` serves the same bytes without re-parsing.
+- **Mapping suggestion:** `suggestion` gives a document class (application dictionary, inventory, dependency
+  list, monitoring dictionary, location/organisation, architecture, mixed, unknown). Per column it gives the
+  field, a confidence, and the basis: the header synonym and the value pattern (IPv4, hostname, port, country
+  code, PROD/DR...). Values alone never give HIGH or decide the class. Versions, EOL and personal contact
+  columns are `not_extracted` (P-6). `header_signature` lets a confirmed mapping be reused. `rows_as_dicts()`
+  turns a table block into the `intake.read_rows` shape.
+
+```bash
+printf 'Source,Target,Port\nweb-01,db-01,1521/tcp\napi-01,mq-01,5672/tcp\n' > /tmp/flows.csv
+python -m cmon.kb.ingest /tmp/flows.csv
+```
+
+Expected (abridged): `"status": "EXTRACTED"`, `"rows": 2`, `"document_class": "dependency_list"`, and the
+columns `"Source": "source (HIGH)"`, `"Target": "target (HIGH)"`, `"Port": "port (HIGH)"`. `--full` prints
+every block; `--no-ocr` skips OCR.
 
 ## Analyst web app
 
