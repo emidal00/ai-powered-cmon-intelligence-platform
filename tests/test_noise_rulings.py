@@ -233,3 +233,32 @@ def test_flap_text_counts_a_recovery_exactly_at_the_60_minute_edge():
     v = noise_assess(rep, None, window=w.to_dict(len(rows), len(rows)))
     flap = [f for f in v["findings"] if f["type"] == "FLAPPING"]
     assert len(flap) == 1 and flap[0]["value"] == 3 and "3 problem-recovery cycles" in flap[0]["title"]
+
+
+def test_b9_storm_finding_carries_every_alert_id_sc13():
+    """B-9 (Abd): the XB storm of 20 lists all 20 alert IDs (alert_ids and evidence), with the count."""
+    v, d = scenario("sc-13", country="XB")
+    storm = [f for f in v["findings"] if f["type"] == "STORM"]
+    assert len(storm) == 1
+    ids = sorted(a["alert_id"] for a in d["alerts"] if a["country"] == "XB" and a.get("state") != "OK")
+    f = storm[0]
+    assert f["alerts_total"] == f["value"] == 20 == len(ids)
+    assert sorted(f["alert_ids"]) == ids and sorted({e["ref"] for e in f["evidence"] if e["kind"] == "alert"}) == ids
+    xa, _ = scenario("sc-13", country="XA")
+    assert by_type(xa)["STORM"] == 0  # 19 is below the storm threshold
+
+
+def test_b8_recovery_with_no_problem_is_explained_sc10():
+    """B-8 (Abd, SC-10 V-05): counted as a recovery alert and explained; never confirmed, never SELF_RECOVERED."""
+    v, d = scenario("sc-10")
+    rows = v["unpaired_recoveries"]
+    assert [r["alert_ids"] for r in rows] == [["V-05"]] and v["summary"]["recoveries_without_problem"] == 1
+    assert "no matching problem in the data" in rows[0]["text"] and rows[0]["confirmed"] is False
+    assert by_type(v)["SELF_RECOVERED"] == 0 and v["summary"]["recovery_alerts"] == 1
+
+
+def test_b10_change_correlation_capability_is_stated_unavailable_sc14():
+    v, d = scenario("sc-14")
+    cap = {c["analysis"]: c for c in v["capabilities"]}["change correlation"]
+    assert cap["status"] == "unavailable" and "no change calendar supplied" in cap["reason"]
+    assert by_type(v) == d["expected"]["noise"]["by_type"]

@@ -1,0 +1,31 @@
+{
+  "scenario_id": "SC-10",
+  "title": "Severity that contradicts the title, a misleading 'OK', and a recovery that never had a problem",
+  "intent": "When two tools disagree on severity, the group carries the highest, so a CRITICAL is never diluted. A lone low-severity 'instance down' is kept as reported, with no silent change, and is a documented limitation. A title containing 'OK' with a PROBLEM meaning must not become a recovery. A recovery with no problem must not create noise or a confirmed recovery.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-22T11:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "V-01", "timestamp": "2026-04-22T10:00:00Z", "country": "XA", "resource_id": "xa-sv-db01", "source": "db-mon", "category": "database", "severity": "info", "title": "Database instance down", "description": "tool A sends INFO for every state change", "location": null, "state": "PROBLEM"},
+    {"alert_id": "V-02", "timestamp": "2026-04-22T10:01:00Z", "country": "XA", "resource_id": "xa-sv-db01", "source": "apm-agent", "category": "database", "severity": "critical", "title": "Database instance down", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "V-03", "timestamp": "2026-04-22T10:10:00Z", "country": "XA", "resource_id": "xa-sv-db02", "source": "db-mon", "category": "database", "severity": "info", "title": "Database instance down", "description": "only tool A reports, at INFO", "location": null, "state": "PROBLEM"},
+    {"alert_id": "V-04", "timestamp": "2026-04-22T10:20:00Z", "country": "XA", "resource_id": "xa-sv-app01", "source": "apm-agent", "category": "application", "severity": "major", "title": "OK button not responding on payment screen", "description": "no state field from this tool", "location": null},
+    {"alert_id": "V-05", "timestamp": "2026-04-22T10:30:00Z", "country": "XA", "resource_id": "xa-sv-web03", "source": "apm-agent", "category": "application", "severity": "minor", "title": "Service response time normal", "description": "no problem was ever sent", "location": null, "state": "OK"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null},
+  "expected": {
+    "noise": {
+      "summary": {"alerts": 5, "problem_alerts": 4, "recovery_alerts": 1, "problem_groups": 3, "recovery_groups": 1, "duplicates": 1, "situations_with_problem": 3, "grouping_reduction": "25.0%", "situation_reduction": "25.0%"},
+      "by_type": {"DUPLICATE": 1, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+      "details": {
+        "V-01+V-02": "one cross-source group on xa-sv-db01 with max severity CRITICAL, so Rule 1 CALL. DUPLICATE value 1, cross_source; recommendation 'duplicates of an active CALL incident; no notification change' (B-1)",
+        "V-03": "kept as INFO, as reported. No noise finding (single alert, no recovery). Documented LIMITATION: without a dictionary condition severity, CMON cannot tell that 'instance down' at INFO is under-reported. The business wants a data-quality line once dictionaries exist (MC-11 needs severity standards)",
+        "V-04": "a PROBLEM in its own group. It must not be classified as a recovery because of the word 'OK'. With no state field, a classification label of UNCLASSIFIED or problem is acceptable; recovery is not",
+        "V-05": "a recovery group with no linked problem. Counted in recovery_alerts. No SELF_RECOVERED, no situation with a problem, and never 'recovery confirmed'"
+      }
+    },
+    "must_not_flag": ["V-02's CRITICAL lowered or averaged with V-01's INFO", "V-04 as a recovery, or paired with any problem", "V-05 as SELF_RECOVERED or as evidence that anything recovered", "V-03 silently upgraded or downgraded"],
+    "outcome_kind": "correct finding (V-01/02); documented limitation (V-03); must-not-flag (V-04, V-05)"
+  }
+}

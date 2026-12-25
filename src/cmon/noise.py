@@ -293,6 +293,8 @@ def _storms(x: _Ctx) -> list[dict]:
         ev = [F.evidence("alert", t[1], text=_iso(t[0]), refs=[t[2]], code="STORM") for t in part]
         out.append(x.finding("STORM", rids=per_res, gids=gids, title=text, evidence=ev, confidence="HIGH",
                              value=len(part), start=_iso(part[0][0]), end=_iso(part[-1][0]),
+                             # B-9: every alert ID of the storm, in time order, with the count, so no ID is hidden
+                             alert_ids=[t[1] for t in part], alerts_total=len(part),
                              top_resources=[{"resource_id": r, "alerts": n} for r, n in top], situations=sits,
                              may_continue_before_from=edge,
                              rec=(f"Review the storm's leading situations first: {', '.join(sits[:3]) or 'none'}; "
@@ -545,6 +547,22 @@ def _trend_span(window: Mapping[str, Any] | None, groups: list[Any], as_of: Any)
     return first, end
 
 
+def unpaired_recoveries(groups: Iterable[Any], window: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """B-8: recovery groups with no linked problem, explained for the operator. One whose problem was excluded
+    before the window start is already explained by the window echo (S2-10) and is not repeated here."""
+    outside = {r["group_id"] for r in (window or {}).get("recoveries_problem_outside_window") or ()}
+    out = []
+    for g in sorted(groups, key=lambda g: g.group_id):
+        if not g.is_recovery or g.linked_group_id is not None or g.group_id in outside:
+            continue
+        ids = sorted(a.alert_id for a in g.alerts)
+        out.append({"group_id": g.group_id, "resource_id": g.resource_id, "alert_ids": ids, "confirmed": False,
+                    "label": "OBSERVED", "method": "RULE-BASED",
+                    "text": f"Recovery with no matching problem in the data on {g.resource_id} ({', '.join(ids)}): "
+                            "counted as a recovery alert; not evidence that anything recovered"})
+    return out
+
+
 def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> list[dict]:
     """N-19: each analysis with available / limited (reason) / unavailable (what would enable it)."""
     kb = view["knowledge"]
@@ -593,6 +611,10 @@ def capabilities(view: Mapping[str, Any], window: Mapping[str, Any] | None) -> l
         F.capability("application breakdown", "limited" if partial else ("available" if cat else "unavailable"),
                      "unmapped resources go to UNMAPPED" if partial else
                      ("catalogue applications" if cat else "application breakdown unavailable: needs catalogue")),
+        # B-10 (Abd, SC-14): no change calendar is an input yet, so bursts are never matched to a planned change.
+        F.capability("change correlation", "unavailable",
+                     "no change calendar supplied: a storm or burst cannot be matched to a planned change or "
+                     "maintenance window; check for one manually"),
         F.capability("potential impact", "available" if cat else "unavailable",
                      "catalogue criticality, labelled potential (from knowledge)" if cat else
                      "needs catalogue; reads UNKNOWN"),
@@ -666,6 +688,7 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
                            "within_call_or_protected": sum(1 for f in found if f["type"] == "SELF_RECOVERED"
                                                            and not f["noise_candidate"])},
         "fp_withheld": len(x.withheld),
+        "recoveries_without_problem": len(unpaired := unpaired_recoveries(report.groups, window)),
         "duplicates_in_storms": sum(f.get("duplicate_alerts", 0) for f in found if f["type"] == "STORM"),
         "duplicates_within_call": {
             "findings": sum(1 for f in found if f["type"] == "DUPLICATE" and not f["noise_candidate"]),
@@ -683,7 +706,7 @@ def assess(report: Any, reference: Any = None, *, heartbeats: Iterable[Any] | No
             "window": dict(window) if window else None, "knowledge_basis": x.basis, "rule_version": RULE_VERSION,
             "config": cfg.to_dict(), "capabilities": capabilities(view, window), "summary": summary,
             "trend": trend(groups, *_trend_span(window, groups, d["as_of"]), noisy),
-            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld,
+            "breakdowns": {}, "findings": found, "fp_withheld": x.withheld, "unpaired_recoveries": unpaired,
             "missing_knowledge": view["missing_knowledge"],
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
 
@@ -709,6 +732,7 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
             "summary": {"findings": 0, "by_type": {k: 0 for k in TYPES}, "noise_findings": 0,
                         "noise_by_type": {k: 0 for k in TYPES},
                         "self_recovered": {"total": 0, "within_call_or_protected": 0}, "fp_withheld": 0,
+                        "recoveries_without_problem": 0,
                         "duplicates_in_storms": 0, "duplicates_within_call": {"findings": 0, "alerts": 0},
                         "alerts": 0, "problem_alerts": 0,
                         "recovery_alerts": 0, "problem_groups": 0, "recovery_groups": 0, "duplicates": 0,
@@ -716,5 +740,6 @@ def empty(country: str, window: Mapping[str, Any] | None, config: NoiseConfig | 
                         "grouping_reduction": z, "situation_reduction": dict(z), "alerts_per_situation": None,
                         "message": "No alerts in window", "tag": "synthetic test result"},
             "trend": trend((), *_trend_span(window, [], None)),
-            "breakdowns": {}, "findings": [], "fp_withheld": [], "missing_knowledge": missing,
+            "breakdowns": {}, "findings": [], "fp_withheld": [], "unpaired_recoveries": [],
+            "missing_knowledge": missing,
             "policy": "Recommendations only: nothing is suppressed, acknowledged, closed or delayed."}
