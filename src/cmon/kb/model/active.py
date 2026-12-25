@@ -1,0 +1,242 @@
+"""The single read interface operational code uses (kb-contract v2 section 4): ``ActiveKB``.
+
+Only facts that are APPROVED, in the country's ACTIVE version and of class DOCUMENTED, APPROVED_ALIAS or
+ADMIN_PROVIDED are visible. INFERRED, CONFLICTING, UNKNOWN, pending and rejected facts never are. A shared CI
+(``country: null``) is visible to a consuming country through that country's own approved facts about it, with
+the CI's facts read from the owning country's active version (read-only for the consumer).
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from typing import Any
+
+from cmon.kb.model.schema import ACTIVE_CLASSES, ADMIN_PROVIDED, APPROVED, DOCUMENTED
+
+_APP_ID = re.compile(r"^APP-[A-Z]{2}-[A-Z0-9-]{1,40}$")
+_DC_ID = re.compile(r"^[A-Z]{2}-[A-Z0-9-]{1,20}$")
+_ONCALL = re.compile(r"^oncall-[a-z0-9-]{2,60}$")
+CATEGORY_OF = {"server": "server", "vm": "server", "host": "server", "cluster": "server",
+               "container_platform": "server", "virtualization": "server", "db_instance": "database",
+               "middleware": "middleware", "network_device": "network", "load_balancer": "network",
+               "storage": "storage"}
+USAGE = ("depends_on", "calls", "stores_in", "hosted_on", "runs_on", "uses_storage", "routes_via",
+         "load_balanced_by", "publishes_to", "consumes_from", "authenticates_via", "communicates_with", "part_of")
+
+
+class ActiveKB:
+    def __init__(self, store: Any, country: str) -> None:
+        self.store, self.country = store, country
+        v = store.active_version(country)
+        if v is None:
+            raise LookupError(f"no ACTIVE version for {country}")
+        self._v = v
+        self.version = f"{v['version_id']} (sha:{store.version_hash(v['version_id'])})"
+        own = [store.fact(f) for f in v["fact_ids"]]
+        facts = {f["fact_id"]: f for f in own if self._visible(f)}
+        shared = {e for f in facts.values() for e in (f["subject"], f["object"]) if e and
+                  store._entity(e)["country"] is None and store._entity(e)["type"] != "location"}
+        for eid in sorted(shared):
+            owner = store._owner(eid)
+            ov = store.active_version(owner) if owner else None
+            if ov is None:
+                continue
+            for fid in ov["fact_ids"]:
+                f = store.fact(fid)
+                if f["subject"] == eid and self._visible(f):
+                    facts[fid] = f
+        self._facts = facts
+        self._by_subject: dict[str, list[dict]] = defaultdict(list)
+        self._by_object: dict[str, list[dict]] = defaultdict(list)
+        for f in sorted(facts.values(), key=lambda f: f["fact_id"]):
+            self._by_subject[f["subject"]].append(f)
+            if f["object"]:
+                self._by_object[f["object"]].append(f)
+        self._ref = None
+        self.reference_exclusions: list[dict] = []
+
+    @staticmethod
+    def _visible(f: dict) -> bool:
+        return f["status"] == APPROVED and f["evidence_class"] in ACTIVE_CLASSES
+
+    @staticmethod
+    def confidence(f: dict) -> tuple[str, str]:
+        """Business rules 4: a level and its stated basis, never a percentage."""
+        docs = sorted({p["document"] for p in f["provenance"] if p.get("document_id")})
+        where = "; ".join(f"{p['document']} " + ", ".join(f"{k} {p[k]}" for k in ("sheet", "table", "row", "page",
+                                                                                     "section") if k in p)
+                          for p in f["provenance"] if p.get("document_id"))
+        if f["evidence_class"] == ADMIN_PROVIDED:
+            return "HIGH", "ADMIN_PROVIDED"
+        if len(docs) >= 2:
+            return "HIGH", f"stated in {where}"
+        return "MEDIUM", f"stated in {where}" if where else "one source"
+
+    def facts(self) -> list[dict]:
+        return [self._facts[k] for k in sorted(self._facts)]
+
+    def entity(self, entity_id: str) -> dict | None:
+        fs = self._by_subject.get(entity_id)
+        if not fs and entity_id not in self._by_object:
+            return None
+        e = self.store._entity(entity_id)
+        attrs: dict[str, Any] = {}
+        for f in fs or []:
+            if f["kind"] == "attribute":
+                if f["predicate"] in ("monitored_by", "ip_address"):
+                    attrs.setdefault(f["predicate"], []).append(f["value"])
+                else:
+                    attrs[f["predicate"]] = f["value"]
+        cls = sorted({f["evidence_class"] for f in fs or []})
+        aliases = sorted(f["value"] for f in fs or [] if f["predicate"] == "alias")
+        return {"entity_id": entity_id, "type": e["type"], "subtype": e["subtype"], "country": e["country"],
+                "identifiers": {"primary": e["primary_id"], "aliases": aliases}, "name": attrs.get("name"),
+                "attributes": attrs, "status": "ACTIVE" if fs else "UNKNOWN",
+                "evidence_class": cls[0] if len(cls) == 1 else ("DOCUMENTED" if cls else "UNKNOWN"),
+                "owning_country": attrs.get("owning_country"),
+                "read_only": e["country"] is None and attrs.get("owning_country") != self.country}
+
+    def entities(self, type: str | None = None) -> list[dict]:
+        ids = sorted({f["subject"] for f in self._facts.values() if f["kind"] == "entity"})
+        out = [self.entity(i) for i in ids]
+        return [x for x in out if x and (type is None or x["type"] == type)]
+
+    def neighbours(self, entity_id: str, types: tuple[str, ...] = ()) -> list[dict]:
+        out = []
+        for f in self._by_subject.get(entity_id, []) + self._by_object.get(entity_id, []):
+            if f["kind"] != "relationship" or (types and f["predicate"] not in types):
+                continue
+            other = f["object"] if f["subject"] == entity_id else f["subject"]
+            o = self.store._entity(other)
+            out.append({"fact_id": f["fact_id"], "type": f["predicate"],
+                        "direction": "out" if f["subject"] == entity_id else "in", "attributes": f["attributes"],
+                        "entity_id": other, "entity_type": o["type"], "identifier": o["primary_id"],
+                        "evidence_class": f["evidence_class"]})
+        return sorted(out, key=lambda x: (x["type"], x["direction"], x["entity_id"]))
+
+    def resolve(self, tool: str, resource_id: str) -> str | None:
+        """``monitored_as`` aliases only (APPROVED_ALIAS or ADMIN_PROVIDED, approved, active)."""
+        for f in self._facts.values():
+            if f["predicate"] == "monitored_as" and f["attributes"].get("resource_id") == resource_id and \
+                    self.store._entity(f["subject"])["primary_id"] == tool:
+                return f["object"]
+        return None
+
+    def monitoring_vocabulary(self) -> dict:
+        """``monitoring_tool`` facts: severity maps, metric units and recovery terms, per tool."""
+        out: dict[str, dict] = {}
+        for f in self._facts.values():
+            e = self.store._entity(f["subject"])
+            if e["type"] == "monitoring_tool" and f["predicate"] in ("severity_map", "metric_unit", "recovery_terms"):
+                out.setdefault(e["primary_id"], {})[f["predicate"]] = f["value"]
+        return dict(sorted(out.items()))
+
+    def understanding(self) -> list[dict]:
+        """Contract 6.3: template statements over ACTIVE facts only, each with the fact IDs it rests on."""
+        out = []
+        for f in self.facts():
+            if f["kind"] != "relationship":
+                continue
+            s, o = self.store._entity(f["subject"]), self.store._entity(f["object"])
+            out.append({"label": "OBSERVED", "code": "KB-REL", "refs": [f["fact_id"]],
+                        "text": f"{s['type'].replace('_', ' ').capitalize()} {s['primary_id']}"
+                                f"{' (' + s['country'] + ')' if s['country'] else ''} {f['predicate'].replace('_', ' ')} "
+                                f"{o['type'].replace('_', ' ')} {o['primary_id']}"})
+        for e in self.entities("ci"):
+            if not any(n["type"] in ("hosted_on", "runs_on", "located_in") and n["direction"] == "out"
+                       for n in self.neighbours(e["entity_id"])) and "data_center" not in e["attributes"]:
+                out.append({"label": "UNKNOWN", "code": "KB-GAP", "refs": [],
+                            "text": f"no hosting or location documented for {e['identifiers']['primary']}"})
+        return out
+
+    # --- compiled reference (feeds analyse() unchanged) -----------------------------------------------------
+    def reference(self):
+        """``ReferenceData`` compiled from the active facts. Items the strict catalogue validator would refuse
+        are left out and listed in ``reference_exclusions`` with the reason; nothing is invented to fill a
+        required field (customer impact evidence fields stay empty, so impact stays UNKNOWN)."""
+        if self._ref is not None:
+            return self._ref
+        from cmon.reference import ROLES, ReferenceDataError, empty_reference, reference_from_documents
+        ex = self.reference_exclusions
+        cc = self.country
+        apps, comps, deps, dcs = [], {}, [], {}
+        for e in self.entities("application"):
+            a, pid = e["attributes"], e["identifiers"]["primary"]
+            need = {"name": a.get("name") or e["name"], "criticality": str(a.get("criticality", "")).upper(),
+                    "customer_facing": a.get("customer_facing"), "owner_team": a.get("owner_team"),
+                    "oncall_ref": a.get("oncall_ref")}
+            cf = need["customer_facing"]
+            need["customer_facing"] = cf if isinstance(cf, bool) else {"yes": True, "true": True, "no": False,
+                                                                       "false": False}.get(str(cf).lower())
+            miss = [k for k, v in need.items() if v in (None, "")]
+            if miss or not _APP_ID.match(pid) or pid.split("-")[1] != cc or need["criticality"] not in \
+                    ("TIER1", "TIER2", "TIER3") or not _ONCALL.match(str(need["oncall_ref"])):
+                ex.append({"entity_id": e["entity_id"], "identifier": pid,
+                           "reason": "application not compiled: " + (f"not supplied: {', '.join(miss)}" if miss else
+                                                                    "identifier, criticality or on-call format")})
+                continue
+            apps.append({"application_id": pid, "dictionary_id": None, "customer_impact_evidence_fields": [], **need})
+        app_ids = {a["application_id"] for a in apps}
+        by_eid = {}
+        for e in self.entities("ci") + self.entities("technical_service"):
+            pid = e["identifiers"]["primary"]
+            a = e["attributes"]
+            cat = CATEGORY_OF.get(e["subtype"] or "", "application" if e["type"] == "technical_service" else None)
+            if cat is None:
+                ex.append({"entity_id": e["entity_id"], "identifier": pid, "reason": "CI type not stated"})
+                continue
+            dc = ""
+            for n in self.neighbours(e["entity_id"], ("located_in",)):
+                if n["direction"] == "out" and _DC_ID.match(n["identifier"]) and n["identifier"].startswith(cc + "-"):
+                    dc = n["identifier"]
+                    dcs[dc] = n["identifier"]
+            users = sorted({n["identifier"] for n in self.neighbours(e["entity_id"])
+                            if n["entity_type"] == "application" and n["identifier"] in app_ids})
+            tools = sorted({n["identifier"] for n in self.neighbours(e["entity_id"], ("monitored_as",))} |
+                           set(a.get("monitored_by", [])))
+            role = a.get("role") if a.get("role") in ROLES else "other"
+            comps[pid] = {"resource_id": pid, "name": a.get("name") or pid, "category": cat, "role": role,
+                          "data_center": dc, "application_ids": users, "owner_team": a.get("owner_team"),
+                          "oncall_ref": a.get("oncall_ref") if _ONCALL.match(str(a.get("oncall_ref"))) else None,
+                          "monitored_by": tools}
+            by_eid[e["entity_id"]] = pid
+        from cmon.reference import DEPENDENCY_TYPES
+        for f in self.facts():
+            if f["kind"] == "relationship" and f["predicate"] in DEPENDENCY_TYPES and f["subject"] in by_eid \
+                    and f["object"] in by_eid and f["subject"] != f["object"]:
+                deps.append({"from": by_eid[f["subject"]], "to": by_eid[f["object"]], "type": f["predicate"]})
+        v = self._v
+        doc = {"schema": "cmon.catalogue/1", "country": cc, "version": int(v["number"]),
+               # KB approval is two-person (maker, checker) per version; the catalogue format wants three names.
+               # validated_by names the automated KB checks, never a person (open point for Adam).
+               "approval": {"status": "APPROVED", "submitted_by": v["created_by"],
+                            "validated_by": "cmon-kb quality checks", "approved_by": v["approved_by"],
+                            "approved_at": v["activated_at"], "change_reason": f"compiled from {self.version}"},
+               "data_centers": [{"dc_id": d, "name": d} for d in sorted(dcs)], "applications": apps,
+               "business_services": [], "components": [comps[k] for k in sorted(comps)],
+               "dependencies": sorted({json.dumps(d, sort_keys=True) for d in deps})}
+        doc["dependencies"] = [json.loads(d) for d in doc["dependencies"]]
+        for attempt in ("full", "no_dependencies"):
+            try:
+                self._ref = reference_from_documents(cc, catalogue=doc)
+                break
+            except ReferenceDataError as exc:
+                ex.append({"reason": f"catalogue not accepted ({attempt}): {exc}"})
+                if attempt == "full":
+                    doc["dependencies"] = []
+        if self._ref is None:
+            self._ref = empty_reference(cc)
+        return self._ref
+
+
+def active_kb(store: Any, country: str) -> ActiveKB | None:
+    """Cached per country; refreshed on activation or rollback (never per request)."""
+    country = country.upper()
+    v = store.active_version(country)
+    if v is None:
+        return None
+    hit = store._cache.get(country)
+    if hit is None or hit._v["version_id"] != v["version_id"]:
+        hit = store._cache[country] = ActiveKB(store, country)
+    return hit

@@ -322,3 +322,22 @@ def sample_enrichment(country: str, as_of: date | datetime, *, lifecycle_preview
         if key:
             found[key] = normalise(m, s["rows"], phase="P4" if key == "inventory" and lifecycle_preview else "P1")
     return build_enrichment(country, as_of, **found) if found else None
+
+
+# --- administrator-managed KB: the single read interface (kb-contract v2 section 4) ------------------------------
+_STORE = None
+
+
+def configure(store) -> None:
+    """Set the deployment's knowledge store (``cmon.kb.model.KnowledgeStore``), or None for no KB."""
+    global _STORE
+    _STORE = store
+
+
+def active(country: str):
+    """``ActiveKB`` for the country's ACTIVE version, or None (no store or no active version): today's no-KB
+    behaviour, so ``reference=None`` stays valid everywhere."""
+    if _STORE is None:
+        return None
+    from cmon.kb.model import active_kb
+    return active_kb(_STORE, country)
