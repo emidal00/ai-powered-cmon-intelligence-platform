@@ -85,10 +85,12 @@ def compact_noise(b):
             "by_type": s.get("by_type"),
             "findings": [{"type": f["type"], "components": f["scope"]["resource_ids"], "value": f.get("value"),
                           "confidence": f["confidence"], "noise_candidate": f.get("noise_candidate"),
-                          "alerts": sorted({e.get("ref") for e in f.get("evidence", []) if e.get("ref")})[:12],
+                          # every referenced alert (B-9: an earlier [:12] cap here was a QA-runner truncation, not the engine)
+                          "alerts": sorted({e.get("ref") for e in f.get("evidence", []) if e.get("ref")}),
                           "title": f["title"][:160], "recommendation": f["recommendation"]["text"][:160]}
                          for f in b["findings"]],
             "capabilities": {c.get("analysis"): c["status"] for c in b.get("capabilities", [])},
+            "unpaired_recoveries": [x.get("text") for x in b.get("unpaired_recoveries") or []],
             "missing_knowledge": [m.get("text", m)[:140] if isinstance(m, dict) else str(m)[:140]
                                   for m in b.get("missing_knowledge", [])]}
 
@@ -103,6 +105,7 @@ def compact_gaps(b):
                           "potential_impact": f["potential_impact"]["text"][:120],
                           "missing_information": [m[:120] for m in f["missing_information"]]} for f in b["findings"]],
             "capabilities": {c.get("analysis"): c["status"] for c in b.get("capabilities", [])},
+            "unpaired_recoveries": [x.get("text") for x in b.get("unpaired_recoveries") or []],
             "missing_knowledge": [m.get("text", m)[:140] if isinstance(m, dict) else str(m)[:140]
                                   for m in b.get("missing_knowledge", [])]}
 
@@ -138,6 +141,26 @@ def run_one(alerts_raw, know, as_of, windows):
     return out
 
 
+SINF = Path(_cmon.__file__).parent / "fixtures" / "intake" / "XA" / "mappings" / "MAP-XA-SINF-1.json"
+
+
+def run_intake(sc: dict) -> dict:
+    """SC-09: dry run of the raw CSV through MAP-XA-SINF-1, then analysis of the accepted rows (whole dataset)."""
+    m = intake.load_mapping(json.loads(SINF.read_text()))
+    raw = sc["raw_csv"] if isinstance(sc["raw_csv"], str) else "\n".join(sc["raw_csv"]) + "\n"
+    r = intake.normalise(m, intake.read_rows(raw, "csv"), "sc-09.csv")
+    dry = {"rows_read": len(r.rows), "accepted": len(r.loaded), "refused": len(r.refused),
+           "accepted_rows": {x.record.get("alert_id"): {k: x.record.get(k) for k in
+                                                         ("resource_id", "severity", "category", "timestamp")}
+                             for x in r.loaded},
+           "refused_rows": {x.row_ref: list(x.reasons) for x in r.refused}}
+    alerts = [intake.alert_dict(x) for x in r.records()]
+    out = {"intake_dry_run": dry}
+    if alerts:
+        out.update(run_one(alerts, sc.get("knowledge") or {}, ts(sc.get("as_of") or "2026-04-21T09:00:00Z"), ["whole"]))
+    return out
+
+
 def main(d: Path):
     res = {}
     for f in sorted(d.glob("sc-*.json")):
@@ -152,7 +175,21 @@ def main(d: Path):
                         "c (sc-07, no catalogue, no Defined Alerts)": run_one(
                             s7["alerts"], {"telemetry": k7.get("telemetry")}, ts(s7["as_of"]), ["2h"])}
             continue
+        if sid == "SC-09":  # v2: the raw CSV goes through the intake path (MAP-XA-SINF-1), then the engine
+            res[sid] = run_intake(sc)
+            continue
         res[sid] = run_one(sc["alerts"], sc.get("knowledge") or {}, ts(sc["as_of"]), sc["windows_to_run"])
+        if sid == "SC-12":  # v2: output must be identical under 3 seeded shuffles of the input
+            import random
+            base = json.dumps(res[sid], sort_keys=True, default=str)
+            diffs = []
+            for seed in (1, 2, 3):
+                al = list(sc["alerts"])
+                random.Random(seed).shuffle(al)
+                other = json.dumps(run_one(al, sc.get("knowledge") or {}, ts(sc["as_of"]), sc["windows_to_run"]),
+                                   sort_keys=True, default=str)
+                diffs.append({"seed": seed, "identical": other == base})
+            res[sid]["_shuffle_check"] = diffs
     res["_runner_adaptations"] = sorted(set(FIXES))
     return res
 

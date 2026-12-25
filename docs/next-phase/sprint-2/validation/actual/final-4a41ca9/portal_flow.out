@@ -1,0 +1,5 @@
+cards: CALL ADMINISTRATOR | MONITOR | MONITOR | NO ACTION
+workflow at: #situations/XA%3AMB-001
+back at: portal#overview
+foreign requests: [] | errors: []
+PASS

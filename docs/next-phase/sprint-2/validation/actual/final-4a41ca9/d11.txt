@@ -1,0 +1,5 @@
+G7-01 original 2026-04-20T08:30:00Z Filesystem /data above 90%
+original {'MISSING_KNOWLEDGE': 0, 'INSUFFICIENT_EVIDENCE': 4, 'POTENTIAL_GAP': 0, 'CONFIRMED_GAP': 5} [('CONFIRMED_GAP', 'HIGH', 'dbh-mem-01: did not alert although its condition was met per telemetry synthmetrics-xa TM-XA-1')]
+2026-04-20T08:10:00Z {'MISSING_KNOWLEDGE': 0, 'INSUFFICIENT_EVIDENCE': 4, 'POTENTIAL_GAP': 1, 'CONFIRMED_GAP': 4} [('POTENTIAL_GAP', 'MEDIUM', 'dbh-mem-01: condition met per telemetry; no alert linked; an unlinked os-agent alert on the same target may be its alert (no tool rule ID): ')]
+2026-04-20T08:17:00Z {'MISSING_KNOWLEDGE': 0, 'INSUFFICIENT_EVIDENCE': 4, 'POTENTIAL_GAP': 1, 'CONFIRMED_GAP': 4} [('POTENTIAL_GAP', 'MEDIUM', 'dbh-mem-01: condition met per telemetry; no alert linked; an unlinked os-agent alert on the same target may be its alert (no tool rule ID): ')]
+2026-04-20T08:18:00Z {'MISSING_KNOWLEDGE': 0, 'INSUFFICIENT_EVIDENCE': 4, 'POTENTIAL_GAP': 0, 'CONFIRMED_GAP': 5} [('CONFIRMED_GAP', 'HIGH', 'dbh-mem-01: did not alert although its condition was met per telemetry synthmetrics-xa TM-XA-1')]
