@@ -411,6 +411,22 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
         if ids:
             unlinked[a.alert_id] = ids
     unlinked_rules = {i for ids in unlinked.values() for i in ids}
+    unlinked_at: dict[str, list] = {}  # rule -> the unlinked same-source same-target alerts that may be its own
+    for a, _ in alerts:
+        for i in unlinked.get(a.alert_id, ()):
+            unlinked_at.setdefault(i, []).append(a)
+
+    def maybe_its_alert(rid_rule: str, run: tuple | None) -> str | None:
+        """Nour D-11, Abd R-5 (TELEMETRY-4): an unlinked same-source alert on the same target whose timestamp is
+        inside [breach start, breach end + 5 min] leaves condition 4 unproven, never failed. Outside that span, or
+        with no telemetry breach, it says nothing about the rule."""
+        if not run:
+            return None
+        xs = [a for a in unlinked_at.get(rid_rule, ()) if run[0] <= a.timestamp <= run[1] + timedelta(minutes=5)]
+        if not xs:
+            return None
+        return (f"an unlinked {', '.join(sorted({a.source for a in xs}))} alert on the same target may be its "
+                f"alert (no tool rule ID): supply tool rule IDs or an alert dictionary to confirm")
     reporting = {a.source for a, _ in alerts} | {h.source for h in beats}
 
     # "Relevant tools exported" (Abd, 2026-12-24): alerts anywhere in the supplied data, not only the window
@@ -689,8 +705,8 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
         for it in enabled:
             r = it["record"]
             rid_rule, t = r["tool_rule_id"], tgt[r["tool_rule_id"]]
-            if rid_rule in fired or rid_rule in ambiguous or rid_rule in unlinked_rules:
-                continue  # fired, or an ML-A / unlinked same-target candidate: not silent (MC-4)
+            if rid_rule in fired or rid_rule in ambiguous:
+                continue  # fired, or an ML-A candidate: not silent (MC-4). Unlinked candidates stay (Nour D-11)
             src = r.get("source") if r.get("source") not in (None, "UNKNOWN") else None
             if t is None and not has_cat:
                 continue  # Abd G-C: no catalogue, so no orphan finding; the capability line says so
@@ -725,6 +741,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                     missing.append(f"{rid_rule}: the rule's source is not stated, so tool reporting cannot be checked")
                 elif not tool_ok:
                     missing.append(f"{src} sent no alert or heartbeat in the window")
+            maybe = maybe_its_alert(rid_rule, run) if met in (True, "boundary") else None
+            if maybe:  # condition 4 unproven: drop its proof, say why (never CONFIRMED while a candidate exists)
+                proofs = [p_ for p_ in proofs if p_["statement"]["code"] != "TELEMETRY-4"]
+                missing.append(f"{rid_rule}: condition 4 unproven: {maybe}")
             confirmed = met in (True, "boundary") and not missing
             if met in (True, "boundary") and tele["interval"] is None:
                 # stated even when 2 x the duration was shown (CONFIRMED is still allowed then, spec section 1)
@@ -746,6 +766,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             tref = f"telemetry {tele['source'] or 'unnamed source'} {tele['version'] or 'unversioned'}"
             add("RULE_SILENT", cls, f"{rid_rule}: " + (
                 f"did not alert although its condition was met per {tref}" if cls == "CONFIRMED_GAP" else
+                f"condition met per telemetry; no alert linked; {maybe}" if maybe else
                 f"no alerts observed in window ({span_text}); telemetry suggests its condition was met, not proven"
                 if met in (True, "boundary") else
                 f"no alerts observed in window ({span_text}) while "

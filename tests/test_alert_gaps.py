@@ -639,7 +639,7 @@ def test_ag_s3_kb_inventory_p1_gives_mc14_and_keeps_eol_hidden():
     assert [m["refs"] for m in mc14] == [["CI-1007"]] and "xa-old-srv01" in mc14[0]["text"]
     text = json.dumps(body).lower()
     assert "eol" not in text and "lifecycle" not in text
-    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 5, "POTENTIAL_GAP": 1,
+    assert body["summary"]["by_class"] == {"MISSING_KNOWLEDGE": 18, "INSUFFICIENT_EVIDENCE": 6, "POTENTIAL_GAP": 1,
                                            "CONFIRMED_GAP": 3}
 
 
@@ -813,3 +813,62 @@ def test_ag_o5_raw_upload_route_and_portal_use_gap_history_same_payload():
     none = ag.raw_alert_gaps("XB", ag.GapHistory("XB", [], []), (), None, {"window": "2h"}, sources={})
     assert none["available"] is False and none["window"] is None
     assert hasattr(PortalData, "_gap_history")
+
+
+
+def _sc07(g701_at=None):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent / "qa_scale"))
+    import run_abd
+    from cmon.models import alert_from_dict
+    from cmon.reference import reference_from_documents
+    sc = json.loads((SCV2.parent / "scenarios" / "sc-07-monitoring-gaps.json").read_text(encoding="utf-8"))
+    for a in sc["alerts"]:
+        if a["alert_id"] == "G7-01" and g701_at:
+            a["timestamp"] = g701_at
+    k = sc["knowledge"]
+    return ag.alert_gaps_for("XA", reference_from_documents("XA", catalogue=run_abd._fix_catalogue(k["catalogue"])),
+                             [alert_from_dict(a) for a in sc["alerts"] if a["country"] == "XA"], [],
+                             run_abd.ts(sc["as_of"]), "2h", defined_alerts=run_abd.defined_items(k["defined_alerts"],
+                                                                                                 "XA"),
+                             telemetry=k.get("telemetry"))
+
+
+def _silent(body, rule):
+    return [f for f in body["findings"] if f["type"] == "RULE_SILENT" and rule in f["scope"]["rule_ids"]]
+
+
+def test_ag_d11_r5_sc07_unlinked_alert_outside_breach_span_keeps_dbh_mem_confirmed():
+    """Nour D-11, Abd R-5: G7-01 (08:30) is outside dbh-mem-01's breach + 5 min grace (08:01-08:17), so
+    TELEMETRY-4 holds and dbh-mem-01 stays CONFIRMED as before G-A; dbh-cpu-01 is back in the os-agent summary
+    for its own reason; the G-A 'could not be linked' finding stays."""
+    body = _sc07()
+    assert body["summary"]["by_class"]["CONFIRMED_GAP"] == 5 and body["summary"]["by_class"]["POTENTIAL_GAP"] == 0
+    (mem,) = _silent(body, "dbh-mem-01")
+    assert (mem["assessment_class"], mem["subtype"]) == ("CONFIRMED_GAP", "trigger_validated")
+    assert "TELEMETRY-4" in {e["statement"]["code"] for e in mem["evidence"]}
+    assert not [m for m in mem["missing_information"] if "unlinked" in m]
+    (cpu,) = _silent(body, "dbh-cpu-01")
+    assert (cpu["subtype"], cpu["scope"]["sources"], cpu["scope"]["rule_ids"]) == \
+        ("silence_summary", ["os-agent"], ["dbh-cpu-01"])
+    assert not [m for m in cpu["missing_information"] if "unlinked" in m]
+    (link,) = [f for f in body["findings"] if f.get("subtype") == "alert_not_linked"]
+    assert link["scope"]["rule_ids"] == ["dbh-cpu-01", "dbh-mem-01"]
+    assert len([f for f in body["findings"] if f["type"] == "RULE_SILENT"]) == 4
+
+
+def test_ag_d11_r5_sc07_variant_unlinked_alert_inside_breach_span_is_potential_with_caveat():
+    body = _sc07("2026-04-20T08:10:00Z")
+    (mem,) = _silent(body, "dbh-mem-01")
+    assert (mem["assessment_class"], mem["confidence"]) == ("POTENTIAL_GAP", "MEDIUM")
+    assert mem["title"] == ("dbh-mem-01: condition met per telemetry; no alert linked; an unlinked os-agent alert "
+                            "on the same target may be its alert (no tool rule ID): supply tool rule IDs or an "
+                            "alert dictionary to confirm")
+    assert "TELEMETRY-4" not in {e["statement"]["code"] for e in mem["evidence"]}
+    assert "dbh-mem-01: condition 4 unproven: an unlinked os-agent alert on the same target may be its alert (no " \
+           "tool rule ID): supply tool rule IDs or an alert dictionary to confirm" in mem["missing_information"]
+    assert body["summary"]["by_class"]["CONFIRMED_GAP"] == 4 and body["summary"]["by_class"]["POTENTIAL_GAP"] == 1
+    # the grace edge: breach end 08:12 + 5 min is still inside, one minute later is not
+    assert _silent(_sc07("2026-04-20T08:17:00Z"), "dbh-mem-01")[0]["assessment_class"] == "POTENTIAL_GAP"
+    assert _silent(_sc07("2026-04-20T08:18:00Z"), "dbh-mem-01")[0]["assessment_class"] == "CONFIRMED_GAP"
