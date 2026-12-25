@@ -60,6 +60,7 @@ table.resp thead{display:none}table.resp tr.fr{display:grid;grid-template-column
 @media (max-width:1280px){.hide-l{display:none}.mnav a{padding:7px 9px}}
 @media (max-width:760px){.mnav{display:none}.bnav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:40;background:#0b1326;border-top:1px solid var(--line);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}.bnav a{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--muted);text-decoration:none;font-size:10.5px;padding:4px 0;border-radius:8px}.bnav a i{font-style:normal;font-size:16px;line-height:1.1}.bnav a.on{color:var(--brand);background:var(--panel2)}main{padding-bottom:84px}}
 .fbar.nofilt .more,.fbar.nofilt .fbtn{display:none!important}
+.fbar.nobar{display:none!important}
 </style></head><body>
 <style>.k6{grid-template-columns:repeat(6,minmax(0,1fr))}@media (max-width:1100px){.k6{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (max-width:760px){.k6{grid-template-columns:repeat(2,minmax(0,1fr))}}.recon{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}.okp{color:var(--ok);border:1px solid rgba(52,211,153,.5);border-radius:999px;padding:1px 9px;font-size:12px}.bad{color:var(--crit);font-weight:700}
 .mods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}.modt{text-decoration:none;color:var(--text);display:block;transition:border-color .15s}.modt:hover,.modt:focus{border-color:var(--brand)}.modt h3{margin:0 0 6px;color:var(--brand)}
@@ -89,13 +90,13 @@ const fmt=s=>s.slice(0,10)===CM.as_of.slice(0,10)?s.slice(11,16):s.slice(0,16).r
 function winText(){const [s,e]=winRange();return `${winName()}: ${fmt(s)} to ${fmt(e)} UTC`}
 function winMinutes(){const [s,e]=winRange();return (Date.parse(e)-Date.parse(s))/60000}
 function inWin(ts){const [s,e]=winRange();return Date.parse(ts)>=Date.parse(s)&&Date.parse(ts)<=Date.parse(e)}
-const NAV=[['ov','overview.html','Overview','\u25A6'],['noise','noise.html','Noise reduction','\u2261'],['gaps','alert-gaps.html','Alert gaps','\u25CE'],['kb','knowledge.html','Knowledge Base','\u25C8'],['intake','intake.html','Intake','\u21E9'],['inc','incidents.html','Incidents','\u2713']];
+const NAV=[['ov','overview.html','Overview','\u25A6'],['noise','noise.html','Noise reduction','\u2261'],['gaps','alert-gaps.html','Alert gaps','\u25CE'],['kb','kb-workspace.html','Knowledge Base','\u25C8'],['intake','intake.html','Intake','\u21E9'],['inc','incidents.html','Incidents','\u2713']];
 function shell(active,title,opt={}){
  document.body.insertAdjacentHTML('afterbegin',`<header class="top"><div class="logo"><i>CM</i>CMON Intelligence</div>
  <nav class="mnav" aria-label="Modules">${NAV.map(n=>`<a href="${n[1]}" ${active===n[0]?'class="on" aria-current="page"':''}>${n[2]}</a>`).join('')}</nav>
  <span class="sp"></span><span class="pill syn">Synthetic data</span><span class="pill hide-m hide-l">Design mockup · ${esc(title)}</span></header>
  <nav class="bnav" aria-label="Modules">${NAV.map(n=>`<a href="${n[1]}" ${active===n[0]?'class="on" aria-current="page"':''}><i aria-hidden="true">${n[3]}</i>${n[2].replace('Noise reduction','Noise').replace('Knowledge Base','Knowledge').replace('Alert gaps','Gaps')}</a>`).join('')}</nav>
- <div class="fbar${opt.nowin?' nowin':''}${opt.nofilt?' nofilt':''}" id="fbar"><label>Country<select id="f-country"><option value="XA">XA</option><option value="XB">XB</option></select></label>
+ <div class="fbar${opt.nowin?' nowin':''}${opt.nofilt?' nofilt':''}${opt.nobar?' nobar':''}" id="fbar"><label>Country<select id="f-country"><option value="XA">XA</option><option value="XB">XB</option></select></label>
  <label class="mode">Data<select id="f-mode"><option value="ops">Operational feed</option><option value="file">Uploaded history file</option></select></label>
  <div class="win" id="win" role="group" aria-label="Analysis window"><span class="wl">Analysis window</span></div>
  <button class="btn ghost fbtn" id="fbtn">Filters</button>

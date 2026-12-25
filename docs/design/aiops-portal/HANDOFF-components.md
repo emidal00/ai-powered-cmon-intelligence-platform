@@ -241,3 +241,169 @@ Mismatches against the mockups. M = must fix before the Owner review; S = should
 | Q14 | Gaps | both | No trigger-validation chart on telemetry findings (dbhost-mem-01: 7 min observed against 10 min required). | Add the mockup's `trig()` mini chart: readings, threshold line, observed span against required span. (S) |
 | Q15 | Noise, Gaps | 1440 | The header uses two rows (logo row, then tabs row), and the tab is still called "Noise and patterns". | One 56 px row as in the mockup, tab named "Noise reduction". (S) |
 | Q16 | Gaps | both | The "3 shown" counter appears twice. | Keep one counter, in the list bar. (S) |
+
+## Knowledge Base workspace (`kb-workspace.html`), aligned to kb-contract.md 9c803d9 and kb-business-rules.md v2
+
+One page replaces the separate `knowledge.html` mockup (the nav "Knowledge Base" item now opens `kb-workspace.html`). All data in the mockup is invented: countries XA and XB, the applications "Payments Hub" (XA and a distinct same-name XB app, R-7) and "Customer Portal". Counts in the page are computed from the mock records; they are not engine output. Names and enums below are the contract's; where the mockup needed a value the contract does not define, it is marked **(mock)**.
+
+### Page order (desktop 1440 and phone 390)
+
+| # | Section | Placement | API (contract §6.1) |
+|---|---|---|---|
+| A | Context selector: country, application, environment, site/DC, knowledge version (ACTIVE / draft), knowledge status (fact `status`), acting user | sticky bar under the top bar. On phones it collapses to a one-line summary with a "Change" button; it closes after each change so it never covers content | `GET /versions`, user scope |
+| B | Summary counts (12 tiles); each tile jumps to its section, "Unconfirmed" also filters the map | 6 columns desktop, horizontal scroll on phone | `GET /summary` |
+| D | **What CMON understands**, with the questions aside (aside drops below the narrative on phone) | first content block after B | `GET /understanding`, `GET /clarifications` |
+| C | Map: search, zoom −/+/Fit, pan (drag), wheel zoom, expand/collapse tiers, "Highlight shared", "View as list", line-style filters | full width; on phone the first view shows the left 640 units of the map, pan for the rest | `GET /graph?root=&depth=&types=` |
+| E | Documents (accordion) | | `/documents`, `/mapping`, `/runs`, `/runs/{id}/reconciliation` |
+| F | Quality and missing information (accordion) | | `GET /summary`, `GET /entities` |
+| G | Review and approval (accordion) | | `POST /facts/actions`, `/versions/{id}/submit`, `/approve`, `/reject` |
+| H | Change history and versions (accordion) | | `GET /versions/{id}/diff?against=`, `/activate`, `/rollback`, `GET /audit` |
+| — | Side panel (right drawer 400 px on desktop, which pushes the page left; bottom sheet on phone) for a node, a relationship or a statement | | `GET /facts/{id}`, `/facts/{id}/evidence` |
+
+Accordion summaries carry a live count line (for example "6 documents · 1 to confirm · 2 OCR to review · 1 failed").
+
+### Evidence and status vocabulary
+
+- **Evidence badges** (`evidence_class`): DOCUMENTED (solid blue), APPROVED ALIAS (teal), INFERRED (dotted purple border), ADMIN-PROVIDED (amber), CONFLICTING (orange), UNKNOWN (grey dashed). Each is also told apart by its border style, not by colour alone.
+- **Fact status chip** (`status`): Pending review (dashed blue), Requires clarification (dashed amber), Approved (solid green), Rejected (struck through).
+- **Confidence** is shown as HIGH / MEDIUM / LOW plus its basis text ("architecture row 6 and CMDB relationship 120 agree"). Never as a percentage.
+- **Provenance** list in the panel: quoted text, then `document_id · sheet/table/row/col/page/section/paragraph · method`. An OCR provenance line adds the badge **OCR · NEEDS REVIEW**.
+- **New badges**:
+  - `OCR · NEEDS REVIEW` (dotted purple, like INFERRED, because OCR facts stay INFERRED, §7);
+  - `DIAGRAM CONNECTIONS · NOT READ` / `NOT READ` (grey hatched; result `DIAGRAM_EDGES_NOT_READ`: labels can be read, arrows never are);
+  - `PROTOTYPE ROLES` (dashed amber, next to "Acting as", plus the OP-1 sentence under the context bar).
+
+### Map line styles (each differs by stroke pattern as well as colour; filter checkboxes in the legend)
+
+| Style | Rule (from `evidence_class` + `status`) | Stroke |
+|---|---|---|
+| Documented and approved | `status` APPROVED and class DOCUMENTED / APPROVED_ALIAS / ADMIN_PROVIDED | solid green 2 px, arrow |
+| Documented, not approved | class DOCUMENTED, status not APPROVED | blue dash `10 5`, arrow |
+| Inferred (not a fact) | class INFERRED | purple dotted `1.5 6`, round caps, "?" marker at mid-point. The panel says it never reaches the analysis until it is confirmed, approved and activated |
+| Missing or unresolved | class UNKNOWN (target not in inventory; ghost node in a dashed box) | red dash `4 4` |
+| Conflicting | class CONFLICTING | orange double rail (6 px orange under a 2.2 px background line), "≠" marker |
+
+- Arrows point from the consumer to what it depends on.
+- `supports` and `part_of` are drawn in the same direction (child to parent tier).
+- `failover_of` has no arrow and is labelled "failover · mode" or "mode ?".
+- Collapsed tiers aggregate edges: they take the weakest style and show a count. Clicking one asks the user to expand the tier first.
+- Selecting a node highlights upstream (the "used by" set) and downstream (the "depends on" set) and dims the rest.
+- A small amber dot marks anything changed in the draft.
+
+### Shared and country-specific components
+
+- A shared CI (`country: null`, `owning_country`, `shared_by` edges) gets:
+  - a yellow halo;
+  - the tag `SHARED · owner XA`;
+  - a lock icon when the user's country is not the owner.
+- The panel shows "Owned by XA. Read-only in XB: only an XA kb_approver approves its facts." There are no Edit buttons, and the confirm and reject actions are replaced by **Raise a clarification**.
+- In the owning country the same panel says "Owned by XA (this country). Serves XA, XB. Consuming countries see it read-only", and the fields are editable.
+- In G, facts that touch a foreign-owned CI show a lock and cannot be selected.
+- A country-specific component has the pink tag `XA ONLY`, and the narrative lists it under "Shared and country-specific".
+
+### What CMON understands
+
+- **Content.** It is a list of `Statement {label, text, refs, code}` built by templates over **ACTIVE facts only**. In the draft view a note says the draft appears here after activation.
+- **Headings:** What it is · Services · How a request flows (numbered) · Dependencies · Shared and country-specific · Redundancy · Risks to availability · Unknowns.
+- **Badges.** Every statement carries its badge. Gaps are stated as UNKNOWN ("Not yet known: whether …").
+- **Evidence.** Clicking a statement opens its `refs` (fact and entity chips, which can be clicked through) and their provenance.
+- **Questions aside.**
+  - Order: shared (QT-2), then conflicts (QC), then the rest (QT-1, QT-3, QT-4, QT-5).
+  - Each question shows `q_id`, its `asked_reason`, the question text and the cited documents with locators.
+  - Options always include Other (free text) and Unknown.
+- **Answers.**
+  - Saving an answer creates ADMIN_PROVIDED (or APPROVED_ALIAS for QT-4) facts in the draft with `method: CLARIFICATION`, and switches to the draft view.
+  - "Unknown" records the answer and changes no fact.
+  - Only a kb_editor scoped to the country can answer.
+
+### Documents (E)
+
+- **Upload.** A multi-file drop zone with the limits stated: 50 files and 100 MB per batch, 20 MB per file.
+  - Accepted formats are listed. Binary `.xls`, `.doc` and `.vsd(x)` become FAILED · UNSUPPORTED_FORMAT, and a file over 20 MB is rejected.
+  - Upload is disabled for roles other than kb_editor.
+- **Document card.** Shows the status chip, using document `status` UPLOADED (dashed amber) / PROCESSING (blue) / EXTRACTED (green) / FAILED (red). It also shows:
+  - the suggested class with the rule's reason and confidence; the class can be changed until processing;
+  - the field-mapping table (column → contract field, confidence, reason), shown as editable while SUGGESTED and as "confirmed (reused for the same header signature)" once confirmed;
+  - "Confirm and process".
+- **Reconciliation.**
+  - It shows read / accepted / rejected / skipped / unresolved, a stacked bar, and the invariant check "read = accepted + rejected + skipped + unresolved". A red "Does not add up" appears if the invariant fails.
+  - Each item has its `reason_code` and reason.
+- **Rules shown in the data:**
+  - P-6: versions are not extracted, so they are counted as skipped with INVALID_VALUE.
+  - OUT_OF_SCOPE_COUNTRY rows.
+  - DUPLICATE_ROW.
+  - AMBIGUOUS_IDENTITY linked to its question.
+  - IMAGE_NOT_READ for the diagram connections.
+  - A scanned PDF with OCR · NEEDS REVIEW.
+  - A version note: "v2 of this extract: row for stor-p01 is missing".
+
+### Quality (F)
+
+- **Coverage bars:** CIs with an owner (own or "via application", N-4), with a monitoring tool, located in a site; relationships approved; facts with provenance.
+- **Missing-information table.** Record, then what is missing as UNKNOWN, why it matters, then "Answer Q-n" or "listed only (N-2)".
+- **Conflicts list.** Each document's value is shown, with "No automatic winner (C-2)".
+
+### Review and approval (G)
+
+- **Facts to review.** A table of PENDING_REVIEW and REQUIRES_CLARIFICATION facts.
+  - Use a checkbox for bulk work, then "Confirm selected" or "Reject selected…". A rejection needs a reason.
+  - REQUIRES_CLARIFICATION facts are resolved through their question.
+  - Single-fact actions are in the panel: Confirm / Confirm reading (INFERRED) / Reject… / Retire… / Keep host X / Map to….
+- **Two columns, ACTIVE and draft.**
+  - The ACTIVE column (green border) is read-only.
+  - The draft column (dashed amber) shows the diff counts: added / changed / absent / retired.
+  - It names the creator, submitter and approver, and the list of editors in the diff.
+- **Version status flow:** DRAFT → Submit → PENDING_REVIEW → Approve, Return to draft… (comment required), or Reject… (reason required) → APPROVED → Activate (in H).
+- **Four-eyes.** Approve is disabled for a kb_editor. An approver who edited anything in the diff gets the refusal "Refused (four-eyes): X edited facts in KB-XA-v8".
+- **Draft visual state.** The whole page gets an amber inset line and a banner whenever the draft is in view. The ACTIVE banner says which classes reach the analysis.
+
+### History and versions (H)
+
+- **Timeline.** One card per version: number, `status`, note, created_by, approved_by, activated_at and activated_by.
+- **Activate and roll back.**
+  - DRAFT, PENDING_REVIEW and APPROVED cards show **Activate**. SUPERSEDED cards show **Roll back to this version…**, which asks for a reason and writes an audit entry.
+  - When an action is blocked, the button is disabled and **every applicable reason is printed under it**, AP-4 first. Example: "You created KB-XA-v8. Whoever created a version cannot activate it (AP-4). Needs the kb_approver role; you are kb_editor. KB-XA-v8 is DRAFT; it must be approved first."
+- **Compare versions.**
+  - Pick from and to versions. Diff states: **Added**, **Changed**, **Absent from new version: review** (dashed amber) and **Retired** (grey).
+  - Absent rows offer **Keep** (logged, carried forward with the earlier provenance) or **Retire…**. Retire needs a reason and goes through the draft, so it gets four-eyes.
+  - Nothing is deleted on absence (V-2).
+- **Audit trail.** Append-only, newest first: ts, actor, role, country, action, object, reason. The app adds `before_hash`/`after_hash`, which the mockup does not show.
+
+### Inline editing (node panel)
+
+- Owner team, Located in, Environment and Monitored by have **Edit**. Edit opens an input plus a required reason and saves a protected `correction {fact_id, field, value, by, reason}` to the draft.
+- An owner that comes from the application is labelled "via application" (N-4).
+- **Add a dependency from here** puts the map in pick-target mode, with a banner and Cancel. The new `depends_on` is ADMIN_PROVIDED in the draft.
+
+### Mapping of mockup values to the contract
+
+- Entity types and subtypes: business_service, application, technical_service, `ci` with `subtype` ∈ load_balancer, vm, middleware, db_instance, host, server, storage; `external_system`.
+- Relationships: depends_on, hosted_on, communicates_with {port, protocol, direction}, failover_of {mode}, supports, part_of, shared_by.
+- Fact IDs in the mockup are `F-…` placeholders. The app uses the sha256 IDs.
+- **(mock)** user names: editor-xa-1/2, approver-xa-1/2, editor-xb-1, approver-xb-1, auditor-1. The app takes the typed prototype names.
+- **(mock)** the "unresolved" node type is a display-only ghost for an UNKNOWN relationship target. It is not a contract entity.
+- **(mock)** the tier columns on the map are a display grouping by type and subtype.
+
+### Checks I ran on the mockup (Playwright, desktop 1440×900 and iPhone 14 390)
+
+See the hand-back for the exact output.
+- 0 page errors, 0 external requests, no horizontal overflow (scroll width 1440 / 390).
+- Scripted flows:
+  - statement → evidence;
+  - search selects a node (5 up, 8 down);
+  - an INFERRED edge shows its warning, then Confirm reading → DOCUMENTED / Approved in the draft;
+  - the narrative is unchanged until activation;
+  - a reject without a reason is refused;
+  - submit; approve is disabled for an editor; approve as approver-xa-1;
+  - the AP-4 reason is shown to the creator;
+  - activate v8, after which the narrative updates;
+  - diff states;
+  - XB editor read-only on shr-mq-01 → raise clarification;
+  - XA editor can edit (4 Edit buttons).
+
+### Open points for Adam and Abd
+
+1. Can one person hold both kb_editor and kb_approver? If so, AP-4 needs to be checked in the UI. In the mockup a creator is always an editor.
+2. Rollback in the mockup only switches the ACTIVE marker. The app must restore the snapshot of that version. Please confirm what happens to an open draft when a rollback happens.
+3. "Keep" on an absent fact: is it a draft change (four-eyes) or only an audit entry? The mockup logs an audit entry only.
+4. "Raise a clarification" from a consuming country: the contract says such countries raise clarifications, but §6.1 has no route for raising one. It needs `POST /clarifications`, scoped to the owning country.
