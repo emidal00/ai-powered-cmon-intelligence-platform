@@ -44,6 +44,22 @@ action, with evidence.
   - customer impact stays UNKNOWN without an evidence field;
   - country separation and determinism;
   - any ML beyond the approved scope needs the Owner's review (SDN-11 gate).
+- **HR-6 Same name is not the same infrastructure** (Owner, 2026-12-25).
+  - Applications that share a name (for example "Mobile Banking" in JO and
+    in another country) are never assumed to share infrastructure or a
+    cause.
+  - Sharing is established only by DOCUMENTED KB dependency edges to the
+    same component ID.
+  - A name match alone is not evidence of anything.
+- **HR-7 Country-aware fault isolation** (Owner, 2026-12-25).
+  - The engine classifies a degradation as `LOCAL`, `MULTI_COUNTRY` or
+    `GLOBAL`. It separates local failures from shared infrastructure or
+    backend failures by traversing shared and country-specific DOCUMENTED
+    dependencies, using alerts and readings.
+  - Unaffected countries that use the same shared component are shown as
+    **comparative evidence**, for example "XB uses the same shared DB with
+    no degradation: points away from the shared DB". They never suppress,
+    close or down-rank anything.
 
 ## 2. Where it sits
 
@@ -105,7 +121,34 @@ action, with evidence.
 | CP-9 | Approved advisory repository and the bug-match checklist (HR-1) | CP-8 | Version-only matches never reach CONFIRMED. Each checklist step is shown as met, not met or unknown |
 | CP-10 | Change and configuration correlation (time plus scope) | change-record entity | A change is a "candidate contributor" only. It is never a cause without the HR-1-style corroboration |
 | CP-11 | `prediction` module response and portal panel | CP-3 to CP-10, §4 | Every finding satisfies HR-2. Recommendations only, with `automatic: false` |
+| CP-13 | **Country-aware fault isolation** (HR-6, HR-7) | CP-6, CP-7, KB flows with shared/country-specific edges (D-10), ADR-013 | See the CP-13 acceptance criteria below the table |
 | CP-12 | ML models: offline training and local inference (gated) | CP-5, SDN-11, Owner review, onprem-ai-architecture §3 | Model card, PSI drift, release blocked on a drop > 0.05, rollback to rules |
+
+**CP-13 acceptance criteria:**
+- (a) **Scope** is `LOCAL`, `MULTI_COUNTRY` or `GLOBAL`, derived from the
+  set of countries with in-window degradation (alerts or readings) on
+  components linked by DOCUMENTED edges. A country with no data is
+  `UNKNOWN`, never "unaffected".
+- (b) **Traversal** uses DOCUMENTED edges only, and separates shared
+  components (one ID, several countries) from country-specific ones.
+  Same-name applications with no shared component ID are never linked
+  (HR-6 test: two same-name apps, both degraded, no shared edge, so the
+  result is two `LOCAL` findings).
+- (c) **Unaffected countries** that use the shared component appear in
+  `evidence` as `comparative`, labelled OBSERVED, with their window. Nour
+  checks that they never change any group, situation, tier or
+  recommendation.
+- (d) **Probable root cause** is a *candidate*, with confidence, evidence,
+  `missing_information` and alternative candidates. It is never CONFIRMED by
+  scope alone.
+- (e) **Output** lists:
+  - affected services and countries (observed);
+  - potentially affected services and countries (from knowledge, labelled
+    "potential (from knowledge)");
+  - `blast_radius` `{countries, services, components}`.
+  Customer impact stays UNKNOWN without an evidence field.
+- (f) **Deterministic.** The same per-country results in any order give the
+  same output.
 
 ## 4. Data-model check
 
@@ -125,6 +168,34 @@ decision.
 | D-8 | Window (§3.6): alerts only in `[from, to]` | Yes | Add an optional `readings_lookback` for trend fitting. It is echoed and does not change the alert window semantics |
 | D-9 | Situations are built from alert groups only | Yes, kept separate | A prediction is **not** a situation. It can link to one, but it never creates, merges or alters one. An analyst opens an incident from a prediction only through the existing workflow, under four-eyes |
 
+### D-10 Shared components across countries, under the country-separation invariant
+
+- **Representation.**
+  - A shared component is one KB entity with `scope: "shared"`,
+    `hosted_in: CC` and `serves: [CC, …]`. A country-specific component has
+    `scope: "country"`.
+  - Each country's flows hold DOCUMENTED edges to the shared component ID.
+  - The `scope`, `hosted_in` and `serves` fields are additive.
+- **Alerts and readings keep their record's country.** Grouping, episodes
+  and situations stay per country, unchanged. **No group ever holds alerts
+  from more than one country.** There is no pseudo-country such as
+  "GLOBAL" in the core.
+- **Cross-country isolation is a read-only layer over per-country
+  results.**
+  - It reads each country's finished output: report, findings and reading
+    summaries.
+  - It joins them only through shared component IDs.
+  - It writes only its own `fault_isolation` finding, which references
+    per-country group and finding IDs. It never regroups or alters them.
+- **Needs an ADR: yes, ADR-013.**
+  - Today one process serves one `--country` (ADR-010 R-2), and access is
+    scoped per country.
+  - A multi-country view is a new trust boundary: who may see several
+    countries, and how per-country results are exported to the reader. It
+    must stay local and read-only.
+  - It does not weaken the grouping invariant, but it is a new decision
+    about access scope, so the Owner must approve it before CP-13 starts.
+
 Adam (Lead AI Architect). *If it isn't in an ADR, it wasn't decided:* D-2
-(gate split) and D-6 (schema 1.1) need ADR-011 and ADR-012 before CP-8 and
-CP-11 start.
+(gate split), D-6 (schema 1.1) and D-10 (multi-country read scope) need
+ADR-011, ADR-012 and ADR-013 before CP-8, CP-11 and CP-13 start.
