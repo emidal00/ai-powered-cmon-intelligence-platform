@@ -129,7 +129,7 @@ Input: Nour's `cycle1/results/abd-v2.json`, with no runner adaptations. The expe
 | SC-10 severity and state | 1 cross-source group at CRITICAL, CALL; DUP 1 not a noise candidate; "OK button" alert is not a recovery; orphan OK is not SR; FP 0 | All counts match (5/4/1, 3 groups, 25 %/25 %); "No notification change: duplicates of active CALL incident"; recovery_alerts 1; SR 0 | **PASS.** Low: V-05 is not explained to the operator (B-8) |
 | SC-11 near-identical titles | 6 groups, DUP 0 | 6 groups, DUP 0 | **PASS.** B-7 not needed; the identifier tokens are kept |
 | SC-12 skew and order | K-03 not paired; one CALL group with lead K-04; identical under shuffle | Match; SR 0; recommendation cites K-04; 3 of 3 shuffles identical | **PASS** |
-| SC-13 storm 19/20 | XA STORM 0; XB STORM 1 (20, HIGH); not cross-country | Match | **PASS.** Medium: the finding lists only 12 of the 20 alert IDs (B-9) |
+| SC-13 storm 19/20 | XA STORM 0; XB STORM 1 (20, HIGH); not cross-country | Match | **PASS.** B-9 withdrawn: the 12-ID cap was in the runner, not the engine |
 | SC-14 maintenance burst, noise | 6 CALLs, 6 protected SR, FP 0, no "planned" label | Match; all SR have `noise_candidate: false` and "record the recovery in the incident" | **PASS** |
 | SC-14 maintenance burst, gaps | Alerts linked to mw-ping-0n; nothing says "add monitoring"; change correlation UNAVAILABLE | 8 MISSING_KNOWLEDGE findings: 6 "orphan … review the rule for retirement", plus "Host unreachable" **and "Host reachable"** "match no Defined Alert: add the os-agent definition"; no change-calendar line | **FAIL (business)**: G-A, G-B, G-C, B-10 |
 | SC-15 missing thresholds | MISSING_KNOWLEDGE naming the field for th-mem-01, th-disk-01, th-cpu-01, th-swap-01; no CONFIRMED; control > 120 % CONFIRMED | No field-level finding at all; 5 orphan findings (no catalogue); T-01 "no enabled definition" although th-disk-01 exists; control INSUFFICIENT LOW ("no unit stated"); th-swap-01 absent | **FAIL (business), safe**: G-A, G-C, G-E. The control result is accepted as safe degradation (ruling R-3) |
@@ -137,7 +137,7 @@ Input: Nour's `cycle1/results/abd-v2.json`, with no runner adaptations. The expe
 
 **Score:**
 - SC-09..SC-13 pass outright.
-- On the noise part, all 8 scenarios pass and there is no business defect. B-8 and B-9 are wording and evidence-listing items.
+- On the noise part, all 8 scenarios pass and there is no business defect. B-8 is a wording item.
 - Gaps passes 0 of 3 scenarios with Defined Alerts or contradictions (SC-14, SC-15, SC-16). None of these failures is unsafe: there is no false CONFIRMED and nothing is suppressed. But two of them tell the owner to add monitoring that already exists, or to retire rules.
 
 **Defects for the coordinator** (code references are from my reading of `src/cmon/alert_gaps.py`)
@@ -149,12 +149,19 @@ Input: Nour's `cycle1/results/abd-v2.json`, with no runner adaptations. The expe
 | G-C | High | With **no catalogue loaded**, every rule becomes an "orphan … review the rule for retirement" (line 582: the target is None because there is no catalogue). This also inflates the missing-knowledge count (it likely contributes to the 27 in XA) | Without a catalogue, there are no per-rule orphan findings. Show one capability line instead: "orphan-rule check unavailable: no approved catalogue". Use "orphan" only when a catalogue is loaded and the target is not in it |
 | G-D | Medium | Catalogue-versus-observation contradictions are not reported (SC-16: category server vs database; apm-agent alerting on a component whose `monitored_by` is empty) | One MISSING_KNOWLEDGE finding per contradiction, "catalogue may be stale", recommendation "review the catalogue entry". The alert keeps its own category |
 | G-E | Medium | SC-15: no field-level reason for the empty, unparseable or non-numeric Condition, or for the blank Active flag. th-swap-01 does not appear at all, so it may have been dropped silently, which is a must_not_flag item | Each such row gives a MISSING_KNOWLEDGE line naming the field and the value. Nour: check the intake report for th-swap-01 |
-| B-9 | Medium | The STORM finding's `alerts` lists 12 of 20 IDs with no "+8" marker (the gaps evidence helper does mark "+N") | List all IDs, or "12 shown, +8"; the export carries all |
+| ~~B-9~~ | Withdrawn | The STORM finding showed 12 of 20 IDs, but Nour's runner set that cap; the engine holds all 20. 3ffdcad adds `alert_ids` and `alerts_total` | — |
 | B-8 | Low | An orphan recovery (SC-10 V-05) is counted but not explained | A line "recovery with no problem on record in this window" |
 | B-10 | Low | SC-14 has no line saying change or maintenance correlation is unavailable | Capability line "change correlation unavailable: change calendar not supplied" |
 
 **Rulings**
 - **R-3, unit for THRESHOLD_SUSPECT:** I accept INSUFFICIENT_EVIDENCE when no knowledge source states the metric's unit. A unit guessed from the metric name (".pct") would be assumed knowledge. My SC-15 expectation is revised from CONFIRMED 1 to 0. **Dev-2:** confirm that SC-07's CONFIRMED stor-pct-a took its unit from loaded knowledge; otherwise the two results are inconsistent.
+- **R-5, D-11 (SC-07 regression from G-A): ruling reversed in part. dbh-mem-01 stays CONFIRMED.**
+  - I agree with the principle: a same-source, same-target alert that cannot be linked to a rule makes TELEMETRY-4 ("no alert matched the rule") unproven, and the finding becomes POTENTIAL_GAP MEDIUM with the caveat "supply tool rule IDs to confirm".
+  - But TELEMETRY-4 is scoped to the breach: from breach start to breach end + 5 min grace. Only an unlinked alert inside that span can be the rule's alert for that breach.
+  - G7-01 (08:30) is outside dbh-mem-01's span (08:01–08:17), so condition 4 still holds, and dbh-mem-01 stays CONFIRMED.
+  - dbh-cpu-01 (span 08:20–08:29) stays INSUFFICIENT for its own reason: the breach is shorter than the 10-minute duration.
+  - Outside telemetry confirmation, an unlinked candidate may still keep a rule out of the "silent" list. That is conservative and acceptable.
+  - **SC-07 expectation unchanged: 5 CONFIRMED.** Nour adds a variant with G7-01 at 08:10, which expects POTENTIAL_GAP MEDIUM.
 - **R-4:** RULE_DUPLICATE 0 for th-mem-01 + th-mem-02 is acceptable (safe), but G-E's field line must say "threshold unknown; cannot compare".
 
 ## 7. Synthetic test accuracy versus expected operational accuracy (for qa-report v2)
