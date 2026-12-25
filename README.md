@@ -735,4 +735,4 @@ when every relevant tool was exported and nothing in the data alerted on the com
     GET /api/alert-gaps.csv?country=XA…
 
 On the XA mobile T2 data with the bundled samples (`SynthMon_monitors.csv`, `SynthMetrics_readings.json`), the
-default window gives 27 findings: 3 CONFIRMED, 1 POTENTIAL, 5 INSUFFICIENT_EVIDENCE, 18 MISSING_KNOWLEDGE (alerts with no Defined Alert are grouped per source and condition).
+default window gives 25 findings: 3 CONFIRMED, 1 POTENTIAL, 5 INSUFFICIENT_EVIDENCE, 16 MISSING_KNOWLEDGE (alerts with no Defined Alert are grouped per source and condition).

@@ -223,7 +223,8 @@ def _items(defined_alerts: Any) -> list[dict] | None:
         h = m.header
         return [{"record": dict(r.record), "provenance": {
             "mapping_id": m.mapping_id, "version": h["version"], "source_document": h["source_document"],
-            "source_document_version": h["source_document_version"], "row_ref": r.row_ref, "status": h["status"]}}
+            "source_document_version": h["source_document_version"], "row_ref": r.row_ref, "status": h["status"],
+            "unread": list(r.provenance.get("unread", []))}}
             for r in defined_alerts.loaded]
     return [{"record": dict(it["record"]), "provenance": dict(it["provenance"])} for it in defined_alerts]
 
@@ -386,6 +387,25 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
             for i in ids:
                 ambiguous.setdefault(i, []).append(a)
     covered = {tgt[it["record"]["tool_rule_id"]] for it in enabled if tgt[it["record"]["tool_rule_id"]]}
+    # Abd G-A: an ML-0 problem alert with an enabled rule from the same source on the same target, where the link
+    # cannot be made because the alert has no dictionary condition or the rule's condition is unknown. Those rules
+    # are not silent (MC-4) and the alerts are "could not be linked", never "no definition".
+    by_src_tgt: dict[tuple[str, str], list[dict]] = {}
+    for it in enabled:
+        r = it["record"]
+        if r.get("source") not in (None, "UNKNOWN"):
+            for key in {tgt[r["tool_rule_id"]], r.get("target")} - {None, "", "UNKNOWN"}:
+                by_src_tgt.setdefault((r["source"], key), []).append(it)
+    unlinked: dict[str, list[str]] = {}
+    for a, g in alerts:
+        if match[a.alert_id][0] != "ML-0" or g.is_recovery:
+            continue
+        cands = by_src_tgt.get((a.source, K.resolve(a.resource_id) or a.resource_id), [])
+        ids = sorted({it["record"]["tool_rule_id"] for it in cands if g.condition_id is None
+                      or it["record"].get("condition_id") in (None, "UNKNOWN")})
+        if ids:
+            unlinked[a.alert_id] = ids
+    unlinked_rules = {i for ids in unlinked.values() for i in ids}
     reporting = {a.source for a, _ in alerts} | {h.source for h in beats}
 
     # "Relevant tools exported" (Abd, 2026-12-24): alerts anywhere in the supplied data, not only the window
@@ -576,9 +596,11 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
         for it in enabled:
             r = it["record"]
             rid_rule, t = r["tool_rule_id"], tgt[r["tool_rule_id"]]
-            if rid_rule in fired or rid_rule in ambiguous:
-                continue  # fired (or an ML-A candidate: not silent, MC-4)
+            if rid_rule in fired or rid_rule in ambiguous or rid_rule in unlinked_rules:
+                continue  # fired, or an ML-A / unlinked same-target candidate: not silent (MC-4)
             src = r.get("source") if r.get("source") not in (None, "UNKNOWN") else None
+            if t is None and not has_cat:
+                continue  # Abd G-C: no catalogue, so no orphan finding; the capability line says so
             if t is None:
                 add("ENHANCEMENT", "MISSING_KNOWLEDGE", f"{rid_rule}: target {r.get('target') or 'missing'} is not a "
                     f"catalogue component (orphan)", [_rule_ev(it)],
@@ -674,7 +696,7 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
         amb: dict[tuple[str, str], tuple[list, set]] = {}
         for a, g in alerts:
             lvl, ids = match[a.alert_id]
-            if lvl == "ML-0":
+            if lvl == "ML-0" and not g.is_recovery and a.alert_id not in unlinked:  # Abd G-B: no recoveries
                 unmatched.setdefault((a.source, a.resource_id), []).append((a, g))
             elif lvl == "ML-A":
                 cur = amb.setdefault((a.source, a.resource_id), ([], set()))
@@ -723,6 +745,33 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                 apps = sorted({x for r in resolved for x in K.apps_of(r)})
                 out[-1]["affected"] = {"application": ";".join(apps) if apps else
                                        (UNMAPPED if K.ref else NO_CATALOGUE), "component": ";".join(resolved)}
+        links: dict[tuple[str, str], list] = {}
+        for a, g in alerts:
+            if a.alert_id in unlinked:
+                links.setdefault((a.source, g.condition_id or f"\"{a.title}\""), []).append((a, g))
+        for (src, cond), xs in sorted(links.items()):
+            rules = sorted({i for a, _ in xs for i in unlinked[a.alert_id]})
+            rids = sorted({a.resource_id for a, _ in xs})
+            on = ", ".join(rids[:5]) + (f" and {len(rids) - 5} more" if len(rids) > 5 else "")
+            resolved = sorted({K.resolve(r) or r for r in rids})
+            add("ENHANCEMENT", "INSUFFICIENT_EVIDENCE",
+                f"{len(xs)} alert(s) from {src} ({cond}) on {on} could not be linked to {', '.join(rules)} (same "
+                f"source and target): alerts carry no tool rule ID and no dictionary condition; link not inferred "
+                f"from titles",
+                [_alerts_ev([a for a, _ in xs], f"{len(xs)} alert(s); candidate rules {', '.join(rules)}", full=True)]
+                + [_rule_ev(next(it for it in defs if it["record"]["tool_rule_id"] == c)) for c in rules],
+                "Supply tool rule IDs in the feed or an alert dictionary, so these alerts can be linked to their rules",
+                "review", ["the alerts carry no tool_rule_id (ML-1)"] +
+                ([f"no alert dictionary condition for {cond}"] if any(g.condition_id is None for _, g in xs) else []) +
+                [f"{c}: condition unknown in the Defined Alerts" for c in rules
+                 if next(it for it in defs if it["record"]["tool_rule_id"] == c)["record"].get("condition_id")
+                 in (None, "UNKNOWN")] +
+                [f"{c}: threshold and operator not declared in a parseable form" for c in rules
+                 if not isinstance(next(it for it in defs if it["record"]["tool_rule_id"] == c)["record"]
+                                   .get("threshold"), dict)],
+                rid=resolved[0] if len(resolved) == 1 else None, rids=resolved, sources=[src], rule_ids=rules,
+                group_ids=sorted({g.group_id for _, g in xs}), subtype="alert_not_linked", mc="MC-4",
+                counts={"condition": cond, "alerts": len(xs), "resources": len(rids)})
         for (src, rid), (xs, cands) in sorted(amb.items()):
             add("ENHANCEMENT", "INSUFFICIENT_EVIDENCE", f"{len(xs)} alert(s) from {src} on {rid} match "
                 f"{len(cands)} definitions (ML-A); none is picked",
@@ -782,7 +831,10 @@ def assess(defined_alerts: Any, report: Any, kb: dict | None, window: Any = None
                                                                                                        "LOW")},
                     "definitions": len(defs), "definitions_enabled": len(enabled), "definitions_fired": len(fired),
                     "alerts_in_window": len(alerts), "problem_alerts": len(problem),
-                    "match_levels": levels if has_defs else None, "components": len(K.comps),
+                    "match_levels": levels if has_defs else None,
+                    "ml0_not_linked": len(unlinked) if has_defs else None,
+                    "ml0_recoveries_excluded": sum(1 for a, g in alerts if g.is_recovery
+                                                   and match.get(a.alert_id, ("",))[0] == "ML-0") if has_defs else None, "components": len(K.comps),
                     "components_with_definition": len(covered & set(K.comps))},
         "breakdowns": {"by_application": dict(sorted(by_app.items())), "by_component": dict(sorted(by_comp.items()))},
         "findings": findings, "missing_knowledge": missing_knowledge, "capabilities": caps,
@@ -1064,7 +1116,9 @@ def _capabilities(has_defs: bool, has_cat: bool, has_alerts: bool, span: timedel
             else "peer variant (MC-1, 75 % share) not run in v1"),
         cap("ENHANCEMENT", "available" if has_defs and has_alerts else "limited" if has_defs else "unavailable",
             "" if has_defs and has_alerts else "no alerts in the window: MC-10 needs observed alerts; MC-13 not run in "
-                                               "v1" if has_defs else needs_da),
+                                               "v1" if has_defs else needs_da,
+            [] if has_cat else [{"check": "MC-9", "status": "unavailable",
+                                 "reason": "orphan-rule check unavailable: no approved catalogue"}]),  # Abd G-C
         cap("RULE_CONFLICT", "available" if has_defs else "unavailable", "" if has_defs else needs_da,
             [{"check": "MC-11", "status": "unavailable", "reason": "needs severity standards"}]),
         cap("RULE_DUPLICATE", "limited" if has_defs else "unavailable",
