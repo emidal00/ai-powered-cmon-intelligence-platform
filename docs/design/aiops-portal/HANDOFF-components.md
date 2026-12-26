@@ -4,6 +4,8 @@ Source of truth: the CSS at the top of `noise.html` / `alert-gaps.html` (shared 
 JS helpers that follow it (shared `core.js` block). Every page is self-contained and makes no external requests.
 Lara (UI/UX).
 
+> **SD-11 (2026-12-26):** UX-1 (`docs/design/prototype/index.html`, `design-system.md`, `design-handoff.md`) is the master design for the whole platform. The tokens, top tabs and components in the first sections below describe the top-tab mockups (a118dda, tala-ui-v2). They were **never approved**. Keep them only as a record of the current build, and do not use them for new work. The KB workspace (last section) is now built in the UX-1 shell. Each difference between the current portal and UX-1 is listed for the Owner's approval in [`../ux1-deviations.md`](../ux1-deviations.md); do not integrate other modules into the UX-1 shell before those approvals and KB acceptance.
+
 ## Tokens
 | Token | Value | Use |
 |---|---|---|
@@ -242,15 +244,45 @@ Mismatches against the mockups. M = must fix before the Owner review; S = should
 | Q15 | Noise, Gaps | 1440 | The header uses two rows (logo row, then tabs row), and the tab is still called "Noise and patterns". | One 56 px row as in the mockup, tab named "Noise reduction". (S) |
 | Q16 | Gaps | both | The "3 shown" counter appears twice. | Keep one counter, in the list bar. (S) |
 
-## Knowledge Base workspace (`kb-workspace.html`), aligned to kb-contract.md 9c803d9 and kb-business-rules.md v2
+## Knowledge Base workspace (`kb-workspace.html`) in the UX-1 shell (SD-11), aligned to kb-contract.md 9c803d9 and kb-business-rules.md v2
 
-One page replaces the separate `knowledge.html` mockup (the nav "Knowledge Base" item now opens `kb-workspace.html`). All data in the mockup is invented: countries XA and XB, the applications "Payments Hub" (XA and a distinct same-name XB app, R-7) and "Customer Portal". Counts in the page are computed from the mock records; they are not engine output. Names and enums below are the contract's; where the mockup needed a value the contract does not define, it is marked **(mock)**.
+One page replaces the separate `knowledge.html` mockup. Since SD-11 it is built inside the UX-1 shell; the earlier top-tab version is in git at 47e33de. All data in the mockup is invented: countries XA and XB, the applications "Payments Hub" (XA and a distinct same-name XB app, R-7) and "Customer Portal". Counts in the page are computed from the mock records; they are not engine output. Names and enums below are the contract's; where the mockup needed a value the contract does not define, it is marked **(mock)**.
+
+### UX-1 shell (what Tala must reproduce)
+
+- **Build.** `build-src/build_ux1.py` writes `kb-workspace.html`. It copies the UX-1 `<style>` block and shell markup **unchanged** from `docs/design/prototype/index.html`, which it only reads. KB styles are a separate layer (`build-src/kb.ux1.css`) that uses **UX-1 tokens only** (no hex colours). Sources: `kb.data.js`, `kb.js`, `ux1-core.js`, `ux1-shell.js`, `kb.ux1.body.html`. The top-tab build (`build2.py kbw`) no longer produces this page.
+- **Sidebar** (`aside.side`, 232 px): UX-1 items and order unchanged, plus one item, **Investigate › Knowledge Base**, after Recommendation, with a "New" tag (`tag tag-later`) and `aria-current="page"`. The other items link to the UX-1 prototype screens (`../prototype/index.html#overview` …). The placement is proposed, not approved: deviation **D-1**.
+- **Phone bottom nav** (≤ 820 px): the UX-1 six items plus **Knowledge** in 5th position. That makes 7 columns, with labels at 9.5 px: deviation **D-2**.
+- **Top bar** (UX-1 `header.topbar`, sticky, 57 px desktop, 52 px phone):
+  - crumb "CMON / Knowledge Base";
+  - **country scope XA | XB** (the UX-1 segmented control; it replaces the country select that used to be in section A, and switching resets application, site, diff and selection as before);
+  - as-of line "as of … UTC · KB-XA-v7 active · KB-XA-v8 draft · synthetic", hidden while the drawer is open on desktop (D-6);
+  - theme switch (`html[data-theme]` dark | light);
+  - **CMON Assistant**.
+- **CMON Assistant** (UX-1 `aside.assist`, a 380 px column; full screen on phones, with the FAB):
+  - 3 suggested questions answered from the **active** KB statements, each with an `evidence` link that closes the Assistant and opens the statement's evidence in the drawer (D-7);
+  - free text gets UX-1's fixed "needs a language model · future · needs sponsor approval" reply;
+  - opening the Assistant closes the KB drawer, and Escape closes the Assistant, then the drawer.
+- **Content** sits in UX-1's `main.content`: a `screen-head` with an h1 "Knowledge Base", the lead text and a "Design mockup · not built" tag; then sections A–H in UX-1 `.card`s.
+- **Class names.** UX-1 owns `.side` and `.stmt`, so the KB drawer is `#kpanel.kpanel` and KB narrative statements are `.kst`. Assistant answers use UX-1 `.stmt` rows.
+- **Breakpoint.** UX-1's 820 px, replacing the old 760 px. The sticky context bar uses `top: var(--tbh)` (57 px / 52 px).
+- **Theme.** Every KB colour is a UX-1 token, so light and dark both work. The map background is `--mapbg: color-mix(in srgb, var(--bg) 70%, var(--surface))`.
+
+| KB element | UX-1 token |
+|---|---|
+| Line: documented and approved / not approved / inferred / missing / conflicting | `--ok` / `--ev-observed` / `--ev-inferred` / `--ev-unknown` / `--sev-major` |
+| Evidence badge DOCUMENTED · APPROVED ALIAS · INFERRED · ADMIN-PROVIDED · CONFLICTING · UNKNOWN | `--ok` solid · `--ev-derived` tinted · `--ev-inferred` dotted · `--ev-observed` / `--sev-info` tinted · `--sev-major` double · `--ev-unknown` dashed |
+| Draft state (banner, dots, draft column, PROTOTYPE ROLES, absent diff) | `--rec-monitor` (D-4) |
+| Shared halo and tag / country-specific border | `--sev-minor` / `--sev-info` (D-4) |
+| Upstream / downstream highlight, search hit, selected node | `--ev-observed` / `--accent`, `--sev-minor`, `--text` |
+| Blocked reasons, conflicts | `--sev-major`; failures `--sev-critical` |
+| Primary actions (Confirm, Save answer, Submit, Approve, Activate, Confirm and process, Save correction) | UX-1 `.btn.primary`; others UX-1 `.btn` / `.btn.ghost` / `.btn.sm` |
 
 ### Page order (desktop 1440 and phone 390)
 
 | # | Section | Placement | API (contract §6.1) |
 |---|---|---|---|
-| A | Context selector: country, application, environment, site/DC, knowledge version (ACTIVE / draft), knowledge status (fact `status`), acting user | sticky bar under the top bar. On phones it collapses to a one-line summary with a "Change" button; it closes after each change so it never covers content | `GET /versions`, user scope |
+| A | Context selector: application, environment, site/DC, knowledge version (ACTIVE / draft), knowledge status (fact `status`), acting user. Country is the UX-1 top-bar scope | sticky bar under the UX-1 top bar. On phones it collapses to a one-line summary with a "Change" button; it closes after each change so it never covers content | `GET /versions`, user scope |
 | B | Summary counts (12 tiles); each tile jumps to its section, "Unconfirmed" also filters the map | 6 columns desktop, horizontal scroll on phone | `GET /summary` |
 | D | **What CMON understands**, with the questions aside (aside drops below the narrative on phone) | first content block after B | `GET /understanding`, `GET /clarifications` |
 | C | Map: search, zoom −/+/Fit, pan (drag), wheel zoom, expand/collapse tiers, "Highlight shared", "View as list", line-style filters | full width; on phone the first view shows the left 640 units of the map, pan for the rest | `GET /graph?root=&depth=&types=` |
@@ -258,14 +290,14 @@ One page replaces the separate `knowledge.html` mockup (the nav "Knowledge Base"
 | F | Quality and missing information (accordion) | | `GET /summary`, `GET /entities` |
 | G | Review and approval (accordion) | | `POST /facts/actions`, `/versions/{id}/submit`, `/approve`, `/reject` |
 | H | Change history and versions (accordion) | | `GET /versions/{id}/diff?against=`, `/activate`, `/rollback`, `GET /audit` |
-| — | Side panel (right drawer 400 px on desktop, which pushes the page left; bottom sheet on phone) for a node, a relationship or a statement | | `GET /facts/{id}`, `/facts/{id}/evidence` |
+| — | Side panel `#kpanel` (right drawer 410 px under the top bar on desktop, which pushes `.main` left; bottom sheet on phone ≤ 820 px) for a node, a relationship or a statement | | `GET /facts/{id}`, `/facts/{id}/evidence` |
 
 Accordion summaries carry a live count line (for example "6 documents · 1 to confirm · 2 OCR to review · 1 failed").
 
 ### Evidence and status vocabulary
 
-- **Evidence badges** (`evidence_class`): DOCUMENTED (solid blue), APPROVED ALIAS (teal), INFERRED (dotted purple border), ADMIN-PROVIDED (amber), CONFLICTING (orange), UNKNOWN (grey dashed). Each is also told apart by its border style, not by colour alone.
-- **Fact status chip** (`status`): Pending review (dashed blue), Requires clarification (dashed amber), Approved (solid green), Rejected (struck through).
+- **Evidence badges** (`evidence_class`): colours per the token table above: DOCUMENTED solid, APPROVED ALIAS tinted, INFERRED dotted, ADMIN-PROVIDED tinted, CONFLICTING double border, UNKNOWN dashed. Each is also told apart by its border style, not by colour alone.
+- **Fact status chip** (`status`): Pending review (dashed `--ev-observed`), Requires clarification (dashed `--rec-monitor`), Approved (solid `--ok`), Rejected (struck through).
 - **Confidence** is shown as HIGH / MEDIUM / LOW plus its basis text ("architecture row 6 and CMDB relationship 120 agree"). Never as a percentage.
 - **Provenance** list in the panel: quoted text, then `document_id · sheet/table/row/col/page/section/paragraph · method`. An OCR provenance line adds the badge **OCR · NEEDS REVIEW**.
 - **New badges**:
@@ -277,11 +309,11 @@ Accordion summaries carry a live count line (for example "6 documents · 1 to co
 
 | Style | Rule (from `evidence_class` + `status`) | Stroke |
 |---|---|---|
-| Documented and approved | `status` APPROVED and class DOCUMENTED / APPROVED_ALIAS / ADMIN_PROVIDED | solid green 2 px, arrow |
-| Documented, not approved | class DOCUMENTED, status not APPROVED | blue dash `10 5`, arrow |
-| Inferred (not a fact) | class INFERRED | purple dotted `1.5 6`, round caps, "?" marker at mid-point. The panel says it never reaches the analysis until it is confirmed, approved and activated |
-| Missing or unresolved | class UNKNOWN (target not in inventory; ghost node in a dashed box) | red dash `4 4` |
-| Conflicting | class CONFLICTING | orange double rail (6 px orange under a 2.2 px background line), "≠" marker |
+| Documented and approved | `status` APPROVED and class DOCUMENTED / APPROVED_ALIAS / ADMIN_PROVIDED | solid `--ok` 2 px, arrow |
+| Documented, not approved | class DOCUMENTED, status not APPROVED | `--ev-observed` dash `10 5`, arrow |
+| Inferred (not a fact) | class INFERRED | `--ev-inferred` dotted `1.5 6`, round caps, "?" marker at mid-point. The panel says it never reaches the analysis until it is confirmed, approved and activated |
+| Missing or unresolved | class UNKNOWN (target not in inventory; ghost node in a dashed box) | `--ev-unknown` dash `4 4` (was red in the top-tab version; UX-1 uses amber for UNKNOWN) |
+| Conflicting | class CONFLICTING | `--sev-major` double rail (6 px under a 2.2 px `--mapbg` line), "≠" marker |
 
 - Arrows point from the consumer to what it depends on.
 - `supports` and `part_of` are drawn in the same direction (child to parent tier).
@@ -293,13 +325,13 @@ Accordion summaries carry a live count line (for example "6 documents · 1 to co
 ### Shared and country-specific components
 
 - A shared CI (`country: null`, `owning_country`, `shared_by` edges) gets:
-  - a yellow halo;
+  - a dashed `--sev-minor` halo;
   - the tag `SHARED · owner XA`;
   - a lock icon when the user's country is not the owner.
 - The panel shows "Owned by XA. Read-only in XB: only an XA kb_approver approves its facts." There are no Edit buttons, and the confirm and reject actions are replaced by **Raise a clarification**.
 - In the owning country the same panel says "Owned by XA (this country). Serves XA, XB. Consuming countries see it read-only", and the fields are editable.
 - In G, facts that touch a foreign-owned CI show a lock and cannot be selected.
-- A country-specific component has the pink tag `XA ONLY`, and the narrative lists it under "Shared and country-specific".
+- A country-specific component has a solid `--sev-info` border and the tag `XA ONLY`, and the narrative lists it under "Shared and country-specific".
 
 ### What CMON understands
 
@@ -384,10 +416,17 @@ Accordion summaries carry a live count line (for example "6 documents · 1 to co
 - **(mock)** the "unresolved" node type is a display-only ghost for an UNKNOWN relationship target. It is not a contract entity.
 - **(mock)** the tier columns on the map are a display grouping by type and subtype.
 
-### Checks I ran on the mockup (Playwright, desktop 1440×900 and iPhone 14 390)
+### Checks I ran on the mockup (Playwright, desktop 1440×900 and iPhone 14 390), UX-1 build of 2026-12-26
 
 See the hand-back for the exact output.
 - 0 page errors, 0 external requests, no horizontal overflow (scroll width 1440 / 390).
+- UX-1 shell:
+  - sidebar order "[Command] Executive overview, Alert intelligence · [Investigate] Situation investigation, Recommendation, Knowledge Base · [Decide] Decision records · [Concepts] Predictive insights";
+  - bottom nav (phone only) with Knowledge current;
+  - crumb and as-of line;
+  - sticky offset equal to the top-bar height (57 / 52 px);
+  - light theme switches the page and cards and switches back;
+  - Assistant "shared" question gives 3 statements, and its evidence link closes the Assistant and opens the statement.
 - Scripted flows:
   - statement → evidence;
   - search selects a node (5 up, 8 down);
@@ -398,7 +437,7 @@ See the hand-back for the exact output.
   - the AP-4 reason is shown to the creator;
   - activate v8, after which the narrative updates;
   - diff states;
-  - XB editor read-only on shr-mq-01 → raise clarification;
+  - XB (via the top-bar scope) editor read-only on shr-mq-01 → raise clarification;
   - XA editor can edit (4 Edit buttons).
 
 ### Open points for Adam and Abd

@@ -1,0 +1,21 @@
+
+<div class="kbw">
+<div class="screen-head" style="margin-bottom:12px"><div style="flex:1;min-width:260px"><h1>Knowledge Base</h1><p>One workspace for everything CMON knows about your applications: understand, map, upload, fix, approve, version.</p></div><span class="tag tag-later">Design mockup · not built</span></div>
+<section id="secA" class="card ctx" aria-label="Context"><div id="ctx"></div></section>
+<div id="banner"></div><div id="msg"></div>
+<section id="secB" class="cnts" aria-label="Summary counts"><div id="cnts"></div></section>
+<section id="secD" class="card understand" aria-labelledby="dh"><div class="uh"><h2 id="dh">What CMON understands</h2><span class="sub">Plain language, built only from the knowledge below. Click any statement to see its evidence.</span></div>
+ <div class="evleg" aria-label="Evidence classes"><span class="evb ev-doc">DOCUMENTED</span><span class="evb ev-ali">APPROVED ALIAS</span><span class="evb ev-inf">INFERRED</span><span class="evb ev-adm">ADMIN-PROVIDED</span><span class="evb ev-con">CONFLICTING</span><span class="evb ev-unk">UNKNOWN</span><span class="sub">Built by templates over active facts only; no generated text.</span></div>
+ <div class="ugrid"><div id="narr"></div><aside><h3 style="margin-top:12px">Clarification questions · <span id="sQ"></span></h3><p class="sub" style="margin:0">Shared questions first, then conflicts, then the rest. Each answer becomes an ADMIN-PROVIDED fact in the draft and still needs approval.</p><div id="qs"></div></aside></div></section>
+<section id="secC" class="card mapcard" aria-labelledby="ch"><div class="row" style="justify-content:space-between;gap:8px"><h2 id="ch" style="margin:0">Architecture and dependency map</h2><span id="addhint"></span></div>
+ <div class="mbar" style="margin-top:8px"><input type="search" id="ksearch" placeholder="Search component, alias or service" aria-label="Search the map"><div class="zb" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="zfit">Fit</button></div><div class="zb"><button id="xall">Expand all</button><button id="call">Collapse tiers</button></div><label class="lg"><input type="checkbox" id="shared"> Highlight shared</label><button class="btn ghost sm" id="vlist">View as list</button></div>
+ <div class="legend2" id="maplegend" aria-label="Line styles and filters"></div>
+ <div id="mapbox"></div>
+ <div class="mapnote"><span>Arrows point from the consumer to what it depends on.</span><span><b style="color:var(--accent)">Teal</b> = depends on (downstream), <b style="color:var(--ev-observed)">blue</b> = used by (upstream) the selected node.</span><span><b style="color:var(--sev-minor)">Dashed yellow ring</b> = shared component; <b style="color:var(--sev-info)">solid blue border plus "XA ONLY"</b> = country-specific.</span><span>Amber dot = changed in the draft. Drag to pan, scroll or use +/− to zoom.</span></div></section>
+<details id="secE" class="card acc"><summary><h2>Uploaded documents and extracted information</h2><span class="sub" id="sE"></span></summary><div id="docs"></div></details>
+<details id="secF" class="card acc"><summary><h2>Knowledge quality and missing information</h2><span class="sub" id="sF"></span></summary><div id="qual"></div></details>
+<details id="secG" class="card acc"><summary><h2>Review, correction and approval</h2><span class="sub" id="sG"></span></summary><div id="rev"></div></details>
+<details id="secH" class="card acc"><summary><h2>Change history and versions</h2><span class="sub" id="sH"></span></summary><div id="vers"></div></details>
+<p class="note">Design mockup. Synthetic, invented data: no real applications, people or sites. Vocabulary follows kb-contract.md (ADR-014) and kb-business-rules.md v2.</p>
+</div>
+<aside id="kpanel" class="kpanel" aria-label="Details and evidence"></aside>
