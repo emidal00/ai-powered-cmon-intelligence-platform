@@ -176,3 +176,91 @@ def test_aa2a_coordinated_sentence_is_two_statements_each_qualifying_on_its_own(
     calls = {(a, b) for a, p, b, _ in active_set(s) if p == "calls"}
     assert calls == {("xa-app01", "xa-db01")}  # xa-mq07 is known only from this sentence: held (AA-1.5)
     assert any("xa-app01 calls xa-db01 and xa-mq07." in i["statements"] for i in s.confirmation_items("XA"))
+
+
+# --- dependency-table Type column (coordinator, Q4/Q5) -----------------------------------------------------------
+def test_dependency_table_type_column_is_the_dependency_type_and_an_unknown_value_is_asked_on_its_cell():
+    s = store()
+    up(s, [("inventory.csv", INV, None)])
+    dep = (b"source,target,type,port\n"
+           b"xa-app01,xa-db01,stores_in,1521\n"
+           b"xa-db01,xa-app01,teleports_to,\n")
+    out = up(s, [("deps.csv", dep, None)])
+    p = out["documents"][0]["mapping_proposals"][0]
+    assert p["mapping"]["columns"]["type"] == "reltype" and p["column_confidence"]["type"]["confidence"] == "HIGH"
+    rels = {(a, pr, b) for a, pr, b, _ in active_set(s) if a in ("xa-app01", "xa-db01") and pr != "is_a"}
+    assert ("xa-app01", "stores_in", "xa-db01") in rels  # the clear row auto-activates
+    assert not any(a == "xa-db01" and b == "xa-app01" for a, _, b in rels)  # the unknown type holds only its edge
+    q = [c for c in s.clarifications("XA") if c["kind"] == "INVALID_VALUE"]
+    assert len(q) == 1 and "teleports_to" in q[0]["question"] and "row 3" in q[0]["question"]
+    ans = s.answer(q[0]["q_id"], "Ada Admin", "other", value="calls")
+    assert ans["version"]["status"] == "ACTIVE"
+    assert ("xa-db01", "calls", "xa-app01", "ADMIN_PROVIDED") in active_set(s)
+
+
+# --- D5 vocabulary tables: every recognisable table gets a proposal; the rest is asked -----------------------------
+def test_d5_alias_glossary_metric_and_recovery_tables_auto_activate():
+    from test_kb_proposals import make_xlsx
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team,oncall_ref\n"
+                        b"APP-XA-PAY,Payments,XA,TIER1,yes,XA Payments Team,oncall-xa-pay\n", None)])
+    book = make_xlsx([
+        {"name": "Monitoring IDs", "rows": [["Tool", "monitored_name", "ip", "country", "maps_to"],
+                                            ["SynthMon", "xa-pay-gw01", "192.0.2.21", "XA", "xa-pay-gw01"]]},
+        {"name": "Aliases", "rows": [["Alias", "Target", "Scope"], ["PAY", "APP-XA-PAY", "XA"]]},
+        {"name": "Abbreviations", "rows": [["Abbreviation", "Meaning"], ["LB", "load balancer"]]},
+        {"name": "Metrics", "rows": [["Metric", "Unit"], ["mem.used.pct", "percent"]]},
+        {"name": "Recovery", "rows": [["Problem", "Recovery"], ["down", "up"]]},
+        {"name": "Mystery", "rows": [["Colour", "Flavour"], ["blue", "mint"]]}])
+    out = up(s, [("monitoring.xlsx", book, None)])
+    held = [m for ms in out["auto"]["mappings"].values() for m in ms if m["mapping"] != "confirmed"]
+    k = active_kb(s, "XA")
+    assert ("APP-XA-PAY", "alias", '"PAY"', "DOCUMENTED") in active_set(s)
+    assert k.glossary() == {"LB": "load balancer"}
+    assert k.monitoring_vocabulary()["SynthMon"]["metric_unit"] == {"mem.used.pct": "percent"}
+    assert k.recovery_pairs() == {"SynthMon": {"down": "up"}}
+    # variant: a table CMON cannot recognise is asked, never only listed
+    assert len(held) == 1
+    q = [c for c in s.clarifications("XA") if c["kind"] == "MAPPING_UNCERTAIN"]
+    assert len(q) == 1 and "Colour" in q[0]["question"]
+
+
+def test_d5_metric_table_without_a_single_tool_in_the_document_is_held():
+    from test_kb_proposals import make_xlsx
+    s = store()
+    out = up(s, [("metrics.xlsx", make_xlsx([{"name": "Metrics", "rows": [["Metric", "Unit"],
+                                                                          ["mem.used.pct", "percent"]]}]), None)])
+    rec = out["auto"]["runs"]["XA"]["reconciliation"]
+    codes = {i["reason_code"] for d in rec for b in d["blocks"] for i in b["items"]}
+    assert "TOOL_NOT_STATED" in codes and (active_kb(s, "XA") is None or not active_kb(s, "XA").monitoring_vocabulary())
+
+
+# --- follow-up (a): an application identifier outside APP-<CC>-... is mapped by rule, never left out --------------
+def test_application_identifier_outside_the_catalogue_format_is_mapped_and_kept_visible():
+    from cmon.kb.model.active import catalogue_app_id
+    assert catalogue_app_id("APP-MBK-XA", "XA", set()) == "APP-XA-MBK"
+    assert catalogue_app_id("APP-XA-PAY", "XA", set()) == "APP-XA-PAY"
+    taken = {"APP-XA-MBK"}
+    assert catalogue_app_id("MBK", "XA", taken).startswith("APP-XA-MBK-")  # collision: a hash, deterministic
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team,oncall_ref\n"
+                        b"APP-MBK-XA,Mobile Banking,XA,TIER1,Y,XA Mobile Team,oncall-xa-mbk\n", None)])
+    k = active_kb(s, "XA")
+    apps = k.reference().catalogue.applications()
+    assert [(a.application_id, a.name) for a in apps] == [("APP-XA-MBK", "Mobile Banking [APP-MBK-XA]")]
+    assert k.identifier_map == {"APP-MBK-XA": "APP-XA-MBK"} and k.reference_exclusions == []
+    assert not [c for c in s.clarifications("XA") if c["kind"].startswith("REFERENCE")]
+
+
+def test_application_with_a_missing_required_value_is_asked_and_the_answer_makes_it_usable():
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team\n"
+                        b"APP-MBK-XA,Mobile Banking,XA,TIER1,Y,XA Mobile Team\n", None)])
+    k = active_kb(s, "XA")
+    assert list(k.reference().catalogue.applications()) == [] and k.reference_exclusions[0]["fields"] == ["oncall_ref"]
+    q = [c for c in s.clarifications("XA") if c["kind"] == "REFERENCE_VALUE_INVALID"]
+    assert len(q) == 1 and "set oncall_ref" in q[0]["options"]  # asked, never silently left out
+    ans = s.answer(q[0]["q_id"], "Ada Admin", "set oncall_ref", value="oncall-xa-mbk")
+    assert ans["version"]["status"] == "ACTIVE"
+    assert [a.application_id for a in active_kb(s, "XA").reference().catalogue.applications()] == ["APP-XA-MBK"]
+    assert not [c for c in s.clarifications("XA") if c["kind"] == "REFERENCE_VALUE_INVALID"]

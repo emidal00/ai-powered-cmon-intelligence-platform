@@ -231,7 +231,8 @@ def validate_mapping(m: dict) -> dict:
     for h, f in m["columns"].items():
         f = str(f).strip()
         head = f.split(":")
-        if f in ("id", "name", "country", "subtype", "owning_country", "shared_by", "alias", "skip", "out_of_scope"):
+        if f in ("id", "name", "country", "subtype", "owning_country", "shared_by", "alias", "skip", "out_of_scope",
+                 "reltype"):
             pass
         elif head[0] == "relattr" and len(head) == 2 and norm_key(head[1]):
             f = f"relattr:{norm_key(head[1])}"
@@ -470,7 +471,8 @@ def _table(doc_id, bid, container, content, mappings, country, items, not_extrac
         for issue in it.cell_issues:  # each flagged value is its own reconciliation item, unresolved
             col, why = issue[0], issue[1]
             code = issue[2] if len(issue) > 2 else "INVALID_VALUE"
-            items.append(Item(doc_id, bid, container, {**loc, "column": col}, "").close(
+            extra = {"cell": issue[3]} if len(issue) > 3 else {}
+            items.append(Item(doc_id, bid, container, {**loc, "column": col, **extra}, "").close(
                 "skipped" if code == "PERSONAL_DATA" else "unresolved", code, f"{col}: {why}"))
 
 
@@ -556,12 +558,28 @@ def _row(it: Item, m: dict, cells: dict, country: str, scope: tuple = ((), {})) 
     for cc in shared:
         claims.append(Claim("relationship", subj, "shared_by", Ref("location", cc, "country", cc)))
     rel_attrs = {f[c][8:]: v for c, v in cells.items() if v and f[c].startswith("relattr:")}
+    # a dependency table's Type column names the row's relationship (cmon.reference DEPENDENCY_TYPES); a value
+    # outside that vocabulary flags its cell and the row's relationship is held, the rest of the row is kept
+    reltype, rel_held = None, False
+    if by.get("reltype") and cells.get(by["reltype"]):
+        from cmon.reference import DEPENDENCY_TYPES
+        t = norm_key(cells[by["reltype"]])
+        if t in DEPENDENCY_TYPES:
+            reltype = t
+        else:
+            rel_held = True
+            targets = [v for c, v in cells.items() if v and f[c].startswith(("rel:", "rev:"))]
+            it.cell_issues.append((by["reltype"], f"dependency type {cells[by['reltype']]!r} is not one of "
+                                                  f"{', '.join(DEPENDENCY_TYPES)}; the relationship "
+                                                  f"{ident} -> {', '.join(targets)} is held", "INVALID_VALUE",
+                                   {"source": ident, "targets": targets, "value": cells[by["reltype"]]}))
     vocab = {f[c][6:]: v for c, v in cells.items() if v and f[c].startswith("vocab:")}
     if vocab:
         claims += _vocab_claims(subj, vocab)
     for c, v in cells.items():
         kind = f[c]
-        if not v or kind in ("id", "country", "subtype", "skip", "out_of_scope", "owning_country", "shared_by") \
+        if not v or kind in ("id", "country", "subtype", "skip", "out_of_scope", "owning_country", "shared_by",
+                             "reltype") \
                 or kind.startswith(("relattr:", "vocab:")) or norm_key(c) in OUT_OF_SCOPE_HEADERS:
             continue
         if kind == "name":
@@ -587,6 +605,10 @@ def _row(it: Item, m: dict, cells: dict, country: str, scope: tuple = ((), {})) 
             if kind == "rel:owned_by:team":
                 claims.append(Claim("attribute", subj, "owner_team", value=v))
             mode, rt, tt, *rest = kind.split(":")
+            if rel_held and rt == "depends_on":
+                continue
+            if reltype and rt == "depends_on":
+                rt = reltype
             for part in _SPLIT.split(v):
                 if not part:
                     continue

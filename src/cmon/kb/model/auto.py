@@ -158,6 +158,28 @@ class AutoMixin:
                               "columns": [{"column": c, "suggested": None} for c in p["columns"]]}]},
                 country, actor)
 
+    def _invalid_value_questions(self, country: str, reconciliation: list, actor: Any) -> None:
+        """KB-D3 / SD-13a: an invalid cell value is asked on that cell (with its locator); the rest of the row and
+        the other rows are not held."""
+        with self.tx(), self.auto_step("check: an invalid value is asked, never guessed"):
+            for d in reconciliation:
+                for b in d.get("blocks", []):
+                    for i in b.get("items", []):
+                        if i.get("reason_code") != "INVALID_VALUE" or i.get("outcome") != "unresolved":
+                            continue
+                        loc = {k: v for k, v in i["locator"].items() if k != "cell"}
+                        where = ", ".join(f"{k} {v}" for k, v in sorted(loc.items()))
+                        cell = i["locator"].get("cell") or {}
+                        self._open_question({
+                            "key": f"INVALID|{d['document_id']}|{b['block_id']}|{j(loc)}", "kind": "INVALID_VALUE",
+                            "about": [], "facts": [], "links": [], "priority": 30, "country": country,
+                            "question": f"{d['document']} ({where}): {i['reason']}. What is the correct value?",
+                            "options": ["other", "skip this value", "unknown"],
+                            "asked_reason": "KB-D3: an invalid value is asked on its cell; the rest is kept",
+                            "evidence": [{"document": d["document"], "document_id": d["document_id"],
+                                          "block_id": b["block_id"], "locator": loc, "cell": cell}]},
+                            country, actor)
+
     def _answer_mapping(self, c: dict, choice: str, actor: Any) -> list[str]:
         ev = json.loads(c["evidence"])[0]
         if choice != "use the suggested fields":
@@ -445,11 +467,15 @@ class AutoMixin:
                 continue
             with self.auto_step("process: the uploaded documents of the country"):
                 # documents read before are read again only when a mapping was confirmed now (idempotent re-runs)
+                read_before = {d for d in ids if self.db.execute(
+                    "SELECT 1 FROM runs WHERE country = ? AND EXISTS (SELECT 1 FROM json_each(runs.document_ids) "
+                    "WHERE value = ?)", (cc, d)).fetchone()}
                 pr = self.process(cc, ids, actor, reprocess=False)
-                again = sorted(set(ids) & remapped)
+                again = sorted(set(ids) & remapped & read_before)
                 if again:
                     pr = self.process(cc, again, actor, reprocess=True)
             report["runs"][cc] = {"run_id": pr.get("run_id"), "reconciliation": pr.get("reconciliation")}
+            self._invalid_value_questions(cc, pr.get("reconciliation") or [], actor)
         affected = self._affected(countries)
         for _ in range(3):  # a publish can open a question routed to a country published earlier: once more
             before = self._open_count()

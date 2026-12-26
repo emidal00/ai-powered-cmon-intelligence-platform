@@ -591,7 +591,7 @@ class QualityMixin:
                 self._open_question(q, country, actor)
             for c in self.db.execute("SELECT q_id, key FROM clarifications WHERE status = 'OPEN' AND (country = ? OR "
                                      "country IS NULL)", (country,)).fetchall():
-                if c["key"] not in keys and not c["key"].startswith(("RAISED|", "MAPPING|", "ABSENT|", "REFINVALID|",
+                if c["key"] not in keys and not c["key"].startswith(("RAISED|", "MAPPING|", "ABSENT|", "REFINVALID|", "INVALID|",
                                                                                 "REFNOTACCEPTED|")):
                     self.db.execute("UPDATE clarifications SET status = 'RESOLVED_BY_DOCUMENTS' WHERE q_id = ?",
                                     (c["q_id"],))
@@ -722,8 +722,8 @@ class QualityMixin:
             if c is None or c["status"] != "OPEN":
                 raise KnowledgeError(f"clarification Q-{q_id} is not open")
             about = json.loads(c["about"])
-            if c["kind"] in ("MAPPING_UNCERTAIN", "ABSENT_FROM_NEW_VERSION", "REFERENCE_NOT_ACCEPTED"):
-                return self._answer_admin_item(c, about, actor, choice)
+            if c["kind"] in ("MAPPING_UNCERTAIN", "ABSENT_FROM_NEW_VERSION", "REFERENCE_NOT_ACCEPTED", "INVALID_VALUE"):
+                return self._answer_admin_item(c, about, actor, choice, value)
             subj = about["entity_ids"][0]
             if self._entity(subj)["country"] is None:  # shared CI: only the owning country answers
                 owner = self._owner(subj)
@@ -761,23 +761,44 @@ class QualityMixin:
                                                else c["country"], actor, [])
             return ans
 
-    def _answer_admin_item(self, c: Any, about: dict, actor: str, choice: str) -> dict:
-        """A mapping question or a "not in the new version: keep or retire?" question (SD-13a, V-2)."""
+    def _answer_admin_item(self, c: Any, about: dict, actor: str, choice: str, value: Any = None) -> dict:
+        """A mapping question, a "not in the new version: keep or retire?" question (SD-13a, V-2) or an invalid
+        cell value (KB-D3). A corrected dependency type becomes the ADMIN_PROVIDED relationship it names."""
         self.require(actor, "kb_editor", c["country"])
         options = json.loads(c["options"])
         if choice not in options:
             raise KnowledgeError(f"choose one of {options}")
         docs: list[str] = []
+        made: list[str] = []
+        if c["kind"] == "INVALID_VALUE" and choice == "other":
+            ev = json.loads(c["evidence"])[0]
+            cell = ev.get("cell") or {}
+            from cmon.reference import DEPENDENCY_TYPES
+            t = norm_key(str(value or ""))
+            if cell.get("targets"):
+                if t not in DEPENDENCY_TYPES:
+                    raise KnowledgeError(f"a dependency type is one of {', '.join(DEPENDENCY_TYPES)}")
+                prov = {"document_id": None, "locator": {}, "text": c["question"][:500], "method": "CLARIFICATION",
+                        "ref": f"clarification Q-{c['q_id']}"}
+                src = self._resolve(X.Ref("ci", cell["source"], loose=True), c["country"], shared=False, actor=actor,
+                                    create=False)
+                for tgt in cell["targets"]:
+                    dst = self._resolve(X.Ref("ci", tgt, loose=True), c["country"], shared=False, actor=actor,
+                                        create=False)
+                    if isinstance(src, tuple) and isinstance(dst, tuple):
+                        made.append(self._admin(src[0], t, None, dst[0], actor, prov, f"answer: {t}"))
+            elif value in (None, ""):
+                raise KnowledgeError("'other' needs a value")
         if c["kind"] == "MAPPING_UNCERTAIN":
             docs = self._answer_mapping(c, choice, actor)
         elif choice == "retire":
             live = [f for f in about["fact_ids"] if f in (self.active_version(c["country"]) or {}).get("fact_ids", [])]
             if live:
                 self.request_retirement(live, actor, f"not in the new document version (Q-{c['q_id']})")
-        ans = {"choice": choice, "value": None, "facts": [], "note": ""}
+        ans = {"choice": choice, "value": value, "facts": made, "note": ""}
         self.db.execute("UPDATE clarifications SET status = 'ANSWERED', answer = ?, answered_by = ?, answered_at = ? "
                         "WHERE q_id = ?", (j(ans), actor, self._now(), c["q_id"]))
-        self.audit(actor, "kb_editor", c["country"], "clarification_answered", [c["q_id"]], after=ans)
+        self.audit(actor, "kb_editor", c["country"], "clarification_answered", [c["q_id"]] + made, after=ans)
         ans["version"] = self.after_answer(c["country"], actor, docs)
         return ans
 

@@ -211,7 +211,11 @@ def propose_mapping(table: dict, block: dict) -> dict:
     split = None
     subject = None
     if {"source", "target"} <= picked:
-        et, table_map = "ci", _DEPS
+        et, table_map = "ci", dict(_DEPS, reltype="reltype")
+        for c in table["columns"]:  # a Type column of a dependency table is the dependency type, not a CI type
+            if c.get("field") == "ci_type":
+                fields[c["col"]] = {**c, "field": "reltype", "confidence": "HIGH", "basis": list(
+                    c.get("basis") or []) + ["dependency table (source, target): Type is the dependency type"]}
     elif "monitoring_id" in picked and picked & {"maps_to", "hostname", "resource_id"}:
         et, table_map = "ci", dict(_MON_IDS)
         mon = next(c for c in table["columns"] if c.get("field") == "monitoring_id")

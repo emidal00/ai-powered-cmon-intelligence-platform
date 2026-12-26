@@ -296,7 +296,7 @@ class ActiveKB:
 def catalogue_app_id(kb_id: str, country: str, taken: set) -> str:
     """The catalogue ID an application is analysed under: its own identifier when it fits ``APP-<CC>-...`` for
     this country, else one derived by rule (deterministic, independent of order): ``APP-<CC>-`` + the identifier
-    without ``APP-`` and without a segment equal to the country (``APP-MBK-XA`` -> ``APP-XA-MBK``), cleaned to
+    without ``APP-`` and without a segment equal to the country (``APP-ABC-XA`` -> ``APP-XA-ABC``), cleaned to
     the catalogue's characters; a short hash of the KB identifier is added when that is empty, too long or taken.
     ``taken`` collects the IDs given out."""
     import hashlib
