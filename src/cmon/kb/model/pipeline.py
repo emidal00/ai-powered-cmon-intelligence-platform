@@ -22,9 +22,7 @@ from typing import Any, Iterable
 
 from cmon.kb.ingest import ExtractionCache, Limits, UploadRegistry, ingest_batch
 from cmon.kb.ingest.classify import FIELDS
-from cmon.kb.model.extract import MappingError, _subtype, column_names, mapping_signature
-from cmon.kb.model.schema import ENTITY_TYPES
-from cmon.kb.model.normalise import norm_key
+from cmon.kb.model.extract import MappingError, _subtype, column_names, entity_kind, mapping_signature
 from cmon.kb.model.store import KnowledgeError, actor_of, j
 
 
@@ -70,17 +68,16 @@ class SqliteUploadRegistry(UploadRegistry):
 
 
 # classifier field -> store mapping field, per document class (the id column decides the entity type)
-# Ownership stays the attribute owner_team: the store compiles, checks and answers ownership through it
-# (active.reference, quality, clarification answers); an owned_by mapping would drop it (SD-11: engines unchanged).
+# Ownership (D4 ruling): an owned_by relationship to the team; the store also keeps the owner_team attribute.
 _INVENTORY = {"hostname": "id", "resource_id": "alias", "fqdn": "alias", "ip_address": "attr:ip_address",
               "ci_type": "subtype", "site": "rel:located_in:location:datacenter", "environment": "attr:environment",
-              "status": "attr:status", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
+              "status": "attr:status", "owner_team": "rel:owned_by:team", "oncall_ref": "attr:oncall_ref",
               "country": "country", "application_id": "rev:depends_on:application", "alias": "alias",
               "entity_name": "name", "ha_role": "attr:ha_role",
               # shared CIs (contract v2 §2.1)
               "owning_country": "owning_country", "shared_by": "shared_by"}
 _APPS = {"application_id": "id", "application_name": "name", "entity_name": "name", "criticality": "attr:criticality",
-         "customer_facing": "attr:customer_facing", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
+         "customer_facing": "attr:customer_facing", "owner_team": "rel:owned_by:team", "oncall_ref": "attr:oncall_ref",
          "country": "country", "alias": "alias", "serves_countries": "attr:serves_countries",
          "business_service_id": "rel:supports:business_service", "business_service": "attr:business_service",
          # components belonging to the application: the CI is part_of it (expected outcomes D1, D7)
@@ -94,7 +91,7 @@ _MON = {"monitoring_tool": "id", "metric": "vocab:metric", "metric_unit": "vocab
 _MON_IDS = {"maps_to": "id", "hostname": "id", "resource_id": "id", "ip_address": "attr:ip_address",
             "country": "country", "alias": "alias"}
 _ENTITY = {"entity_id": "id", "entity_name": "name", "country": "country", "oncall_ref": "attr:oncall_ref",
-           "owner_team": "attr:owner_team"}
+           "owner_team": "rel:owned_by:team"}
 # Fields that never fall back to an attribute (they are relationship ends or identifiers of another entity).
 _NO_ATTR = {"source", "target", "hostname", "resource_id", "application_id", "maps_to", "monitoring_id",
             "monitoring_tool", "entity_id", "components", "personal"}
@@ -124,19 +121,7 @@ def _subtype_ok(entity_type: str, values: list[str]) -> bool:
         return False
 
 
-def _entity_kind(value: str) -> tuple[str, str | None] | None:
-    """A type-column value as (entity type, subtype), from the store vocabulary; None when it is not one."""
-    k = norm_key(value)
-    if k in ENTITY_TYPES:
-        return k, None
-    for et in ("location", "ci"):
-        try:
-            st = _subtype(et, value)
-        except MappingError:
-            continue
-        if st:
-            return et, st
-    return None
+_entity_kind = entity_kind  # shared with the store's per-row type split (extract.entity_kind)
 
 
 def _split_by_type(table: dict, block: dict, names: list[str]) -> dict | None:
@@ -220,7 +205,17 @@ def propose_mapping(table: dict, block: dict) -> dict:
     elif "hostname" in picked or ("resource_id" in picked and "application_id" not in picked):
         et, table_map = "ci", dict(_INVENTORY, **({"resource_id": "id"} if "hostname" not in picked else {}))
     elif "monitoring_tool" in picked:
-        et, table_map = "monitoring_tool", _MON
+        et, table_map = "monitoring_tool", dict(_MON)
+        if "cmon_severity" in picked and "tool_severity" not in picked:
+            # a severity table (tool, <value>, CMON severity): the one other column is the tool's own value
+            rest = [c for c in table["columns"] if c.get("field") not in ("monitoring_tool", "cmon_severity")
+                    and not c.get("not_extracted")]
+            if len(rest) == 1:
+                extra[by_col[rest[0]["col"]]] = "vocab:tool_severity"
+                fields[rest[0]["col"]] = {**rest[0], "field": "tool_severity", "confidence": "HIGH",
+                                          "basis": list(rest[0].get("basis") or []) + [
+                                              "severity table: the only other column beside the tool and the CMON "
+                                              "severity holds the tool's own value"]}
     elif "application_id" in picked:
         et, table_map = "application", _APPS
     elif "entity_id" in picked:
@@ -258,13 +253,17 @@ def propose_mapping(table: dict, block: dict) -> dict:
             cols[name] = "skip"
             review.append({"column": name, "suggested": f, "confidence": conf, "basis": s.get("basis", [])})
     ok = et is not None and "id" in cols.values()
-    out = {"block_id": block["block_id"], "locator": block["locator"],
+    conf = {name: {"field": fields.get(h["col"], {}).get("field"), "confidence": fields.get(h["col"], {}).get("confidence"),
+                   "basis": list(fields.get(h["col"], {}).get("basis") or [])}
+            for h, name in zip(block["content"]["headers"], names)}
+    out = {"block_id": block["block_id"], "locator": block["locator"], "column_confidence": conf,
            "header_signature": mapping_signature(block["content"]["headers"]), "columns": names,
            "document_class": table.get("document_class"), "class_basis": table.get("class_basis", []),
            "mapping": {"entity_type": et, "columns": cols} if ok else None,
            "needs_review": review, "confirmed": False, "automatic": False}
     if split:
         out["split_by_type"] = split
+        out["split_column"] = next(n for c, n in by_col.items() if fields.get(c, {}).get("field") == "ci_type")
         out["needs_review"] = [{"column": next(n for c, n in by_col.items()
                                                if fields.get(c, {}).get("field") == "ci_type"),
                                 "suggested": "split by type", "confidence": "HIGH",
@@ -275,10 +274,14 @@ def propose_mapping(table: dict, block: dict) -> dict:
 
 def ingest_files(store: Any, files: Iterable[tuple[str, bytes, str | None]], actor: str, countries: Iterable[str],
                  applications: Iterable[str] = (), *, batch_id: str | None = None, limits: Limits = Limits(),
-                 ocr: Any = None, pdf: Any = None) -> dict:
+                 ocr: Any = None, pdf: Any = None, auto: bool | None = None) -> dict:
     """Upload, read and store several files. Returns ``{batch_id, documents: [...]}`` with, per file, its
     status ("uploaded", "already uploaded", "failed"), the ingest flags and reconciliation, and the mapping
-    proposals for its tables."""
+    proposals for its tables.
+
+    SD-13a: when the uploader is an authorised KB administrator of every country in scope (``auto=None``), or
+    ``auto=True``, the whole run follows at once (``store.auto_run``) and its result is under ``auto``: safe
+    mappings confirmed, processed, checked, and a new ACTIVE version per affected country."""
     files = [(n, d, m) for n, d, m in files]
     who, _ = actor_of(actor)
     countries = sorted({c.upper() for c in countries})
@@ -318,7 +321,12 @@ def ingest_files(store: Any, files: Iterable[tuple[str, bytes, str | None]], act
                         "changed": ev["changed"], "supersedes": ev["supersedes"], "upload": ev})
     for d in out:
         d["mapping_proposals"] = mapping_proposals(store, d["document_id"])
-    return {"batch_id": batch_id, "documents": out}
+    result = {"batch_id": batch_id, "documents": out}
+    if auto is None:
+        auto = bool(countries) and all(store.is_admin(actor, c) for c in countries)
+    if auto:
+        result["auto"] = store.auto_run(out, actor, countries)
+    return result
 
 
 def mapping_proposals(store: Any, document_id: str) -> list[dict]:
@@ -334,18 +342,33 @@ def mapping_proposals(store: Any, document_id: str) -> list[dict]:
         if b is None:
             continue
         p = propose_mapping(t, b)
-        if p["header_signature"] in confirmed:
-            p["confirmed"], p["mapping"] = True, confirmed[p["header_signature"]]
+        got = confirmed.get(p["header_signature"])
+        if got and "split_by" in got:
+            p["confirmed_types"] = sorted(got["types"])
+            p["confirmed"] = bool(p.get("split_by_type")) and set(p["split_by_type"]) <= set(got["types"])
+        elif got:
+            p["confirmed"], p["mapping"] = True, got
         out.append(p)
     return out
 
 
 def confirm_proposal(store: Any, document_id: str, block_id: str, actor: str, country: str, *,
-                     columns: dict | None = None, entity_type: str | None = None, subtype: str | None = None) -> str:
-    """The admin confirms a proposal, optionally correcting columns (``{column: field}``) or the entity type."""
+                     columns: dict | None = None, entity_type: str | None = None, subtype: str | None = None,
+                     type_key: str | None = None) -> str:
+    """The admin confirms a proposal, optionally correcting columns (``{column: field}``) or the entity type.
+    For a mixed-type table (``split_by_type``) the admin confirms one entity type at a time (``type_key``);
+    rows of a type not yet confirmed stay unresolved (TYPE_NOT_CONFIRMED)."""
     p = next((x for x in mapping_proposals(store, document_id) if x["block_id"] == block_id), None)
     if p is None:
         raise KnowledgeError(f"no table {block_id} in {document_id}")
+    if p.get("split_by_type"):
+        if type_key not in p["split_by_type"]:
+            raise KnowledgeError(f"table {block_id} holds several entity types; confirm one with type_key "
+                                 f"({', '.join(p['split_by_type'])})")
+        sub = dict(p["split_by_type"][type_key]["mapping"])
+        sub["columns"] = {**sub["columns"], **(columns or {})}
+        return store.confirm_mapping(store.blocks_headers(document_id, block_id),
+                                     {"split_by": p["split_column"], "types": {type_key: sub}}, actor, country)
     m = dict(p["mapping"] or {"entity_type": entity_type, "columns": {c: "skip" for c in p["columns"]}})
     m["columns"] = {**m["columns"], **(columns or {})}
     if entity_type:

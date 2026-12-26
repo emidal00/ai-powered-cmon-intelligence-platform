@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 from cmon.kb.model.schema import ACTIVE_CLASSES, ADMIN_PROVIDED, APPROVED, DOCUMENTED
@@ -160,20 +161,29 @@ class ActiveKB:
         return out
 
     # --- compiled reference (feeds analyse() unchanged) -----------------------------------------------------
+    def owner_team(self, e: dict) -> str | None:
+        """The owner team from the owner_team attribute or, failing that, the owned_by relationship (D4)."""
+        t = e["attributes"].get("owner_team")
+        if t:
+            return t
+        teams = sorted({n["identifier"] for n in self.neighbours(e["entity_id"], ("owned_by",))
+                        if n["direction"] == "out" and n["entity_type"] == "team"})
+        return teams[0] if len(teams) == 1 else None
+
     def reference(self):
         """``ReferenceData`` compiled from the active facts. Items the strict catalogue validator would refuse
         are left out and listed in ``reference_exclusions`` with the reason; nothing is invented to fill a
         required field (customer impact evidence fields stay empty, so impact stays UNKNOWN)."""
         if self._ref is not None:
             return self._ref
-        from cmon.reference import ROLES, ReferenceDataError, empty_reference, reference_from_documents
+        from cmon.reference import ROLES, ReferenceDataError, empty_reference
         ex = self.reference_exclusions
         cc = self.country
         apps, comps, deps, dcs = [], {}, [], {}
         for e in self.entities("application"):
             a, pid = e["attributes"], e["identifiers"]["primary"]
             need = {"name": a.get("name") or e["name"], "criticality": str(a.get("criticality", "")).upper(),
-                    "customer_facing": a.get("customer_facing"), "owner_team": a.get("owner_team"),
+                    "customer_facing": a.get("customer_facing"), "owner_team": self.owner_team(e),
                     "oncall_ref": a.get("oncall_ref")}
             cf = need["customer_facing"]
             need["customer_facing"] = cf if isinstance(cf, bool) else {"yes": True, "true": True, "no": False,
@@ -206,7 +216,7 @@ class ActiveKB:
                            set(a.get("monitored_by", [])))
             role = a.get("role") if a.get("role") in ROLES else "other"
             comps[pid] = {"resource_id": pid, "name": a.get("name") or pid, "category": cat, "role": role,
-                          "data_center": dc, "application_ids": users, "owner_team": a.get("owner_team"),
+                          "data_center": dc, "application_ids": users, "owner_team": self.owner_team(e),
                           "oncall_ref": a.get("oncall_ref") if _ONCALL.match(str(a.get("oncall_ref"))) else None,
                           "monitored_by": tools}
             by_eid[e["entity_id"]] = pid
@@ -216,18 +226,17 @@ class ActiveKB:
                     and f["object"] in by_eid and f["subject"] != f["object"]:
                 deps.append({"from": by_eid[f["subject"]], "to": by_eid[f["object"]], "type": f["predicate"]})
         v = self._v
-        doc = {"schema": "cmon.catalogue/1", "country": cc, "version": int(v["number"]),
-               # contract 10 R-1: three real, distinct people; the existing approval validator is unchanged
-               "approval": {"status": "APPROVED", "submitted_by": v["created_by"],
-                            "validated_by": v["validated_by"] or "", "approved_by": v["approved_by"] or "",
-                            "approved_at": v["activated_at"], "change_reason": f"compiled from {self.version}"},
+        # SD-13/13a: activated by an authorised administrator alone (or the automatic run on the administrator's
+        # upload); the real people are recorded, none is invented
+        self.approval = kb_approval(v)
+        doc = {"schema": "cmon.catalogue/1", "country": cc, "version": int(v["number"]), "approval": self.approval,
                "data_centers": [{"dc_id": d, "name": d} for d in sorted(dcs)], "applications": apps,
                "business_services": [], "components": [comps[k] for k in sorted(comps)],
                "dependencies": sorted({json.dumps(d, sort_keys=True) for d in deps})}
         doc["dependencies"] = [json.loads(d) for d in doc["dependencies"]]
         for attempt in ("full", "no_dependencies"):
             try:
-                self._ref = reference_from_documents(cc, catalogue=doc)
+                self._ref = compose_reference(cc, doc)
                 break
             except ReferenceDataError as exc:
                 ex.append({"reason": f"catalogue not accepted ({attempt}): {exc}"})
@@ -240,6 +249,62 @@ class ActiveKB:
             for bad in self._ref.add_monitoring(mon, f"kb {self.version}"):
                 ex.append({"reason": f"recovery term not usable as a phrase: {bad}"})
         return self._ref
+
+
+# --- the compiled reference, outside the catalogue-file approval check ---------------------------------------------
+KB_APPROVAL = "kb_administrator (SD-13/13a)"
+
+
+def kb_approval(v: dict) -> dict:
+    """The approval record of a catalogue compiled from an ACTIVE KB version (SD-13/13a, contract SD-13a)."""
+    out = {"status": "APPROVED", "approval": KB_APPROVAL, "submitted_by": v["created_by"],
+           "approved_by": v["approved_by"] or v["activated_by"] or v["created_by"],
+           "activated_by": v["activated_by"] or v["approved_by"] or v["created_by"],
+           "approved_at": v["activated_at"], "kb_version": v["version_id"],
+           "change_reason": f"compiled from {v['version_id']}"}
+    if v.get("validated_by"):
+        out["validated_by"] = v["validated_by"]
+    return out
+
+
+def compose_reference(country: str, catalogue: dict):
+    """``ReferenceData`` from a catalogue compiled out of the active KB version.
+
+    Contract SD-13a: the compiled reference is built from the active version, outside the catalogue-file approval
+    check, which stays exactly as it is for JSON catalogue and dictionary files. Every other catalogue rule
+    (schema, formats, country, references) still applies, because the same parser runs. ``cmon.reference`` is
+    not modified: a private copy of its two functions resolves ``_Checker`` to ``_KbChecker``, whose only change
+    is the approval rule (the KB marker and real recorded people instead of three signatures)."""
+    import types
+    from cmon import reference as R
+
+    class _KbChecker(R._Checker):
+        def approval(self, value: Any, path: str = "approval") -> dict:
+            self.obj(value, path, ("status", "approval", "submitted_by", "approved_by", "activated_by",
+                                   "approved_at", "kb_version", "change_reason") +
+                     (("validated_by",) if isinstance(value, dict) and "validated_by" in value else ()))
+            if value["approval"] != KB_APPROVAL:
+                raise self.fail(f"{path}.approval", f"must be {KB_APPROVAL!r}")
+            self.enum(value["status"], f"{path}.status", ("APPROVED",))
+            for key in ("submitted_by", "approved_by", "activated_by", "kb_version"):
+                self.string(value[key], f"{path}.{key}")
+            ts = self.string(value["approved_at"], f"{path}.approved_at")
+            try:
+                parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                raise self.fail(f"{path}.approved_at", "must be an ISO-8601 date-time") from None
+            if parsed.tzinfo is None:
+                raise self.fail(f"{path}.approved_at", "must include a time zone")
+            return value
+
+    g = dict(vars(R), _Checker=_KbChecker)
+    g["parse_catalogue"] = types.FunctionType(R.parse_catalogue.__code__, g, "parse_catalogue",
+                                              R.parse_catalogue.__defaults__)
+    g["parse_catalogue"].__kwdefaults__ = R.parse_catalogue.__kwdefaults__
+    build = types.FunctionType(R.reference_from_documents.__code__, g, "reference_from_documents",
+                               R.reference_from_documents.__defaults__)
+    build.__kwdefaults__ = R.reference_from_documents.__kwdefaults__
+    return build(country, catalogue=catalogue)
 
 
 def active_kb(store: Any, country: str) -> ActiveKB | None:

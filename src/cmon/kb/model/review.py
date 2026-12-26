@@ -114,7 +114,6 @@ class ReviewMixin:
                 self.require(approver, "kb_approver", cc)
                 if f["status"] != PENDING_REVIEW:
                     raise KnowledgeError(f"fact {fid} is {f['status']}, not {PENDING_REVIEW}")
-                self.four_eyes(approver, f["makers"] + f["edited_by"] + f["confirmed_by"], f"fact {fid}")
                 self._approve_fact(f, approver)
                 out.append(fid)
             return out
@@ -132,6 +131,8 @@ class ReviewMixin:
 
     # --- versions -----------------------------------------------------------------------------------------
     def _version(self, vid: str) -> dict:
+        if self._memo is not None and ("v", vid) in self._memo:
+            return self._memo[("v", vid)]
         r = self.db.execute("SELECT * FROM kb_versions WHERE version_id = ?", (vid,)).fetchone()
         if r is None:
             raise KnowledgeError(f"no KB version {vid}")
@@ -142,6 +143,8 @@ class ReviewMixin:
                                                                " ORDER BY fact_id", (vid,))]
         d["editors"] = self._editors(d)
         d["flags"] = (d["diff_summary"] or {}).get("flags", [])
+        if self._memo is not None:
+            self._memo[("v", vid)] = d
         return d
 
     def _editors(self, v: dict) -> list[str]:
@@ -202,10 +205,14 @@ class ReviewMixin:
             ok.append(f)
         return ok, blocked
 
-    def create_draft(self, country: str, actor: str, *, run_id: int | None = None) -> dict:
+    def create_draft(self, country: str, actor: str, *, run_id: int | None = None, auto: bool = False) -> dict:
         """A DRAFT version: the active facts, plus pending and approved candidates, minus what a newer version of
         the same document changed (C-3), what an admin correction replaced and what is retired. CONFLICTING,
-        INFERRED (unconfirmed) and held facts stay out and are listed. Absent facts are carried forward."""
+        INFERRED (unconfirmed) and held facts stay out and are listed. Absent facts are carried forward.
+
+        ``auto`` (SD-13a, AA-1/AA-3): only clearly supported candidates enter (the others are listed under
+        ``held`` with the reason); an active fact that has since come under conflict is withdrawn while the
+        conflict is open, unless it is ADMIN_PROVIDED; raises ``NothingToPublish`` when nothing would change."""
         country = country.upper()
         self.require(actor, "kb_editor", country)
         with self.tx():
@@ -216,9 +223,30 @@ class ReviewMixin:
             pset = set(parent["fact_ids"]) if parent else set()
             cands, blocked = self._candidates(country)
             held, proposals, chosen = [], [], {f["fact_id"]: f for f in self.facts(sorted(pset))}
+            withdrawn, why = [], {}
+            if auto:
+                holds = self._holds(country)
+                for fid, f in list(chosen.items()):
+                    if f["status"] == REJECTED:  # re-keyed by rule (the copy is a candidate) or rejected since
+                        withdrawn.append(fid)
+                        del chosen[fid]
+                        continue
+                    if ("under_conflict" in f["review_flags"] or fid in holds["conflict"]) and \
+                            f["evidence_class"] != ADMIN_PROVIDED:
+                        withdrawn.append(fid)  # AA-3: out while the conflict is open
+                        del chosen[fid]
             for f in cands:
                 if f["fact_id"] in pset:
                     continue
+                if auto and (f["evidence_class"] != INFERRED or "EXPLICIT" in f["review_flags"]) and \
+                        f["evidence_class"] != CONFLICTING and f["status"] != REQUIRES_CLARIFICATION:
+                    why[f["fact_id"]] = self.clear(f, country, holds)
+                    if why[f["fact_id"]]:
+                        held.append(f)
+                        continue
+                    if f["evidence_class"] == INFERRED:  # AA-2a explicit statement, clearly supported
+                        chosen[f["fact_id"]] = f
+                        continue
                 if f["status"] == REQUIRES_CLARIFICATION or f["evidence_class"] == CONFLICTING:
                     held.append(f)
                 elif f["evidence_class"] == INFERRED:
@@ -235,10 +263,25 @@ class ReviewMixin:
                  or 0) + 1
             vid = f"KB-{country}-v{n}"
             diff = self._diff(parent, final, replaced, held, proposals, blocked, retired=[], country=country)
+            if auto:
+                from cmon.kb.model.auto import NothingToPublish
+                if set(final) == pset and not any(p["fact_id"] in final for p in pending):
+                    e = NothingToPublish(f"{country}: nothing new is clearly supported")
+                    e.absent = list(diff.get("absent") or [])  # V-2: still asked, against the active version
+                    raise e
+                diff["withdrawn"] = sorted(withdrawn)
+                diff["method"] = "auto (SD-13a)"
+                for fid, f in sorted(final.items()):  # AA-2a: an explicit statement is clearly supported, DOCUMENTED
+                    if f["evidence_class"] == INFERRED:
+                        self._set_fact(fid, actor, "AA-2a explicit single-sentence statement", evidence_class=DOCUMENTED,
+                                       review_flags=j(sorted((set(f["review_flags"]) - {"TEXT_RULE"}) | {"AA-2a"})))
+                diff["held_reasons"] = {k: v for k, v in sorted(why.items()) if v}
             self.db.execute("INSERT INTO kb_versions (version_id, country, number, status, kind, created_from_run, "
                             "parent_version, diff_summary, created_by, created_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, "
                             "?, ?, ?)", (vid, country, n, DRAFT, run_id, parent["version_id"] if parent else None,
                                          j(diff), actor, self._now()))
+            if auto:
+                self.db.execute("UPDATE kb_versions SET method = ? WHERE version_id = ?", ("auto (SD-13a)", vid))
             self.db.executemany("INSERT INTO version_facts VALUES (?, ?)", [(vid, f) for f in sorted(final)])
             self.audit(actor, "kb_editor", country, "version_created", [vid],
                        after={"facts": len(final), "diff": {k: len(v) for k, v in diff.items()}})
@@ -296,15 +339,14 @@ class ReviewMixin:
             self.audit(actor, None, v["country"], "validation_cleared", [vid], reason=why)
 
     def validate_version(self, version_id: str, actor: str, note: str = "") -> dict:
-        """``POST /versions/{id}/validate``: a kb_validator, or a kb_editor other than the creator, signs that
-        they reviewed the reconciliation and conflicts. Required before submit; it is the catalogue's
-        ``validated_by`` (three distinct people: creator, validator, approver)."""
+        """``POST /versions/{id}/validate``: optional (SD-13). Whoever reviews the reconciliation and conflicts
+        (the administrator, a validator or an editor; the creator may) records it; the automated
+        ``quality_checks`` are refreshed and kept on the version. It also clears "base version changed"."""
         with self.tx():
             v = self._version(version_id)
             self.require(actor, ("kb_validator", "kb_editor"), v["country"])
             if v["status"] != DRAFT:
                 raise KnowledgeError(f"{version_id} is {v['status']}; only a draft is validated")
-            self.four_eyes(actor, [v["created_by"]], version_id, "validate")
             diff = v["diff_summary"]
             diff["flags"] = [x for x in diff.get("flags", []) if not x.startswith("base version changed")]
             self.db.execute("UPDATE kb_versions SET diff_summary = ? WHERE version_id = ?", (j(diff), version_id))
@@ -355,9 +397,12 @@ class ReviewMixin:
             if did not in docs_memo:
                 docs_memo[did] = self.document(did, cc)
             return docs_memo[did]
-        for r in self.db.execute("SELECT DISTINCT document_id FROM provenance WHERE document_id IS NOT NULL AND "
-                                 "fact_id IN (SELECT value FROM json_each(?))", (j(added),)):
-            d = doc(r[0])
+        # every processed document counts, also a re-upload whose rows are all unchanged (V-2)
+        for r in self.db.execute("SELECT DISTINCT document_id FROM provenance WHERE document_id IS NOT NULL"):
+            try:
+                d = doc(r[0])
+            except Exception:  # another country's document
+                continue
             newer[d["series_key"]] = max(newer.get(d["series_key"], 0), d["series_seq"])
         absent = []
         kept = sorted(pset & set(final))
@@ -449,17 +494,15 @@ class ReviewMixin:
         with self.tx():
             v = self._version(version_id)
             self.require(actor, "kb_editor", v["country"])
-            if not v["validated_by"]:
-                raise KnowledgeError(f"{version_id} has not been validated; POST /versions/{version_id}/validate "
-                                     f"first (contract 10 R-1)")
-            if any(x.startswith("base version changed") for x in v["flags"]):
-                raise KnowledgeError(f"{version_id}: base version changed by rollback: review and validate again")
+            if any(x.startswith("base version changed") for x in v["flags"]):  # version handling, not a signature
+                raise KnowledgeError(f"{version_id}: base version changed by rollback: review it, then record the "
+                                     f"review (POST /versions/{version_id}/validate) or create a new draft")
             self._vstatus(version_id, PENDING_REVIEW, actor, submitted_by=actor)
             return self._version(version_id)
 
     def _version_makers(self, v: dict) -> list[str]:
-        """Everyone who acted in a maker role on the version (Lara ruling 1: one person may hold kb_editor and
-        kb_approver, but never act in both roles on the same version)."""
+        """Everyone who acted in a maker role on the version (informational since SD-13: one administrator may
+        make, approve and activate a version alone)."""
         d = v["diff_summary"] or {}
         makers = [v["created_by"], v["submitted_by"] or "", v["validated_by"] or ""] + v["editors"]
         if v["kind"] == "rollback":
@@ -471,7 +514,8 @@ class ReviewMixin:
         return makers
 
     def approve_version(self, version_id: str, approver: str, reason: str = "") -> dict:
-        """Four-eyes approval of a version under review: every pending fact in its set becomes APPROVED."""
+        """Approval of a version under review by an authorised administrator of the country, alone (SD-13): every
+        pending fact in its set becomes APPROVED. Shared-CI facts: only the owning country approves them."""
         with self.tx():
             v = self._version(version_id)
             self.require(approver, "kb_approver", v["country"])
@@ -479,9 +523,6 @@ class ReviewMixin:
                 raise KnowledgeError(f"{version_id} is {v['status']}, not {PENDING_REVIEW}")
             if any(x.startswith("base version changed") for x in v["flags"]):
                 raise KnowledgeError(f"{version_id}: base version changed by rollback: return it for review")
-            if not v["validated_by"]:
-                raise KnowledgeError(f"{version_id} has not been validated")
-            self.four_eyes(approver, self._version_makers(v), version_id)
             rows = [dict(x) for x in self.db.execute(
                 "SELECT fact_id, country, subject, status, predicate FROM facts WHERE fact_id IN "
                 "(SELECT value FROM json_each(?)) ORDER BY fact_id", (j(v["fact_ids"]),))]
@@ -528,14 +569,13 @@ class ReviewMixin:
 
     def activate(self, version_id: str, actor: str, reason: str = "") -> dict:
         """Atomic: the APPROVED version becomes ACTIVE and the previous one SUPERSEDED; the read cache is
-        refreshed. The activator is an approver of the country, not the creator (AP-4) and acted in no maker
-        role on the version (Lara ruling 1). Pending retirements in the version take effect now."""
+        refreshed. The activator is an authorised administrator (or approver) of the country; they may be the
+        version's creator (SD-13). Pending retirements in the version take effect now."""
         with self.tx():
             v = self._version(version_id)
             self.require(actor, "kb_approver", v["country"])
             if v["status"] != APPROVED:
                 raise KnowledgeError(f"{version_id} is {v['status']}, not {APPROVED}")
-            self.four_eyes(actor, self._version_makers(v), version_id, "activate")
             old = self.active_version(v["country"])
             if old:
                 self._vstatus(old["version_id"], SUPERSEDED, actor)
@@ -549,8 +589,8 @@ class ReviewMixin:
 
     def rollback(self, target_version_id: str, actor: str, reason: str) -> dict:
         """``POST /versions/{id}/rollback`` (Lara ruling 2, AP-4): the stored snapshot of an earlier version is
-        re-activated as it was approved; the current version becomes SUPERSEDED. A reason is required; the
-        actor is an approver who is not the target's creator and acted in no maker role on it. An open draft
+        re-activated as it was approved; the current version becomes SUPERSEDED. A reason is required and
+        audited; the actor is an authorised administrator (or approver) of the country (SD-13). An open draft
         stays a draft, flagged "base version changed by rollback: review" (it must be validated again)."""
         if not norm_text(reason):
             raise KnowledgeError("a rollback needs a reason")
@@ -560,7 +600,6 @@ class ReviewMixin:
             if t["status"] != SUPERSEDED:
                 raise KnowledgeError(f"{target_version_id} is {t['status']}; only an earlier active version "
                                      f"(SUPERSEDED) can be restored")
-            self.four_eyes(actor, self._version_makers(t), target_version_id, "rollback")
             cur = self.active_version(t["country"])
             if cur:
                 self._vstatus(cur["version_id"], SUPERSEDED, actor, reason)

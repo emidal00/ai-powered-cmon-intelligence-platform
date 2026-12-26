@@ -21,7 +21,8 @@ from cmon.kb.model import extract as X
 from cmon.kb.model.normalise import (DEFAULT_PROPOSAL_THRESHOLD, first_label, norm_id, norm_key, norm_text,
                                      proposal_block, proposal_score, short_hash)
 from cmon.kb.model.schema import (ADMIN_PROVIDED, APPROVED, APPROVED_ALIAS, DOC_EXTRACTED, DOC_FAILED, DOC_PROCESSING,
-                                  DOC_UPLOADED, DOCUMENTED, INFERRED, MIGRATIONS, PENDING_REVIEW, REJECTED, ROLES)
+                                  DOC_UPLOADED, DOCUMENTED, INFERRED, MIGRATIONS, PENDING_REVIEW, REJECTED, ROLES,
+                                  ADMIN_COVERS, ADMIN_EQUIVALENT)
 from cmon.workflow import person_key
 
 GENESIS = "0" * 64
@@ -91,6 +92,8 @@ class StoreBase:
         self._cache: dict[str, Any] = {}
         self._last_hash: str | None = None  # audit chain head (reset on rollback)
         self._bulk: list | None = None  # fact IDs created in the current run (one audit entry)
+        self._auto: str | None = None  # SD-13a: the rule of the automatic step being audited
+        self._memo: dict | None = None  # read-only memo for entities and documents during one check run
         self._migrate()
 
     def _migrate(self) -> None:
@@ -137,6 +140,19 @@ class StoreBase:
         finally:
             self._depth = 0
 
+    @contextmanager
+    def reading(self):
+        """A read-only scope (one web request, one check run): entity and document lookups are memoised. No write
+        may happen inside it."""
+        outer = self._memo is None
+        if outer:
+            self._memo = {}
+        try:
+            yield self
+        finally:
+            if outer:
+                self._memo = None
+
     def _now(self) -> str:
         return self._clock().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -162,7 +178,11 @@ class StoreBase:
         need = (role,) if isinstance(role, str) else tuple(role)
         r = self.db.execute("SELECT * FROM users WHERE person_key = ?", (person_key(actor),)).fetchone()
         held = set(json.loads(r["roles"])) if r else set()
+        if held & set(ADMIN_EQUIVALENT):  # SD-13/13a: an authorised administrator holds every KB role in scope
+            held |= set(ADMIN_COVERS) | {"kb_admin"}
         acting = self.acting_role
+        if acting == "kb_admin" and "kb_admin" in held:
+            acting = next((x for x in need if x in held), acting)
         if acting is not None:
             if acting not in held:
                 raise RoleError(f"{actor} does not have the {acting} role (prototype roles)")
@@ -207,6 +227,8 @@ class StoreBase:
             last = self.db.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
             self._last_hash = last["hash"] if last else GENESIS
         prev = self._last_hash
+        if self._auto:
+            detail = {**detail, "method": "auto (SD-13a)", "rule": self._auto}
         row = [self._now(), actor, role, country, action, j(object_ids),
                sha(before) if before is not None else None, sha(after) if after is not None else None, reason,
                j(detail)]
@@ -346,6 +368,8 @@ class KnowledgeStoreCore(StoreBase):
     def document(self, doc_id: str, country: str | None = None) -> dict:
         """The document with its per-country ``scopes``. ``countries`` and ``applications`` are the union of
         the links; with ``country``, ``series_key``/``series_seq``/``applications`` are that country's link."""
+        if self._memo is not None and ("d", doc_id, country) in self._memo:
+            return self._memo[("d", doc_id, country)]
         r = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
         if r is None:
             raise NotFound(f"no document {doc_id}")
@@ -356,6 +380,8 @@ class KnowledgeStoreCore(StoreBase):
         link = next((s for s in scopes if s["country"] == country), None)
         if link:
             d.update(series_key=link["series_key"], series_seq=link["series_seq"], applications=link["applications"])
+        if self._memo is not None:
+            self._memo[("d", doc_id, country)] = d
         return d
 
     def add_blocks(self, doc_id: str, blocks: list[dict], actor: str = "reader") -> None:
@@ -403,12 +429,18 @@ class KnowledgeStoreCore(StoreBase):
         """The admin's confirmed mapping for a header set; reused for every table with the same headers."""
         self.require(actor, "kb_editor", country)
         m = X.validate_mapping(mapping)
-        unknown = [c for c in m["columns"] if c not in {norm_text(x) for x in X.column_names(columns)}]
+        have = {norm_text(x) for x in X.column_names(columns)}
+        subs = list(m["types"].values()) if "split_by" in m else [m]
+        unknown = sorted({c for s in subs for c in s["columns"] if c not in have} |
+                         ({m["split_by"]} - have if "split_by" in m else set()))
         if unknown:
             raise X.MappingError(f"mapped columns not in the table: {', '.join(unknown)}")
         sig = X.mapping_signature(columns)
         with self.tx():
             old = self.db.execute("SELECT mapping FROM mappings WHERE signature = ?", (sig,)).fetchone()
+            prev = json.loads(old["mapping"]) if old else {}
+            if "split_by" in m and prev.get("split_by") == m["split_by"]:  # D6: types are confirmed one at a time
+                m = {"split_by": m["split_by"], "types": dict(sorted({**prev["types"], **m["types"]}.items()))}
             self.db.execute("INSERT OR REPLACE INTO mappings VALUES (?, ?, ?, ?)", (sig, j(m), actor, self._now()))
             self.audit(actor, "kb_editor", country, "mapping_confirmed", [sig],
                        before=json.loads(old["mapping"]) if old else None, after=m)
@@ -455,7 +487,7 @@ class KnowledgeStoreCore(StoreBase):
             try:
                 for d in docs:
                     doc = self.document(d, country)
-                    items, not_extracted = X.read(d, self.blocks(d), mappings, country)
+                    items, not_extracted = X.read(d, self.blocks(d), mappings, country, tuple(doc["countries"]))
                     for it in items:
                         if it.outcome is None:
                             self._accept(it, doc, country, run, actor)
@@ -472,6 +504,8 @@ class KnowledgeStoreCore(StoreBase):
             self.audit(actor, "kb_editor", country, "run_done", [run],
                        after={"documents": len(docs), "read": sum(r["counts"]["read"] for r in recon)})
             clar = self.refresh_checks(country, actor=actor)
+            for other in self._linked_countries(country):  # cross-country questions (QT-2) live in one country
+                self.refresh_checks(other, actor=actor)
             return {"run_id": run, "country": country, "reconciliation": recon, "clarifications": clar,
                     "merge_proposals": self.merge_proposals(country),
                     "already_processed": [{"document_id": d, "document": self.document(d)["name"],
@@ -487,6 +521,20 @@ class KnowledgeStoreCore(StoreBase):
         shared = any(c.predicate in ("owning_country", "shared_by") for c in it.claims)
         subject = it.claims[0].subject if it.claims else None
         ocr = any("OCR" in c.flags for c in it.claims)
+        if it.held:
+            cur = self.db.execute("INSERT OR IGNORE INTO candidates (country, document_id, block_id, locator, text, "
+                                  "claims, method, reason, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, "
+                                  "'TABLE_MAPPING', ?, ?, ?)",
+                                  (country, doc["document_id"], it.block_id, j(it.locator), str(it.text or "")[:500],
+                                   j([{"monitoring": it.held}]), "monitoring name with no inventory identifier", run,
+                                   self._now()))
+            if cur.rowcount:
+                self.audit(actor, "kb_editor", country, "monitoring_candidate_held",
+                           [doc["document_id"], it.block_id], after=it.held)
+            it.close("unresolved", "MONITORING_UNMAPPED",
+                     f"{it.held['tool']} name {it.held['resource_id']!r} has no inventory identifier; held as a "
+                     f"candidate for review (never merged automatically)")
+            return
         if it.labels and not it.claims:  # OCR identifier labels: matched against known entities, never trusted
             known, unknown = [], []
             for tok in it.labels:
@@ -520,7 +568,8 @@ class KnowledgeStoreCore(StoreBase):
             if cls == DOCUMENTED and APPROVED_ALIAS in (s_cls, o_cls):
                 cls = APPROVED_ALIAS
             self.put_fact(c.kind, sid, c.predicate, oid, c.value, c.attributes, cls, c.method, makers,
-                          {**prov, "method": c.method}, confidence=c.confidence, flags=c.flags)
+                          {**prov, "method": c.method, **({"text": c.sentence} if c.sentence else {})},
+                          confidence=c.confidence, flags=c.flags)
             if c.kind == "entity" and c.subject.subtype and cls != INFERRED:  # a documented type fills a blank one
                 self.db.execute("UPDATE entities SET subtype = ? WHERE entity_id = ? AND subtype IS NULL",
                                 (c.subject.subtype, sid))
@@ -591,10 +640,13 @@ class KnowledgeStoreCore(StoreBase):
             o = target if f["object"] == old else f["object"]
             for p in self.db.execute("SELECT * FROM provenance WHERE fact_id = ? ORDER BY id",
                                      (f["fact_id"],)).fetchall():
-                self.put_fact(f["kind"], s, f["predicate"], o, json.loads(f["value"]) if f["value"] else None,
-                              json.loads(f["attributes"]), f["evidence_class"], f["method"],
-                              json.loads(f["makers"]), {**dict(p), "locator": json.loads(p["locator"])},
-                              confidence=f["confidence"], flags=json.loads(f["review_flags"]))
+                nid = self.put_fact(f["kind"], s, f["predicate"], o, json.loads(f["value"]) if f["value"] else None,
+                                    json.loads(f["attributes"]), f["evidence_class"], f["method"],
+                                    json.loads(f["makers"]), {**dict(p), "locator": json.loads(p["locator"])},
+                                    confidence=f["confidence"], flags=json.loads(f["review_flags"]))
+                if nid and nid != f["fact_id"]:  # re-keyed back to an earlier key: revive its duplicate copy
+                    self.db.execute("UPDATE facts SET status = ?, reject_code = NULL, reason = NULL WHERE fact_id = ? "
+                                    "AND status = ? AND reject_code = 'duplicate'", (PENDING_REVIEW, nid, REJECTED))
             self._set_fact(f["fact_id"], actor, why, status=REJECTED, reject_code="duplicate", reason=why)
         for k in self.db.execute("SELECT key, kind FROM entity_keys WHERE entity_id = ?", (old,)).fetchall():
             self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, ?)", (k["key"], target, k["kind"]))
@@ -613,7 +665,9 @@ class KnowledgeStoreCore(StoreBase):
         """An entity named by several forms of one identifier (``xa-db01`` and ``xa-db01.xa.example``, joined by
         the first-label rule I-1) gets its primary by rule, not by processing order: a form a documented
         inventory row used, then the shortest normalised form, then lexical order. The entity ID follows the
-        primary (``type|country|key``). Entities with approved facts are never re-keyed."""
+        primary (``type|country|key``). Entities with facts a person approved, confirmed or provided are never
+        re-keyed; facts approved only by the automatic run (SD-13a) are, so the active set does not depend on
+        upload order (AA-3): the re-keyed facts leave the next automatic version and their copies enter it."""
         n = 0
         rows = self.db.execute("SELECT * FROM entities WHERE merged_into IS NULL AND (country = ? OR country IS NULL) "
                                "AND entity_id IN (SELECT entity_id FROM entity_forms GROUP BY entity_id HAVING "
@@ -622,8 +676,10 @@ class KnowledgeStoreCore(StoreBase):
             forms = self.db.execute("SELECT * FROM entity_forms WHERE entity_id = ?", (e["entity_id"],)).fetchall()
             best = min(forms, key=lambda f: (-f["documented"], len(f["key"]), f["key"]))
             if best["key"] == e["key"] or self.db.execute(
-                    "SELECT 1 FROM facts WHERE (subject = ? OR object = ?) AND status = ?",
-                    (e["entity_id"], e["entity_id"], APPROVED)).fetchone():
+                    "SELECT 1 FROM facts WHERE (subject = ? OR object = ?) AND status = ? AND (evidence_class = ? OR "
+                    "protected = 1 OR confirmed_by != '[]' OR NOT EXISTS (SELECT 1 FROM version_facts vf JOIN "
+                    "kb_versions v ON v.version_id = vf.version_id WHERE vf.fact_id = facts.fact_id AND v.method = ?))",
+                    (e["entity_id"], e["entity_id"], APPROVED, ADMIN_PROVIDED, "auto (SD-13a)")).fetchone():
                 continue
             target = short_hash(e["type"], e["country"] or "", best["key"])
             t = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (target,)).fetchone()
@@ -646,6 +702,8 @@ class KnowledgeStoreCore(StoreBase):
         for c in self.db.execute("SELECT * FROM candidates WHERE country = ? AND status = 'PENDING_REVIEW' ORDER BY "
                                  "candidate_id", (country,)).fetchall():
             claims = json.loads(c["claims"])
+            if claims and "monitoring" in claims[0]:
+                continue  # decided only by an answer to its QT-4 question
             if claims and "labels" in claims[0]:
                 if all(isinstance(self._resolve(X.Ref("ci", t, loose=True), country, shared=False, actor=actor,
                                                 create=False), tuple) for t in claims[0]["labels"]):
@@ -728,7 +786,12 @@ class KnowledgeStoreCore(StoreBase):
         return fid
 
     def fact(self, fid: str) -> dict:
-        return self.facts([fid])[0]
+        r = self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone()
+        if r is None:
+            raise KnowledgeError(f"no fact {fid}")
+        d = self._fact_row(r)
+        d["provenance"] = self.provenance(fid)
+        return d
 
     @staticmethod
     def _fact_row(r: sqlite3.Row) -> dict:
@@ -753,6 +816,18 @@ class KnowledgeStoreCore(StoreBase):
         ids = list(fids)
         if not ids:
             return []
+        memo = self._memo
+        if memo is not None:  # a read-only scope: each fact is built once
+            def got(i):
+                return memo.get(("f", i, provenance)) or (memo.get(("f", i, True)) if not provenance else None)
+            want = [i for i in dict.fromkeys(ids) if got(i) is None]
+            if want:
+                for f in self._facts_load(want, provenance):
+                    memo[("f", f["fact_id"], provenance)] = f
+            return [got(i) for i in ids]
+        return self._facts_load(ids, provenance)
+
+    def _facts_load(self, ids: list[str], provenance: bool) -> list[dict]:
         arg = j(sorted(set(ids)))
         got = {r["fact_id"]: self._fact_row(r) for r in self.db.execute(
             "SELECT * FROM facts WHERE fact_id IN (SELECT value FROM json_each(?))", (arg,))}
@@ -767,6 +842,22 @@ class KnowledgeStoreCore(StoreBase):
                                      (arg,)):
                 got[r["fact_id"]]["provenance"].append(self._prov_row(r))
         return [got[i] for i in ids]
+
+    def fact_counts(self, country: str) -> dict:
+        """Counts of the facts a country sees (its own, and shared-CI facts), by status, evidence class and kind,
+        computed in SQLite (KB-D4: summaries never load every fact)."""
+        out: dict[str, dict] = {"status": {}, "evidence_class": {}, "kind": {}}
+        base = ("FROM facts f LEFT JOIN entities e ON e.entity_id = f.subject WHERE f.country = ? OR "
+                "(f.country IS NULL AND e.country IS NULL)")
+        for col in out:
+            for r in self.db.execute(f"SELECT f.{col} AS k, COUNT(*) AS n {base} GROUP BY f.{col} ORDER BY 1",
+                                     (country,)):
+                out[col][r["k"]] = r["n"]
+        r = self.db.execute(f"SELECT COUNT(*) AS n, SUM(f.kind = 'relationship' AND f.status != 'REJECTED') AS rel, "
+                            f"SUM(f.evidence_class = 'INFERRED' AND f.status != 'REJECTED') AS inf {base}",
+                            (country,)).fetchone()
+        out.update(total=r["n"], relationships=r["rel"] or 0, unconfirmed=r["inf"] or 0)
+        return out
 
     def provenance(self, fid: str) -> list[dict]:
         return [self._prov_row(r) for r in self.db.execute(
@@ -785,9 +876,13 @@ class KnowledgeStoreCore(StoreBase):
 
     # --- entity resolution (contract 3, business rules 2) --------------------------------------------------
     def _entity(self, eid: str) -> dict:
+        if self._memo is not None and ("e", eid) in self._memo:
+            return self._memo[("e", eid)]
         r = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (eid,)).fetchone()
         if r is None:
             raise KnowledgeError(f"no entity {eid}")
+        if self._memo is not None:
+            self._memo[("e", eid)] = dict(r)
         return dict(r)
 
     def _follow(self, eid: str) -> str:
@@ -833,6 +928,8 @@ class KnowledgeStoreCore(StoreBase):
         for scope in scopes:
             hit = [e for e in exact if e["country"] == scope]
             if hit:
+                if hit[0]["key"] != key and not ref.loose:  # a documented form of a re-keyed entity (AA-3)
+                    self._form(hit[0]["entity_id"], key, ref)
                 return hit[0]["entity_id"], DOCUMENTED
         label = first_label(key)
         cands = {e["entity_id"]: e for e in (by_key(label, "primary") if label else [])}

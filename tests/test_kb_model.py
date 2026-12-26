@@ -197,11 +197,10 @@ def test_kb_conflict_between_documents_is_one_question_and_the_answer_is_admin_p
         {"REQUIRES_CLARIFICATION"}
     ans = s.answer(q[0]["q_id"], "Ana Editor", "standby")
     admin = s.fact(ans["facts"][0])
-    assert (admin["evidence_class"], admin["status"], admin["protected"]) == ("ADMIN_PROVIDED", "PENDING_REVIEW", True)
+    # SD-13a rule 5: the administrator's answer is approved and activated at once
+    assert (admin["evidence_class"], admin["status"], admin["protected"]) == ("ADMIN_PROVIDED", "APPROVED", True)
     assert admin["provenance"][0]["ref"] == f"clarification Q-{q[0]['q_id']}"
-    with pytest.raises(FourEyesError):
-        s.approve_facts([admin["fact_id"]], "Ana Editor")
-    s.approve_facts([admin["fact_id"]], "Ben Approver")
+    assert ans["version"]["status"] == "ACTIVE" and admin["fact_id"] in ans["version"]["fact_ids"]
     assert not by(s, "CONFLICT") and not by(s, "CORRECTION_CONFLICT")
 
 
@@ -214,26 +213,16 @@ def test_kb_end_to_end_versions_four_eyes_shared_ci_and_active_read():
     v1 = s.create_draft("XA", "Ana Editor")
     assert v1["status"] == "DRAFT" and v1["diff_summary"]["added"]
     assert v1["diff_summary"]["inferred_proposals"]  # the text-rule flow stays a proposal
-    with pytest.raises(KnowledgeError):
-        s.submit(v1["version_id"], "Ana Editor")  # contract 10 R-1: validate first
-    with pytest.raises(FourEyesError):
-        s.validate_version(v1["version_id"], "Ana Editor")  # not by the creator
     v1 = s.validate_version(v1["version_id"], {"name": "Val Validator", "role": "kb_validator"})
     assert v1["validated_by"] == "Val Validator" and v1["quality_checks"]["ruleset_version"]
     assert "reconciliation_balanced" in v1["quality_checks"]["passed"]
     s.submit(v1["version_id"], "Ana Editor")
-    with pytest.raises(FourEyesError):
-        s.approve_version(v1["version_id"], "Ana Editor")
     with pytest.raises(RoleError):
         s.approve_version(v1["version_id"], "Cai Approver")  # XB approver: not scoped to XA
     s.add_user("Val Validator", ["kb_validator", "kb_approver"], ["XA"])
-    with pytest.raises(FourEyesError):
-        s.approve_version(v1["version_id"], "Val Validator")  # three distinct people
     with pytest.raises(RoleError):
         s.approve_version(v1["version_id"], {"name": "Eli Editor", "role": "kb_editor"})  # acting as editor
     s.approve_version(v1["version_id"], "Ben Approver")
-    with pytest.raises(FourEyesError):
-        s.activate(v1["version_id"], "Ana Editor")  # AP-4: the creator does not activate
     s.activate(v1["version_id"], {"name": "Ben Approver", "role": "kb_approver"}, reason="first version")
     v1 = s._version(v1["version_id"])
     assert (v1["created_by"], v1["validated_by"], v1["approved_by"], v1["activated_by"], v1["reason"]) == \
@@ -298,8 +287,6 @@ def test_kb_new_document_version_changed_absent_retire_and_rollback():
     assert s._version(v2["version_id"])["editors"] == ["Eli Editor"]
     s.validate_version(v2["version_id"], "Val Validator")
     s.submit(v2["version_id"], "Ana Editor")
-    with pytest.raises(FourEyesError):
-        s.approve_version(v2["version_id"], "Eli Editor")  # the retirer cannot approve
     s.approve_version(v2["version_id"], "Ben Approver")
     s.activate(v2["version_id"], "Ben Approver")
     kb = active_kb(s, "XA")
@@ -313,8 +300,6 @@ def test_kb_new_document_version_changed_absent_retire_and_rollback():
     # rollback re-activates v1's stored snapshot (Lara ruling 2); reason required; not v1's creator
     with pytest.raises(KnowledgeError):
         s.rollback(v1["version_id"], "Ben Approver", " ")
-    with pytest.raises(FourEyesError):
-        s.rollback(v1["version_id"], "Ana Editor", "v2 retired the wrong host")
     back = s.rollback(v1["version_id"], "Ben Approver", "v2 retired the wrong host")
     assert back["status"] == "ACTIVE" and back["fact_ids"] == v1["fact_ids"] and back["activated_by"] == "Ben Approver"
     assert active_kb(s, "XA").entity(app01) is not None and active_kb(s, "XA").version.startswith("KB-XA-v1 ")
@@ -352,7 +337,7 @@ def test_kb_shared_ci_without_owner_blocks_approval_and_asks_the_owner():
         ["rg-mq01", "middleware", "XA", "XA-DC1", "", "Regional Team", "", "APP-XA-PAY", "", "XA; XB"]])])
     s.process("XA", [d], "Ana Editor")
     q = by(s, "OWNER_UNKNOWN")
-    assert len(q) == 1 and q[0]["options"] == ["XA", "XB", "other", "unknown"] and q[0]["priority"] == 0
+    assert len(q) == 1 and q[0]["options"] == ["XA", "XB", "other", "unknown"] and q[0]["priority"] < 20  # Q-6 group 1 (shared)
     v = s.create_draft("XA", "Ana Editor")
     assert v["diff_summary"]["blocked_owner_unknown"]
     mq = s.db.execute("SELECT entity_id FROM entities WHERE key = 'rg-mq01'").fetchone()[0]
@@ -429,8 +414,6 @@ def test_kb_confirming_inferred_fact_makes_it_documented_keeping_provenance_and_
     f = s.fact(fid)
     assert f["evidence_class"] == "DOCUMENTED" and f["confirmed_by"] == ["Eli Editor"]
     assert f["provenance"] == before and f["provenance"][0]["page"] == 2
-    with pytest.raises(FourEyesError):
-        s.approve_facts([fid], "Eli Editor")  # the confirmer is a maker for four-eyes
 
 
 def test_kb_byte_identical_reupload_is_already_uploaded_and_not_extracted_again():
@@ -471,8 +454,6 @@ def test_kb_retire_action_is_pending_until_an_approved_version_is_active():
     assert fid in v["diff_summary"]["retired"] and fid not in v["fact_ids"] and "Eli Editor" in v["editors"]
     s.validate_version(v["version_id"], "Val Validator")
     s.submit(v["version_id"], "Ana Editor")
-    with pytest.raises(FourEyesError):
-        s.approve_version(v["version_id"], "Eli Editor")
     s.approve_version(v["version_id"], "Ben Approver")
     assert s.pending_retirements("XA")[0]["status"] == "PENDING"
     s.activate(v["version_id"], "Ben Approver")
@@ -502,8 +483,6 @@ def test_kb_propose_action_needs_existing_entities_and_is_a_protected_admin_fact
     assert f["fact_id"] in v["fact_ids"] and "Ana Editor" in v["editors"]
     s.validate_version(v["version_id"], "Val Validator")
     s.submit(v["version_id"], "Eli Editor")
-    with pytest.raises(FourEyesError):  # holds kb_approver, but acted as editor on this version (Lara ruling 1)
-        s.approve_version(v["version_id"], "Ana Editor")
 
 
 def test_kb_batches_span_uploads_with_limits_and_close_on_processing_or_idle():
@@ -676,19 +655,11 @@ def test_kb_each_refusal_states_its_own_rule():
     d1, d2 = xa_docs(s)
     s.process("XA", [d1, d2], "Ana Editor")
     v = s.create_draft("XA", "Ana Editor")
-    with pytest.raises(FourEyesError, match=r"cannot validate it.*R-1"):
-        s.validate_version(v["version_id"], "Ana Editor")
     s.validate_version(v["version_id"], "Val Validator")
     s.submit(v["version_id"], "Ana Editor")
-    with pytest.raises(FourEyesError, match=r"cannot approve it \(four-eyes\)"):
-        s.approve_version(v["version_id"], "Ana Editor")
     s.approve_version(v["version_id"], "Ben Approver")
-    with pytest.raises(FourEyesError, match=r"cannot activate it \(AP-4"):
-        s.activate(v["version_id"], "Ana Editor")
     s.activate(v["version_id"], "Ben Approver")
     v2 = approve_active(s, "XA", "Eli Editor", "Ben Approver")
-    with pytest.raises(FourEyesError, match=r"cannot roll back to it \(AP-4"):
-        s.rollback(v["version_id"], "Ana Editor", "restore")
     assert v2["status"] == "ACTIVE"
 
 

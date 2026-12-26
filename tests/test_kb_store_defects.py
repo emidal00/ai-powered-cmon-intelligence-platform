@@ -1,0 +1,178 @@
+"""Nour's store-side defects KB-D3, D4, D5, D8, D9 and coordinator items D4 (owner_team), D5 row 2, D6 (split).
+
+Each test has a variant that should change the answer. Synthetic data only.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from cmon.kb.model import active_kb
+from cmon.kb.model.extract import _personal, FREE, IDENTIFIER, VALUE
+from cmon.kb.model.sentences import other_claims, statements
+
+from test_kb_auto import INV, store, up, ci_names, active_set
+from test_kb_model import INV_COLS, INV_MAP, make_store, table, upload
+
+
+def facts_of(s, name):
+    eid = next(r[0] for r in s.db.execute("SELECT entity_id FROM entities WHERE primary_id = ?", (name,)))
+    return s.facts([r[0] for r in s.db.execute("SELECT fact_id FROM facts WHERE subject = ?", (eid,))])
+
+
+# --- KB-D3: an invalid value flags only its cell; an unknown subtype is kept for review ------------------------------
+def test_d3_unknown_subtype_keeps_row_and_is_kept_as_declared_type_for_review():
+    s = make_store()
+    s.confirm_mapping(INV_COLS, INV_MAP, "Ana Editor", "XA")
+    rows = [["xa-qb01", "quantum_box", "XA", "XA-DC1", "active", "XA Ops Team", "", "", "", ""],
+            ["xa-app07", "server", "XA", "XA-DC1", "active", "XA Ops Team", "", "", "", ""]]
+    d = upload(s, "inv.xlsx", [table("t1", INV_COLS, rows)])
+    s.process("XA", [d], "Ana Editor")
+    qb = facts_of(s, "xa-qb01")
+    assert any(f["predicate"] == "owner_team" and f["value"] == "XA Ops Team" for f in qb)  # the row is kept
+    dt = [f for f in qb if f["predicate"] == "declared_type"]
+    assert dt and dt[0]["value"] == "quantum_box" and "UNKNOWN_SUBTYPE" in dt[0]["review_flags"]
+    assert not any(f["predicate"] == "declared_type" for f in facts_of(s, "xa-app07"))  # variant: a known subtype
+
+
+def test_d3_unknown_subtype_is_never_auto_activated():
+    s = store()
+    inv = INV.replace(b"db_instance", b"quantum_box")
+    up(s, [("inventory.csv", inv, None)])
+    assert not any(p == "declared_type" for _, p, _, _ in active_set(s))
+    assert "xa-db01" in ci_names(s)  # the rest of the row is active
+
+
+# --- KB-D5: personal data only in free text and person/contact fields --------------------------------------------
+@pytest.mark.parametrize("value,kind,flagged", [
+    ("qz-perf-000000", IDENTIFIER, False), ("srv-1234567", IDENTIFIER, False), ("192.0.2.10", VALUE, False),
+    ("2026-12-26", VALUE, False), ("call 0791234567 for help", FREE, True), ("ana@example.invalid", VALUE, True),
+    ("+962 79 123 4567", FREE, True), ("ticket 1234567 raised", FREE, True), ("ticket 12345 raised", FREE, False)])
+def test_d5_personal_data_rule_is_limited_to_free_text_contacts_and_patterns(value, kind, flagged):
+    assert bool(_personal(value, kind)) is flagged
+
+
+# --- KB-D9: prose relations ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text,expected", [
+    ("xa-db01 fails over to xa-db02.", ("xa-db02", "failover_of", "xa-db01")),
+    ("xa-db02 is the standby for xa-db01.", ("xa-db02", "failover_of", "xa-db01")),
+    ("xa-api01 runs in XA-DC1.", ("xa-api01", "located_in", "XA-DC1")),
+    ("xa-app01 is hosted at site XA-DC2.", ("xa-app01", "located_in", "XA-DC2")),
+    ("xa-app01 calls xa-mq01 over TCP 1414.", ("xa-app01", "communicates_with", "xa-mq01")),
+])
+def test_d9_prose_relation_phrases(text, expected):
+    st, _ = statements(text)
+    assert expected in [(x.subject, x.predicate, x.object) for x in st]
+
+
+def test_d9_port_is_carried_on_communicates_with_and_negation_creates_nothing():
+    st, _ = statements("xa-app01 calls xa-mq01 over TCP 1414.")
+    cw = [x for x in st if x.predicate == "communicates_with"]
+    assert cw and dict(cw[0].attributes)["port"] == "1414/tcp"
+    st, notes = statements("xa-app01 does not depend on xa-mq01 over TCP 1414.")
+    assert st == [] and notes
+
+
+def test_d9_owned_by_team_and_external_system():
+    own = other_claims("xa-app01 is supported by team XA Ops.")
+    assert {(c["predicate"], (c.get("object") or {}).get("id"), c.get("value")) for c in own} == {
+        ("owned_by", "XA Ops", None), ("owner_team", None, "XA Ops")}
+    ext = other_claims("xa-app01 depends on external system Card Network.")
+    assert ("xa-app01", "depends_on", "Card Network") in [(c["subject"]["id"], c["predicate"],
+                                                         (c.get("object") or {}).get("id")) for c in ext]
+    assert other_claims("xa-app01 is not owned by XA Ops.") == []  # variant: negated
+
+
+# --- D4 (coordinator 1): owner_team is the attribute and the owned_by relationship ----------------------------------
+def test_d4_owner_team_column_gives_owned_by_team_and_reference_owner():
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team,oncall_ref\n"
+                        b"APP-XA-PAY,Payments,XA,TIER1,yes,XA Payments Team,oncall-xa-pay\n", None)])
+    rels = active_set(s)
+    assert ("APP-XA-PAY", "owned_by", "XA Payments Team", "DOCUMENTED") in rels
+    assert any(p == "owner_team" for a, p, _, _ in rels if a == "APP-XA-PAY")
+    app = active_kb(s, "XA").reference().catalogue.applications()[0]
+    assert app.owner_team == "XA Payments Team"
+
+
+# --- D5 row 2: a monitoring row with no maps_to is a held candidate, never merged -----------------------------------
+def test_d5_monitoring_row_without_target_is_held_and_asked_when_its_ip_matches():
+    s = store()
+    up(s, [("inventory.csv", INV, None)])
+    mon = b"tool,monitored_name,ip,country,maps_to\nSynthMon,XADB-PRD-1,192.0.2.11,XA,\n"
+    up(s, [("monitoring.csv", mon, None)])
+    q = [c for c in s.clarifications("XA") if c["kind"] == "SAME_COMPONENT"]
+    assert len(q) == 1 and "xa-db01" in q[0]["question"]  # QT-4: same component? (IP 192.0.2.11)
+    assert not any(p == "monitored_as" for _, p, _, _ in active_set(s))
+    # variant: an unknown IP is listed, not asked
+    s2 = store()
+    up(s2, [("inventory.csv", INV, None)])
+    up(s2, [("monitoring.csv", mon.replace(b"192.0.2.11", b"192.0.2.250"), None)])
+    assert not [c for c in s2.clarifications("XA") if c["kind"] == "SAME_COMPONENT"]
+
+
+# --- D6: a mixed-type table is split by type and every type extracts under its own mapping -------------------------
+def test_d6_mixed_type_table_is_split_by_type():
+    s = store()
+    org = (b"type,id,name,country,oncall_ref\n"
+           b"datacenter,XA-DC1,XA Main DC,XA,oncall-xa-dc\n"
+           b"team,XA Ops Team,XA Ops Team,XA,oncall-xa-ops\n")
+    out = up(s, [("org.csv", org, None)])
+    p = out["documents"][0]["mapping_proposals"][0]
+    assert p["split_by_type"] and p["split_column"] == "type"
+    assert out["auto"]["mappings"][out["documents"][0]["document_id"]][0]["mapping"] == "confirmed"
+    active = active_set(s)
+    assert ("XA-DC1", "is_a", '"datacenter"', "DOCUMENTED") in active  # each row under its own type's mapping
+    assert ("XA Ops Team", "is_a", '"team"', "DOCUMENTED") in active
+
+
+# --- KB-D8: questions follow QT-1..QT-5 and P-8 ------------------------------------------------------------------
+def test_d8_generic_type_against_a_specific_type_is_not_a_conflict():
+    from cmon.kb.model.quality import _is_generic
+    assert _is_generic("ci", {"ci", "vm"}) and _is_generic("server", {"server", "vm"})
+    assert not _is_generic("db_instance", {"db_instance", "middleware"})  # variant: two specific types conflict
+
+
+def test_d8_reference_answered_by_another_document_is_not_asked():
+    s = store()
+    up(s, [("notes.txt", b"Flows\n\nxa-app01 depends on xa-db01.\n", None)])
+    assert any(c["kind"] == "UNRESOLVED_REFERENCE" for c in s.clarifications("XA")) or not s.clarifications("XA")
+    up(s, [("inventory.csv", INV, None)])  # the inventory answers it (P-8)
+    assert not [c for c in s.clarifications("XA") if c["kind"] == "UNRESOLVED_REFERENCE" and
+                "xa-db01" in c["question"]]
+
+
+# --- KB-D4: performance stays near-linear -------------------------------------------------------------------------
+def _inv(n):
+    rows = ["hostname,ip,country,data_center,ci_type,environment,owner_team"]
+    rows += [f"qz-perf-{i:06d},192.0.2.{i % 250 + 1},XA,XA-DC1,server,production,XA Ops Team" for i in range(n)]
+    return ("\n".join(rows) + "\n").encode()
+
+
+def test_d4_processing_time_grows_near_linearly():
+    def run(n):
+        s = store()
+        t = time.perf_counter()
+        up(s, [(f"inv{n}.csv", _inv(n), None)])
+        return time.perf_counter() - t, s
+    t1, _ = run(250)
+    t4, s = run(1000)
+    assert len(ci_names(s)) == 1000
+    assert t4 < max(8 * t1, 1.0)  # 4x the rows within 8x the time (quadratic would be 16x)
+
+
+# --- AA-2a rulings: "runs on" / "runs in"; a coordinated sentence is several statements -----------------------------
+def test_aa2a_runs_on_a_host_is_hosted_on_and_runs_in_a_site_is_located_in():
+    assert [(x.predicate, x.object) for x in statements("xa-app01 runs on xa-host01.")[0]] == [("hosted_on", "xa-host01")]
+    assert [(x.predicate, x.object) for x in statements("xa-app01 runs in XA-DC1.")[0]] == [("located_in", "XA-DC1")]
+
+
+def test_aa2a_coordinated_sentence_is_two_statements_each_qualifying_on_its_own():
+    s = store()
+    up(s, [("inventory.csv", INV, None)])
+    up(s, [("notes.txt", b"Flows\n\nxa-app01 calls xa-db01 and xa-mq07.\n", None)])
+    calls = {(a, b) for a, p, b, _ in active_set(s) if p == "calls"}
+    assert calls == {("xa-app01", "xa-db01")}  # xa-mq07 is known only from this sentence: held (AA-1.5)
+    assert any("xa-app01 calls xa-db01 and xa-mq07." in i["statements"] for i in s.confirmation_items("XA"))

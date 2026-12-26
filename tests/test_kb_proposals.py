@@ -97,11 +97,11 @@ def test_d7_d1_components_are_part_of_their_application():
     assert cols(p7)["component_ids"] == "rev:part_of:ci" and cols(p7)["vendor_version"] == "out_of_scope"
 
 
-def test_d7_d4_owner_team_keeps_the_attribute_the_store_reads():
-    # The store compiles, checks and answers ownership through the owner_team attribute (active.reference,
-    # quality, clarification answers). SD-11: the engine is unchanged, so the proposal keeps the attribute.
+def test_d7_d4_owner_team_maps_to_owned_by_team():
+    # D4 ruling (coordinator, 2026-12-26): ownership is an owned_by relationship to the team; the store also keeps
+    # the owner_team attribute (test_kb_model: owner team gives both facts and the catalogue compiles).
     _, p = proposals(D4, "d4.csv")["table"]
-    assert cols(p)["owner_team"] == "attr:owner_team"
+    assert cols(p)["owner_team"] == "rel:owned_by:team"
     assert {cols(p)[c] for c in ("os_name", "os_version", "eol_date")} == {"out_of_scope"}
 
 
@@ -147,7 +147,7 @@ def test_d7_asset_csv_gets_a_proposal_with_free_text_types_kept_as_an_attribute(
     t, p = proposals(ASSETS, "assets.csv")["table"]
     assert {c["header"]: c["field"] for c in t["columns"]}["asset"] == "hostname"
     assert cols(p) == {"asset": "id", "type": "attr:ci_type", "ip": "attr:ip_address", "country": "country",
-                       "owner_team": "attr:owner_team", "eol": "out_of_scope"}
+                       "owner_team": "rel:owned_by:team", "eol": "out_of_scope"}
 
 
 @pytest.mark.parametrize("values,want", [(["API gateway", "Application server"], "attr:ci_type"),
@@ -172,4 +172,6 @@ def test_d7_end_to_end_part_of_supports_names_and_monitored_as_reach_the_store()
     assert {"part_of", "supports", "monitored_as", "name", "serves_countries"} <= preds, preds
     assert ("name", '"Payments"') in facts                                # values are stored as JSON
     mon = s.db.execute("SELECT evidence_class FROM facts WHERE predicate = 'monitored_as'").fetchall()
-    assert mon and {r[0] for r in mon} == {"INFERRED"}                      # I-6: proposals until confirmed
+    # AP-5 (supersedes I-6 here): a resource ID equal to the CI identifier is DOCUMENTED; the unmapped row
+    # (PAYAPI-PRD-1, no maps_to) makes no link at all: it is a held monitoring candidate
+    assert mon and {r[0] for r in mon} == {"DOCUMENTED"}

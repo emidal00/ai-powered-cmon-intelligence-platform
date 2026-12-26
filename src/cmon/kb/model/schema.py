@@ -48,9 +48,11 @@ OUT_OF_SCOPE_HEADERS = ("eol", "end_of_life", "eol_date", "end_of_support", "ver
 REASON_CODES = ("UNSUPPORTED_FORMAT", "IMAGE_NOT_READ", "NO_MAPPING", "EMPTY", "DUPLICATE_ROW", "INVALID_VALUE",
                 "AMBIGUOUS_IDENTITY", "CONFLICT", "OUT_OF_SCOPE_COUNTRY", "ADMIN_SKIPPED", "OUT_OF_SCOPE_FIELD",
                 "STATEMENT_NOT_EXTRACTED", "OCR_IDENTIFIER_UNVERIFIED", "OCR_LABEL_ONLY", "PERSONAL_DATA",
-                "DIAGRAM_EDGES_NOT_READ")
+                "DIAGRAM_EDGES_NOT_READ", "TYPE_NOT_CONFIRMED", "MONITORING_UNMAPPED")
 REJECT_CODES = ("incorrect", "incomplete", "duplicate", "out_of_scope", "other")  # business rules A-3
-ROLES = ("kb_viewer", "kb_editor", "kb_validator", "kb_approver", "kb_auditor")  # kb_validator: contract 10 R-1
+ROLES = ("kb_viewer", "kb_editor", "kb_validator", "kb_approver", "kb_auditor", "kb_admin")
+# SD-13: the KB administrator, scoped to a country, acts alone in every KB role
+ADMIN_COVERS = ("kb_viewer", "kb_editor", "kb_validator", "kb_approver", "kb_auditor")  # kb_validator: contract 10 R-1
 
 MIGRATIONS = [
     (1, """
@@ -183,6 +185,12 @@ CREATE INDEX ix_facts_method ON facts (method);
 CREATE INDEX ix_merge_proposals_ab ON merge_proposals (a, b);
 CREATE INDEX ix_aliases_entity ON aliases (entity_id);
 CREATE INDEX ix_entities_merged ON entities (merged_into);
+CREATE TABLE listed_findings (country TEXT PRIMARY KEY, listed TEXT NOT NULL, updated_at TEXT NOT NULL);
+"""),
+    (7, """
+ALTER TABLE kb_versions ADD COLUMN method TEXT;
 """),
 ]
+# SD-13a ruling 1: kb_editor and kb_approver are equivalent to kb_admin (compatibility); kb_viewer stays read-only
+ADMIN_EQUIVALENT = ("kb_admin", "kb_editor", "kb_approver")
 SCHEMA_VERSION = MIGRATIONS[-1][0]

@@ -9,6 +9,11 @@ M-2 / Q-1..Q-6 say so:
 - a shared component with no owning country or no owner team (Owner 2026-12-25, M-2);
 - a stated failover pair missing a value, or a redundancy whose roles are partly stated (M-2);
 - the same identifier named in documents of different applications without evidence that it is shared.
+Owner question types (business rules 3, KB-D8): QT-1 a database pair with no roles, QT-2 one identifier in
+two countries' documents with no shared statement, QT-3 a CI an architecture document names that the supplied
+inventory lacks (no inventory: one capability line, N-3), QT-4 a monitoring name with no identifier whose IP or name
+matches a known CI, QT-5 the backend of a multi-country application; QC conflicts. Never asked (P-8): what another
+document answers, a generic type against its specific type (ci vs vm), references to non-CI items.
 Questions are specific (one entity, one attribute or relationship), cite every source, offer the candidate values
 plus "other" and "unknown", are never asked twice for the same key, and are ordered shared/TIER1 first, then
 conflicts, then unresolved references (Q-6).
@@ -19,14 +24,30 @@ import json
 from collections import defaultdict
 from typing import Any, Iterable
 
-from cmon.kb.model.normalise import norm_key, norm_text
+from cmon.kb.model.normalise import norm_id, norm_key, norm_text, proposal_score
 from cmon.kb.model.schema import (ADMIN_PROVIDED, APPROVED, CONFLICTING, MULTI_VALUED_ATTRIBUTES, PENDING_REVIEW,
                                   REJECTED, REQUIRES_CLARIFICATION, SINGLE_VALUED_RELATIONSHIPS)
+from cmon.kb.model import extract as X
 from cmon.kb.model.extract import _personal
 from cmon.kb.model.store import KnowledgeError, j, qin
 
 NOT_USAGE = ("shared_by", "monitored_as", "located_in", "owned_by", "failover_of")
 OPTIONS_TAIL = ["other", "unknown"]
+# a generic type never conflicts with a more specific one (KB-D8: "ci" vs "vm"; "server" vs "vm")
+GENERIC_TYPES = {"ci": None, "server": {"vm", "host", "cluster"}, "location": None}
+BACKEND_TYPES = ("db_instance", "middleware", "storage")
+# Q-6 groups: shared first, then conflicts, then the rest
+GROUP = {"QT-2": 1, "QT-5": 1, "OWNER_UNKNOWN": 1, "SHARED_NO_OWNER_TEAM": 1, "QC": 2}
+
+
+def _is_generic(value: str, others: set) -> bool:
+    if value in GENERIC_TYPES and GENERIC_TYPES[value] is None:
+        return bool(others - {value})
+    return bool(GENERIC_TYPES.get(value)) and bool(others & GENERIC_TYPES[value])
+
+
+def _countries(v: Any) -> list[str]:
+    return sorted({x.strip().upper() for x in str(v or "").replace(",", ";").split(";") if x.strip()})
 
 
 def single_valued(kind: str, predicate: str) -> bool:
@@ -89,6 +110,10 @@ class QualityMixin:
     # --- the checks ----------------------------------------------------------------------------------------
     def run_checks(self, country: str) -> tuple[list[dict], list[dict]]:
         """``(questions, listed)``. Questions carry ``links`` (draft facts held for clarification)."""
+        with self.reading():
+            return self._run_checks(country)
+
+    def _run_checks(self, country: str) -> tuple[list[dict], list[dict]]:
         facts = self._live(country)
         name = self._name
         questions: list[dict] = []
@@ -103,6 +128,7 @@ class QualityMixin:
                 by_sp[(f["kind"], f["subject"], f["predicate"])].append(f)
             if f["kind"] == "relationship":
                 by_sp[("rel_attrs", f["subject"], f["predicate"], f["object"])].append(f)
+        owner_attr = {f["subject"] for f in live if f["predicate"] == "owner_team"}
         owners = {}
         for f in live:
             if f["kind"] == "attribute" and f["predicate"] == "owning_country":
@@ -126,6 +152,11 @@ class QualityMixin:
                 variants = {j(f["attributes"]) for f in fs}
                 if len(variants) < 2:
                     continue
+            if key[0] == "relationship" and key[2] == "owned_by" and key[1] in owner_attr:
+                continue  # the owner_team attribute carries the same ownership; one question, not two
+            if key[0] == "entity":
+                vals = {str(f["value"]) for f in fs}
+                fs = [f for f in fs if not _is_generic(str(f["value"]), vals)]
             admin = [f for f in fs if f["evidence_class"] == ADMIN_PROVIDED or f["protected"]]
             cur = self._current([f for f in fs if f not in admin]) + admin
             shown = lambda f: j(f["attributes"]) if rel_attrs else j(self._shown(f, name))  # noqa: E731
@@ -149,7 +180,7 @@ class QualityMixin:
                                     f"correction says {', '.join(str(self._shown(a, name)) for a in admin)}. Keep the "
                                     f"correction or accept the document?",
                         "options": ["keep the correction", "accept the document"] + OPTIONS_TAIL,
-                        "asked_reason": "C-4: a document contradicts an admin correction",
+                        "asked_reason": "QC (C-4): a document contradicts an admin correction",
                         "evidence": self._cite(f) + [c for a in admin for c in self._cite(a)]})
                 continue
             k = "CONFLICT|" + "|".join(str(x) for x in key[1:])
@@ -164,7 +195,8 @@ class QualityMixin:
                 "facts": [f["fact_id"] for f in cur], "links": [f["fact_id"] for f in cur if f["status"] != APPROVED],
                 "priority": prio([subj], 1),
                 "question": f"{what}: sources disagree ({' vs '.join(vals)}). Which is correct?",
-                "options": vals + OPTIONS_TAIL, "asked_reason": "C-2: different documents disagree; no automatic winner",
+                "options": vals + OPTIONS_TAIL,
+                "asked_reason": "QC (C-2): different documents disagree; no automatic winner",
                 "evidence": [c for f in cur for c in self._cite(f)]})
 
         # 2. alias with two targets in one scope
@@ -182,7 +214,7 @@ class QualityMixin:
                     "question": f"Alias {r['alias_key']}" + (f" ({r['tool']})" if r["tool"] else "") +
                                 f" points to {' and '.join(sorted(name(t) for t in targets))}. Which is it?",
                     "options": sorted(name(t) for t in targets) + OPTIONS_TAIL,
-                    "asked_reason": "an alias has two targets in the same scope", "evidence": []})
+                    "asked_reason": "QC: an alias has two targets in the same scope", "evidence": []})
 
         # 3. shared CIs: owning country required (Owner 2026-12-25); owner team (M-2)
         shared = sorted({f["subject"] for f in live if self._entity(f["subject"])["country"] is None
@@ -201,33 +233,8 @@ class QualityMixin:
                         "asked_reason": "a shared CI needs an owning country; its approval is blocked until then",
                         "evidence": [c for f in live if f["subject"] == eid for c in self._cite(f)]})
 
-        # 4. references no document inventories (M-2), unless an alias or merge candidate explains them
-        described = {f["subject"] for f in live if f["kind"] == "entity" or f["evidence_class"] == ADMIN_PROVIDED}
-        cand = {r["entity_id"] for r in self.db.execute("SELECT entity_id FROM aliases WHERE status = 'PROPOSED'")}
-        cand |= {x for r in self.db.execute("SELECT a, b FROM merge_proposals WHERE status = 'PROPOSED'")
-                 for x in (r["a"], r["b"])}
-        for f in live:
-            if f["kind"] != "relationship" or f["object"] in described or f["predicate"] in NOT_USAGE:
-                continue
-            o = self._entity(f["object"])
-            if o["type"] in ("location", "monitoring_tool", "team"):
-                continue
-            if f["object"] in cand:
-                listed.append({"kind": "UNRESOLVED_WITH_CANDIDATE", "about": [f["object"]],
-                               "text": f"{o['primary_id']} is not inventoried; an alias or merge candidate is pending"})
-                continue
-            k = f"UNRESOLVED_REFERENCE|{f['object']}"
-            if k in answered or any(q["key"] == k for q in questions):
-                continue
-            questions.append({
-                "key": k, "kind": "UNRESOLVED_REFERENCE", "about": [f["object"], f["subject"]],
-                "facts": [f["fact_id"]], "links": [], "priority": prio([f["subject"]], 2),
-                "question": f"{name(f['subject'])} {f['predicate']} {o['primary_id']}, which appears in no "
-                            f"inventory. Is it a component of {name(f['subject'])}, and what is it?",
-                "options": [f"a component of {name(f['subject'])}", "not a component (reference is wrong)"] +
-                           OPTIONS_TAIL,
-                "asked_reason": "M-2: a reference cannot be resolved and no alias candidate exists",
-                "evidence": self._cite(f)})
+        # 4. QT-3: a CI a document names that the supplied inventory lacks (business rules 3, N-1, N-3)
+        self._qt_checks(country, live, questions, listed, answered, prio)
 
         # 5. shared by evidence (R-6) -> listed; owner team missing on a shared component (M-2) -> asked
         for eid, subs in sorted(users.items()):
@@ -269,7 +276,7 @@ class QualityMixin:
                     "question": f"{name(eid)} appears in documents for {', '.join(sorted(apps))}. Is it one component "
                                 f"shared by them?",
                     "options": ["shared by " + ", ".join(sorted(apps)), "not shared"] + OPTIONS_TAIL,
-                    "asked_reason": "the same identifier in documents of different applications, with no stated use",
+                    "asked_reason": "QT-2: the same identifier in documents of different applications, with no stated use",
                     "evidence": [c for f in live if f["subject"] == eid for c in self._cite(f)]})
 
         # 6. failover pairs and redundancy roles (M-2: only when a stated pair is missing a value)
@@ -283,7 +290,9 @@ class QualityMixin:
                         "question": f"{name(f['subject'])} is a failover of {name(f['object'])}, but the mode is not "
                                     f"stated. Active/standby or active/active?",
                         "options": ["active_standby", "active_active"] + OPTIONS_TAIL,
-                        "asked_reason": "M-2: a stated failover pair is missing its mode", "evidence": self._cite(f)})
+                        "asked_reason": ("QT-1" if all(self._entity(e)["subtype"] == "db_instance"
+                                                       for e in (f["subject"], f["object"])) else "M-2") +
+                                        ": a stated failover pair is missing its mode", "evidence": self._cite(f)})
         role_of = {f["subject"]: f["value"] for f in live if f["predicate"] in ("role", "status", "ha_role")
                    and f["kind"] == "attribute"}
         by_parent = defaultdict(set)
@@ -321,8 +330,253 @@ class QualityMixin:
                     ("ci", "technical_service", "external_system"):
                 listed.append({"kind": "ORPHAN", "about": [f["subject"]],
                                "text": f"{name(f['subject'])} is inventoried but linked to nothing"})
+        for q in questions:  # Q-6: shared (QT-2, QT-5) first, then conflicts (QC), then the rest
+            g = GROUP.get(q["asked_reason"].split(":")[0].split(" ")[0], GROUP.get(q["kind"], 3))
+            q["priority"] = g * 10 + q["priority"]
         questions.sort(key=lambda q: (q["priority"], q["key"]))
         return questions, listed
+
+    def _linked_countries(self, country: str) -> list[str]:
+        """Other countries that hold an identifier this country also holds (their questions may change)."""
+        return [r[0] for r in self.db.execute(
+            "SELECT DISTINCT b.country FROM entities a JOIN entities b ON a.key = b.key AND a.type = b.type WHERE "
+            "a.country = ? AND b.country IS NOT NULL AND b.country != ? AND a.type = 'ci' AND a.merged_into IS NULL "
+            "AND b.merged_into IS NULL ORDER BY 1", (country, country))]
+
+    def _docs_of(self, facts: Iterable[dict]) -> list[str]:
+        return sorted({p.get("document") or "administrator" for f in facts for p in f["provenance"]})
+
+    def _inventoried(self) -> dict[str, set]:
+        """Identifier key -> countries whose supplied inventory types it (a documented table row with a specific
+        CI type, not a generic flow-table endpoint)."""
+        out: dict[str, set] = defaultdict(set)
+        for r in self.db.execute(
+                "SELECT e.key, e.country FROM facts f JOIN entities e ON e.entity_id = f.subject WHERE f.kind = "
+                "'entity' AND f.method = 'TABLE_MAPPING' AND f.status != ? AND e.type = 'ci' AND f.value != '\"ci\"' "
+                "AND e.merged_into IS NULL AND e.country IS NOT NULL", (REJECTED,)):
+            out[r["key"]].add(r["country"])
+        return out
+
+    def _qt_checks(self, country: str, live: list[dict], questions: list, listed: list, answered: set, prio) -> None:
+        """Owner question types QT-1..QT-5 and the conflicts they come with (business rules 3; KB-D8)."""
+        name = self._name
+        ent = self._entity
+        inv = self._inventoried()
+        has_inventory = any(country in ccs for ccs in inv.values())
+        def ask(q: dict) -> None:
+            if q["key"] not in answered and not any(x["key"] == q["key"] for x in questions):
+                questions.append({"facts": [], "links": [], "evidence": [], "priority": 0, **q})
+        by_subj: dict[str, list] = defaultdict(list)
+        for f in live:
+            by_subj[f["subject"]].append(f)
+            if f["object"]:
+                by_subj[f["object"]].append(f)
+        def attr(eid: str, *preds: str) -> list[dict]:
+            return [f for f in by_subj.get(eid, []) if f["subject"] == eid and f["kind"] == "attribute"
+                    and f["predicate"] in preds]
+        def roles(eid: str) -> set:
+            return {str(f["value"]).casefold() for f in attr(eid, "role", "ha_role", "status")}
+        shared_said = {f["subject"] for f in live if f["predicate"] in ("shared", "shared_by")}
+
+        # QT-2 and the cross-country ownership conflict: one identifier in two countries' documents (R-6)
+        multi = defaultdict(dict)
+        for r in self.db.execute("SELECT e.entity_id, e.key, e.country FROM entities e WHERE e.type = 'ci' AND "
+                                 "e.country IS NOT NULL AND e.merged_into IS NULL AND EXISTS (SELECT 1 FROM facts f "
+                                 "WHERE (f.subject = e.entity_id OR f.object = e.entity_id) AND f.status != ?)",
+                                 (REJECTED,)):
+            multi[r["key"]][r["country"]] = r["entity_id"]
+        for key, per in sorted(multi.items()):
+            if len(per) < 2:
+                continue
+            host = min(inv.get(key) or per)
+            if host != country or host not in per:
+                continue
+            eids = [per[host]] + [per[c] for c in sorted(per) if c != host]
+            others = {c: self.facts([r["fact_id"] for r in self.db.execute(
+                "SELECT fact_id FROM facts WHERE (subject = ? OR object = ?) AND status != ? ORDER BY fact_id",
+                (e, e, REJECTED))]) for c, e in per.items()}
+            if any(f["predicate"] in ("shared", "shared_by") and f["subject"] in eids for fs in others.values()
+                   for f in fs):
+                continue
+            owner_facts = {c: [f for f in fs if f["subject"] == per[c] and f["predicate"] == "owner_team"
+                               and not any(x.startswith("corrected_by:") or x == "decided" for x in f["review_flags"])]
+                           for c, fs in others.items()}
+            owning = sorted(c for c, fs in owner_facts.items() if fs)
+            where = ", ".join(f"{c} ({'; '.join(self._docs_of(others[c]))})" for c in sorted(per))
+            ask({"key": f"QT2|{key}", "kind": "SHARED_UNCLEAR", "about": eids, "priority": 0,
+                 "question": f"{name(eids[0])} appears in documents of {where}. Is it shared infrastructure?",
+                 "options": [f"shared, owned by {c}" for c in owning] + ["not shared", "unknown"],
+                 "asked_reason": "QT-2: the same identifier in two countries' documents, with no shared statement",
+                 "evidence": [c for fs in others.values() for f in fs if f["kind"] == "entity" for c in self._cite(f)]})
+            vals = defaultdict(list)
+            for c, fs in owner_facts.items():
+                for f in fs:
+                    vals[str(f["value"])].append(f)
+            if len(vals) > 1:
+                cur = [f for fs in vals.values() for f in fs]
+                shown = " vs ".join(f"{v} ({'; '.join(self._docs_of(fs))})" for v, fs in sorted(vals.items()))
+                ask({"key": f"CONFLICT|key:{key}|owner_team", "kind": "OWNERSHIP_CONFLICT", "about": eids,
+                     "facts": [f["fact_id"] for f in cur], "links": [f["fact_id"] for f in cur if f["status"] != APPROVED],
+                     "question": f"{name(eids[0])}: owner team: sources disagree ({shown}). Which is correct?",
+                     "options": sorted(vals) + OPTIONS_TAIL,
+                     "asked_reason": "QC (C-2): different documents disagree; no automatic winner",
+                     "evidence": [c for f in cur for c in self._cite(f)]})
+
+        # QT-3: a CI a document names that the country's supplied inventory lacks (N-3: no inventory, one line)
+        cand = {r["entity_id"] for r in self.db.execute("SELECT entity_id FROM aliases WHERE status = 'PROPOSED'")}
+        cand |= {x for r in self.db.execute("SELECT a, b FROM merge_proposals WHERE status = 'PROPOSED'")
+                 for x in (r["a"], r["b"])}
+        admin_said = {f["subject"] for f in live if f["evidence_class"] == ADMIN_PROVIDED}
+        missing = []
+        for eid in sorted(by_subj):
+            e = ent(eid)
+            if e["type"] != "ci" or e["country"] != country or country in inv.get(e["key"], ()) \
+                    or inv.get(e["key"]) or eid in admin_said:
+                continue
+            refs = [f for f in by_subj[eid] if f["predicate"] not in NOT_USAGE or f["object"] != eid]
+            if not refs:
+                continue
+            if eid in cand:
+                listed.append({"kind": "UNRESOLVED_WITH_CANDIDATE", "about": [eid],
+                               "text": f"{e['primary_id']} is not inventoried; an alias or merge candidate is pending"})
+                continue
+            missing.append((eid, e, refs))
+        if missing and not has_inventory:
+            listed.append({"kind": "CAPABILITY", "about": [], "text": f"{country}: no infrastructure inventory supplied; "
+                           f"{len(missing)} component(s) named in documents are not checked against one"})
+        elif missing:
+            for eid, e, refs in missing:
+                rel = next((f for f in refs if f["kind"] == "relationship" and f["object"] == eid), None)
+                kind = next((str(f["value"]) for f in refs if f["kind"] == "entity" and f["subject"] == eid
+                             and f["value"] not in ("ci", None)), None)
+                user = name(rel["subject"]) if rel else None
+                ask({"key": f"UNRESOLVED_REFERENCE|{eid}", "kind": "UNRESOLVED_REFERENCE",
+                     "about": [eid] + ([rel["subject"]] if rel else []), "facts": [f["fact_id"] for f in refs],
+                     "priority": prio([eid], 2),
+                     "question": f"{'; '.join(self._docs_of(refs))} names {(kind.replace('_', ' ') + ' ') if kind else ''}"
+                                 f"{e['primary_id']}, which is missing from the {country} inventory. Is it a component"
+                                 f"{' of ' + user if user else ''}, and what is it?",
+                     "options": [f"a component{' of ' + user if user else ''}", "not a component (reference is wrong)"]
+                                + OPTIONS_TAIL,
+                     "asked_reason": "QT-3: a document names a component missing from the supplied inventory",
+                     "evidence": [c for f in refs for c in self._cite(f)]})
+
+        # QT-5: the backend of an application that serves several countries, with nothing saying who uses it
+        standby = {f["subject"] for f in live if f["predicate"] == "failover_of"
+                   and f["attributes"].get("mode") == "active_standby"}
+        for app in sorted({f["subject"] for f in live if f["predicate"] == "serves_countries"}):
+            serves = sorted({c for f in attr(app, "serves_countries") for c in _countries(f["value"])})
+            if len(serves) < 2 or ent(app)["type"] != "application":
+                continue
+            for f in live:
+                if f["predicate"] != "part_of" or f["object"] != app:
+                    continue
+                b = f["subject"]
+                if ent(b)["subtype"] not in BACKEND_TYPES or b in standby or b in shared_said:
+                    continue
+                ask({"key": f"QT5|{b}", "kind": "SHARED_UNCLEAR", "about": [b, app], "facts": [f["fact_id"]],
+                     "question": f"I could not determine whether {name(b)}, a backend of {name(app)} (serves "
+                                 f"{', '.join(serves)}), is shared across countries.",
+                     "options": [f"shared, owned by {ent(app)['country']}", "not shared", "unknown"],
+                     "asked_reason": "QT-5: a backend of a multi-country application; nothing states which "
+                                     "countries use it",
+                     "evidence": self._cite(f) + [c for x in attr(app, "serves_countries") for c in self._cite(x)]})
+
+        # QC: a stated active/active pair against a member documented as standby
+        for f in live:
+            if f["predicate"] != "failover_of" or f["attributes"].get("mode") != "active_active":
+                continue
+            for m, other in ((f["subject"], f["object"]), (f["object"], f["subject"])):
+                rf = [x for x in attr(m, "role", "ha_role", "status") if str(x["value"]).casefold() in
+                      ("standby", "passive")]
+                if not rf:
+                    continue
+                ask({"key": f"QC-FAILOVER|{m}", "kind": "FAILOVER_ROLE_CONFLICT", "about": [m, other],
+                     "facts": [f["fact_id"]] + [x["fact_id"] for x in rf],
+                     "links": [x["fact_id"] for x in [f] + rf if x["status"] != APPROVED], "priority": prio([m], 1),
+                     "question": f"{name(m)}: {'; '.join(self._docs_of([f]))} says {name(f['object'])} and "
+                                 f"{name(f['subject'])} run active/active, but {'; '.join(self._docs_of(rf))} says "
+                                 f"{name(m)} is {rf[0]['value']}. Which is correct?",
+                     "options": ["active_active", f"{name(m)} is {rf[0]['value']} (active_standby)"] + OPTIONS_TAIL,
+                     "asked_reason": "QC (C-2): different documents disagree; no automatic winner",
+                     "evidence": self._cite(f) + [c for x in rf for c in self._cite(x)]})
+
+        # QC: one tool value mapped to two CMON severities
+        sev = defaultdict(lambda: defaultdict(list))
+        for f in live:
+            if f["predicate"] == "severity_map" and isinstance(f["value"], dict):
+                for k, v in f["value"].items():
+                    sev[(f["subject"], k)][str(v)].append(f)
+        for (tool, k), vals in sorted(sev.items()):
+            if len(vals) < 2:
+                continue
+            cur = [f for fs in vals.values() for f in fs]
+            shown = " vs ".join(f"{v} ({'; '.join(self._docs_of(fs))})" for v, fs in sorted(vals.items()))
+            scope = sorted({c for f in cur for p in f["provenance"] if p.get("document_id")
+                            for c in self.document(p["document_id"])["countries"]}) or [country]
+            ask({"key": f"QC-SEV|{name(tool)}|{k}|{j(sorted(vals))}", "kind": "SEVERITY_CONFLICT", "about": [tool],
+                 "priority": 1, "country": scope[0],  # one question for a dictionary shared by several countries
+                 "facts": [f["fact_id"] for f in cur], "links": [f["fact_id"] for f in cur if f["status"] != APPROVED],
+                 "question": f"{name(tool)} {k.upper()}: CMON severity: sources disagree ({shown}). Which is correct?",
+                 "options": sorted(vals) + OPTIONS_TAIL,
+                 "asked_reason": "QC (C-2): different documents disagree; no automatic winner",
+                 "evidence": [c for f in cur for c in self._cite(f)]})
+
+        # QT-1: database servers grouped as a pair, no failover mode and no active/standby roles in any document
+        groups = defaultdict(list)
+        for f in live:
+            if f["predicate"] == "redundancy_group":
+                groups[str(f["value"])].append(f)
+        for g, fs in sorted(groups.items()):
+            members = sorted({f["subject"] for f in fs}, key=name)
+            if len(members) < 2 or any(ent(m)["subtype"] != "db_instance" for m in members):
+                continue
+            if any(f["predicate"] == "failover_of" and f["attributes"].get("mode") and {f["subject"], f["object"]}
+                   <= set(members) for f in live):
+                continue
+            if sorted(r for m in members for r in roles(m) & {"active", "standby", "passive"}) == ["active", "standby"]:
+                continue  # N-1: the inventory states the roles
+            a, b = name(members[0]), name(members[1])
+            ask({"key": f"QT1|{g}", "kind": "ROLES_UNKNOWN_PAIR", "about": members, "facts": [f["fact_id"] for f in fs],
+                 "priority": prio(members, 3),
+                 "question": f"I identified two database servers ({', '.join(name(m) for m in members)}) but could "
+                             f"not determine their active and standby roles.",
+                 "options": [f"{a} active, {b} standby", f"{b} active, {a} standby", "active_active"] + OPTIONS_TAIL,
+                 "asked_reason": "QT-1: a database pair with no failover mode or roles in any document",
+                 "evidence": [c for f in fs for c in self._cite(f)]})
+
+        # QT-4: a monitoring name with no identifier whose IP or name matches a known CI (R-4: never merged)
+        cis = sorted({f["subject"] for f in live if f["kind"] == "entity" and ent(f["subject"])["type"] == "ci"})
+        for c in self.db.execute("SELECT * FROM candidates WHERE country = ? AND status = 'PENDING_REVIEW' ORDER BY "
+                                 "candidate_id", (country,)).fetchall():
+            cl = json.loads(c["claims"])
+            if not cl or "monitoring" not in cl[0]:
+                continue
+            m = cl[0]["monitoring"]
+            res, ip = m.get("resource_id") or "", m.get("ip") or ""
+            hits = []
+            for e in cis:
+                ipf = [f for f in attr(e, "ip_address") if ip and str(f["value"]) == ip]
+                named = proposal_score(norm_id(res), ent(e)["key"]) is not None
+                if ipf or named:
+                    hits.append((e, ipf))
+            if not hits:
+                listed.append({"kind": "MONITORING_UNMAPPED", "about": [], "text": f"{m.get('tool')} name {res} "
+                               f"matches no inventory item; held for review"})
+                continue
+            names = [name(e) for e, _ in hits]
+            ask({"key": f"QT4|{m.get('tool')}|{norm_id(res)}", "kind": "SAME_COMPONENT", "about": [e for e, _ in hits],
+                 "facts": [f["fact_id"] for _, fs in hits for f in fs], "priority": prio([e for e, _ in hits], 3),
+                 "question": f"{m.get('tool')} reports {res}" + (f" (IP {ip})" if ip else "") + ", which no "
+                             f"inventory identifier names; the inventory has {', '.join(names)}" +
+                             (f" with the same IP {ip}" if any(fs for _, fs in hits) else " with a similar name") +
+                             ". Are they the same component?",
+                 "options": [f"same component as {n}" for n in names] + ["not the same", "unknown"],
+                 "asked_reason": "QT-4: different names in the monitoring dictionary and the inventory, with "
+                                 "corroborating attributes",
+                 "evidence": [{"document": self.document(c["document_id"])["name"], "locator": json.loads(c["locator"]),
+                               "text": c["text"], "value": res}] + [x for _, fs in hits for f in fs
+                                                                    for x in self._cite(f)]})
 
     # --- clarifications ------------------------------------------------------------------------------------
     def refresh_checks(self, country: str, *, actor: str = "system") -> list[dict]:
@@ -334,24 +588,27 @@ class QualityMixin:
                 self._open_question(q, country, actor)
             for c in self.db.execute("SELECT q_id, key FROM clarifications WHERE status = 'OPEN' AND (country = ? OR "
                                      "country IS NULL)", (country,)).fetchall():
-                if c["key"] not in keys and not c["key"].startswith("RAISED|"):
+                if c["key"] not in keys and not c["key"].startswith(("RAISED|", "MAPPING|", "ABSENT|")):
                     self.db.execute("UPDATE clarifications SET status = 'RESOLVED_BY_DOCUMENTS' WHERE q_id = ?",
                                     (c["q_id"],))
                     self.audit(actor, None, country, "clarification_resolved_by_documents", [c["q_id"]])
                     self._release(c["q_id"], actor)
             self._listed = {**getattr(self, "_listed", {}), country: listed}
+            self.db.execute("INSERT OR REPLACE INTO listed_findings VALUES (?, ?, ?)", (country, j(listed), self._now()))
             return self.clarifications(country)
 
     def listed(self, country: str) -> list[dict]:
         """Findings that are listed, not asked (orphans, shared by evidence, roles not stated, ...)."""
-        if country not in getattr(self, "_listed", {}):
-            self._listed = {**getattr(self, "_listed", {}), country: self.run_checks(country)[1]}
+        if country not in getattr(self, "_listed", {}):  # recorded by the last check run (KB-D4: not recomputed)
+            row = self.db.execute("SELECT listed FROM listed_findings WHERE country = ?", (country,)).fetchone()
+            self._listed = {**getattr(self, "_listed", {}),
+                            country: json.loads(row["listed"]) if row else self.run_checks(country)[1]}
         return self._listed[country]
 
     def _open_question(self, q: dict, country: str, actor: str) -> int:
         row = self.db.execute("SELECT q_id, status FROM clarifications WHERE key = ?", (q["key"],)).fetchone()
-        cc = country if all(self._entity(e)["country"] is not None for e in q["about"]) else \
-            self._owner(q["about"][0]) or None
+        cc = q.get("country") or (country if all(self._entity(e)["country"] is not None for e in q["about"]) else
+                                  self._owner(q["about"][0]) or None)
         if row is None:
             qid = self.db.execute(
                 "INSERT INTO clarifications (key, kind, country, about, question, options, asked_reason, evidence, "
@@ -363,6 +620,10 @@ class QualityMixin:
             qid = row["q_id"]
             if row["status"] != "OPEN":
                 return qid
+            # an open question shows the current wording and evidence (names and documents as they are now), so
+            # its text does not depend on the order documents arrived in (AA-3); its key and options stay
+            self.db.execute("UPDATE clarifications SET question = ?, evidence = ? WHERE q_id = ? AND (question != ? "
+                            "OR evidence != ?)", (q["question"], j(q["evidence"]), qid, q["question"], j(q["evidence"])))
         for fid in q["links"]:
             f = self.fact(fid)
             if f["status"] == PENDING_REVIEW:
@@ -457,6 +718,8 @@ class QualityMixin:
             if c is None or c["status"] != "OPEN":
                 raise KnowledgeError(f"clarification Q-{q_id} is not open")
             about = json.loads(c["about"])
+            if c["kind"] in ("MAPPING_UNCERTAIN", "ABSENT_FROM_NEW_VERSION"):
+                return self._answer_admin_item(c, about, actor, choice)
             subj = about["entity_ids"][0]
             if self._entity(subj)["country"] is None:  # shared CI: only the owning country answers
                 owner = self._owner(subj)
@@ -487,8 +750,32 @@ class QualityMixin:
                             "WHERE q_id = ?", (j(ans), actor, self._now(), q_id))
             self.audit(actor, "kb_editor", c["country"], "clarification_answered", [q_id] + made, after=ans)
             self._release(q_id, actor, keep)
-            self.refresh_checks(c["country"] or self._owner(subj) or "", actor=actor)
+            country = c["country"] or self._owner(subj) or ""
+            self.refresh_checks(country, actor=actor)
+            # SD-13a rule 5: an administrator's answer is approved and activated at once, in a new version
+            ans["version"] = self.after_answer(self._owner(subj) or c["country"] if self._entity(subj)["country"] is None
+                                               else c["country"], actor, [])
             return ans
+
+    def _answer_admin_item(self, c: Any, about: dict, actor: str, choice: str) -> dict:
+        """A mapping question or a "not in the new version: keep or retire?" question (SD-13a, V-2)."""
+        self.require(actor, "kb_editor", c["country"])
+        options = json.loads(c["options"])
+        if choice not in options:
+            raise KnowledgeError(f"choose one of {options}")
+        docs: list[str] = []
+        if c["kind"] == "MAPPING_UNCERTAIN":
+            docs = self._answer_mapping(c, choice, actor)
+        elif choice == "retire":
+            live = [f for f in about["fact_ids"] if f in (self.active_version(c["country"]) or {}).get("fact_ids", [])]
+            if live:
+                self.request_retirement(live, actor, f"not in the new document version (Q-{c['q_id']})")
+        ans = {"choice": choice, "value": None, "facts": [], "note": ""}
+        self.db.execute("UPDATE clarifications SET status = 'ANSWERED', answer = ?, answered_by = ?, answered_at = ? "
+                        "WHERE q_id = ?", (j(ans), actor, self._now(), c["q_id"]))
+        self.audit(actor, "kb_editor", c["country"], "clarification_answered", [c["q_id"]], after=ans)
+        ans["version"] = self.after_answer(c["country"], actor, docs)
+        return ans
 
     def _answer_facts(self, kind: str, about: dict, choice: str, value: Any, actor: str, prov: dict,
                       keep: list) -> list[str]:
@@ -532,8 +819,56 @@ class QualityMixin:
                                 attributes={**f["attributes"], "mode": value or choice})]
         if kind == "ROLE_UNKNOWN":
             return [self._admin(subj, "role", value or choice, None, actor, prov, "answer: role")]
-        if kind == "SHARED_UNCLEAR":
-            return [self._admin(subj, "shared", choice != "not shared", None, actor, prov, f"answer: {choice}")]
+        if kind == "SHARED_UNCLEAR":  # QT-2 / QT-5: "shared, owned by <CC>" also records the owning country
+            out = [self._admin(subj, "shared", choice != "not shared", None, actor, prov, f"answer: {choice}")]
+            if choice.startswith("shared, owned by "):
+                out.append(self._admin(subj, "owning_country", choice.rsplit(" ", 1)[1].upper(), None, actor, prov,
+                                       f"answer: {choice}"))
+            return out
+        if kind == "FAILOVER_ROLE_CONFLICT":  # the stated pair's mode as answered; the other source stays kept
+            pair = next(f for f in held if f["predicate"] == "failover_of")
+            keep += [f["fact_id"] for f in held]
+            mode = "active_active" if choice == "active_active" else "active_standby" if choice != "other" else value
+            return [self._admin(pair["subject"], "failover_of", None, pair["object"], actor, prov,
+                                f"answer: {choice}", attributes={**pair["attributes"], "mode": mode})]
+        if kind == "SEVERITY_CONFLICT":
+            chosen = str(value if choice == "other" else choice).upper()
+            keys = {k for f in held for k in (f["value"] or {})}
+            keep += [f["fact_id"] for f in held if str(next(iter(f["value"].values()))).upper() != chosen]
+            return [self._admin(subj, "severity_map", {k: chosen}, None, actor, prov, f"answer: {choice}")
+                    for k in sorted(keys)]
+        if kind == "ROLES_UNKNOWN_PAIR":  # QT-1
+            a, b = about["entity_ids"][:2]
+            if choice == "active_active":
+                return [self._admin(b, "failover_of", None, a, actor, prov, "answer: active_active",
+                                    attributes={"mode": "active_active"})]
+            if choice.endswith(" standby") and " active, " in choice:
+                act, stb = choice[:-len(" standby")].split(" active, ")
+                ids = {self._name(e): e for e in (a, b)}
+                return [self._admin(ids[stb], "failover_of", None, ids[act], actor, prov, f"answer: {choice}",
+                                    attributes={"mode": "active_standby"}),
+                        self._admin(ids[act], "role", "active", None, actor, prov, f"answer: {choice}"),
+                        self._admin(ids[stb], "role", "standby", None, actor, prov, f"answer: {choice}")]
+            return [self._admin(a, "answer", value or choice, None, actor, prov, f"answer: {choice}")]
+        if kind == "SAME_COMPONENT":  # QT-4: "same" adds the tool's name as an alias proposal; never a merge
+            key = None
+            for c in self.db.execute("SELECT * FROM candidates WHERE status = 'PENDING_REVIEW'").fetchall():
+                cl = json.loads(c["claims"])
+                if cl and "monitoring" in cl[0] and prov["text"].find(cl[0]["monitoring"]["resource_id"]) >= 0:
+                    key = (c, cl[0]["monitoring"])
+                    break
+            if key is None:
+                return []
+            c, m = key
+            self.db.execute("UPDATE candidates SET status = ?, decided_by = ?, decided_at = ? WHERE candidate_id = ?",
+                            ("RESOLVED", actor, self._now(), c["candidate_id"]))
+            if not choice.startswith("same component as "):
+                return []
+            target = next(e for e in about["entity_ids"] if self._name(e) == choice[len("same component as "):])
+            tool = self._resolve(X.Ref("monitoring_tool", m["tool"]), self._entity(target)["country"], shared=False,
+                                 actor=actor)[0]
+            return [self._admin(tool, "monitored_as", None, target, actor, prov, f"answer: {choice}",
+                                attributes={"resource_id": m["resource_id"]})]
         if kind == "UNRESOLVED_REFERENCE":
             if choice.startswith("not a component"):
                 for f in held:  # the reference is wrong: the draft item is rejected, with this answer as reason

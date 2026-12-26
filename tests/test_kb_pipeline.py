@@ -51,14 +51,14 @@ def store():
 @pytest.mark.skipif(not HAS_PYPDF, reason="optional extra kb (pypdf) not installed")
 def test_kb_real_files_end_to_end_to_active_kb():
     s = store()
-    out = ingest_files(s, files(), "Ana Editor", ["XA"], ocr=NO_OCR)
+    out = ingest_files(s, files(), "Ana Editor", ["XA"], ocr=NO_OCR, auto=False)
     assert out["batch_id"] and [d["status"] for d in out["documents"]] == ["uploaded"] * 4
     docs = {d["name"]: d for d in out["documents"]}
     inv = docs["XA inventory.xlsx"]["mapping_proposals"][0]
     assert inv["mapping"]["entity_type"] == "ci" and inv["mapping"]["columns"]["Hostname"] == "id"
     assert inv["mapping"]["columns"]["OS Version"] == "out_of_scope"
     assert inv["mapping"]["columns"]["Contact Email"] == "out_of_scope"
-    # nothing is processed until a person confirms each mapping
+    # manual path (optional since SD-13a, auto=False): nothing is processed until a person confirms each mapping
     run0 = s.process("XA", [d["document_id"] for d in out["documents"]], "Ana Editor")
     inv_items = next(r for r in run0["reconciliation"] if r["document"] == "XA inventory.xlsx")
     assert {i["reason_code"] for b in inv_items["blocks"] for i in b["items"]} == {"NO_MAPPING"}
