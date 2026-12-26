@@ -169,7 +169,7 @@ class _KB:
             a = self.apps[aid]
             svc = f", services {', '.join(a['services'])}" if a.get("services") else ""
             parts.append(f"{a['name']} ({aid}, {a['criticality']}, "
-                         f"{'customer-facing' if a['customer_facing'] else 'not customer-facing'}{svc})")
+                         f"{'customer-facing not documented' if isinstance(a['customer_facing'], str) else 'customer-facing' if a['customer_facing'] else 'not customer-facing'}{svc})")
         return {"label": "potential (from knowledge)", "text": "Potential (from knowledge): " + "; ".join(parts),
                 "refs": [f"{aid}@{self.ref}" for aid in apps], "customer_impact": "UNKNOWN"}
 

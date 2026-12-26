@@ -1259,7 +1259,8 @@ def _affected_applications(ctx: _Ctx, groups: list[Any]) -> tuple[Statement, ...
                     maybe.setdefault(a.application_id, a)
     for aid in sorted(maybe):
         a = maybe[aid]
-        facing = "customer-facing" if a.customer_facing else "not customer-facing"
+        facing = ("customer-facing not documented" if isinstance(a.customer_facing, str)  # KB Undocumented marker
+                  else "customer-facing" if a.customer_facing else "not customer-facing")
         out.append(Statement(Label.INFERRED, f"{a.name}, {a.criticality}, {facing}, may be affected", (cat.ref,), "APP"))
     for s in cat.services():
         if set(s.application_ids) & set(maybe):
