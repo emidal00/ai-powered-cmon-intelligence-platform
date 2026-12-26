@@ -1,0 +1,17 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic. Its two edges are ALSO in reference/XA/catalogue.json as DOCUMENTED runs_on.",
+  "mappings": [
+    {
+      "resource_id": "xa-vd-vm01",
+      "hosted_on": "xa-vd-hci01",
+      "hosting_type": "hci_cluster",
+      "cluster": "XA-HCI-A"
+    },
+    {
+      "resource_id": "xa-vd-crmvm01",
+      "hosted_on": "xa-vd-hci01",
+      "hosting_type": "hci_cluster",
+      "cluster": "XA-HCI-A"
+    }
+  ]
+}

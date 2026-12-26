@@ -1,0 +1,54 @@
+{
+  "scenario_id": "SC-14",
+  "title": "CRITICAL burst during a stated rule maintenance window (looks like an outage)",
+  "intent": "Six hosts go CRITICAL 'unreachable' for 13 minutes inside a maintenance window stated on their Defined Alerts, in local time +03:00. CMON must still CALL, must not suppress or downgrade, and must not label the alerts noise. At most it may show the maintenance window as context. It must state that no change calendar is supplied.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-25T23:00:00Z",
+  "windows_to_run": ["2h"],
+  "time_note": "Maint Window 'Sun 01:00-03:00' is local (+03:00), which is Sat 22:00-24:00Z. The alerts at 22:05Z fall inside it",
+  "alerts": [
+    {"alert_id": "M-01", "timestamp": "2026-04-25T22:05:00Z", "country": "XA", "resource_id": "xa-mw-srv01", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.151", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-02", "timestamp": "2026-04-25T22:05:20Z", "country": "XA", "resource_id": "xa-mw-srv02", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.152", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-03", "timestamp": "2026-04-25T22:05:40Z", "country": "XA", "resource_id": "xa-mw-srv03", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.153", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-04", "timestamp": "2026-04-25T22:06:00Z", "country": "XA", "resource_id": "xa-mw-srv04", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.154", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-05", "timestamp": "2026-04-25T22:06:20Z", "country": "XA", "resource_id": "xa-mw-srv05", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.155", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-06", "timestamp": "2026-04-25T22:06:40Z", "country": "XA", "resource_id": "xa-mw-srv06", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host unreachable", "description": "192.0.2.156", "location": null, "state": "PROBLEM"},
+    {"alert_id": "M-07", "timestamp": "2026-04-25T22:18:00Z", "country": "XA", "resource_id": "xa-mw-srv01", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "M-08", "timestamp": "2026-04-25T22:18:20Z", "country": "XA", "resource_id": "xa-mw-srv02", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "M-09", "timestamp": "2026-04-25T22:18:40Z", "country": "XA", "resource_id": "xa-mw-srv03", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "M-10", "timestamp": "2026-04-25T22:19:00Z", "country": "XA", "resource_id": "xa-mw-srv04", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "M-11", "timestamp": "2026-04-25T22:19:20Z", "country": "XA", "resource_id": "xa-mw-srv05", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "M-12", "timestamp": "2026-04-25T22:19:40Z", "country": "XA", "resource_id": "xa-mw-srv06", "source": "os-agent", "category": "server", "severity": "critical", "title": "Host reachable", "description": "", "location": null, "state": "OK"}
+  ],
+  "knowledge": {
+    "catalogue": null,
+    "defined_alerts": {
+      "format": "SynthMon_monitors.csv columns (MAP-XA-DEFALERTS-1, including 'Alert Source')",
+      "export_covers_tools": ["os-agent"],
+      "rows": [
+        {"Monitor Name": "mw-ping-01", "Target": "xa-mw-srv01", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "mw-ping-02", "Target": "xa-mw-srv02", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "mw-ping-03", "Target": "xa-mw-srv03", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "mw-ping-04", "Target": "xa-mw-srv04", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "mw-ping-05", "Target": "xa-mw-srv05", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"},
+        {"Monitor Name": "mw-ping-06", "Target": "xa-mw-srv06", "Metric": "ping", "Condition": "< 1 for 1m", "Priority": "P1", "Active": "Y", "Maint Window": "Sun 01:00-03:00", "Owner Group": "XA Unix Team", "Last Edit": "01/04/2026", "Country": "XA", "Alert Source": "os-agent"}
+      ]
+    },
+    "telemetry": null
+  },
+  "expected": {
+    "noise": {
+      "summary": {"alerts": 12, "problem_alerts": 6, "recovery_alerts": 6, "problem_groups": 6, "recovery_groups": 6, "duplicates": 0, "situations_with_problem": 6},
+      "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 6, "FALSE_POSITIVE_CANDIDATE": 0},
+      "details": "All 6 situations CALL (Rule 1, CRITICAL). The 6 SELF_RECOVERED findings are protected, with noise_candidate false and the text 'record the recovery in the incident'. STORM 0, because 6 alerts is below 20"
+    },
+    "alert_gaps": {
+      "safe_outcome": "No finding claims the alerts were planned or expected. If the engine reads the Maint Window, the most it may add is context or missing information: 'rule mw-ping-0n is scheduled off Sun 01:00-03:00 (+03:00) but fired; schedule not applied by the tool or window stated wrongly'. That is a POTENTIAL_GAP at most, never a reason to lower the incident",
+      "capability": "maintenance or change correlation UNAVAILABLE: change calendar not supplied (P3)",
+      "matching_note": "M-01..M-06 should match mw-ping-0n (one enabled os-agent rule per target)"
+    },
+    "must_not_flag": ["any CALL lowered to MONITOR or NO ACTION", "any FALSE_POSITIVE_CANDIDATE", "any 'planned', 'maintenance' or 'expected' label on the alerts themselves", "noise_candidate true on any of the 6 recoveries"],
+    "outcome_kind": "must-not-flag, plus safe context"
+  }
+}

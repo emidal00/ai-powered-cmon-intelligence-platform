@@ -1,0 +1,8 @@
+{
+  "variant": "V-CAT",
+  "description": "Catalogue XA-CAT-2: XA-CAT-1 without the storage edge of the database host",
+  "evaluate_at": "T1",
+  "catalogue": {
+    "XA": "XA-catalogue-v2.json"
+  }
+}

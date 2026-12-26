@@ -1,0 +1,12 @@
+{
+  "variant": "V-SILENT",
+  "description": "stor-mon last report at 09:21:00 on both XA resources",
+  "evaluate_at": "T2",
+  "drop_heartbeats": [
+    {
+      "country": "XA",
+      "source": "stor-mon",
+      "after": "2026-03-10T09:21:00Z"
+    }
+  ]
+}

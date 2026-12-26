@@ -1,0 +1,71 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic.",
+  "flows": [
+    {
+      "flow_id": "FL-XA-VMB-TRANSFER",
+      "name": "Funds transfer",
+      "application_id": "APP-XA-VMB",
+      "service_id": "BS-XA-VTRANSFER",
+      "entry": {
+        "resource_id": "xa-vd-gw01",
+        "operations": [
+          "POST /v1/transfers"
+        ]
+      },
+      "steps": [
+        [
+          "xa-vd-gw01",
+          "xa-vd-auth01"
+        ],
+        [
+          "xa-vd-gw01",
+          "xa-vd-xfer01"
+        ],
+        [
+          "xa-vd-xfer01",
+          "xa-vd-db01"
+        ],
+        [
+          "xa-vd-xfer01",
+          "xa-vd-mq01"
+        ]
+      ],
+      "provenance": {
+        "document": "ARCH-XA-VMB",
+        "version": "1.2",
+        "section": "4.1"
+      }
+    },
+    {
+      "flow_id": "FL-XA-VMB-STATEMENT",
+      "name": "View statement",
+      "application_id": "APP-XA-VMB",
+      "service_id": "BS-XA-VSTMT",
+      "entry": {
+        "resource_id": "xa-vd-gw01",
+        "operations": [
+          "GET /v1/statements"
+        ]
+      },
+      "steps": [
+        [
+          "xa-vd-gw01",
+          "xa-vd-auth01"
+        ],
+        [
+          "xa-vd-gw01",
+          "xa-vd-stmt01"
+        ],
+        [
+          "xa-vd-stmt01",
+          "xa-vd-db02"
+        ]
+      ],
+      "provenance": {
+        "document": "ARCH-XA-VMB",
+        "version": "1.2",
+        "section": "4.2"
+      }
+    }
+  ]
+}

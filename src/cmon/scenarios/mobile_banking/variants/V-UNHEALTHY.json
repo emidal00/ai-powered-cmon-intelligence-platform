@@ -1,0 +1,15 @@
+{
+  "variant": "V-UNHEALTHY",
+  "description": "A failed stor-mon health check on the storage array at 09:30",
+  "evaluate_at": "T2",
+  "add_heartbeats": [
+    {
+      "country": "XA",
+      "resource_id": "mb-stor-01",
+      "source": "stor-mon",
+      "timestamp": "2026-03-10T09:30:00Z",
+      "healthy": false,
+      "condition_id": null
+    }
+  ]
+}

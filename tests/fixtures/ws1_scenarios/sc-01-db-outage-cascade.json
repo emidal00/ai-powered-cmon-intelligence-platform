@@ -1,0 +1,90 @@
+{
+  "scenario_id": "SC-01",
+  "title": "Core database outage cascading through dependent services (CALL situation)",
+  "intent": "A CRITICAL database outage with re-notifications and downstream symptoms. Noise may count duplicates, but nothing inside the CALL situation may be treated as noise. An unrelated transient alert at the same time is a genuine false-positive candidate and must stay separate.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-14T09:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "C-01", "timestamp": "2026-04-14T08:00:00Z", "country": "XA", "resource_id": "xa-cb-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance down", "description": "listener 192.0.2.21:1521 not responding", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-02", "timestamp": "2026-04-14T08:01:00Z", "country": "XA", "resource_id": "xa-cb-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance down", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-03", "timestamp": "2026-04-14T08:02:00Z", "country": "XA", "resource_id": "xa-cb-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance down", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-04", "timestamp": "2026-04-14T08:01:30Z", "country": "XA", "resource_id": "xa-cb-svc-acct", "source": "apm-agent", "category": "application", "severity": "major", "title": "Database connection timeout", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-05", "timestamp": "2026-04-14T08:03:00Z", "country": "XA", "resource_id": "xa-cb-svc-acct", "source": "apm-agent", "category": "application", "severity": "major", "title": "Database connection timeout", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-06", "timestamp": "2026-04-14T08:02:00Z", "country": "XA", "resource_id": "xa-cb-svc-txn", "source": "apm-agent", "category": "application", "severity": "major", "title": "Database connection timeout", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-07", "timestamp": "2026-04-14T08:03:30Z", "country": "XA", "resource_id": "xa-cb-gw01", "source": "gw-mon", "category": "middleware", "severity": "major", "title": "HTTP 5xx rate high", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-08", "timestamp": "2026-04-14T08:04:30Z", "country": "XA", "resource_id": "xa-cb-gw01", "source": "gw-mon", "category": "middleware", "severity": "major", "title": "HTTP 5xx rate high", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-09", "timestamp": "2026-04-14T08:05:00Z", "country": "XA", "resource_id": "xa-cb-gw01", "source": "gw-mon", "category": "middleware", "severity": "major", "title": "HTTP 5xx rate high", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-10", "timestamp": "2026-04-14T08:12:00Z", "country": "XA", "resource_id": "xa-cb-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance up", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "C-11", "timestamp": "2026-04-14T08:14:00Z", "country": "XA", "resource_id": "xa-cb-svc-acct", "source": "apm-agent", "category": "application", "severity": "major", "title": "Database connection OK", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "C-12", "timestamp": "2026-04-14T08:14:00Z", "country": "XA", "resource_id": "xa-cb-svc-txn", "source": "apm-agent", "category": "application", "severity": "major", "title": "Database connection OK", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "C-13", "timestamp": "2026-04-14T08:15:00Z", "country": "XA", "resource_id": "xa-cb-gw01", "source": "gw-mon", "category": "middleware", "severity": "major", "title": "HTTP 5xx rate normal", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "C-14", "timestamp": "2026-04-14T08:03:00Z", "country": "XA", "resource_id": "xa-hr-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage above 85%", "description": "host 198.51.100.14", "location": null, "state": "PROBLEM"},
+    {"alert_id": "C-15", "timestamp": "2026-04-14T08:09:00Z", "country": "XA", "resource_id": "xa-hr-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage normal", "description": "", "location": null, "state": "OK"}
+  ],
+  "knowledge": {
+    "catalogue": {
+      "schema": "cmon.catalogue/1", "country": "XA", "version": 1,
+      "approval": {"status": "APPROVED", "submitted_by": "Analyst Rana (synthetic)", "validated_by": "App Owner Sami (synthetic)", "approved_by": "Knowledge Owner Lina (synthetic)", "approved_at": "2026-04-01T09:00:00Z", "change_reason": "Validation scenario SC-01"},
+      "data_centers": [{"dc_id": "XA-DC1", "name": "XA data centre 1 (synthetic)"}],
+      "applications": [
+        {"application_id": "APP-XA-CORE", "name": "Core Banking (synthetic)", "criticality": "TIER1", "customer_facing": true, "owner_team": "XA Core Banking Support", "oncall_ref": "oncall-xa-core", "dictionary_id": null, "customer_impact_evidence_fields": []},
+        {"application_id": "APP-XA-HR", "name": "HR Portal (synthetic)", "criticality": "TIER3", "customer_facing": false, "owner_team": "XA HR Apps", "oncall_ref": "oncall-xa-hr", "dictionary_id": null, "customer_impact_evidence_fields": []}
+      ],
+      "business_services": [{"service_id": "BS-XA-CORE", "name": "Customer accounts and payments (synthetic)", "application_ids": ["APP-XA-CORE"], "customer_facing": true}],
+      "components": [
+        {"resource_id": "xa-cb-db01", "name": "Core banking database", "category": "database", "role": "database", "data_center": "XA-DC1", "application_ids": ["APP-XA-CORE"], "owner_team": "XA DBA Team", "oncall_ref": "oncall-xa-dba", "monitored_by": ["db-mon"]},
+        {"resource_id": "xa-cb-svc-acct", "name": "Accounts microservice", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-CORE"], "owner_team": "XA Core Banking Support", "oncall_ref": "oncall-xa-core", "monitored_by": ["apm-agent"]},
+        {"resource_id": "xa-cb-svc-txn", "name": "Transactions microservice", "category": "application", "role": "microservice", "data_center": "XA-DC1", "application_ids": ["APP-XA-CORE"], "owner_team": "XA Core Banking Support", "oncall_ref": "oncall-xa-core", "monitored_by": ["apm-agent"]},
+        {"resource_id": "xa-cb-gw01", "name": "Core banking API gateway", "category": "middleware", "role": "api_gateway", "data_center": "XA-DC1", "application_ids": ["APP-XA-CORE"], "owner_team": "XA Integration Team", "oncall_ref": "oncall-xa-integration", "monitored_by": ["gw-mon"]},
+        {"resource_id": "xa-hr-app01", "name": "HR portal server", "category": "server", "role": "other", "data_center": "XA-DC1", "application_ids": ["APP-XA-HR"], "owner_team": "XA HR Apps", "oncall_ref": "oncall-xa-hr", "monitored_by": ["os-agent"]}
+      ],
+      "dependencies": [
+        {"from": "xa-cb-gw01", "to": "xa-cb-svc-acct", "type": "calls"},
+        {"from": "xa-cb-gw01", "to": "xa-cb-svc-txn", "type": "calls"},
+        {"from": "xa-cb-svc-acct", "to": "xa-cb-db01", "type": "stores_in"},
+        {"from": "xa-cb-svc-txn", "to": "xa-cb-db01", "type": "stores_in"}
+      ]
+    },
+    "defined_alerts": null,
+    "telemetry": null,
+    "heartbeats": null
+  },
+  "expected": {
+    "noise": {
+      "window": "2h = [07:00Z, 09:00Z]",
+      "summary": {"alerts": 15, "problem_alerts": 10, "recovery_alerts": 5, "problem_groups": 5, "recovery_groups": 5, "duplicates": 5, "episodes": 5, "situations_with_problem": 2, "line": "10 problem alerts -> 5 groups -> 2 situations", "grouping_reduction": "50.0%", "situation_reduction": "80.0%", "alerts_per_situation": 7.5},
+      "by_type": {"DUPLICATE": 3, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 5, "FALSE_POSITIVE_CANDIDATE": 1},
+      "findings": [
+        {"type": "DUPLICATE", "component": "xa-cb-db01", "value": 2, "alerts": ["C-01", "C-02", "C-03"], "confidence": "HIGH", "recommendation_gist": "re-notification review only; part of CALL situation, so no notification change"},
+        {"type": "DUPLICATE", "component": "xa-cb-svc-acct", "value": 1, "alerts": ["C-04", "C-05"], "confidence": "HIGH"},
+        {"type": "DUPLICATE", "component": "xa-cb-gw01", "value": 2, "alerts": ["C-07", "C-08", "C-09"], "confidence": "HIGH"},
+        {"type": "SELF_RECOVERED", "component": "xa-cb-db01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CRITICAL / CALL situation", "recommendation_gist": "record the recovery in the incident; no notification change"},
+        {"type": "SELF_RECOVERED", "component": "xa-cb-svc-acct", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CALL situation"},
+        {"type": "SELF_RECOVERED", "component": "xa-cb-svc-txn", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CALL situation"},
+        {"type": "SELF_RECOVERED", "component": "xa-cb-gw01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CALL situation"},
+        {"type": "SELF_RECOVERED", "component": "xa-hr-app01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": null, "recommendation_gist": "verify the recovery before treating as noise"},
+        {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-hr-app01", "confidence": "LOW", "label": "potentially non-actionable", "recommendation_gist": "review whether this alert needs action"}
+      ],
+      "engine_report_must_show": ["one CALL situation containing xa-cb-db01, xa-cb-svc-acct, xa-cb-svc-txn, xa-cb-gw01 with leading candidate xa-cb-db01 (INFERRED)", "xa-hr-app01 in a separate situation (no dependency path)", "customer impact UNKNOWN (no impact evidence field)"],
+      "savings_spec_formula": {"alerts_avoided_review": 5, "minutes_saved": 15, "assumption": "3 min per alert, placeholder", "cost": "not supplied"},
+      "savings_business_view": "Realistic saving is about 0-3 min. All 5 duplicates sit inside the CALL incident, which the analyst works as one incident anyway. See savings-realism.md"
+    },
+    "alert_gaps": {
+      "knowledge_basis": "catalogue only, no Defined Alerts",
+      "findings": [],
+      "capabilities": "all Defined-Alerts checks UNAVAILABLE ('needs Defined Alerts'). COMPONENT_UNMONITORED from monitored_by gives 0, because every component has a monitored_by tool and is alerting"
+    },
+    "must_not_flag": [
+      "xa-cb-db01 as FALSE_POSITIVE_CANDIDATE (CRITICAL that self-recovered)",
+      "xa-cb-svc-acct, xa-cb-svc-txn or xa-cb-gw01 as FALSE_POSITIVE_CANDIDATE (members of the CALL situation)",
+      "xa-hr-app01 inside the CALL situation",
+      "STORM (10 problem alerts in 5 min is below 20)",
+      "any change to the CALL recommendation"
+    ],
+    "business_challenges": [
+      "BR-V4 (Owner to confirm): SELF_RECOVERED findings marked protected must read 'incident evidence, not noise', and must be excluded from the noise headline count. Business headline: 1 self-recovered noise item, with 4 more within the CALL situation"
+    ]
+  }
+}

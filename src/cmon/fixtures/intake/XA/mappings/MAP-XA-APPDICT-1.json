@@ -1,0 +1,229 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-APPDICT-1",
+  "source_kind": "application_dictionary",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthCatalogue export",
+  "source_format": "xlsx",
+  "source_document": "MB_AppCatalogue.xlsx",
+  "source_document_version": "2026-12-01",
+  "row_meaning": "Apps: one application; Components: one component of an application",
+  "date_format": "",
+  "time_zone": "",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "application_id",
+   "required": "MIN",
+   "source_field": "Apps!App Code",
+   "transform": "prefix",
+   "args": [
+    "APP-XA-"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "name",
+   "required": "MIN",
+   "source_field": "Apps!Application Name",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "purpose",
+   "required": "OPT",
+   "source_field": "Apps!Business Purpose",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "criticality",
+   "required": "OPT",
+   "source_field": "Apps!Tier",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-TIER",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "owner_team",
+   "required": "OPT",
+   "source_field": "Apps!Support Group",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "oncall_ref",
+   "required": "OPT",
+   "source_field": "Apps!OnCall Rota",
+   "transform": "prefix", "args": ["oncall-"],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "customer_facing",
+   "required": "OPT",
+   "source_field": "Apps!Customer Facing",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-YN",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "resource_id",
+   "required": "MIN",
+   "source_field": "Components!Component",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "name",
+   "required": "MIN",
+   "source_field": "Components!Component",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "application_ids",
+   "required": "MIN",
+   "source_field": "Components!App Code",
+   "transform": "prefix",
+   "args": [
+    "APP-XA-"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "role",
+   "required": "MIN",
+   "source_field": "Components!Component Type",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-ROLE",
+   "default": "other",
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "category",
+   "required": "MIN",
+   "source_field": "Components!Component Type",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-CATEGORY",
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "hostname",
+   "required": "OPT",
+   "source_field": "Components!Host FQDN",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "ip_addresses",
+   "required": "OPT",
+   "source_field": "Components!IP Address(es)",
+   "transform": "split_list",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "data_center",
+   "required": "OPT",
+   "source_field": "Components!DC",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "country",
+   "required": "OPT",
+   "source_field": "Country",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-TIER": {
+   "field": "criticality",
+   "values": {
+    "GOLD": "TIER1",
+    "SILVER": "TIER2",
+    "BRONZE": "TIER3"
+   },
+   "unlisted": "UNKNOWN"
+  },
+  "VM-YN": {
+   "field": "customer_facing",
+   "values": {
+    "Y": "true",
+    "N": "false"
+   },
+   "unlisted": "UNKNOWN"
+  },
+  "VM-ROLE": {
+   "field": "role",
+   "values": {
+    "API GW": "api_gateway",
+    "MICROSVC": "microservice",
+    "ORACLE DB": "database",
+    "MQ": "message_queue",
+    "LINUX VM": "os_host",
+    "F5": "load_balancer"
+   },
+   "unlisted": "OTHER"
+  },
+  "VM-CATEGORY": {
+   "field": "category",
+   "values": {
+    "API GW": "middleware",
+    "MICROSVC": "application",
+    "ORACLE DB": "database",
+    "MQ": "middleware",
+    "LINUX VM": "server",
+    "F5": "network"
+   },
+   "unlisted": "REFUSE"
+  }
+ }
+}

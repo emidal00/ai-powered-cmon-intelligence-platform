@@ -1,0 +1,152 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-SINF-1",
+  "source_kind": "actual_alerts",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthInfra",
+  "source_format": "csv",
+  "source_document": "SynthInfra alert export",
+  "source_document_version": "2025-12-30",
+  "row_meaning": "one alert",
+  "date_format": "DD/MM/YYYY HH:mm",
+  "time_zone": "+03:00",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "alert_id",
+   "required": "MIN",
+   "source_field": "Alert No",
+   "transform": "prefix",
+   "args": [
+    "SINF-"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "timestamp",
+   "required": "MIN",
+   "source_field": "Raised",
+   "transform": "to_utc",
+   "args": [
+    "DD/MM/YYYY HH:mm",
+    "+03:00"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "country",
+   "required": "OPT",
+   "source_field": "Country",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "resource_id",
+   "required": "MIN",
+   "source_field": null,
+   "transform": "first_non_empty",
+   "args": [
+    "Node",
+    "IP"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "source",
+   "required": "MIN",
+   "source_field": null,
+   "transform": "constant",
+   "args": [],
+   "value_map_id": null,
+   "default": "synthinfra",
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "severity",
+   "required": "MIN",
+   "source_field": "Severity",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": "VM-SEV-INFRA",
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "category",
+   "required": "MIN",
+   "source_field": "Class",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-CAT",
+   "default": "server",
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "title",
+   "required": "MIN",
+   "source_field": "Summary",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "state",
+   "required": "OPT",
+   "source_field": "State",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-STATE-INFRA",
+   "default": null,
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-SEV-INFRA": {
+   "field": "severity",
+   "values": {
+    "1": "CRITICAL",
+    "2": "MAJOR",
+    "3": "MINOR",
+    "4": "WARNING",
+    "5": "INFO"
+   },
+   "unlisted": "REFUSE",
+   "notes": "from CMON Data Dictionary v1.4, table 2 (inverted scale)"
+  },
+  "VM-CAT": {
+   "field": "category",
+   "values": {
+    "LINUX": "server",
+    "STORAGE": "storage",
+    "SWITCH": "network"
+   },
+   "unlisted": "REFUSE"
+  },
+  "VM-STATE-INFRA": {
+   "field": "state",
+   "values": {
+    "ACTIVE": "PROBLEM",
+    "CLEARED": "CLEARED"
+   },
+   "unlisted": "REFUSE"
+  }
+ }
+}

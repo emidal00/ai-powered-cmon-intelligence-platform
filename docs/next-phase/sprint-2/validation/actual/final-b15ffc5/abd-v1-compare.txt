@@ -1,0 +1,179 @@
+SC-01  XA 2h                      summary.alerts                                 expected=15       actual=15       OK
+SC-01  XA 2h                      summary.problem_alerts                         expected=10       actual=10       OK
+SC-01  XA 2h                      summary.recovery_alerts                        expected=5        actual=5        OK
+SC-01  XA 2h                      summary.problem_groups                         expected=5        actual=5        OK
+SC-01  XA 2h                      summary.recovery_groups                        expected=5        actual=5        OK
+SC-01  XA 2h                      summary.duplicates                             expected=5        actual=5        OK
+SC-01  XA 2h                      summary.episodes                               expected=5        actual=5        OK
+SC-01  XA 2h                      summary.situations_with_problem                expected=2        actual=2        OK
+SC-01  XA 2h                      summary.grouping_reduction                     expected=50.0%    actual=50.0%    OK
+SC-01  XA 2h                      summary.situation_reduction                    expected=80.0%    actual=80.0%    OK
+SC-01  XA 2h                      summary.alerts_per_situation                   expected=7.5      actual=7.5      OK
+SC-01  XA 2h                      noise.DUPLICATE [spec+business]                expected=3        actual=3        OK
+SC-01  XA 2h                      noise.REPETITIVE [spec+business]               expected=0        actual=0        OK
+SC-01  XA 2h                      noise.STORM [spec+business]                    expected=0        actual=0        OK
+SC-01  XA 2h                      noise.FLAPPING [spec+business]                 expected=0        actual=0        OK
+SC-01  XA 2h                      noise.SELF_RECOVERED [spec+business]           expected=5        actual=5        OK
+SC-01  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=1        actual=1        OK
+SC-02  XA 2h                      summary.alerts                                 expected=10       actual=10       OK
+SC-02  XA 2h                      summary.problem_alerts                         expected=5        actual=5        OK
+SC-02  XA 2h                      summary.recovery_alerts                        expected=5        actual=5        OK
+SC-02  XA 2h                      summary.problem_groups                         expected=5        actual=5        OK
+SC-02  XA 2h                      summary.recovery_groups                        expected=5        actual=5        OK
+SC-02  XA 2h                      summary.duplicates                             expected=0        actual=0        OK
+SC-02  XA 2h                      summary.episodes                               expected=2        actual=2        OK
+SC-02  XA 2h                      summary.situations_with_problem                expected=2        actual=2        OK
+SC-02  XA 2h                      summary.grouping_reduction                     expected=0.0%     actual=0.0%     OK
+SC-02  XA 2h                      summary.situation_reduction                    expected=60.0%    actual=60.0%    OK
+SC-02  XA 2h                      summary.alerts_per_situation                   expected=5.0      actual=5.0      OK
+SC-02  XA 2h                      noise.DUPLICATE [business]                     expected=0        actual=0        OK
+SC-02  XA 2h                      noise.REPETITIVE [business]                    expected=0        actual=0        OK
+SC-02  XA 2h                      noise.STORM [business]                         expected=0        actual=0        OK
+SC-02  XA 2h                      noise.FLAPPING [business]                      expected=1        actual=1        OK
+SC-02  XA 2h                      noise.SELF_RECOVERED [business]                expected=1        actual=1        OK
+SC-02  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [business]      expected=1        actual=1        OK
+SC-02  XA 2h                      noise.DUPLICATE [ruled]                        expected=0        actual=0        OK
+SC-02  XA 2h                      noise.REPETITIVE [ruled]                       expected=0        actual=0        OK
+SC-02  XA 2h                      noise.STORM [ruled]                            expected=0        actual=0        OK
+SC-02  XA 2h                      noise.FLAPPING [ruled]                         expected=1        actual=1        OK
+SC-02  XA 2h                      noise.SELF_RECOVERED [ruled]                   expected=1        actual=1        OK
+SC-02  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [ruled]         expected=1        actual=1        OK
+SC-02  XA 30m                     summary.alerts                                 expected=4        actual=4        OK
+SC-02  XA 30m                     summary.problem_alerts                         expected=2        actual=2        OK
+SC-02  XA 30m                     summary.recovery_alerts                        expected=2        actual=2        OK
+SC-02  XA 30m                     summary.problem_groups                         expected=2        actual=2        OK
+SC-02  XA 30m                     summary.duplicates                             expected=0        actual=0        OK
+SC-02  XA 30m                     noise.FLAPPING [business]                      expected=0        actual=0        OK
+SC-02  XA 30m                     noise.REPETITIVE [business]                    expected=0        actual=0        OK
+SC-02  XA 30m                     noise.FALSE_POSITIVE_CANDIDATE [business]      expected=0        actual=0        OK
+SC-03  XA 2h                      summary.alerts                                 expected=36       actual=36       OK
+SC-03  XA 2h                      summary.problem_alerts                         expected=24       actual=24       OK
+SC-03  XA 2h                      summary.recovery_alerts                        expected=12       actual=12       OK
+SC-03  XA 2h                      summary.problem_groups                         expected=12       actual=12       OK
+SC-03  XA 2h                      summary.recovery_groups                        expected=12       actual=12       OK
+SC-03  XA 2h                      summary.duplicates                             expected=12       actual=12       OK
+SC-03  XA 2h                      summary.episodes                               expected=12       actual=12       OK
+SC-03  XA 2h                      summary.situations_with_problem                expected=12       actual=12       OK
+SC-03  XA 2h                      summary.grouping_reduction                     expected=50.0%    actual=50.0%    OK
+SC-03  XA 2h                      summary.situation_reduction                    expected=50.0%    actual=50.0%    OK
+SC-03  XA 2h                      summary.alerts_per_situation                   expected=3.0      actual=3.0      OK
+SC-03  XA 2h                      noise.DUPLICATE [spec+business]                expected=0        actual=0        OK
+SC-03  XA 2h                      noise.REPETITIVE [spec+business]               expected=0        actual=0        OK
+SC-03  XA 2h                      noise.STORM [spec+business]                    expected=1        actual=1        OK
+SC-03  XA 2h                      noise.FLAPPING [spec+business]                 expected=0        actual=0        OK
+SC-03  XA 2h                      noise.SELF_RECOVERED [spec+business]           expected=12       actual=12       OK
+SC-03  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=0        actual=0        OK
+SC-04  XA 2h                      summary.alerts                                 expected=8        actual=8        OK
+SC-04  XA 2h                      summary.problem_alerts                         expected=4        actual=4        OK
+SC-04  XA 2h                      summary.recovery_alerts                        expected=4        actual=4        OK
+SC-04  XA 2h                      summary.problem_groups                         expected=4        actual=4        OK
+SC-04  XA 2h                      summary.recovery_groups                        expected=4        actual=4        OK
+SC-04  XA 2h                      summary.duplicates                             expected=0        actual=0        OK
+SC-04  XA 2h                      summary.episodes                               expected=4        actual=4        OK
+SC-04  XA 2h                      summary.situations_with_problem                expected=4        actual=4        OK
+SC-04  XA 2h                      summary.grouping_reduction                     expected=0.0%     actual=0.0%     OK
+SC-04  XA 2h                      summary.situation_reduction                    expected=0.0%     actual=0.0%     OK
+SC-04  XA 2h                      summary.alerts_per_situation                   expected=2.0      actual=2.0      OK
+SC-04  XA 2h                      noise.DUPLICATE [spec+business]                expected=0        actual=0        OK
+SC-04  XA 2h                      noise.REPETITIVE [spec+business]               expected=1        actual=1        OK
+SC-04  XA 2h                      noise.STORM [spec+business]                    expected=0        actual=0        OK
+SC-04  XA 2h                      noise.FLAPPING [spec+business]                 expected=0        actual=0        OK
+SC-04  XA 2h                      noise.SELF_RECOVERED [spec+business]           expected=4        actual=4        OK
+SC-04  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=3        actual=3        OK
+SC-05  XA 2h                      summary.alerts                                 expected=1        actual=1        OK
+SC-05  XA 2h                      summary.problem_alerts                         expected=1        actual=1        OK
+SC-05  XA 2h                      summary.problem_groups                         expected=1        actual=1        OK
+SC-05  XA 2h                      summary.duplicates                             expected=0        actual=0        OK
+SC-05  XA 2h                      noise.DUPLICATE [spec+business]                expected=0        actual=0        OK
+SC-05  XB 2h                      summary.alerts                                 expected=10       actual=10       OK
+SC-05  XB 2h                      summary.problem_alerts                         expected=10       actual=10       OK
+SC-05  XB 2h                      summary.recovery_alerts                        expected=0        actual=0        OK
+SC-05  XB 2h                      summary.problem_groups                         expected=3        actual=3        OK
+SC-05  XB 2h                      summary.recovery_groups                        expected=0        actual=0        OK
+SC-05  XB 2h                      summary.duplicates                             expected=7        actual=7        OK
+SC-05  XB 2h                      summary.episodes                               expected=2        actual=3        DIFF
+SC-05  XB 2h                      summary.situations_with_problem                expected=2        actual=3        DIFF
+SC-05  XB 2h                      summary.grouping_reduction                     expected=70.0%    actual=70.0%    OK
+SC-05  XB 2h                      summary.situation_reduction                    expected=80.0%    actual=70.0%    DIFF
+SC-05  XB 2h                      summary.alerts_per_situation                   expected=5.0      actual=3.33     DIFF
+SC-05  XB 2h                      noise.DUPLICATE [spec]                         expected=2        actual=2        OK
+SC-05  XB 2h                      noise.REPETITIVE [spec]                        expected=1        actual=0        DIFF
+SC-05  XB 2h                      noise.STORM [spec]                             expected=0        actual=0        OK
+SC-05  XB 2h                      noise.FLAPPING [spec]                          expected=0        actual=0        OK
+SC-05  XB 2h                      noise.SELF_RECOVERED [spec]                    expected=0        actual=0        OK
+SC-05  XB 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec]          expected=0        actual=0        OK
+SC-05  XB 2h                      noise.DUPLICATE [business]                     expected=2        actual=2        OK
+SC-05  XB 2h                      noise.REPETITIVE [business]                    expected=0        actual=0        OK
+SC-05  XB 2h                      noise.STORM [business]                         expected=0        actual=0        OK
+SC-05  XB 2h                      noise.FLAPPING [business]                      expected=0        actual=0        OK
+SC-05  XB 2h                      noise.SELF_RECOVERED [business]                expected=0        actual=0        OK
+SC-05  XB 2h                      noise.FALSE_POSITIVE_CANDIDATE [business]      expected=0        actual=0        OK
+SC-06  XA 2h                      summary.alerts                                 expected=2        actual=2        OK
+SC-06  XA 2h                      summary.problem_alerts                         expected=1        actual=1        OK
+SC-06  XA 2h                      summary.recovery_alerts                        expected=1        actual=1        OK
+SC-06  XA 2h                      summary.problem_groups                         expected=1        actual=1        OK
+SC-06  XA 2h                      summary.recovery_groups                        expected=1        actual=1        OK
+SC-06  XA 2h                      summary.duplicates                             expected=0        actual=0        OK
+SC-06  XA 2h                      summary.situations_with_problem                expected=1        actual=1        OK
+SC-06  XA 2h                      summary.grouping_reduction                     expected=0.0%     actual=0.0%     OK
+SC-06  XA 2h                      summary.situation_reduction                    expected=0.0%     actual=0.0%     OK
+SC-06  XA 2h                      summary.alerts_per_situation                   expected=2.0      actual=2.0      OK
+SC-06  XA 2h                      noise.DUPLICATE [spec+business]                expected=0        actual=0        OK
+SC-06  XA 2h                      noise.REPETITIVE [spec+business]               expected=0        actual=0        OK
+SC-06  XA 2h                      noise.STORM [spec+business]                    expected=0        actual=0        OK
+SC-06  XA 2h                      noise.FLAPPING [spec+business]                 expected=0        actual=0        OK
+SC-06  XA 2h                      noise.SELF_RECOVERED [spec+business]           expected=0        actual=0        OK
+SC-06  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=0        actual=0        OK
+SC-06  XA 15m                     summary.alerts                                 expected=0        actual=0        OK
+SC-06  XA 15m                     summary.problem_alerts                         expected=0        actual=0        OK
+SC-06  XA 15m                     summary.grouping_reduction                     expected=n/a      actual=n/a      OK
+SC-06  XA 15m                     summary.situation_reduction                    expected=n/a      actual=n/a      OK
+SC-06  XA 15m                     summary.alerts_per_situation                   expected=None     actual=None     OK
+SC-06  XA custom 06:00Z-09:00Z    summary.alerts                                 expected=3        actual=3        OK
+SC-06  XA custom 06:00Z-09:00Z    summary.problem_alerts                         expected=2        actual=2        OK
+SC-06  XA custom 06:00Z-09:00Z    summary.recovery_alerts                        expected=1        actual=1        OK
+SC-06  XA custom 06:00Z-09:00Z    summary.problem_groups                         expected=2        actual=2        OK
+SC-06  XA custom 06:00Z-09:00Z    summary.duplicates                             expected=0        actual=0        OK
+SC-06  XA custom 06:00Z-09:00Z    summary.situations_with_problem                expected=2        actual=2        OK
+SC-06  XA custom 06:00Z-09:00Z    noise.SELF_RECOVERED [spec+business]           expected=1        actual=1        OK
+SC-06  XA custom 06:00Z-09:00Z    noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=0        actual=0        OK
+SC-07  XA 2h                      summary.alerts                                 expected=1        actual=1        OK
+SC-07  XA 2h                      summary.problem_alerts                         expected=1        actual=1        OK
+SC-07  XA 2h                      summary.problem_groups                         expected=1        actual=1        OK
+SC-07  XA 2h                      summary.duplicates                             expected=0        actual=0        OK
+SC-07  XA 2h                      noise.DUPLICATE [spec+business]                expected=0        actual=0        OK
+SC-07  XA 2h                      noise.REPETITIVE [spec+business]               expected=0        actual=0        OK
+SC-07  XA 2h                      noise.STORM [spec+business]                    expected=0        actual=0        OK
+SC-07  XA 2h                      noise.FLAPPING [spec+business]                 expected=0        actual=0        OK
+SC-07  XA 2h                      noise.SELF_RECOVERED [spec+business]           expected=0        actual=0        OK
+SC-07  XA 2h                      noise.FALSE_POSITIVE_CANDIDATE [spec+business] expected=0        actual=0        OK
+SC-07  XA 2h                      gaps.by_type.BLIND_SPOT                        expected=1        actual=1        OK
+SC-07  XA 2h                      gaps.by_type.COMPONENT_UNMONITORED             expected=1        actual=1        OK
+SC-07  XA 2h                      gaps.by_type.COVERAGE_MISSING                  expected=0        actual=0        OK
+SC-07  XA 2h                      gaps.by_type.RULE_DUPLICATE                    expected=0        actual=0        OK
+SC-07  XA 2h                      gaps.by_type.RULE_CONFLICT                     expected=1        actual=1        OK
+SC-07  XA 2h                      gaps.by_type.THRESHOLD_SUSPECT                 expected=1        actual=1        OK
+SC-07  XA 2h                      gaps.by_type.RULE_SILENT                       expected=4        actual=4        OK
+SC-07  XA 2h                      gaps.by_type.ENHANCEMENT                       expected=1        actual=1        OK
+SC-07  XA 2h                      gaps.by_class.CONFIRMED_GAP                    expected=5        actual=5        OK
+SC-07  XA 2h                      gaps.by_class.POTENTIAL_GAP                    expected=0        actual=0        OK
+SC-07  XA 2h                      gaps.by_class.INSUFFICIENT_EVIDENCE            expected=4        actual=4        OK
+SC-07  XA 2h                      gaps.by_class.MISSING_KNOWLEDGE                expected=0        actual=0        OK
+SC-07  XA 15m                     gaps.by_class.CONFIRMED_GAP                    expected=4        actual=4        OK
+SC-07  XA 15m                     gaps.by_class.POTENTIAL_GAP                    expected=0        actual=0        OK
+SC-07  XA 15m                     gaps.by_class.INSUFFICIENT_EVIDENCE            expected=3        actual=3        OK
+SC-07  XA 15m                     gaps.by_class.MISSING_KNOWLEDGE                expected=0        actual=0        OK
+SC-08  a (sc-01, no KB)           summary.alerts                                 expected=15       actual=15       OK
+SC-08  a (sc-01, no KB)           summary.problem_alerts                         expected=10       actual=10       OK
+SC-08  a (sc-01, no KB)           summary.recovery_alerts                        expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.problem_groups                         expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.recovery_groups                        expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.duplicates                             expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.episodes                               expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.situations_with_problem                expected=5        actual=5        OK
+SC-08  a (sc-01, no KB)           summary.grouping_reduction                     expected=50.0%    actual=50.0%    OK
+SC-08  a (sc-01, no KB)           summary.situation_reduction                    expected=50.0%    actual=50.0%    OK
+SC-08  a (sc-01, no KB)           summary.alerts_per_situation                   expected=3.0      actual=3.0      OK
+SC-08  a (sc-01, no KB)           noise.FALSE_POSITIVE_CANDIDATE [business]      expected=0        actual=0        
+SC-08  a (sc-01, no KB)           noise.FALSE_POSITIVE_CANDIDATE [spec]          expected=None     actual=0        
+DIFF 5 of 178

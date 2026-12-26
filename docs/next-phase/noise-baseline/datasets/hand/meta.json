@@ -1,0 +1,12 @@
+{
+ "name": "hand",
+ "description": "hand-made noise cases, countries XC and XD",
+ "as_of": {
+  "XC": "2026-06-01T12:00:00Z",
+  "XD": "2026-06-01T12:00:00Z"
+ },
+ "coverage_start": {
+  "XC": "2026-06-01T06:00:00Z",
+  "XD": "2026-06-01T06:00:00Z"
+ }
+}

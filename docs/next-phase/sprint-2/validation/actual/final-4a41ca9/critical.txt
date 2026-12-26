@@ -1,0 +1,17 @@
+XA kb fp_groups 528 with_critical 0 critical_duplicates 8 of_which_noise_candidate 0
+XA nokb fp_groups 47 with_critical 0 critical_duplicates 8 of_which_noise_candidate 0
+XF kb fp_groups 22 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XF nokb fp_groups 19 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XH kb fp_groups 14 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XH nokb fp_groups 11 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XK kb fp_groups 7 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XK nokb fp_groups 6 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+unseen_w80 exit 0
+XA kb fp_groups 695 with_critical 0 critical_duplicates 21 of_which_noise_candidate 0
+XA nokb fp_groups 48 with_critical 0 critical_duplicates 21 of_which_noise_candidate 0
+XB kb fp_groups 22 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+XB nokb fp_groups 22 with_critical 0 critical_duplicates 0 of_which_noise_candidate 0
+d1_s0.9 exit 0
+XA kb fp_groups 1037 with_critical 0 critical_duplicates 17 of_which_noise_candidate 0
+XA nokb fp_groups 52 with_critical 0 critical_duplicates 17 of_which_noise_candidate 0
+pa3_storm exit 0

@@ -1,0 +1,63 @@
+{
+  "scenario_id": "SC-04",
+  "title": "Transient CPU spikes that self-recover, next to a CRITICAL that also self-recovers",
+  "intent": "Three short WARNING CPU spikes on a TIER3 reporting server are true false-positive candidates (MEDIUM, 3 on one key). A 4-minute CRITICAL database outage that recovers on its own must never be a candidate, and stays CALL.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-16T09:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "T-01", "timestamp": "2026-04-16T07:05:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage above 85%", "description": "host 198.51.100.31", "location": null, "state": "PROBLEM"},
+    {"alert_id": "T-02", "timestamp": "2026-04-16T07:11:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage normal", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "T-03", "timestamp": "2026-04-16T07:50:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage above 85%", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "T-04", "timestamp": "2026-04-16T07:56:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage normal", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "T-05", "timestamp": "2026-04-16T08:35:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage above 85%", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "T-06", "timestamp": "2026-04-16T08:41:00Z", "country": "XA", "resource_id": "xa-rp-app01", "source": "os-agent", "category": "server", "severity": "warning", "title": "CPU usage normal", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "T-07", "timestamp": "2026-04-16T08:00:00Z", "country": "XA", "resource_id": "xa-pay-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance down", "description": "listener 192.0.2.41:1521", "location": null, "state": "PROBLEM"},
+    {"alert_id": "T-08", "timestamp": "2026-04-16T08:04:00Z", "country": "XA", "resource_id": "xa-pay-db01", "source": "db-mon", "category": "database", "severity": "critical", "title": "Database instance up", "description": "", "location": null, "state": "OK"}
+  ],
+  "knowledge": {
+    "catalogue": {
+      "schema": "cmon.catalogue/1", "country": "XA", "version": 1,
+      "approval": {"status": "APPROVED", "submitted_by": "Analyst Rana (synthetic)", "validated_by": "App Owner Sami (synthetic)", "approved_by": "Knowledge Owner Lina (synthetic)", "approved_at": "2026-04-01T09:00:00Z", "change_reason": "Validation scenario SC-04"},
+      "data_centers": [{"dc_id": "XA-DC1", "name": "XA data centre 1 (synthetic)"}],
+      "applications": [
+        {"application_id": "APP-XA-RPTX", "name": "Management Reporting (synthetic)", "criticality": "TIER3", "customer_facing": false, "owner_team": "XA Reporting Team", "oncall_ref": "oncall-xa-reporting", "dictionary_id": null, "customer_impact_evidence_fields": []},
+        {"application_id": "APP-XA-PAYX", "name": "Payments Hub (synthetic)", "criticality": "TIER1", "customer_facing": true, "owner_team": "XA Payments Support", "oncall_ref": "oncall-xa-payments", "dictionary_id": null, "customer_impact_evidence_fields": []}
+      ],
+      "business_services": [{"service_id": "BS-XA-PAY", "name": "Customer payments (synthetic)", "application_ids": ["APP-XA-PAYX"], "customer_facing": true}],
+      "components": [
+        {"resource_id": "xa-rp-app01", "name": "Reporting application server", "category": "server", "role": "other", "data_center": "XA-DC1", "application_ids": ["APP-XA-RPTX"], "owner_team": "XA Reporting Team", "oncall_ref": "oncall-xa-reporting", "monitored_by": ["os-agent"]},
+        {"resource_id": "xa-pay-db01", "name": "Payments database", "category": "database", "role": "database", "data_center": "XA-DC1", "application_ids": ["APP-XA-PAYX"], "owner_team": "XA DBA Team", "oncall_ref": "oncall-xa-dba", "monitored_by": ["db-mon"]}
+      ],
+      "dependencies": []
+    },
+    "defined_alerts": null, "telemetry": null, "heartbeats": null
+  },
+  "expected": {
+    "noise": {
+      "window": "2h = [07:00Z, 09:00Z]",
+      "summary": {"alerts": 8, "problem_alerts": 4, "recovery_alerts": 4, "problem_groups": 4, "recovery_groups": 4, "duplicates": 0, "episodes": 4, "situations_with_problem": 4, "line": "4 problem alerts -> 4 groups -> 4 situations", "grouping_reduction": "0.0%", "situation_reduction": "0.0%", "alerts_per_situation": 2.0},
+      "by_type": {"DUPLICATE": 0, "REPETITIVE": 1, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 4, "FALSE_POSITIVE_CANDIDATE": 3},
+      "findings": [
+        {"type": "REPETITIVE", "component": "xa-rp-app01", "basis": "same key in 3 separate episodes (gaps of 39 min exceed the 30 min episode gap)", "value": 3, "confidence": "HIGH", "recommendation_gist": "investigate the recurring CPU spikes on xa-rp-app01"},
+        {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-rp-app01", "episode_of": "T-01", "confidence": "MEDIUM", "episodes_on_key": 3},
+        {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-rp-app01", "episode_of": "T-03", "confidence": "MEDIUM", "episodes_on_key": 3},
+        {"type": "FALSE_POSITIVE_CANDIDATE", "component": "xa-rp-app01", "episode_of": "T-05", "confidence": "MEDIUM", "episodes_on_key": 3},
+        {"type": "SELF_RECOVERED", "component": "xa-rp-app01", "count": 3, "status": "recovery reported, not confirmed", "confidence": "MEDIUM"},
+        {"type": "SELF_RECOVERED", "component": "xa-pay-db01", "status": "recovery reported, not confirmed", "confidence": "MEDIUM", "protected": "CRITICAL", "recommendation_gist": "no notification change; record the recovery in the incident"}
+      ],
+      "ruling_note": "Unchanged by the rulings. SELF_RECOVERED 4 assumes the D-8 fix (down/up); the pre-fix actual was 3. FP stays 3, because BR-V5 applies only without a KB, and here the catalogue shows no path between rp-app01 and pay-db01. If the engine applied BR-V5 even with a KB, the T-03 episode (07:50-07:56, which ends 4 min before the 08:00 CRITICAL) would be withheld, giving FP 2. That would be a defect against the ruling",
+      "engine_report_must_show": ["xa-pay-db01 situation recommendation CALL (Rule 1, CRITICAL), unchanged by recovery unless Rule 1R K0-K6 pass", "xa-rp-app01 situations MONITOR or NO ACTION (not CALL)"],
+      "savings_spec_formula": {"alerts_avoided_review": 0, "minutes_saved": 0},
+      "savings_business_view": "Grouping saves nothing here. Value appears only if the owner, after review, retunes the CPU rule: 3 recurring WARNING episodes in 2 h, about 36 alerts a day if the pattern holds. That would be a future WS2 THRESHOLD_SUSPECT with history, not a WS1 saving"
+    },
+    "alert_gaps": {"findings": [], "capabilities": "Defined-Alerts checks UNAVAILABLE"},
+    "must_not_flag": [
+      "xa-pay-db01 as FALSE_POSITIVE_CANDIDATE (CRITICAL)",
+      "FLAPPING on xa-rp-app01 (only 1 cycle in the last 60 min; the 3 episodes are separate)",
+      "DUPLICATE (no re-notification)"
+    ],
+    "business_challenges": []
+  }
+}

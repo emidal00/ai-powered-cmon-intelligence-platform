@@ -1,0 +1,18 @@
+[
+  {
+    "country": "XA",
+    "resource_id": "xa-vd-auth01",
+    "source": "apm",
+    "timestamp": "2026-11-17T09:10:00Z",
+    "healthy": true,
+    "condition_id": null
+  },
+  {
+    "country": "XA",
+    "resource_id": "xa-vd-db02",
+    "source": "db-mon",
+    "timestamp": "2026-11-17T09:10:00Z",
+    "healthy": true,
+    "condition_id": null
+  }
+]
