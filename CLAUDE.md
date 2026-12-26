@@ -14,9 +14,44 @@ preserving the evidence an operator needs to investigate**.
 - **No lost evidence.** Every input alert ID appears in exactly one group.
 - **No LLM or network calls** in the core or briefing (bank DLP restrictions).
 - **Customer impact stays UNKNOWN** unless a named evidence field supports it.
-- **Four-eyes approval.** The approver must differ from the submitting analyst.
+- **Four-eyes approval.** The approver must differ from the submitting analyst. This applies to the
+  incident workflow and to governance settings (escalation and recommendation policies, review
+  profiles, operational thresholds), which keep sponsor decision 7. It does **not** apply to the
+  Knowledge Base (SD-13a, SD-14).
 - **Deterministic output.** The same alerts in any order give the same groups,
   group IDs, and lead alerts.
+
+## Knowledge Base (SD-13a, SD-14)
+
+- **Single source.** The Knowledge Base is the one authoritative source of application,
+  infrastructure and architecture knowledge: application catalogue, application and CMON
+  dictionaries, architecture, monitoring names and aliases, infrastructure inventory, components,
+  dependencies, hosting, and country/environment/location mappings. One KB screen, inside the
+  approved UX-1 design. Active KB knowledge wins over legacy `reference_data` files, which are kept
+  until migration and equivalence are independently verified.
+- **Upload alone is enough.** CMON reads, classifies, maps, extracts, reconciles, validates and
+  activates clearly supported knowledge automatically, with no mandatory manual confirmation,
+  validation, approval or activation. Ask the administrator only for ambiguous or conflicting
+  information, uncertain relationships, unclear mappings, potential duplicate identities and other
+  genuine exceptions. The administrator can review and correct at any time.
+- **Never** auto-activate an uncertain relationship, delete knowledge because a newer document
+  omits it, merge on similar names, or treat the same name in another country as the same thing.
+- **Keep** provenance on every fact, audit history, versions, rollback and country access controls.
+  Contact names are excluded. No additional approval layers.
+- **Four distinct, linkable domains:** Knowledge Base; Defined Alerts (rules, thresholds,
+  conditions, durations); Actual Alerts; Metric Readings. Do not mix their purposes.
+- Everything must still work with no Knowledge Base.
+
+## Execution rules (Owner)
+
+- Do not add any feature, workflow, restriction, approval process or business requirement the
+  Owner has not explicitly requested. Ask first if an enhancement seems necessary.
+- Do not drop, replace or change approved features, designs or decisions without Owner approval.
+  UX-1 (`docs/design/prototype/index.html`) is the master design.
+- Developers make routine technical decisions themselves within the approved scope.
+- Prefer working functionality, simplicity and speed; avoid overengineering and excess documents.
+- Nothing merges into `main` without the Owner's explicit approval. Decisions are logged in
+  `docs/next-phase/sponsor-decisions.md`.
 
 ## Layout
 
