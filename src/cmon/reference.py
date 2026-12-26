@@ -50,9 +50,13 @@ ROLES = ("api_gateway", "microservice", "database", "os_host", "storage_array", 
 EDGE_CLASSES_VERSION = "edge classes v1"
 EDGE_CLASS = {"calls": "runtime", "publishes_to": "runtime", "consumes_from": "runtime", "stores_in": "data",
               "hosted_on": "hosting", "runs_on": "hosting", "uses_storage": "storage", "routes_via": "network",
-              "load_balanced_by": "network", "authenticates_via": "auth"}
+              "load_balanced_by": "network", "authenticates_via": "auth",
+              "depends_on": "runtime"}  # the generic dependency (Q4): classed like calls
 DEPENDENCY_TYPES = ("calls", "stores_in", "hosted_on", "uses_storage", "routes_via", "load_balanced_by",
-                    "publishes_to", "consumes_from", "authenticates_via", "runs_on")
+                    "publishes_to", "consumes_from", "authenticates_via", "runs_on",
+                    # the generic "A needs B" of a dependency list with no type (KB, Q4 ruling): a runtime edge
+                    # like calls, not a placement edge; analysis follows every edge type the same way
+                    "depends_on")
 # Edges that describe placement; a cycle made only of these is impossible (CV6, R8.8 names
 # runs_on and stores_in; hosted_on and uses_storage are their schema synonyms).
 PHYSICAL_TYPES = frozenset({"hosted_on", "uses_storage", "runs_on", "stores_in"})

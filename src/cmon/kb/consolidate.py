@@ -125,13 +125,13 @@ def _kb_for(country: str):
 
 
 def _approval(kb: Any) -> dict:
-    v = kb._v
-    vid = v["version_id"]
-    return {"status": "APPROVED", "submitted_by": f"{vid} created by {v['created_by']}"[:120],
-            "validated_by": f"{vid} checked by {v.get('validated_by') or 'automatic checks'}"[:120],
-            "approved_by": f"{vid} activated by {v.get('activated_by') or v.get('approved_by') or 'administrator'}"[:120],
-            "approved_at": v.get("activated_at") or v["created_at"],
-            "change_reason": f"Knowledge Base {kb.version}; legacy files fill only what it does not hold (SD-14)"}
+    """The KB approval record (``active.kb_approval``): the KB marker and the real recorded people."""
+    from cmon.kb.model.active import kb_approval
+    return kb_approval(kb._v)
+
+
+def _claims_kb_record(doc: Any) -> bool:
+    return isinstance(doc, Mapping) and isinstance(doc.get("approval"), Mapping) and "approval" in doc["approval"]
 
 
 def _bool(v: Any) -> Any:
@@ -206,8 +206,10 @@ def _kb_catalogue(kb: Any, country: str) -> dict:
             "business_services": svcs}
 
 
-def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: list[dict]) -> dict | None:
-    from cmon.reference import PHYSICAL_TYPES, ReferenceDataError, parse_catalogue
+def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: list[dict],
+                       dictionaries: list = ()) -> dict | None:
+    from cmon.kb.model.active import compose_reference
+    from cmon.reference import PHYSICAL_TYPES, ReferenceDataError
     held = _kb_catalogue(kb, country)
     base = copy.deepcopy(dict(legacy)) if legacy else None
     if not any(held[k] for k in ("applications", "components")) and base is None:
@@ -282,7 +284,7 @@ def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: lis
     # anything the validator refuses: a KB-only entry is left out, a merged one goes back to its legacy entry
     for _ in range(len(doc["applications"]) + len(doc["components"]) + len(doc["dependencies"]) + 8):
         try:
-            parse_catalogue(doc, "kb", country)
+            compose_reference(country, doc, dictionaries=list(dictionaries))
             return doc
         except ReferenceDataError as exc:
             msg = str(exc)
@@ -295,6 +297,7 @@ def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: lis
                     kb_deps -= kb_only
                     notes.append({"reason": f"Knowledge Base dependencies not used: {msg}"})
                     continue
+                notes.append({"reason": f"Knowledge Base catalogue not accepted: {msg}"})
                 break
             sec, i = m.group(1), int(m.group(2))
             entry = doc[sec][i]
@@ -308,13 +311,14 @@ def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: lis
             else:
                 del doc[sec][i]
     notes.append({"reason": "Knowledge Base catalogue not usable; the legacy catalogue is used"})
-    return dict(legacy) if legacy else None
+    return legacy
 
 
 def _compose_dictionaries(kb: Any, country: str, legacy: list, approval: dict, notes: list[dict]) -> list:
     """Per dictionary ID: the legacy document as the base, KB entries win per (section, key), KB owner wins."""
-    from cmon.reference import ReferenceDataError, parse_dictionary
     from cmon.kb.legacy import DICT_SECTIONS
+    from cmon.kb.model.active import compose_reference
+    from cmon.reference import ReferenceDataError
     by_id = {d.get("dictionary_id"): d for d in legacy if isinstance(d, Mapping)}
     out = dict(by_id)
     for e in kb.entities("cmon_dictionary"):
@@ -358,7 +362,7 @@ def _compose_dictionaries(kb: Any, country: str, legacy: list, approval: dict, n
                     order = {str(x.get(field)): n for n, x in enumerate(by_id[did].get(sec, []))}
                     doc[sec].sort(key=lambda x: (order.get(str(x.get(field)), len(order)), str(x.get(field))))
         try:
-            parse_dictionary(doc, f"kb {did}", country)
+            compose_reference(country, None, dictionaries=[doc], names={did: f"kb {did}"})
             out[did] = doc
         except ReferenceDataError as exc:
             notes.append({"identifier": did, "reason": f"Knowledge Base dictionary not usable: {exc}"})
@@ -396,12 +400,22 @@ def with_active_kb(country: str, documents: dict) -> Any:
     kb = _kb_for(country)
     if kb is None:
         return reference_from_documents(country, **documents)
+    from cmon.kb.model.active import compose_reference
     notes: list[dict] = []
     approval = _approval(kb)
     docs = dict(documents)
+    # a file can never claim the KB approval record: such a file is left out, with the reason
+    for key in ("catalogue", "aliases"):
+        if _claims_kb_record(docs.get(key)):
+            notes.append({"reason": f"{key} file carries the KB approval record; files keep the three-person check"})
+            docs[key] = None
+    if any(_claims_kb_record(d) for d in docs.get("dictionaries") or ()):
+        notes.append({"reason": "a dictionary file carries the KB approval record; left out"})
+        docs["dictionaries"] = [d for d in docs["dictionaries"] if not _claims_kb_record(d)]
+    files = dict(docs)
     names = dict(docs.get("names") or {})
-    cat = _compose_catalogue(kb, country, docs.get("catalogue"), notes)
     dicts = _compose_dictionaries(kb, country, list(docs.get("dictionaries") or ()), approval, notes)
+    cat = _compose_catalogue(kb, country, docs.get("catalogue"), notes, dicts)
     al = _compose_aliases(kb, country, docs.get("aliases"), cat, approval, notes)
     tag = f"KB {kb._v['version_id']}"
     if cat is not docs.get("catalogue"):
@@ -409,12 +423,13 @@ def with_active_kb(country: str, documents: dict) -> Any:
     for d in dicts:
         if d not in list(docs.get("dictionaries") or ()):
             names[d["dictionary_id"]] = tag
-    docs.update(catalogue=cat, dictionaries=dicts, aliases=al, names=names)
+    docs.update(dictionaries=dicts, aliases=al, names=names)
+    rest = {k: v for k, v in docs.items() if k != "catalogue"}
     try:
-        ref = reference_from_documents(country, **docs)
+        ref = compose_reference(country, cat, **rest)  # KB-built documents: the KB rule; files: the file rule
     except ReferenceDataError as exc:  # e.g. a review profile naming something the KB changed: never crash analysis
         notes.append({"reason": f"Knowledge Base reference not usable with the other files: {exc}; legacy used"})
-        ref = reference_from_documents(country, **documents)
+        ref = reference_from_documents(country, **files)
     mon = kb.monitoring_vocabulary()
     if mon:
         for bad in ref.add_monitoring(mon, f"kb {kb.version}"):

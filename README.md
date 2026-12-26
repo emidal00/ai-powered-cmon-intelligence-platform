@@ -538,7 +538,7 @@ active KB knowledge.
   activated: True
   version: KB-XA-v1
   held: 0
-  facts: 25
+  facts: 31
 3 analysis uses the new knowledge
   ph-db-01: ['APP-XA-PAYHUB']
   legacy applications kept: ['APP-XA-BKP', 'APP-XA-MB', 'APP-XA-RPT']
