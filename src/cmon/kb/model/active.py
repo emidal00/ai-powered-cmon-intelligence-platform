@@ -267,19 +267,26 @@ def kb_approval(v: dict) -> dict:
     return out
 
 
-def compose_reference(country: str, catalogue: dict):
+def compose_reference(country: str, catalogue: dict | None, **documents: Any):
     """``ReferenceData`` from a catalogue compiled out of the active KB version.
 
     Contract SD-13a: the compiled reference is built from the active version, outside the catalogue-file approval
     check, which stays exactly as it is for JSON catalogue and dictionary files. Every other catalogue rule
     (schema, formats, country, references) still applies, because the same parser runs. ``cmon.reference`` is
     not modified: a private copy of its two functions resolves ``_Checker`` to ``_KbChecker``, whose only change
-    is the approval rule (the KB marker and real recorded people instead of three signatures)."""
+    is the approval rule (the KB marker and real recorded people instead of three signatures).
+
+    ``documents`` (SD-14 legacy merge, ``cmon.kb.consolidate``): the other ``reference_from_documents`` inputs.
+    Dictionaries and aliases the KB compiler built carry the KB record and get the KB rule; any document without
+    the KB marker (a legacy file passed through unchanged) gets the file's three-person check, unchanged. The
+    caller never passes a file that claims the marker (``consolidate`` drops it)."""
     import types
     from cmon import reference as R
 
     class _KbChecker(R._Checker):
         def approval(self, value: Any, path: str = "approval") -> dict:
+            if documents and not (isinstance(value, dict) and "approval" in value):
+                return super().approval(value, path)  # a legacy file in the merge: the file rule
             self.obj(value, path, ("status", "approval", "submitted_by", "approved_by", "activated_by",
                                    "approved_at", "kb_version", "change_reason") +
                      (("validated_by",) if isinstance(value, dict) and "validated_by" in value else ()))
@@ -301,10 +308,14 @@ def compose_reference(country: str, catalogue: dict):
     g["parse_catalogue"] = types.FunctionType(R.parse_catalogue.__code__, g, "parse_catalogue",
                                               R.parse_catalogue.__defaults__)
     g["parse_catalogue"].__kwdefaults__ = R.parse_catalogue.__kwdefaults__
+    for fn in ("parse_dictionary", "parse_aliases") if documents else ():
+        f = getattr(R, fn)
+        g[fn] = types.FunctionType(f.__code__, g, fn, f.__defaults__)
+        g[fn].__kwdefaults__ = f.__kwdefaults__
     build = types.FunctionType(R.reference_from_documents.__code__, g, "reference_from_documents",
                                R.reference_from_documents.__defaults__)
     build.__kwdefaults__ = R.reference_from_documents.__kwdefaults__
-    return build(country, catalogue=catalogue)
+    return build(country, catalogue=catalogue, **documents)
 
 
 def active_kb(store: Any, country: str) -> ActiveKB | None:

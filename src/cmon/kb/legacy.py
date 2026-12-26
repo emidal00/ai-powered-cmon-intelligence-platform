@@ -32,29 +32,40 @@ CATEGORY_TO_KB = {"application": ("technical_service", None), "database": ("ci",
                   "middleware": ("ci", "middleware"), "network": ("ci", "network_device"),
                   "server": ("ci", "server"), "storage": ("ci", "storage")}
 DICT_SECTIONS = ("synonyms", "noise_words", "problem_phrases", "recovery_phrases", "conditions")
-_STRUCTURE_ONLY = {"status": "APPROVED", "submitted_by": "structure check a", "validated_by": "structure check b",
-                   "approved_by": "structure check c", "approved_at": "2026-01-01T00:00:00Z",
-                   "change_reason": "structure check of a legacy file uploaded to the Knowledge Base"}
-
-
 def schema_of(doc: Any) -> str | None:
     """The legacy schema of a parsed JSON document, or None when it is not a CMON reference file."""
     s = doc.get("schema") if isinstance(doc, dict) else None
     return s if s in CLASSES or s in GOVERNANCE else None
 
 
+def _structure_only(fn_name: str):
+    """A private copy of a ``cmon.reference`` parser whose approval and status rules are not applied: an uploaded
+    legacy file is checked for structure only (SD-14), never signed by anyone. ``cmon.reference`` is unchanged."""
+    import types
+    from cmon import reference as R
+
+    class _Structure(R._Checker):
+        def approval(self, value, path: str = "approval"):
+            return self.obj(value, path, (), tuple(value) if isinstance(value, dict) else ())
+
+    g = dict(vars(R), _Checker=_Structure, _check_status=lambda c, doc, allow_draft: None)
+    f = getattr(R, fn_name)
+    out = types.FunctionType(f.__code__, g, fn_name, f.__defaults__)
+    out.__kwdefaults__ = f.__kwdefaults__
+    return out
+
+
 def check(doc: dict, name: str) -> None:
     """The existing ``cmon.reference`` parser on the file's structure (raises ``ReferenceDataError``)."""
-    from cmon.reference import parse_catalogue, parse_dictionary, parse_sources, ReferenceDataError
-    d = {**doc, "approval": _STRUCTURE_ONLY} if "approval" in doc else doc
+    from cmon.reference import ReferenceDataError
     cc = doc.get("country") if isinstance(doc.get("country"), str) else ""
     s = doc["schema"]
     if s == "cmon.catalogue/1":
-        parse_catalogue(d, name, cc)
+        _structure_only("parse_catalogue")(doc, name, cc)
     elif s == "cmon.dictionary/1":
-        parse_dictionary(d, name, cc)
+        _structure_only("parse_dictionary")(doc, name, cc)
     elif s == "cmon.sources/1":
-        parse_sources(d, name, cc)
+        _structure_only("parse_sources")(doc, name, cc)
     elif s == "cmon.aliases/1":  # parse_aliases checks resource IDs against a catalogue; here: shape only
         if not isinstance(doc.get("aliases"), list) or not all(
                 isinstance(a, dict) and all(isinstance(a.get(k), str) and a[k] for k in ("source", "name", "resource_id"))

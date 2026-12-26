@@ -229,3 +229,96 @@ def test_c4_kb_holds_no_alerts_or_readings_and_links_by_identity_only():
     assert not s.db.execute("SELECT 1 FROM facts WHERE predicate IN ('threshold', 'reading', 'metric_value')").fetchone()
     # the link is the identity: the alert's resource_id is the KB component's primary identifier
     assert s.db.execute("SELECT 1 FROM entities WHERE primary_id = 'ph-db-01'").fetchone()
+
+
+# --- Q4: KB dependencies reach analysis (generic depends_on) ----------------------------------------------------
+ORDER_APP = ("Application ID,Application Name,Criticality,Customer Facing,Owner Team,On-call\n"
+             "APP-XA-ORD,Ordering (synthetic),TIER2,yes,XA Ordering Team,oncall-xa-ordering\n").encode()
+ORDER_INV = ("Hostname,CI Type,Site,Owner Team,Application ID,IP Address\n"
+             "ord-web-01,server,XA-DC1,XA Ordering Team,APP-XA-ORD,203.0.113.10\n"
+             "ord-db-01,database,XA-DC1,XA Data Team,,203.0.113.11\n").encode()
+ORDER_DEPS = "Source,Target,Port\nord-web-01,ord-db-01,5432\n".encode()  # no type column: the generic dependency
+
+
+def test_q4_depends_on_is_a_generic_runtime_dependency_type():
+    from cmon.reference import DEPENDENCY_TYPES, EDGE_CLASS, PHYSICAL_TYPES
+    assert "depends_on" in DEPENDENCY_TYPES and EDGE_CLASS["depends_on"] == EDGE_CLASS["calls"] == "runtime"
+    assert "depends_on" not in PHYSICAL_TYPES
+
+
+def test_q4_alert_on_a_dependency_target_reaches_the_dependent_application_through_the_kb(configured):
+    from datetime import datetime, timezone
+    from cmon.models import Alert, Category, Severity
+    from cmon.web.portal import PortalData
+    s = configured(store())
+    out = upload_and_activate(s, [("XA ord apps.csv", ORDER_APP, None), ("XA ord inventory.csv", ORDER_INV, None),
+                                  ("XA ord flows.csv", ORDER_DEPS, None)], ADMIN, "XA")
+    assert out["run"]["held"] == [], out["run"]["held"]
+    ref = kb_reference("XA")
+    assert [(d.from_id, d.to_id, d.type) for d in ref.catalogue._deps if d.from_id == "ord-web-01"] == \
+        [("ord-web-01", "ord-db-01", "depends_on")]
+    assert ref.catalogue.applications_of("ord-db-01") == ()  # not itself a component of the application
+    a = Alert("ORD-A-1", datetime(2026, 12, 26, 9, tzinfo=timezone.utc), "XA", "ord-db-01", "db-mon",
+              Category.DATABASE, Severity.MAJOR, "Connection pool exhausted on ord-db-01")
+    rep = PortalData.from_alerts([a], "upload", "XA").report
+    got = sorted({(d["application_id"], d["relation"]) for st in rep.assessments
+                  for d in st.affected_application_details})
+    assert got == [("APP-XA-ORD", "dependant")]
+
+
+# --- Q5: the KB approval record; JSON files keep the three-person check ------------------------------------------
+def _catalogue(sub, val, app):
+    return {"schema": "cmon.catalogue/1", "country": "XA", "version": 1,
+            "approval": {"status": "APPROVED", "submitted_by": sub, "validated_by": val, "approved_by": app,
+                         "approved_at": "2026-12-26T10:00:00Z", "change_reason": "synthetic boundary test"},
+            "data_centers": [], "applications": [], "business_services": [],
+            "components": [{"resource_id": "bnd-01", "name": "bnd-01", "category": "server", "role": "other",
+                            "data_center": "", "application_ids": [], "owner_team": None, "oncall_ref": None,
+                            "monitored_by": []}], "dependencies": []}
+
+
+def test_q5_json_catalogue_file_signed_by_two_people_is_still_rejected(tmp_path):
+    from cmon.reference import ReferenceDataError, load_reference_dir, reference_from_documents
+    assert reference_from_documents("XA", catalogue=_catalogue("Ana", "Eli", "Ben")).catalogue is not None
+    for two in (_catalogue("Ana", "Eli", "Ana"), _catalogue("Ana", "ana", "Ben")):
+        with pytest.raises(ReferenceDataError, match="three distinct people"):
+            reference_from_documents("XA", catalogue=two)
+    (tmp_path / "XA").mkdir()
+    (tmp_path / "XA" / "catalogue.json").write_text(json.dumps(_catalogue("Ana", "Eli", "Ana")))
+    with pytest.raises(ReferenceDataError, match="three distinct people"):
+        load_reference_dir(tmp_path)
+
+
+def test_q5_a_legacy_file_claiming_the_kb_record_is_left_out_during_the_merge(configured):
+    from cmon.kb.model.active import kb_approval
+    s = configured(store())
+    upload_and_activate(s, [(n, acceptance.sample(n), None) for n in acceptance.FIRST], ADMIN, "XA")
+    fake = _catalogue("Ana", "Eli", "Ben")
+    fake["approval"] = kb_approval(s.active_version("XA"))
+    from cmon.kb.consolidate import with_active_kb
+    ref = with_active_kb("XA", {"catalogue": fake})
+    assert ref.catalogue.component("bnd-01") is None and ref.catalogue.application("APP-XA-PAYHUB") is not None
+    assert any("three-person check" in n["reason"] for n in ref.kb_exclusions)
+
+
+def test_q5_merged_reference_records_the_real_administrator_and_no_pseudo_signatures(configured, monkeypatch):
+    from cmon.kb.model import active as A
+    seen = []
+    real = A.compose_reference
+
+    def spy(country, catalogue, **docs):
+        seen.append([(catalogue or {}).get("approval")] + [d["approval"] for d in docs.get("dictionaries") or ()])
+        return real(country, catalogue, **docs)
+    monkeypatch.setattr(A, "compose_reference", spy)
+    s = configured(store())
+    s.add_user("Solo Admin", ["kb_editor", "kb_approver"], ["XA"])
+    import_legacy(s, "XA", "Solo Admin")
+    ref = load_country_reference(ROOT, "XA")
+    v = s.active_version("XA")
+    assert ref.catalogue.application("APP-XA-MB") is not None and ref.kb_exclusions == []
+    recs = [r for call in seen for r in call if r]
+    assert recs and all(r["approval"] == "kb_administrator (SD-13/13a)" and r["kb_version"] == v["version_id"]
+                        for r in recs)
+    people = {r[k] for r in recs for k in ("submitted_by", "approved_by", "activated_by", "validated_by") if k in r}
+    assert people <= {"Solo Admin", v["activated_by"], v["approved_by"], v.get("validated_by")} - {None}
+    assert not any(" by " in p or "check" in p for p in people)  # no descriptive pseudo-names
