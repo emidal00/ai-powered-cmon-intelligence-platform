@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Iterable
 
 from cmon.kb.ingest import ExtractionCache, Limits, UploadRegistry, ingest_batch
 from cmon.kb.ingest.classify import FIELDS
-from cmon.kb.model.extract import column_names, mapping_signature
+from cmon.kb.model.extract import MappingError, _subtype, column_names, mapping_signature
+from cmon.kb.model.schema import ENTITY_TYPES
+from cmon.kb.model.normalise import norm_key
 from cmon.kb.model.store import KnowledgeError, actor_of, j
 
 
@@ -67,55 +70,207 @@ class SqliteUploadRegistry(UploadRegistry):
 
 
 # classifier field -> store mapping field, per document class (the id column decides the entity type)
+# Ownership stays the attribute owner_team: the store compiles, checks and answers ownership through it
+# (active.reference, quality, clarification answers); an owned_by mapping would drop it (SD-11: engines unchanged).
 _INVENTORY = {"hostname": "id", "resource_id": "alias", "fqdn": "alias", "ip_address": "attr:ip_address",
               "ci_type": "subtype", "site": "rel:located_in:location:datacenter", "environment": "attr:environment",
               "status": "attr:status", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
               "country": "country", "application_id": "rev:depends_on:application", "alias": "alias",
-              # shared CIs (contract v2 §2.1) and the active/standby role (kb-omar2)
-              "owning_country": "owning_country", "shared_by": "shared_by", "ha_role": "attr:ha_role"}
-_APPS = {"application_id": "id", "application_name": "name", "criticality": "attr:criticality",
+              "entity_name": "name", "ha_role": "attr:ha_role",
+              # shared CIs (contract v2 §2.1)
+              "owning_country": "owning_country", "shared_by": "shared_by"}
+_APPS = {"application_id": "id", "application_name": "name", "entity_name": "name", "criticality": "attr:criticality",
          "customer_facing": "attr:customer_facing", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
-         "country": "country", "alias": "alias", "hostname": "rel:depends_on:ci", "resource_id": "rel:depends_on:ci"}
+         "country": "country", "alias": "alias", "serves_countries": "attr:serves_countries",
+         "business_service_id": "rel:supports:business_service", "business_service": "attr:business_service",
+         # components belonging to the application: the CI is part_of it (expected outcomes D1, D7)
+         "hostname": "rev:part_of:ci", "resource_id": "rev:part_of:ci", "components": "rev:part_of:ci"}
 _DEPS = {"source": "id", "target": "rel:depends_on:ci", "port": "relattr:port", "protocol": "relattr:protocol",
          "direction": "relattr:direction", "failover_mode": "relattr:mode", "country": "country"}
 _MON = {"monitoring_tool": "id", "metric": "vocab:metric", "metric_unit": "vocab:unit",
         "tool_severity": "vocab:tool_severity", "cmon_severity": "vocab:cmon_severity",
         "recovery_term": "vocab:recovery"}
+# a monitoring-IDs table: the inventory item is the row; the tool's name for it is a monitored_as proposal
+_MON_IDS = {"maps_to": "id", "hostname": "id", "resource_id": "id", "ip_address": "attr:ip_address",
+            "country": "country", "alias": "alias"}
+_ENTITY = {"entity_id": "id", "entity_name": "name", "country": "country", "oncall_ref": "attr:oncall_ref",
+           "owner_team": "attr:owner_team"}
+# Fields that never fall back to an attribute (they are relationship ends or identifiers of another entity).
+_NO_ATTR = {"source", "target", "hostname", "resource_id", "application_id", "maps_to", "monitoring_id",
+            "monitoring_tool", "entity_id", "components", "personal"}
+_CONFIDENT = ("HIGH", "MEDIUM")
+# The catalogue's application identifier prefix (cmon.catalogue/1 "APP-..."): the only signal used to tell an
+# alias that names an application from one that names a CI. The admin confirms the entity type.
+_APP_CODE = re.compile(r"^APP-[A-Z0-9][A-Z0-9-]*$", re.I)
+
+
+def _column_values(block: dict, col: int, limit: int = 200) -> list[str]:
+    out = []
+    for r in block["content"]["rows"]:
+        for c in r["cells"]:
+            if c["col"] == col and c["value"] not in (None, "") and str(c["value"]).strip():
+                out.append(str(c["value"]).strip())
+                break
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _subtype_ok(entity_type: str, values: list[str]) -> bool:
+    """True when every value is in the store's subtype vocabulary (directly or by its synonyms)."""
+    try:
+        return bool(values) and all(_subtype(entity_type, v) for v in values)
+    except MappingError:
+        return False
+
+
+def _entity_kind(value: str) -> tuple[str, str | None] | None:
+    """A type-column value as (entity type, subtype), from the store vocabulary; None when it is not one."""
+    k = norm_key(value)
+    if k in ENTITY_TYPES:
+        return k, None
+    for et in ("location", "ci"):
+        try:
+            st = _subtype(et, value)
+        except MappingError:
+            continue
+        if st:
+            return et, st
+    return None
+
+
+def _split_by_type(table: dict, block: dict, names: list[str]) -> dict | None:
+    """For a table whose type column holds several entity types (for example locations and teams in one
+    sheet), one proposed mapping per type. A mapping has one entity type, so the admin splits the sheet or
+    confirms one type at a time; nothing is guessed per row."""
+    cols = {c["col"]: c for c in table["columns"]}
+    by_name = dict(zip((h["col"] for h in block["content"]["headers"]), names))
+    type_col = next((c for c in table["columns"] if c.get("field") == "ci_type"), None)
+    id_col = next((c for c in table["columns"] if c.get("field") == "entity_id" and c.get("confidence") in _CONFIDENT),
+                  None)
+    if type_col is None or id_col is None:
+        return None
+    kinds: dict[tuple[str, str | None], int] = {}
+    for v in _column_values(block, type_col["col"]):
+        k = _entity_kind(v)
+        if k is None:
+            return None
+        kinds[k] = kinds.get(k, 0) + 1
+    if len({et for et, _ in kinds}) < 2:
+        return None
+    out = {}
+    for (et, st), n in sorted(kinds.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+        m = {}
+        for col, c in cols.items():
+            name = by_name[col]
+            if c.get("not_extracted"):
+                m[name] = "out_of_scope"
+            elif col == type_col["col"]:
+                m[name] = "subtype" if st else "skip"
+            elif c.get("field") in _ENTITY and c.get("confidence") in _CONFIDENT:
+                m[name] = _ENTITY[c["field"]]
+            else:
+                m[name] = "skip"
+        out[f"{et}:{st}" if st else et] = {"rows": n, "mapping": {"entity_type": et, "columns": m}}
+    return out
 
 
 def propose_mapping(table: dict, block: dict) -> dict:
-    """One table's proposal: ``{block_id, header_signature, columns, mapping, needs_review, basis}``."""
+    """One table's proposal: ``{block_id, header_signature, columns, mapping, needs_review, basis}``.
+
+    A column the classifier rates HIGH or MEDIUM is never proposed as ``skip`` without a stated reason: it is
+    mapped, kept as an attribute (``attr:<field>``, listed for review), or used inside another field (the Tool
+    column of a monitoring-IDs table names the tool in ``monitored_as:<tool>``)."""
     fields = {c["col"]: c for c in table["columns"]}
-    picked = {c.get("field") for c in table["columns"] if c.get("confidence") in ("HIGH", "MEDIUM")}
+    picked = {c.get("field") for c in table["columns"] if c.get("confidence") in _CONFIDENT}
+    names = column_names(block["content"]["headers"])
+    by_col = dict(zip((h["col"] for h in block["content"]["headers"]), names))
+    used: dict[str, str] = {}   # column -> field it was folded into
+    extra: dict[str, str] = {}  # column -> field set outside the table map
+    review: list[dict] = []
+    split = None
     if {"source", "target"} <= picked:
         et, table_map = "ci", _DEPS
+    elif "monitoring_id" in picked and picked & {"maps_to", "hostname", "resource_id"}:
+        et, table_map = "ci", dict(_MON_IDS)
+        mon = next(c for c in table["columns"] if c.get("field") == "monitoring_id")
+        tool = next((c for c in table["columns"] if c.get("field") == "monitoring_tool"), None)
+        tools = sorted(set(_column_values(block, tool["col"]))) if tool else []
+        if len(tools) == 1:
+            extra[by_col[mon["col"]]] = f"monitored_as:{tools[0]}"
+            used[by_col[tool["col"]]] = f"monitored_as:{tools[0]}"
+        else:
+            review.append({"column": by_col[mon["col"]], "suggested": "monitored_as:<tool>",
+                           "confidence": mon.get("confidence"), "basis": mon.get("basis", []),
+                           "note": ("no Tool column" if not tools else f"{len(tools)} tools in one column "
+                                    f"({', '.join(tools[:5])}); confirm one mapping per tool")})
+            used[by_col[mon["col"]]] = "monitored_as:<tool>"
+            if tool:
+                used[by_col[tool["col"]]] = "monitored_as:<tool>"
+    elif "alias" in picked and "maps_to" in picked:
+        # an alias table: the row is the entity the alias names; its type follows the identifier format the
+        # text rules use (an application code is an application, anything else a CI)
+        target = next(c for c in table["columns"] if c.get("field") == "maps_to")
+        vals = _column_values(block, target["col"])
+        et = "application" if vals and all(_APP_CODE.match(v) for v in vals) else "ci"
+        table_map = {"maps_to": "id", "alias": "alias", "country": "country"}
+        review.append({"column": by_col[target["col"]], "suggested": f"id of an {et}" if et[0] in "aeiou" else f"id of a {et}", "confidence": "MEDIUM",
+                       "basis": [f"{len(vals)} value(s); entity type from the identifier format"],
+                       "note": "confirm the entity type the aliases name"})
     elif "hostname" in picked or ("resource_id" in picked and "application_id" not in picked):
         et, table_map = "ci", dict(_INVENTORY, **({"resource_id": "id"} if "hostname" not in picked else {}))
     elif "monitoring_tool" in picked:
         et, table_map = "monitoring_tool", _MON
     elif "application_id" in picked:
         et, table_map = "application", _APPS
+    elif "entity_id" in picked:
+        split = _split_by_type(table, block, names)
+        et, table_map = None, {}
     else:
         et, table_map = None, {}
-    names = column_names(block["content"]["headers"])
-    cols, review = {}, []
+    cols = {}
     for h, name in zip(block["content"]["headers"], names):
         s = fields.get(h["col"], {})
         f = s.get("field")
+        conf = s.get("confidence")
         if s.get("not_extracted"):
             cols[name] = "out_of_scope"
-        elif f in table_map and s.get("confidence") in ("HIGH", "MEDIUM"):
+        elif name in extra:
+            cols[name] = extra[name]
+        elif name in used:
+            cols[name] = "skip"
+            if not used[name].endswith("<tool>"):
+                review.append({"column": name, "suggested": f, "confidence": conf, "basis": s.get("basis", []),
+                               "note": f"its value names the tool in {used[name]}", "used_in": used[name]})
+        elif f == "ci_type" and table_map.get(f) == "subtype" and conf in _CONFIDENT \
+                and not _subtype_ok(et, _column_values(block, h["col"])):
+            cols[name] = "attr:ci_type"  # free-text types ("API gateway") stay as data, not an invalid subtype
+            review.append({"column": name, "suggested": "attr:ci_type", "confidence": conf,
+                           "basis": s.get("basis", []), "note": "values are not all CI types in the store "
+                                                                "vocabulary; kept as an attribute"})
+        elif f in table_map and conf in _CONFIDENT:
             cols[name] = table_map[f]
+        elif et is not None and f in FIELDS and f not in _NO_ATTR and conf in _CONFIDENT:
+            cols[name] = f"attr:{f}"
+            review.append({"column": name, "suggested": f"attr:{f}", "confidence": conf, "basis": s.get("basis", []),
+                           "note": "rated HIGH/MEDIUM but not part of this table type; kept as an attribute"})
         else:
             cols[name] = "skip"
-            review.append({"column": name, "suggested": f, "confidence": s.get("confidence"),
-                           "basis": s.get("basis", [])})
+            review.append({"column": name, "suggested": f, "confidence": conf, "basis": s.get("basis", [])})
     ok = et is not None and "id" in cols.values()
-    return {"block_id": block["block_id"], "locator": block["locator"],
-            "header_signature": mapping_signature(block["content"]["headers"]), "columns": names,
-            "document_class": table.get("document_class"), "class_basis": table.get("class_basis", []),
-            "mapping": {"entity_type": et, "columns": cols} if ok else None,
-            "needs_review": review, "confirmed": False, "automatic": False}
+    out = {"block_id": block["block_id"], "locator": block["locator"],
+           "header_signature": mapping_signature(block["content"]["headers"]), "columns": names,
+           "document_class": table.get("document_class"), "class_basis": table.get("class_basis", []),
+           "mapping": {"entity_type": et, "columns": cols} if ok else None,
+           "needs_review": review, "confirmed": False, "automatic": False}
+    if split:
+        out["split_by_type"] = split
+        out["needs_review"] = [{"column": next(n for c, n in by_col.items()
+                                               if fields.get(c, {}).get("field") == "ci_type"),
+                                "suggested": "split by type", "confidence": "HIGH",
+                                "note": f"rows hold {len(split)} entity types ({', '.join(split)}); a mapping has one "
+                                        "entity type: confirm one mapping per type (split_by_type)"}]
+    return out
 
 
 def ingest_files(store: Any, files: Iterable[tuple[str, bytes, str | None]], actor: str, countries: Iterable[str],

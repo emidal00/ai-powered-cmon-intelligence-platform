@@ -48,9 +48,23 @@ FIELDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "serves_countries": ("application_dictionary", "application", ("serves countries", "countries served",
                                                                    "serving countries", "served countries")),
     "hostname": ("inventory", "ci", ("hostname", "host name", "host", "server", "server name", "node", "ci name",
-                                     "ci", "asset name", "device", "device name", "instance", "component")),
-    "resource_id": ("inventory", "ci", ("resource id", "resource", "resource name", "monitored resource",
-                                        "monitored object", "object id")),
+                                     "ci", "asset name", "device", "device name", "instance", "component",
+                                     "asset", "asset id", "ci id", "configuration item")),
+    "resource_id": ("inventory", "ci", ("resource id", "resource", "resource name", "object id")),
+    "components": ("application_dictionary", "ci", ("component ids", "components", "component list",
+                                                    "member cis", "member components", "cis", "resource ids",
+                                                    "component id list")),
+    # A monitoring tool's own name for a resource (contract monitored_as {tool, resource_id}), and the
+    # inventory item it maps to. Neither names the tool; the Tool column does.
+    "monitoring_id": ("monitoring_dictionary", "monitoring_tool",
+                      ("monitored name", "monitoring name", "monitored id", "monitoring id", "monitor id",
+                       "monitored resource", "monitored object", "tool resource id", "name in tool",
+                       "monitored as", "monitoring resource id")),
+    "maps_to": (None, "ci", ("maps to", "mapped to", "maps to ci", "mapped ci", "cmdb ci", "inventory ci",
+                             "ci reference", "target ci", "resolves to", "inventory id", "refers to")),
+    # Generic identifier and name columns: neutral (class None); the table's other columns decide the entity.
+    "entity_id": (None, "any", ("id", "identifier", "code", "key", "ref", "reference")),
+    "entity_name": (None, "any", ("name", "display name", "label", "common name", "long name")),
     "fqdn": ("inventory", "ci", ("fqdn", "dns name", "fully qualified name", "dns")),
     "ip_address": ("inventory", "ci", ("ip", "ip address", "ipv4", "ip addr", "address", "management ip")),
     "ci_type": ("inventory", "ci", ("ci type", "type", "asset type", "class", "ci class", "component type",
@@ -119,13 +133,15 @@ NOT_EXTRACTED: dict[str, tuple[str, tuple[str, ...]]] = {
     "commercial": ("licence and cost are not extracted", ("licence", "license", "cost", "price", "contract")),
 }
 AMBIGUOUS = {"source", "owner", "type", "status", "priority", "resource", "address", "role", "tier", "system",
-             "component", "check", "instance", "application", "location"}
+             "component", "check", "instance", "application", "location", "id", "name", "code", "key", "ref",
+             "reference", "asset"}
 
 _IP = re.compile(r"^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:/\d{1,2})?$")
 _HOST = re.compile(r"^(?=.*[a-z])(?=.*\d)[a-z0-9][a-z0-9-]{1,62}(?:\.[a-z0-9-]{1,63})*$", re.I)
 _FQDN = re.compile(r"^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+){2,}$", re.I)
 _PORT = re.compile(r"^\d{1,5}(?:\s*/\s*(?:tcp|udp))?$|^(?:tcp|udp)\s*/?\s*\d{1,5}$", re.I)
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_ID_LIST = re.compile(r"^[A-Za-z0-9][\w.-]{2,}(?:\s*[;,]\s*[A-Za-z0-9][\w.-]{2,})+$")  # items of 3+ characters
 _COUNTRY_LIST = re.compile(r"^[A-Z]{2}(?:\s*[,;|/ ]\s*[A-Z]{2})+$")
 _SITE = re.compile(r"^(?:[A-Z]{2}[-_ ])?(?:DC|DR|DRC|SITE|DATACENT(?:ER|RE)|DATA CENT(?:ER|RE))[-_ ]?[A-Z0-9]{0,4}$|"
                    r"^(?:[A-Z]{2}[-_ ])?(?:PRIMARY|SECONDARY|MAIN|BACKUP)[-_ ](?:DC|SITE)$", re.I)
@@ -166,6 +182,9 @@ PATTERNS: dict[str, tuple[str, Any]] = {
     "protocol": ("protocol name", _PROTO.match),
     "direction": ("flow direction", _DIRECTION.match),
     "source": ("hostname-like identifier", lambda v: _HOST.match(v) and not _IP.match(v)),
+    "monitoring_id": ("monitoring identifier", lambda v: _HOST.match(v) and not _IP.match(v)),
+    "maps_to": ("hostname-like identifier", lambda v: _HOST.match(v) and not _IP.match(v)),
+    "components": ("list of identifiers", lambda v: _ID_LIST.match(v)),
     "target": ("hostname-like identifier", lambda v: _HOST.match(v) and not _IP.match(v)),
 }
 PERSONAL_PATTERNS = (("e-mail address", _EMAIL.match), ("phone number", _PHONE.match))
