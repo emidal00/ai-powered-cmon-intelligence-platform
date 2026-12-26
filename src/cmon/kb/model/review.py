@@ -29,6 +29,26 @@ from cmon.kb.model.schema import OUT_OF_SCOPE_HEADERS, RELATIONSHIP_TYPES
 from cmon.kb.model.store import FourEyesError, KnowledgeError, j, sha
 
 
+class _ReadPhase:
+    """A read-only memo (``store.reading``) for the part of an operation before its first write."""
+
+    def __init__(self, store):
+        self.store, self.own = store, False
+
+    def __enter__(self):
+        if self.store._memo is None:
+            self.store._memo, self.own = {}, True
+        return self
+
+    def end(self) -> None:
+        if self.own:
+            self.store._memo, self.own = None, False
+
+    def __exit__(self, *exc):
+        self.end()
+        return False
+
+
 class ReviewMixin:
     # --- fact actions -------------------------------------------------------------------------------------
     def _fact_country(self, f: dict) -> str | None:
@@ -141,7 +161,14 @@ class ReviewMixin:
         d["quality_checks"] = json.loads(d["quality_checks"]) if d.get("quality_checks") else None
         d["fact_ids"] = [x["fact_id"] for x in self.db.execute("SELECT fact_id FROM version_facts WHERE version_id = ?"
                                                                " ORDER BY fact_id", (vid,))]
-        d["editors"] = self._editors(d)
+        key = (vid, d["status"], len(d["fact_ids"]))
+        cache = self.__dict__.setdefault("_editors_cache", {})
+        if d["status"] != DRAFT and key in cache:  # a version's editors are fixed once it leaves DRAFT
+            d["editors"] = list(cache[key])
+        else:
+            d["editors"] = self._editors(d)
+            if d["status"] != DRAFT:
+                cache[key] = tuple(d["editors"])
         d["flags"] = (d["diff_summary"] or {}).get("flags", [])
         if self._memo is not None:
             self._memo[("v", vid)] = d
@@ -163,13 +190,14 @@ class ReviewMixin:
         """Distinct names in the JSON list columns ``cols`` of these facts, computed in SQLite (KB-D4)."""
         if not fids:
             return []
-        arg = j(sorted(set(fids)))
-        parts = [f"SELECT n.value AS name FROM facts f, json_each(f.{c}) n WHERE f.fact_id IN "
-                 f"(SELECT value FROM json_each(?1))" for c in cols]
+        want = set(fids)
+        # the few facts that name a person in these columns, then the intersection (cost follows the edited
+        # facts, not the version size: KB-D4 at 60k rows)
+        parts = [f"SELECT f.fact_id, n.value FROM facts f, json_each(f.{c}) n WHERE f.{c} != '[]'" for c in cols]
         if admin_makers:
-            parts.append(f"SELECT n.value FROM facts f, json_each(f.makers) n WHERE f.fact_id IN "
-                         f"(SELECT value FROM json_each(?1)) AND f.evidence_class = '{ADMIN_PROVIDED}'")
-        return sorted({r[0] for r in self.db.execute(" UNION ".join(parts), (arg,))})
+            parts.append(f"SELECT f.fact_id, n.value FROM facts f, json_each(f.makers) n WHERE f.evidence_class = "
+                         f"'{ADMIN_PROVIDED}'")
+        return sorted({r[1] for r in self.db.execute(" UNION ".join(parts)) if r[0] in want})
 
     def active_version(self, country: str) -> dict | None:
         r = self.db.execute("SELECT version_id FROM kb_versions WHERE country = ? AND status = ?",
@@ -215,7 +243,7 @@ class ReviewMixin:
         conflict is open, unless it is ADMIN_PROVIDED; raises ``NothingToPublish`` when nothing would change."""
         country = country.upper()
         self.require(actor, "kb_editor", country)
-        with self.tx():
+        with self.tx(), _ReadPhase(self) as phase:  # KB-D4: facts are built once while the draft is computed
             if self.db.execute("SELECT 1 FROM kb_versions WHERE country = ? AND status IN (?, ?)",
                                (country, DRAFT, PENDING_REVIEW)).fetchone():
                 raise KnowledgeError(f"{country} already has a draft or a version under review")
@@ -271,6 +299,8 @@ class ReviewMixin:
                     raise e
                 diff["withdrawn"] = sorted(withdrawn)
                 diff["method"] = "auto (SD-13a)"
+            phase.end()  # writes follow: no memo past this point
+            if auto:
                 for fid, f in sorted(final.items()):  # AA-2a: an explicit statement is clearly supported, DOCUMENTED
                     if f["evidence_class"] == INFERRED:
                         self._set_fact(fid, actor, "AA-2a explicit single-sentence statement", evidence_class=DOCUMENTED,

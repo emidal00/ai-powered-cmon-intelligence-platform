@@ -41,14 +41,22 @@ class ActiveKB:
         shared = {r[0] for r in store.db.execute(
             "SELECT entity_id FROM entities WHERE country IS NULL AND type != 'location' AND entity_id IN "
             "(SELECT value FROM json_each(?))", (json.dumps(ids),))}
+        by_owner: dict[str, set] = defaultdict(set)
         for eid in sorted(shared):
             owner = store._owner(eid)
-            ov = store.active_version(owner) if owner else None
+            if owner:
+                by_owner[owner].add(eid)
+        for owner, eids in sorted(by_owner.items()):  # each owner's version is read once (KB-D4)
+            ov = store.active_version(owner)
             if ov is None:
                 continue
-            for fid, f in zip(ov["fact_ids"], store.facts(ov["fact_ids"])):
-                if f["subject"] == eid and self._visible(f):
-                    facts[fid] = f
+            mine = [r[0] for r in store.db.execute(
+                "SELECT fact_id FROM facts WHERE fact_id IN (SELECT value FROM json_each(?)) AND subject IN "
+                "(SELECT value FROM json_each(?)) ORDER BY fact_id", (json.dumps(ov["fact_ids"]),
+                                                                       json.dumps(sorted(eids))))]
+            for f in store.facts(mine):
+                if self._visible(f):
+                    facts[f["fact_id"]] = f
         self._facts = facts
         self._by_subject: dict[str, list[dict]] = defaultdict(list)
         self._by_object: dict[str, list[dict]] = defaultdict(list)
