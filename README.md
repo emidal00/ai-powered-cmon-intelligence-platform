@@ -490,6 +490,13 @@ and blocks.
     written, with "/" as a word break, and without a bracketed qualifier; `header_signature` is unchanged.
     `owning_country` and `shared_by` never sway the document class.
   - Text blocks are classified with the KB text rules (`cmon.kb.model.sentences`), so there is one set of rules.
+  - Mapping proposals (`cmon.kb.model.pipeline.propose_mapping`): a column rated HIGH or MEDIUM is never `skip`
+    without a reason. It is mapped, kept as `attr:<field>` (listed for review), or used inside another field.
+    Components of an application are `part_of` it; `business_service_id` gives `supports`. A monitoring-IDs
+    table (Tool, monitored name, maps-to) proposes `monitored_as:<tool>` when the Tool column has one value.
+    A type or role column is a `subtype` only when every value is a CI type in the store vocabulary,
+    otherwise `attr:ci_type`. A table whose type column holds several entity types gets `split_by_type`,
+    one mapping per type. Ownership stays the `owner_team` attribute, which the store reads.
 
 ```bash
 printf 'Source,Target,Port\nweb-01,db-01,1521/tcp\napi-01,mq-01,5672/tcp\n' > /tmp/flows.csv
