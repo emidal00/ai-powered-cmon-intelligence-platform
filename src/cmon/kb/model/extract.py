@@ -28,7 +28,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from cmon.intake import _personal as _personal_text
 from cmon.kb.ingest.classify import header_signature
 from cmon.kb.ingest.model import col_letter
 from cmon.kb.model.normalise import norm_key, norm_text
@@ -41,9 +40,50 @@ _COUNTRY = re.compile(r"^[A-Z]{2}$")
 FREE_TEXT_FIELDS = ("name", "owner_team", "oncall_ref", "description", "contact", "notes")
 
 
-def _personal(v: Any) -> bool:
-    """The existing ``no_personal_data`` rule (``reference.py``; ``intake._personal``): '@' or 6+ digits."""
-    return _personal_text(v)
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}")
+_DATE_OR_IP = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,3}(?:\.\d{1,3}){3}")
+# A phone-like run: digits (with spaces, dashes, dots or brackets) that stand alone, not part of an identifier
+# token such as qz-perf-000000 or a serial written as one word.
+_PHONE = re.compile(r"(?<![\w-])\+?\(?\d[\d ()-]{6,}\d(?![\w-])")
+_DIGITS6 = re.compile(r"(?<![\w-])\d{6,}(?![\w-])")
+FREE = "free"            # free text, names, contact and person fields: the existing rule, on standalone digits
+IDENTIFIER = "identifier"  # id, hostname, asset, serial, alias: e-mail only, plus formatted phone numbers
+VALUE = "value"          # any other value: e-mail and phone patterns
+
+
+def _personal(v: Any, kind: str = FREE) -> bool:
+    """KB personal-data check (contract 7.2; KB-D5). E-mail addresses and phone numbers are kept out of every
+    field. The ``no_personal_data`` digit rule (6+ digits) applies to free text and contact or person fields,
+    and only to digits standing alone, so identifiers such as ``qz-perf-000000`` are values, not personal
+    data. The alert-side rule (``intake._personal``) is unchanged."""
+    if not isinstance(v, str) or not v:
+        return False
+    if _EMAIL.search(v):
+        return True
+    text = _DATE_OR_IP.sub(" ", v)
+    phone = _PHONE.search(text)
+    if kind == IDENTIFIER:
+        return bool(phone and re.search(r"[ +()]", phone.group(0)))
+    if phone:
+        return True
+    return kind == FREE and bool(_DIGITS6.search(text))
+
+
+_FREE_FIELDS = ("name", "owner_team", "oncall_ref", "contact", "contact_name", "description", "notes", "owner",
+                "manager", "person", "comment", "remarks")
+_ID_WORDS = ("id", "host", "hostname", "asset", "serial", "resource", "fqdn", "ip", "ip_address", "tag")
+
+
+def field_kind(field: str) -> str:
+    """The personal-data class of a mapped field."""
+    if field in ("id", "alias") or field.startswith(("monitored_as:", "rel:", "rev:")):
+        return IDENTIFIER
+    name = field.split(":", 1)[1] if ":" in field else field
+    if name in _FREE_FIELDS:
+        return FREE
+    if any(w in name.split("_") for w in _ID_WORDS):
+        return IDENTIFIER
+    return VALUE
 
 
 class MappingError(ValueError):
@@ -86,6 +126,7 @@ class Item:
     reason_code: str | None = None
     reason: str = ""
     labels: list = field(default_factory=list)  # OCR identifier tokens with no statement (matched, never trusted)
+    cell_issues: list = field(default_factory=list)  # (column, reason[, code]): one value flagged, row kept
 
     def close(self, outcome: str, code: str | None = None, reason: str = "") -> "Item":
         if self.outcome is None:
@@ -259,7 +300,8 @@ def _candidate(c: dict, ocr: bool) -> Claim | None:
     if pred in OUT_OF_SCOPE_HEADERS:
         return None
     subj = _ref(c.get("subject") or {})
-    if _personal(subj.id) or (c.get("object") and _personal((c["object"] or {}).get("id"))) or _personal(c.get("value")):
+    if _personal(subj.id, IDENTIFIER) or (c.get("object") and _personal((c["object"] or {}).get("id"), IDENTIFIER)) \
+            or _personal(c.get("value"), VALUE):
         return None  # personal data is never an identifier or a value
     method = "OCR" if ocr else "TEXT_RULE"
     conf = "LOW" if ocr else (c.get("confidence") or "MEDIUM")
@@ -309,7 +351,8 @@ def _table(doc_id, bid, container, content, mappings, country, items, not_extrac
         loc = {**container, "row": numbers[r_i]}
         cells = {c: norm_text(v) if v is not None else "" for c, v in zip(columns, row)}
         it = Item(doc_id, bid, container, loc,
-                  " | ".join(f"{c}={v}" for c, v in cells.items() if v and kept(c) and not _personal(v))[:500])
+                  " | ".join(f"{c}={v}" for c, v in cells.items()
+                             if v and kept(c) and not _personal(v, field_kind(m["columns"].get(c, "skip"))))[:500])
         items.append(it)
         if not any(cells.values()):
             it.close("skipped", "EMPTY", "empty row")
@@ -323,6 +366,11 @@ def _table(doc_id, bid, container, content, mappings, country, items, not_extrac
             continue
         seen.add(sig)
         _row(it, m, cells, country)
+        for issue in it.cell_issues:  # each flagged value is its own reconciliation item, unresolved
+            col, why = issue[0], issue[1]
+            code = issue[2] if len(issue) > 2 else "INVALID_VALUE"
+            items.append(Item(doc_id, bid, container, {**loc, "column": col}, "").close(
+                "skipped" if code == "PERSONAL_DATA" else "unresolved", code, f"{col}: {why}"))
 
 
 def _row(it: Item, m: dict, cells: dict, country: str) -> None:
@@ -333,29 +381,39 @@ def _row(it: Item, m: dict, cells: dict, country: str) -> None:
         it.close("skipped", "EMPTY", "no identifier in this row")
         return
     row_cc = cells.get(by.get("country", ""), "").upper() or None
-    if row_cc and not _COUNTRY.match(row_cc):
-        it.close("rejected", "INVALID_VALUE", f"country {row_cc!r} is not a two-letter code")
-        return
+    if row_cc and not _COUNTRY.match(row_cc):  # KD-D3: flag the cell, keep the row
+        it.cell_issues.append((by["country"], f"country {row_cc!r} is not a two-letter code; the row is kept "
+                                              f"under this run's country"))
+        row_cc = None
     shared = [x.upper() for x in _SPLIT.split(cells.get(by.get("shared_by", ""), "")) if x]
     owner = cells.get(by.get("owning_country", ""), "").upper() or None
     if row_cc and row_cc != country and not shared and owner is None:
         it.close("skipped", "OUT_OF_SCOPE_COUNTRY", f"row is for {row_cc}; this run is for {country}")
         return
-    for c, v in cells.items():  # contract 7.2: no_personal_data on every extracted value
-        if v and f[c] not in ("skip", "out_of_scope") and norm_key(c) not in OUT_OF_SCOPE_HEADERS and _personal(v):
-            it.text = ""
-            it.close("rejected", "PERSONAL_DATA", f"{c} looks like personal data ('@' or 6+ digits); value not stored")
-            return
+    for c, v in cells.items():  # contract 7.2 / KB-D5: personal data, by field kind
+        if v and f[c] not in ("skip", "out_of_scope") and norm_key(c) not in OUT_OF_SCOPE_HEADERS \
+                and _personal(v, field_kind(f[c])):
+            if f[c] == "id":
+                it.text = ""
+                it.close("rejected", "PERSONAL_DATA", f"{c} looks like personal data; value not stored")
+                return
+            cells[c] = ""  # only that value is dropped; the row and its other fields are kept
+            it.cell_issues.append((c, "looks like personal data (e-mail, phone or a standalone 6+ digit number); "
+                                      "value not stored", "PERSONAL_DATA"))
+            it.text = " | ".join(x for x in it.text.split(" | ") if not x.startswith(f"{c}="))
     et = m["entity_type"]
     st = m.get("subtype")
+    raw_type = None
     if by.get("subtype") and cells.get(by["subtype"]):
         try:
             st = _subtype(et, cells[by["subtype"]])
-        except MappingError as exc:
-            it.close("rejected", "INVALID_VALUE", str(exc))
-            return
+        except MappingError as exc:  # KB-D3: keep the row; the unknown type is kept as a value for review
+            raw_type = cells[by["subtype"]]
+            it.cell_issues.append((by["subtype"], f"{exc}; kept as the attribute declared_type for review"))
     subj = Ref(et, ident, st, row_cc)
     claims = [Claim("entity", subj, "is_a", value=st or et)]
+    if raw_type:
+        claims.append(Claim("attribute", subj, "declared_type", value=raw_type, flags=("UNKNOWN_SUBTYPE",)))
     if owner:
         claims.append(Claim("attribute", subj, "owning_country", value=owner))
     for cc in shared:

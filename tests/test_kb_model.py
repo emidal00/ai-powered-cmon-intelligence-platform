@@ -547,17 +547,44 @@ def test_kb_consuming_country_raises_a_clarification_routed_to_the_owner():
     s.answer(qid, "Ana Editor", "unknown")
 
 
-def test_kb_personal_data_in_any_extracted_value_is_rejected_and_not_stored():
+def test_kb_personal_data_value_is_dropped_row_kept_and_identifiers_with_digits_allowed():
+    """KB-D5: e-mail and phone numbers never stored; the 6-digit rule only on free text and person fields,
+    never on identifiers such as qz-perf-000000. Only the offending value is dropped (KB-D3)."""
     s = make_store()
     s.confirm_mapping(INV_COLS, INV_MAP, "Ana Editor", "XA")
     d = upload(s, "inv.xlsx", [table("t1", INV_COLS, [
         ["xa-x07", "server", "XA", "XA-DC1", "", "call 0790000000", "", "", "", ""],
-        ["xa-x08", "server", "XA", "XA-DC1", "", "ops.lead@example.org", "", "", "", ""]])])
+        ["xa-x08", "server", "XA", "XA-DC1", "", "ops.lead@example.org", "", "", "", ""],
+        ["qz-perf-000000", "server", "XA", "XA-DC1", "", "Perf Team", "", "", "", ""]])])
     run = s.process("XA", [d], "Ana Editor")
-    items = [i for b in run["reconciliation"][0]["blocks"] for i in b["items"]]
-    assert [i["reason_code"] for i in items] == ["PERSONAL_DATA", "PERSONAL_DATA"]
+    rec = run["reconciliation"][0]
+    items = [i for b in rec["blocks"] for i in b["items"]]
+    assert [(i["reason_code"], i["locator"]["column"]) for i in items] == [("PERSONAL_DATA", "Owner Team")] * 2
+    c = rec["counts"]
+    assert c["read"] == c["accepted"] + c["rejected"] + c["skipped"] + c["unresolved"] and c["accepted"] == 3
+    keys = {r[0] for r in s.db.execute("SELECT key FROM entities")}
+    assert {"xa-x07", "xa-x08", "qz-perf-000000"} <= keys
     dump = " ".join(str(tuple(r)) for t in ("facts", "provenance", "entities") for r in s.db.execute(f"SELECT * FROM {t}"))
-    assert "0790000000" not in dump and "example.org" not in dump and "xa-x07" not in dump
+    assert "0790000000" not in dump and "example.org" not in dump
+
+
+def test_kb_one_invalid_value_keeps_the_row_and_its_other_fields():
+    """KB-D3: an unknown type flags that cell only; the row, its site, environment and status are kept."""
+    s = make_store()
+    s.confirm_mapping(INV_COLS, INV_MAP, "Ana Editor", "XA")
+    d = upload(s, "inv.xlsx", [table("t1", INV_COLS, [
+        ["xa-gw07", "API gateway", "XA", "XA-DC1", "active", "XA Ops Team", "", "", "", ""],
+        ["xa-gw08", "server", "X1", "XA-DC1", "standby", "XA Ops Team", "", "", "", ""]])])
+    run = s.process("XA", [d], "Ana Editor")
+    rec = run["reconciliation"][0]
+    items = [i for b in rec["blocks"] for i in b["items"]]
+    assert [(i["outcome"], i["reason_code"], i["locator"]["column"]) for i in items] == [
+        ("unresolved", "INVALID_VALUE", "Type"), ("unresolved", "INVALID_VALUE", "Country")]
+    assert rec["counts"]["accepted"] == 2
+    gw = ent(s, "xa-gw07")
+    preds = {r[0]: r[1] for r in s.db.execute("SELECT predicate, value FROM facts WHERE subject = ?", (gw,))}
+    assert json.loads(preds["declared_type"]) == "API gateway" and json.loads(preds["role"]) == "active"
+    assert "located_in" in preds and "owner_team" in preds
 
 
 def test_kb_ingest_ocr_text_block_labels_match_known_entities_only():

@@ -43,7 +43,7 @@ class QualityMixin:
         """Live facts (not rejected) of a country plus every shared-CI fact (country NULL)."""
         rows = self.db.execute(f"SELECT fact_id FROM facts WHERE (country = ? OR country IS NULL) AND status != ? "
                                f"ORDER BY fact_id", (country, REJECTED)).fetchall()
-        return [self.fact(r["fact_id"]) for r in rows]
+        return self.facts([r["fact_id"] for r in rows])
 
     def _series_of(self, f: dict) -> set:
         """(series_key, seq) per document provenance; ('admin', 0) for an admin item."""

@@ -174,5 +174,15 @@ CREATE TABLE entity_forms (entity_id TEXT NOT NULL REFERENCES entities(entity_id
     display TEXT NOT NULL, documented INTEGER NOT NULL, PRIMARY KEY (entity_id, key));
 INSERT INTO entity_forms SELECT entity_id, key, primary_id, 1 FROM entities;
 """),
+    # 6: KB-D4 performance. Proposal blocking key (filled by the store), lookup indexes.
+    (6, """
+ALTER TABLE entities ADD COLUMN block TEXT;
+CREATE INDEX ix_entities_block ON entities (type, country, block);
+CREATE INDEX ix_entity_keys_key ON entity_keys (key, kind);
+CREATE INDEX ix_facts_method ON facts (method);
+CREATE INDEX ix_merge_proposals_ab ON merge_proposals (a, b);
+CREATE INDEX ix_aliases_entity ON aliases (entity_id);
+CREATE INDEX ix_entities_merged ON entities (merged_into);
+"""),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]

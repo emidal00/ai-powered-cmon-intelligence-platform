@@ -33,17 +33,18 @@ class ActiveKB:
             raise LookupError(f"no ACTIVE version for {country}")
         self._v = v
         self.version = f"{v['version_id']} (sha:{store.version_hash(v['version_id'])})"
-        own = [store.fact(f) for f in v["fact_ids"]]
+        own = store.facts(v["fact_ids"])
         facts = {f["fact_id"]: f for f in own if self._visible(f)}
-        shared = {e for f in facts.values() for e in (f["subject"], f["object"]) if e and
-                  store._entity(e)["country"] is None and store._entity(e)["type"] != "location"}
+        ids = sorted({e for f in facts.values() for e in (f["subject"], f["object"]) if e})
+        shared = {r[0] for r in store.db.execute(
+            "SELECT entity_id FROM entities WHERE country IS NULL AND type != 'location' AND entity_id IN "
+            "(SELECT value FROM json_each(?))", (json.dumps(ids),))}
         for eid in sorted(shared):
             owner = store._owner(eid)
             ov = store.active_version(owner) if owner else None
             if ov is None:
                 continue
-            for fid in ov["fact_ids"]:
-                f = store.fact(fid)
+            for fid, f in zip(ov["fact_ids"], store.facts(ov["fact_ids"])):
                 if f["subject"] == eid and self._visible(f):
                     facts[fid] = f
         self._facts = facts

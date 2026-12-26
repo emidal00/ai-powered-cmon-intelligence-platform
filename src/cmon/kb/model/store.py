@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterable
 
 from cmon.kb.model import extract as X
 from cmon.kb.model.normalise import (DEFAULT_PROPOSAL_THRESHOLD, first_label, norm_id, norm_key, norm_text,
-                                     proposal_score, short_hash)
+                                     proposal_block, proposal_score, short_hash)
 from cmon.kb.model.schema import (ADMIN_PROVIDED, APPROVED, APPROVED_ALIAS, DOC_EXTRACTED, DOC_FAILED, DOC_PROCESSING,
                                   DOC_UPLOADED, DOCUMENTED, INFERRED, MIGRATIONS, PENDING_REVIEW, REJECTED, ROLES)
 from cmon.workflow import person_key
@@ -89,6 +89,8 @@ class StoreBase:
         self._depth = 0
         self._roles: list[str | None] = []  # the acting role of the current mutation (actor.role)
         self._cache: dict[str, Any] = {}
+        self._last_hash: str | None = None  # audit chain head (reset on rollback)
+        self._bulk: list | None = None  # fact IDs created in the current run (one audit entry)
         self._migrate()
 
     def _migrate(self) -> None:
@@ -98,6 +100,10 @@ class StoreBase:
             if n > have:
                 self.db.executescript("BEGIN;" + ddl + f"INSERT INTO schema_version VALUES ({n}, '{self._now()}');"
                                       "COMMIT;")
+        missing = self.db.execute("SELECT entity_id, key FROM entities WHERE block IS NULL").fetchall()
+        if missing:  # migration 6 backfill
+            self.db.executemany("UPDATE entities SET block = ? WHERE entity_id = ?",
+                                [(proposal_block(m["key"]), m["entity_id"]) for m in missing])
 
     def close(self) -> None:
         self.db.close()
@@ -123,6 +129,8 @@ class StoreBase:
             yield
         except BaseException:
             self.db.execute("ROLLBACK")
+            self._last_hash = None
+            self._ents = {}
             raise
         else:
             self.db.execute("COMMIT")
@@ -192,8 +200,13 @@ class StoreBase:
     def audit(self, actor: str, role: str | None, country: str | None, action: str, object_ids: list,
               before: Any = None, after: Any = None, reason: str | None = None, **detail: Any) -> None:
         role = self.acting_role or role
-        last = self.db.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-        prev = last["hash"] if last else GENESIS
+        if self._bulk is not None and action == "fact_created":  # one audit entry per run for created facts
+            self._bulk.append(object_ids[0])
+            return
+        if self._last_hash is None:
+            last = self.db.execute("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
+            self._last_hash = last["hash"] if last else GENESIS
+        prev = self._last_hash
         row = [self._now(), actor, role, country, action, j(object_ids),
                sha(before) if before is not None else None, sha(after) if after is not None else None, reason,
                j(detail)]
@@ -201,6 +214,7 @@ class StoreBase:
         self.db.execute("INSERT INTO audit (ts, actor, role, country, action, object_ids, before_hash, after_hash, "
                         "reason, detail, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         row + [prev, h])
+        self._last_hash = h
 
     def verify_audit(self) -> dict:
         prev, n = GENESIS, 0
@@ -437,14 +451,22 @@ class KnowledgeStoreCore(StoreBase):
                     done |= set(json.loads(r["document_ids"]))
             skipped_docs = [d for d in docs if d in done]
             docs = [d for d in docs if d not in done]
-            for d in docs:
-                doc = self.document(d, country)
-                items, not_extracted = X.read(d, self.blocks(d), mappings, country)
-                for it in items:
-                    if it.outcome is None:
-                        self._accept(it, doc, country, run, actor)
-                recon.append(_reconcile(doc, items, not_extracted))
-            self._reevaluate(country, actor)
+            self._bulk = []
+            try:
+                for d in docs:
+                    doc = self.document(d, country)
+                    items, not_extracted = X.read(d, self.blocks(d), mappings, country)
+                    for it in items:
+                        if it.outcome is None:
+                            self._accept(it, doc, country, run, actor)
+                    recon.append(_reconcile(doc, items, not_extracted))
+                self._reevaluate(country, actor)
+                created, self._bulk = self._bulk, None
+            finally:
+                self._bulk = None
+            if created:
+                self.audit(actor, "kb_editor", country, "facts_created", [run] + sorted(created),
+                           after={"facts": len(created)})
             self.db.execute("UPDATE runs SET status = 'DONE', finished_at = ?, reconciliation = ? WHERE run_id = ?",
                             (self._now(), j(recon), run))
             self.audit(actor, "kb_editor", country, "run_done", [run],
@@ -606,9 +628,10 @@ class KnowledgeStoreCore(StoreBase):
             target = short_hash(e["type"], e["country"] or "", best["key"])
             t = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (target,)).fetchone()
             if t is None:
-                self.db.execute("INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                self.db.execute("INSERT INTO entities (entity_id, type, subtype, country, primary_id, key, name, "
+                                "created_at, merged_into, block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                                 (target, e["type"], e["subtype"], e["country"], best["display"], best["key"],
-                                 e["name"], self._now()))
+                                 e["name"], self._now(), proposal_block(best["key"])))
                 self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, 'primary')", (best["key"], target))
             elif t["merged_into"] is not None:
                 self.db.execute("UPDATE entities SET merged_into = NULL WHERE entity_id = ?", (target,))
@@ -705,25 +728,50 @@ class KnowledgeStoreCore(StoreBase):
         return fid
 
     def fact(self, fid: str) -> dict:
-        r = self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone()
-        if r is None:
-            raise KnowledgeError(f"no fact {fid}")
+        return self.facts([fid])[0]
+
+    @staticmethod
+    def _fact_row(r: sqlite3.Row) -> dict:
         d = dict(r)
         for k in ("attributes", "makers", "edited_by", "confirmed_by", "review_flags"):
-            d[k] = json.loads(d[k])
-        d["value"] = json.loads(d["value"]) if d["value"] is not None else None
+            s = d[k]
+            d[k] = [] if s == "[]" else {} if s == "{}" else json.loads(s)
+        v = d["value"]
+        d["value"] = None if v is None else (v[1:-1] if v[:1] == '"' and '\\' not in v and v.count('"') == 2
+                                             else json.loads(v))
         d["protected"] = bool(d["protected"])
-        d["provenance"] = self.provenance(fid)
         return d
 
+    @staticmethod
+    def _prov_row(r: sqlite3.Row) -> dict:
+        return {"document_id": r["document_id"], "document": r["name"], "document_version": r["document_version"],
+                "block_id": r["block_id"], **json.loads(r["locator"]), "text": r["text"], "method": r["method"],
+                "extracted_at": r["extracted_at"], **({"ref": r["ref"]} if r["ref"] else {})}
+
+    def facts(self, fids: Iterable[str], *, provenance: bool = True) -> list[dict]:
+        """Many facts in two queries (KB-D4), in the order given. Same shape as ``fact()``."""
+        ids = list(fids)
+        if not ids:
+            return []
+        arg = j(sorted(set(ids)))
+        got = {r["fact_id"]: self._fact_row(r) for r in self.db.execute(
+            "SELECT * FROM facts WHERE fact_id IN (SELECT value FROM json_each(?))", (arg,))}
+        missing = [i for i in ids if i not in got]
+        if missing:
+            raise KnowledgeError(f"no fact {missing[0]}")
+        if provenance:
+            for d in got.values():
+                d["provenance"] = []
+            for r in self.db.execute("SELECT p.*, d.name FROM provenance p LEFT JOIN documents d ON d.document_id = "
+                                     "p.document_id WHERE p.fact_id IN (SELECT value FROM json_each(?)) ORDER BY p.id",
+                                     (arg,)):
+                got[r["fact_id"]]["provenance"].append(self._prov_row(r))
+        return [got[i] for i in ids]
+
     def provenance(self, fid: str) -> list[dict]:
-        out = []
-        for r in self.db.execute("SELECT p.*, d.name FROM provenance p LEFT JOIN documents d ON d.document_id = "
-                                 "p.document_id WHERE p.fact_id = ? ORDER BY p.id", (fid,)):
-            out.append({"document_id": r["document_id"], "document": r["name"], "document_version": r["document_version"],
-                        "block_id": r["block_id"], **json.loads(r["locator"]), "text": r["text"], "method": r["method"],
-                        "extracted_at": r["extracted_at"], **({"ref": r["ref"]} if r["ref"] else {})})
-        return out
+        return [self._prov_row(r) for r in self.db.execute(
+            "SELECT p.*, d.name FROM provenance p LEFT JOIN documents d ON d.document_id = p.document_id "
+            "WHERE p.fact_id = ? ORDER BY p.id", (fid,))]
 
     def _set_fact(self, fid: str, actor: str, why: str | None = None, /, **cols: Any) -> None:
         before = {k: v for k, v in dict(self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone())
@@ -812,8 +860,10 @@ class KnowledgeStoreCore(StoreBase):
         eid = short_hash(ref.type, cc or "", key)
         if self.db.execute("SELECT 1 FROM entities WHERE entity_id = ?", (eid,)).fetchone():
             return eid
-        self.db.execute("INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                        (eid, ref.type, ref.subtype, cc, norm_text(ref.id), key, None, self._now()))
+        self.db.execute("INSERT INTO entities (entity_id, type, subtype, country, primary_id, key, name, created_at, "
+                        "merged_into, block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                        (eid, ref.type, ref.subtype, cc, norm_text(ref.id), key, None, self._now(),
+                         proposal_block(key)))
         self.db.execute("INSERT INTO entity_keys VALUES (?, ?, 'primary')", (key, eid))
         self._form(eid, key, ref)
         lab = first_label(key)
@@ -822,8 +872,9 @@ class KnowledgeStoreCore(StoreBase):
         self.audit(actor, None, cc, "entity_created", [eid], after={"type": ref.type, "subtype": ref.subtype,
                                                                      "country": cc, "identifier": ref.id})
         if cc is not None and ref.type != "location":  # I-2b: never across countries, never for shared CIs
-            for o in self.db.execute("SELECT * FROM entities WHERE type = ? AND country = ? AND entity_id != ? AND "
-                                     "merged_into IS NULL", (ref.type, cc, eid)).fetchall():
+            for o in self.db.execute("SELECT * FROM entities WHERE type = ? AND country = ? AND block = ? AND "
+                                     "entity_id != ? AND merged_into IS NULL",
+                                     (ref.type, cc, proposal_block(key), eid)).fetchall():
                 s = proposal_score(key, o["key"], self.proposal_threshold)
                 if s:
                     a, b = sorted((eid, o["entity_id"]))

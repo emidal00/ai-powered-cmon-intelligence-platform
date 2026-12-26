@@ -16,6 +16,7 @@ business rules 5).
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from typing import Any, Iterable
 
 from cmon.kb.model.normalise import norm_key, norm_text
@@ -149,15 +150,23 @@ class ReviewMixin:
         d = v["diff_summary"] or {}
         if v["kind"] == "rollback":
             return []
-        names: set[str] = set()
-        for fid in list(d.get("added", [])) + [c["to"] for c in d.get("changed", [])]:
-            f = self.fact(fid)
-            names |= set(f["edited_by"]) | set(f["confirmed_by"])
-            if f["evidence_class"] == ADMIN_PROVIDED:
-                names |= set(f["makers"])
+        names = set(self._people(list(d.get("added", [])) + [c["to"] for c in d.get("changed", [])],
+                                 ("edited_by", "confirmed_by"), admin_makers=True))
         names |= {r["by"] for r in self.db.execute("SELECT by FROM retirements WHERE version_id = ?",
                                                    (v["version_id"],))}
         return sorted(names, key=lambda n: (n.casefold(), n))
+
+    def _people(self, fids: list[str], cols: tuple, *, admin_makers: bool = False) -> list[str]:
+        """Distinct names in the JSON list columns ``cols`` of these facts, computed in SQLite (KB-D4)."""
+        if not fids:
+            return []
+        arg = j(sorted(set(fids)))
+        parts = [f"SELECT n.value AS name FROM facts f, json_each(f.{c}) n WHERE f.fact_id IN "
+                 f"(SELECT value FROM json_each(?1))" for c in cols]
+        if admin_makers:
+            parts.append(f"SELECT n.value FROM facts f, json_each(f.makers) n WHERE f.fact_id IN "
+                         f"(SELECT value FROM json_each(?1)) AND f.evidence_class = '{ADMIN_PROVIDED}'")
+        return sorted({r[0] for r in self.db.execute(" UNION ".join(parts), (arg,))})
 
     def active_version(self, country: str) -> dict | None:
         r = self.db.execute("SELECT version_id FROM kb_versions WHERE country = ? AND status = ?",
@@ -206,7 +215,7 @@ class ReviewMixin:
             parent = self.active_version(country)
             pset = set(parent["fact_ids"]) if parent else set()
             cands, blocked = self._candidates(country)
-            held, proposals, chosen = [], [], {f["fact_id"]: f for f in (self.fact(x) for x in pset)}
+            held, proposals, chosen = [], [], {f["fact_id"]: f for f in self.facts(sorted(pset))}
             for f in cands:
                 if f["fact_id"] in pset:
                     continue
@@ -248,7 +257,9 @@ class ReviewMixin:
         d = v["diff_summary"] or {}
         open_q = self.clarifications(v["country"])
         held = set(d.get("pending_clarification", []))
-        facts = [self.fact(f) for f in v["fact_ids"]]
+        facts = [dict(x) for x in self.db.execute(
+            "SELECT fact_id, evidence_class FROM facts WHERE fact_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY fact_id", (j(v["fact_ids"]),))]
         runs = [json.loads(x["reconciliation"]) for x in self.db.execute(
             "SELECT reconciliation FROM runs WHERE country = ? AND status = 'DONE' AND reconciliation IS NOT NULL",
             (v["country"],))]
@@ -339,18 +350,28 @@ class ReviewMixin:
         added = sorted(set(final) - pset)
         changed = sorted({(old, new) for old, new in replaced.items() if old in pset and new in final})
         newer = {}
-        for fid in added:
-            for p in self.fact(fid)["provenance"]:
-                if p["document_id"]:
-                    d = self.document(p["document_id"], cc)
-                    newer[d["series_key"]] = max(newer.get(d["series_key"], 0), d["series_seq"])
+        docs_memo: dict[str, dict] = {}
+        def doc(did):
+            if did not in docs_memo:
+                docs_memo[did] = self.document(did, cc)
+            return docs_memo[did]
+        for r in self.db.execute("SELECT DISTINCT document_id FROM provenance WHERE document_id IS NOT NULL AND "
+                                 "fact_id IN (SELECT value FROM json_each(?))", (j(added),)):
+            d = doc(r[0])
+            newer[d["series_key"]] = max(newer.get(d["series_key"], 0), d["series_seq"])
         absent = []
-        for fid in sorted(pset & set(final)):
-            prov = [p for p in self.fact(fid)["provenance"] if p["document_id"]]
-            docs = [self.document(p["document_id"], cc) for p in prov]
+        kept = sorted(pset & set(final))
+        by_fact: dict[str, list] = defaultdict(list)
+        for r in self.db.execute("SELECT fact_id, document_id FROM provenance WHERE document_id IS NOT NULL AND "
+                                 "fact_id IN (SELECT value FROM json_each(?)) ORDER BY id", (j(kept),)):
+            by_fact[r[0]].append(doc(r[1]))
+        for fid in kept:
+            docs = by_fact.get(fid)
             if docs and all(newer.get(d["series_key"], 0) > d["series_seq"] for d in docs):
                 absent.append(fid)  # V-2: "absent from new version: review"; carried forward, never removed
-        ents = sorted({self.fact(f)["subject"] for f in added if self.fact(f)["kind"] == "entity"})
+        ents = sorted({r[0] for r in self.db.execute(
+            "SELECT subject FROM facts WHERE kind = 'entity' AND fact_id IN (SELECT value FROM json_each(?))",
+            (j(added),))})
         return {"added": added, "changed": [{"from": a, "to": b} for a, b in changed], "absent": absent,
                 "retired": retired, "added_entities": ents,
                 "pending_clarification": sorted(f["fact_id"] for f in held),
@@ -443,9 +464,8 @@ class ReviewMixin:
         makers = [v["created_by"], v["submitted_by"] or "", v["validated_by"] or ""] + v["editors"]
         if v["kind"] == "rollback":
             return makers  # restores facts approved before; their makers are not part of this change
-        for fid in list(d.get("added", [])) + [c["to"] for c in d.get("changed", [])]:
-            f = self.fact(fid)
-            makers += f["makers"] + f["edited_by"] + f["confirmed_by"]
+        makers += self._people(list(d.get("added", [])) + [c["to"] for c in d.get("changed", [])],
+                               ("makers", "edited_by", "confirmed_by"))
         makers += [r["by"] for r in self.db.execute("SELECT by FROM retirements WHERE version_id = ?",
                                                     (v["version_id"],))]
         return makers
@@ -462,15 +482,27 @@ class ReviewMixin:
             if not v["validated_by"]:
                 raise KnowledgeError(f"{version_id} has not been validated")
             self.four_eyes(approver, self._version_makers(v), version_id)
-            for fid in v["fact_ids"]:
-                f = self.fact(fid)
+            rows = [dict(x) for x in self.db.execute(
+                "SELECT fact_id, country, subject, status, predicate FROM facts WHERE fact_id IN "
+                "(SELECT value FROM json_each(?)) ORDER BY fact_id", (j(v["fact_ids"]),))]
+            bulk = []
+            for f in rows:
+                fid = f["fact_id"]
                 if f["country"] is None and self._owner(f["subject"]) != v["country"]:
                     raise FourEyesError(f"{fid}: shared CI owned by {self._owner(f['subject'])}; only its approver "
                                         f"may approve it")
                 if f["status"] == PENDING_REVIEW:
-                    self._approve_fact(f, approver)
+                    if f["predicate"] in ("alias", "monitored_as"):
+                        self._approve_fact(self.fact(fid), approver)
+                    else:
+                        bulk.append(fid)
                 elif f["status"] != APPROVED:
                     raise KnowledgeError(f"fact {fid} is {f['status']}; it cannot be approved in {version_id}")
+            if bulk:  # one statement and one audit entry naming every fact (KB-D4)
+                self.db.execute("UPDATE facts SET status = ?, approved_by = ? WHERE fact_id IN "
+                                "(SELECT value FROM json_each(?))", (APPROVED, approver, j(bulk)))
+                self.audit(approver, None, v["country"], "facts_approved", [version_id] + bulk,
+                           before={"status": PENDING_REVIEW}, after={"status": APPROVED, "approved_by": approver})
             self._vstatus(version_id, APPROVED, approver, reason or None, approved_by=approver)
             return self._version(version_id)
 

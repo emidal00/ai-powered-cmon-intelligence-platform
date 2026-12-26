@@ -36,7 +36,12 @@ def norm_id(identifier: object) -> str:
     return norm_text(identifier).casefold()
 
 
+_IPISH = re.compile(r"^[0-9a-fA-F:.]+(%\w+)?$")
+
+
 def is_ip(key: str) -> bool:
+    if not _IPISH.match(key) or (":" not in key and key.count(".") != 3):
+        return False
     try:
         ipaddress.ip_address(key)
         return True
@@ -60,6 +65,13 @@ def short_hash(*parts: object, n: int = 16) -> str:
 
 def _segments(s: str) -> list[str]:
     return [p for p in re.split(r"[/\\]", s) if p]
+
+
+def proposal_block(key: str) -> str:
+    """A necessary condition for any proposal (KB-D4: candidates come from an index, not a scan): the same
+    digit runs and the same country prefix. Two keys with different blocks never get a proposal."""
+    p = _COUNTRY_PREFIX.match(key)
+    return (p.group(1) if p else "") + "|" + ",".join(_DIGITS.findall(key))
 
 
 def proposal_score(a: str, b: str, threshold: float = DEFAULT_PROPOSAL_THRESHOLD) -> tuple[float, str] | None:
