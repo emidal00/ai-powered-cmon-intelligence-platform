@@ -40,7 +40,9 @@ RELATIONSHIP_TYPES = ("depends_on", "hosted_on", "runs_on", "part_of", "supports
 SINGLE_VALUED_RELATIONSHIPS = ("hosted_on", "runs_on", "located_in", "owned_by")
 MULTI_VALUED_ATTRIBUTES = ("monitored_by", "ip_address", "business_services", "application_ids",
                            # monitoring_tool vocabulary: one fact per entry, merged by ActiveKB
-                           "severity_map", "metric_unit", "recovery_terms")
+                           "severity_map", "metric_unit", "recovery_terms",
+                           # CMON dictionary entries (cmon.kb.legacy): one fact per entry, keyed inside the value
+                           "dictionary_entry")
 # P-6: never extracted, whatever the mapping says. Listed as "not extracted (out of scope)".
 OUT_OF_SCOPE_HEADERS = ("eol", "end_of_life", "eol_date", "end_of_support", "version", "software_version",
                         "os_version", "patch", "patch_level", "firmware", "firmware_version", "licence", "license",

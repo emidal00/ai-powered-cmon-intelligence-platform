@@ -507,6 +507,53 @@ Expected (abridged): `"status": "EXTRACTED"`, `"rows": 2`, `"document_class": "d
 columns `"Source": "source (HIGH)"`, `"Target": "target (HIGH)"`, `"Port": "port (HIGH)"`. `--full` prints
 every block; `--no-ocr` skips OCR.
 
+## Knowledge Base consolidation (SD-14, `cmon.kb.consolidate`)
+
+The Knowledge Base is the single source of application, infrastructure and architecture knowledge. The legacy
+`reference_data` files stay in place until migration is independently verified, and they never override
+active KB knowledge.
+
+- **Legacy import.** `python -m cmon.kb.consolidate --store kb.sqlite --country XA --actor "Ada Admin"` brings
+  `catalogue.json`, `dictionaries/*.json`, `aliases.json` and the monitoring-tool names of `sources.json`
+  into the store through the normal upload path, followed by the automatic run.
+  - Facts are DOCUMENTED. Their provenance gives the file and the JSON path, for example
+    `XA/catalogue.json $.components[3]`.
+  - Repeating the import adds nothing.
+  - Policies, review profiles and reporting intervals are not read: they stay file-based under sponsor
+    decision 7.
+  - The same JSON files can be uploaded on the KB screen. They are classified as `legacy_catalogue`,
+    `legacy_dictionary` and so on, and need no mapping.
+- **Precedence.** `load_country_reference` (and the web app's analysis of uploaded alerts) uses the country's
+  active KB first. Legacy entries fill only fields the KB does not hold. With no KB configured
+  (`cmon.kb.configure(None)`, the default) or no active version, the output is unchanged.
+- **Acceptance scenario.** `python -m cmon.kb.acceptance` uploads an unseen application (CSV), its components
+  (XLSX) and its dependencies (CSV) from `src/cmon/kb/samples/consolidation/`. It then analyses an alert, applies
+  an update and rolls it back. Expected output:
+
+```
+1 before: no Knowledge Base
+  ph-db-01: []
+2 upload: automatic run
+  documents: ['uploaded', 'uploaded', 'uploaded']
+  activated: True
+  version: KB-XA-v1
+  held: 0
+  facts: 25
+3 analysis uses the new knowledge
+  ph-db-01: ['APP-XA-PAYHUB']
+  legacy applications kept: ['APP-XA-BKP', 'APP-XA-MB', 'APP-XA-RPT']
+  legacy files unchanged: True
+4 update: new version
+  activated: True
+  version: KB-XA-v2
+  ph-mq-01: ['APP-XA-PAYHUB']
+5 rollback
+  active: KB-XA-v1
+  ph-mq-01: []
+  ph-db-01: ['APP-XA-PAYHUB']
+  legacy files unchanged: True
+```
+
 ## Analyst web app
 
 ```bash

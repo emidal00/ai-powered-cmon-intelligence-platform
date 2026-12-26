@@ -19,6 +19,7 @@ from typing import Any
 from cmon.kb.ingest.classify import suggest
 from cmon.kb.ingest.csv_reader import read_csv, read_json, read_text
 from cmon.kb.ingest.docx import read_docx
+from cmon.kb.legacy import suggestion as legacy_suggestion
 from cmon.kb.ingest.model import READER_VERSION, SCHEMA, UNSUPPORTED_FORMAT, Extraction, rows_as_dicts, sha256
 from cmon.kb.ingest.ocr import Ocr, read_image
 from cmon.kb.ingest.pdf import PdfBackend, pdf_backend, read_pdf
@@ -105,7 +106,8 @@ def ingest(data: bytes, name: str, *, mime: str | None = None, limits: Limits = 
         x.reconciliation.note("document", {}, "accepted")
         out = x.to_dict()
         out.update(status="EXTRACTED", reason_code=None, reason=None,
-                   suggestion=suggest(out) if with_suggestion else None)
+                   suggestion=(None if not with_suggestion else legacy_suggestion(out) if out["meta"].get("legacy_schema")
+                               else suggest(out)))
         if any(b["method"] == "OCR" for b in x.blocks):
             out["run_notes"] = ["Images were read by OCR: box labels only, as INFERRED candidates for review. "
                                 "Connections, arrows and layout were not read (DIAGRAM_EDGES_NOT_READ)."]

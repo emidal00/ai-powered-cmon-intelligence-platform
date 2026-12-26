@@ -212,13 +212,19 @@ class PortalData:
 
     @classmethod
     def from_alerts(cls, alerts: list, dataset: str, country: str, **kw: Any) -> "PortalData":
-        """Raw alerts with no Knowledge Base: analysed with the empty reference, as of the last alert."""
+        """Raw alerts, as of the last alert. With an active Knowledge Base for the country (SD-14), analysed with
+        the KB-first reference (``cmon.kb.consolidate.kb_reference``); with none, with the empty reference."""
         from cmon.intelligence import analyse
+        from cmon.kb.consolidate import kb_reference
         from cmon.reference import empty_reference
         mine = tuple(a for a in alerts if a.country == country)
         if not mine:
             raise ValueError(f"no {dataset} alerts for country {country}")
         as_of = max(a.timestamp for a in mine)
+        ref = kb_reference(country)
+        if ref is not None:
+            report = analyse(mine, (), {country: ref}, {country: as_of})[country]
+            return cls(report, ref, dataset, country, mine, (), as_of, None, **kw)
         report = analyse(mine, (), None, {country: as_of})[country]
         return cls(report, empty_reference(country), dataset, country, mine, (), as_of, None, **kw)
 
