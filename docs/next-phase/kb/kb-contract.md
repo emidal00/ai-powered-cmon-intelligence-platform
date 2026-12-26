@@ -41,6 +41,45 @@ Where an Owner decision is needed, the point says so.
 > catalogue file with two people is still rejected, and KB-compiled data
 > loads with one administrator.
 
+> **SD-13a (Owner clarification, team branch 0f55364, 2026-12-26).** An
+> administrator's upload alone is enough. Where SD-13 and the sections below
+> require manual steps, this note takes precedence.
+>
+> - **Automatic run.** Upload → map → validate → reconcile → approve →
+>   activate, with no manual step.
+>   - A mapping is confirmed automatically only when **every mapped column
+>     is HIGH**. Otherwise that table is held.
+>   - Only **clearly supported** facts are approved automatically:
+>     - from a HIGH table mapping or an exact identifier (I-2);
+>     - class `DOCUMENTED` or `APPROVED_ALIAS`;
+>     - passing validation;
+>     - with no conflict, no pending merge proposal and no protected
+>       correction contradicted.
+>   - Each run produces a new version that is **activated automatically**,
+>     made up of the previous active facts plus the auto-approved ones.
+>   - Held items never block the rest.
+>   - The audit records `actor: "auto (SD-13a)"`, the uploader and the run
+>     ID. Rollback remains one administrator action.
+> - **Held for the administrator** (clarification questions; nothing else
+>   waits):
+>   - a mapping with any MEDIUM or LOW column;
+>   - ambiguous identity (`ASSET_AMBIGUOUS`, merge proposals by similarity);
+>   - `CONFLICTING` facts and contradictions of protected corrections;
+>   - `INFERRED` facts (text rules, OCR, unconfirmed aliases);
+>   - shared-CI facts uploaded by a non-owning country;
+>   - validation or personal-data flags;
+>   - `absent` facts, which are carried forward and never retired
+>     automatically;
+>   - **mass-change guard: PROPOSAL ONLY, not approved, do not build until the Owner decides (SD-11):** a run that would change
+>     more than 50 % of a country's active facts is held as a whole. This
+>     usually means the wrong file or mapping.
+> - **Optional actions:** mapping review, fact confirmation, validation and
+>   approval stay available but are never required. An administrator's
+>   answer to a held item takes effect in the next automatic version.
+> - **JSON catalogue and dictionary files** keep their existing
+>   three-person approval (`reference.py:181`, sponsor decision 7). They are
+>   unchanged until the Owner decides.
+
 **Paused:** Noise, Gaps, Correlation and Prediction. Their code stays as it
 is. Noise keeps working with no KB: `reference=None` stays valid everywhere.
 
