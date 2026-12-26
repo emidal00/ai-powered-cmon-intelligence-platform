@@ -48,11 +48,12 @@ class QualityMixin:
     def _series_of(self, f: dict) -> set:
         """(series_key, seq) per document provenance; ('admin', 0) for an admin item."""
         out = set()
+        cc = f["country"] or self._owner(f["subject"])
         for p in f["provenance"]:
             if p["document_id"] is None:
                 out.add(("admin", 0))
             else:
-                d = self.document(p["document_id"])
+                d = self.document(p["document_id"], cc)
                 out.add((d["series_key"], d["series_seq"]))
         return out
 

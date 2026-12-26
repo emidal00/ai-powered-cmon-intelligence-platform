@@ -225,7 +225,7 @@ class ReviewMixin:
             n = (self.db.execute("SELECT MAX(number) FROM kb_versions WHERE country = ?", (country,)).fetchone()[0]
                  or 0) + 1
             vid = f"KB-{country}-v{n}"
-            diff = self._diff(parent, final, replaced, held, proposals, blocked, retired=[])
+            diff = self._diff(parent, final, replaced, held, proposals, blocked, retired=[], country=country)
             self.db.execute("INSERT INTO kb_versions (version_id, country, number, status, kind, created_from_run, "
                             "parent_version, diff_summary, created_by, created_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, "
                             "?, ?, ?)", (vid, country, n, DRAFT, run_id, parent["version_id"] if parent else None,
@@ -293,7 +293,7 @@ class ReviewMixin:
             self.require(actor, ("kb_validator", "kb_editor"), v["country"])
             if v["status"] != DRAFT:
                 raise KnowledgeError(f"{version_id} is {v['status']}; only a draft is validated")
-            self.four_eyes(actor, [v["created_by"]], f"validate {version_id}")
+            self.four_eyes(actor, [v["created_by"]], version_id, "validate")
             diff = v["diff_summary"]
             diff["flags"] = [x for x in diff.get("flags", []) if not x.startswith("base version changed")]
             self.db.execute("UPDATE kb_versions SET diff_summary = ? WHERE version_id = ?", (j(diff), version_id))
@@ -333,20 +333,21 @@ class ReviewMixin:
         return out
 
     def _diff(self, parent: dict | None, final: dict, replaced: dict, held: list, proposals: list, blocked: list,
-              retired: list) -> dict:
+              retired: list, country: str | None = None) -> dict:
         pset = set(parent["fact_ids"]) if parent else set()
+        cc = country
         added = sorted(set(final) - pset)
         changed = sorted({(old, new) for old, new in replaced.items() if old in pset and new in final})
         newer = {}
         for fid in added:
             for p in self.fact(fid)["provenance"]:
                 if p["document_id"]:
-                    d = self.document(p["document_id"])
+                    d = self.document(p["document_id"], cc)
                     newer[d["series_key"]] = max(newer.get(d["series_key"], 0), d["series_seq"])
         absent = []
         for fid in sorted(pset & set(final)):
             prov = [p for p in self.fact(fid)["provenance"] if p["document_id"]]
-            docs = [self.document(p["document_id"]) for p in prov]
+            docs = [self.document(p["document_id"], cc) for p in prov]
             if docs and all(newer.get(d["series_key"], 0) > d["series_seq"] for d in docs):
                 absent.append(fid)  # V-2: "absent from new version: review"; carried forward, never removed
         ents = sorted({self.fact(f)["subject"] for f in added if self.fact(f)["kind"] == "entity"})
@@ -502,7 +503,7 @@ class ReviewMixin:
             self.require(actor, "kb_approver", v["country"])
             if v["status"] != APPROVED:
                 raise KnowledgeError(f"{version_id} is {v['status']}, not {APPROVED}")
-            self.four_eyes(actor, self._version_makers(v), f"activate {version_id}")
+            self.four_eyes(actor, self._version_makers(v), version_id, "activate")
             old = self.active_version(v["country"])
             if old:
                 self._vstatus(old["version_id"], SUPERSEDED, actor)
@@ -527,7 +528,7 @@ class ReviewMixin:
             if t["status"] != SUPERSEDED:
                 raise KnowledgeError(f"{target_version_id} is {t['status']}; only an earlier active version "
                                      f"(SUPERSEDED) can be restored")
-            self.four_eyes(actor, self._version_makers(t), f"rollback to {target_version_id}")
+            self.four_eyes(actor, self._version_makers(t), target_version_id, "rollback")
             cur = self.active_version(t["country"])
             if cur:
                 self._vstatus(cur["version_id"], SUPERSEDED, actor, reason)

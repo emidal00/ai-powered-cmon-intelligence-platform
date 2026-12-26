@@ -577,3 +577,106 @@ def test_kb_ingest_ocr_text_block_labels_match_known_entities_only():
     assert codes == ["OCR_LABEL_ONLY", "OCR_IDENTIFIER_UNVERIFIED", "OCR_IDENTIFIER_UNVERIFIED"]
     assert s.db.execute("SELECT COUNT(*) FROM entities").fetchone()[0] == n and not s.merge_proposals()
     assert len(s.candidates("XA")) == 2
+
+
+# --- Tala's run: order independence, refusal reasons, per-country document scope -------------------------------------
+SVC_COLS = ["Service ID", "Owner Team"]
+SVC_MAP = {"entity_type": "technical_service", "columns": {"Service ID": "id", "Owner Team": "attr:owner_team"}}
+
+
+def mixed_docs(s):
+    s.confirm_mapping(INV_COLS, INV_MAP, "Ana Editor", "XA")
+    s.confirm_mapping(SVC_COLS, SVC_MAP, "Ana Editor", "XA")
+    inv = upload(s, "inv.xlsx", [table("t1", INV_COLS, [
+        ["xa-web01", "server", "XA", "XA-DC1", "", "XA Ops Team", "", "", "", ""],
+        ["xa-db01", "db_instance", "XA", "XA-DC1", "active", "XA DBA Team", "", "", "", ""],
+        ["xa-db02", "db_instance", "XA", "XA-DC1", "standby", "XA DBA Team", "", "", "", ""]])])
+    svc = upload(s, "services.xlsx", [table("t1", SVC_COLS, [["xa-auth09", "XA Identity Team"]])])
+    arch = upload(s, "arch.docx", [{"block_id": "b1", "kind": "text", "locator": {"section": "Flows"},
+                                    "method": "PARSE", "content": {"paragraphs": [
+                                        {"index": 1, "text": "xa-web01 calls xa-auth09.",
+                                         "locator": {"section": "Flows", "paragraph": 1}}],
+                                        "text": "xa-web01 calls xa-auth09."}}])
+    scan = upload(s, "scan.png", [{"block_id": "b1", "kind": "text", "locator": {"image": 1}, "method": "OCR",
+                                   "content": {"paragraphs": [
+                                       {"index": 1, "text": "xa-web01 depends on xa-db01",
+                                        "locator": {"image": 1, "line": 1}},
+                                       {"index": 2, "text": "xa-db02", "locator": {"image": 1, "line": 2}}],
+                                       "text": "xa-web01 depends on xa-db01\nxa-db02"}}])
+    return [inv, svc, arch, scan]
+
+
+def state(s):
+    facts = sorted(tuple(r) for r in s.db.execute(
+        "SELECT fact_id, kind, subject, predicate, object, value, attributes, evidence_class, method, status "
+        "FROM facts WHERE status != 'REJECTED'"))
+    ents = sorted(tuple(r) for r in s.db.execute(
+        "SELECT entity_id, type, subtype, country FROM entities WHERE merged_into IS NULL"))
+    held = s.db.execute("SELECT COUNT(*) FROM candidates WHERE status = 'PENDING_REVIEW'").fetchone()[0]
+    return facts, ents, held
+
+
+def test_kb_any_processing_order_gives_the_same_facts_and_entity_ids():
+    from itertools import permutations
+    seen = set()
+    for order in permutations(range(4)):
+        s = make_store()
+        docs = mixed_docs(s)
+        for i in order:  # one run per document, in this order
+            s.process("XA", [docs[i]], "Ana Editor")
+        seen.add(repr(state(s)))
+    s = make_store()
+    docs = mixed_docs(s)
+    s.process("XA", docs, "Ana Editor")  # and all in one run
+    seen.add(repr(state(s)))
+    assert len(seen) == 1
+    facts, ents, held = state(s)
+    assert held == 0  # the OCR identifiers matched the inventory, whatever came first
+    svc = s.db.execute("SELECT entity_id FROM entities WHERE key = 'xa-auth09' AND merged_into IS NULL").fetchone()[0]
+    assert s.db.execute("SELECT type FROM entities WHERE entity_id = ?", (svc,)).fetchone()[0] == "technical_service"
+    assert any(f[3] == "calls" and f[4] == svc and f[7] == "INFERRED" for f in facts)
+    assert any(f[3] == "depends_on" and f[8] == "OCR" and f[7] == "INFERRED" for f in facts)
+
+
+def test_kb_each_refusal_states_its_own_rule():
+    s = make_store()
+    d1, d2 = xa_docs(s)
+    s.process("XA", [d1, d2], "Ana Editor")
+    v = s.create_draft("XA", "Ana Editor")
+    with pytest.raises(FourEyesError, match=r"cannot validate it.*R-1"):
+        s.validate_version(v["version_id"], "Ana Editor")
+    s.validate_version(v["version_id"], "Val Validator")
+    s.submit(v["version_id"], "Ana Editor")
+    with pytest.raises(FourEyesError, match=r"cannot approve it \(four-eyes\)"):
+        s.approve_version(v["version_id"], "Ana Editor")
+    s.approve_version(v["version_id"], "Ben Approver")
+    with pytest.raises(FourEyesError, match=r"cannot activate it \(AP-4"):
+        s.activate(v["version_id"], "Ana Editor")
+    s.activate(v["version_id"], "Ben Approver")
+    v2 = approve_active(s, "XA", "Eli Editor", "Ben Approver")
+    with pytest.raises(FourEyesError, match=r"cannot roll back to it \(AP-4"):
+        s.rollback(v["version_id"], "Ana Editor", "restore")
+    assert v2["status"] == "ACTIVE"
+
+
+def test_kb_same_document_from_another_country_adds_its_own_scope():
+    s = make_store()
+    blocks = [table("t1", APP_COLS, [["APP-XA-PAY", "Payments", "TIER1", "yes", "XA Team", "oncall-xa-pay", ""]])]
+    content = json.dumps(blocks, sort_keys=True).encode()
+    a = s.upload(content, "Regional design.docx", "json", "Ana Editor", ["XA"], ["APP-XA-PAY"])
+    s.add_blocks(a["document_id"], blocks)
+    before = s.document(a["document_id"])["scopes"]
+    b = s.upload(content, "Regional design.docx", "json", "Dee Editor", ["XB"], ["APP-XB-PAY"])
+    assert b["duplicate"] and b["scope_added"] == ["XB"] and "scope XB added" in b["message"]
+    d = s.document(a["document_id"])
+    assert d["countries"] == ["XA", "XB"]
+    assert [x for x in d["scopes"] if x["country"] == "XA"] == before  # XA's link unchanged
+    xb = next(x for x in d["scopes"] if x["country"] == "XB")
+    assert (xb["added_by"], xb["applications"]) == ("Dee Editor", ["APP-XB-PAY"])
+    assert s.document(a["document_id"], "XB")["applications"] == ["APP-XB-PAY"]
+    again = s.upload(content, "Regional design.docx", "json", "Dee Editor", ["XB"])
+    assert again["scope_added"] == [] and again["message"] == "already uploaded"
+    s.confirm_mapping(APP_COLS, APP_MAP, "Dee Editor", "XB")
+    run = s.process("XB", [a["document_id"]], "Dee Editor")  # XB may now process it; nothing re-extracted
+    assert run["reconciliation"][0]["counts"]["read"] == 1
+    assert s.db.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 1
