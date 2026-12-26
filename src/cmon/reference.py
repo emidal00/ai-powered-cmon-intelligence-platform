@@ -1665,15 +1665,16 @@ def load_country_reference(root: Path, country: str, *, allow_draft: bool = Fals
                  policies=(f"{country}/policies.json" if policies_path is None else
                            str(pol_file.relative_to(root)) if pol_file.is_relative_to(root) else pol_file.name),
                  **{"global": "GLOBAL/policies.json"})
-    return reference_from_documents(
-        country, catalogue=catalogue, dictionaries=dict_docs,
+    from cmon.kb.consolidate import with_active_kb  # SD-14: active KB first (no KB: this exact call)
+    return with_active_kb(country, dict(
+        catalogue=catalogue, dictionaries=dict_docs,
         sources=_read_json(src_file) if src_file.exists() else None,
         policies=_read_json(pol_file) if pol_file.exists() else None,
         global_policies=_read_json(glob_file) if glob_file.exists() else None,
         allow_draft=allow_draft, names=names,
         review_profiles=_read_json(rp_file) if rp_file.exists() else None,
         global_review_profiles=_read_json(grp_file) if grp_file.exists() else None,
-        aliases=_read_json(al_file) if al_file.exists() else None)
+        aliases=_read_json(al_file) if al_file.exists() else None))
 
 
 def load_reference_dir(root: Path, *, allow_draft: bool = False) -> dict[str, ReferenceData]:

@@ -368,18 +368,26 @@ class AutoMixin:
     def auto_run(self, documents: Iterable[dict], actor: Any, countries: Iterable[str]) -> dict:
         """After ``ingest_files`` by an administrator: confirm safe mappings, process, check and publish."""
         countries = sorted({c.upper() for c in countries})
-        report: dict[str, Any] = {"method": AUTO, "mappings": {}, "versions": {}}
+        report: dict[str, Any] = {"method": AUTO, "mappings": {}, "versions": {}, "runs": {}}
         docs = [d for d in documents if d.get("status") in ("uploaded", "already uploaded")]
+        remapped = set()
         for d in docs:
             if d.get("mapping_proposals"):
                 report["mappings"][d["document_id"]] = self.auto_confirm(d["document_id"], actor, countries[0],
                                                                          d["mapping_proposals"])
+                if any(m["mapping"] == "confirmed" for m in report["mappings"][d["document_id"]]):
+                    remapped.add(d["document_id"])
         for cc in countries:
             ids = [d["document_id"] for d in docs if cc in self.document(d["document_id"])["countries"]]
             if not ids:
                 continue
             with self.auto_step("process: the uploaded documents of the country"):
-                self.process(cc, ids, actor, reprocess=True)
+                # documents read before are read again only when a mapping was confirmed now (idempotent re-runs)
+                pr = self.process(cc, ids, actor, reprocess=False)
+                again = sorted(set(ids) & remapped)
+                if again:
+                    pr = self.process(cc, again, actor, reprocess=True)
+            report["runs"][cc] = {"run_id": pr.get("run_id"), "reconciliation": pr.get("reconciliation")}
         affected = self._affected(countries)
         for _ in range(3):  # a publish can open a question routed to a country published earlier: once more
             before = self._open_count()

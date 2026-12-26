@@ -8,9 +8,77 @@ Where an Owner decision is needed, the point says so.
 **Standing rules (unchanged):**
 - synthetic data only;
 - stdlib only, no network, no external AI;
-- country separation, determinism and four-eyes;
+- country separation and determinism;
+- four-eyes for the incident workflow (KB activation: see SD-13 below);
 - customer impact stays UNKNOWN without an evidence field;
 - no automatic change to monitoring configuration.
+
+> **SD-13 (Owner decision, team branch e1cd4b0, 2026-12-26).** An authorised
+> KB administrator alone may confirm facts and approve, activate or roll back
+> a KB version.
+>
+> **Superseded by SD-13** (kept in place, struck by this note):
+> - four-eyes on KB versions (§1, §6.2);
+> - the four-eyes condition on retirement (§2.5);
+> - AP-4;
+> - §10 R-1 (three-person rule) and R-2's four-eyes line.
+>
+> **Still in force:**
+> - role and country/application scope;
+> - the owning-country rule for shared CIs: only an administrator scoped to
+>   the owning country may approve them, alone;
+> - audit of every action;
+> - versions, diff, `absent` handling and rollback;
+> - active-only reads (§4).
+>
+> **Compiled reference.** `ActiveKB.reference()` builds `ReferenceData`
+> directly from the active version. It does not go through the JSON-file
+> `approval` validator. Its approval metadata is
+> `{"approval": "kb_administrator (SD-13)", "activated_by": <admin>, "activated_at": …, "kb_version": …}`.
+>
+> **Unchanged:** the three-person check for JSON catalogue files
+> (`reference.py:181`, sponsor decision 7). Nour tests both paths: a
+> catalogue file with two people is still rejected, and KB-compiled data
+> loads with one administrator.
+
+> **SD-13a (Owner clarification, team branch 0f55364, 2026-12-26).** An
+> administrator's upload alone is enough. Where SD-13 and the sections below
+> require manual steps, this note takes precedence.
+>
+> - **Automatic run.** Upload → map → validate → reconcile → approve →
+>   activate, with no manual step.
+>   - A mapping is confirmed automatically only when **every mapped column
+>     is HIGH**. Otherwise that table is held.
+>   - Only **clearly supported** facts are approved automatically:
+>     - from a HIGH table mapping or an exact identifier (I-2);
+>     - class `DOCUMENTED` or `APPROVED_ALIAS`;
+>     - passing validation;
+>     - with no conflict, no pending merge proposal and no protected
+>       correction contradicted.
+>   - Each run produces a new version that is **activated automatically**,
+>     made up of the previous active facts plus the auto-approved ones.
+>   - Held items never block the rest.
+>   - The audit records `actor: "auto (SD-13a)"`, the uploader and the run
+>     ID. Rollback remains one administrator action.
+> - **Held for the administrator** (clarification questions; nothing else
+>   waits):
+>   - a mapping with any MEDIUM or LOW column;
+>   - ambiguous identity (`ASSET_AMBIGUOUS`, merge proposals by similarity);
+>   - `CONFLICTING` facts and contradictions of protected corrections;
+>   - `INFERRED` facts (text rules, OCR, unconfirmed aliases);
+>   - shared-CI facts uploaded by a non-owning country;
+>   - validation or personal-data flags;
+>   - `absent` facts, which are carried forward and never retired
+>     automatically;
+>   - **mass-change guard: PROPOSAL ONLY, not approved, do not build until the Owner decides (SD-11):** a run that would change
+>     more than 50 % of a country's active facts is held as a whole. This
+>     usually means the wrong file or mapping.
+> - **Optional actions:** mapping review, fact confirmation, validation and
+>   approval stay available but are never required. An administrator's
+>   answer to a held item takes effect in the next automatic version.
+> - **JSON catalogue and dictionary files** keep their existing
+>   three-person approval (`reference.py:181`, sponsor decision 7). They are
+>   unchanged until the Owner decides.
 
 **Paused:** Noise, Gaps, Correlation and Prediction. Their code stays as it
 is. Noise keeps working with no KB: `reference=None` stays valid everywhere.
@@ -36,7 +104,7 @@ upload ─► reader (per format) ─► extracted blocks ─► classify + mapp
 | Entity resolution | merged entities, `merge_proposal[]` | §3 |
 | Draft version | `kb_version` with status `DRAFT` and a diff against the active version | Protected manual corrections are re-applied on top (§2.5) |
 | Review and clarification | `clarification[]` | Each answer becomes an `ADMIN_PROVIDED` fact with provenance "clarification Q-n" |
-| Approval | the version becomes `APPROVED`, then `ACTIVE` | Four-eyes (§6.2). Activation is atomic, and the previous version becomes `SUPERSEDED` |
+| Approval | the version becomes `APPROVED`, then `ACTIVE` | ~~Four-eyes (§6.2)~~ An authorised administrator (SD-13). Activation is atomic, and the previous version becomes `SUPERSEDED` |
 
 **Nothing is silently ignored.** Every run writes a `reconciliation`, per
 document, sheet, table, section and row:
@@ -95,7 +163,7 @@ attributes{}, status, evidence_class}`.
   - Every shared CI has a required `owning_country`. Centralised services
     are owned in JO, for example.
   - Only an approver scoped to the owning country may approve its facts,
-    with four-eyes.
+    ~~with four-eyes~~ alone (SD-13).
   - Consuming countries can read it, and see it in their `ActiveKB`, but
     cannot edit or approve it. They raise clarifications instead.
 
@@ -144,7 +212,8 @@ attributes{}, status, evidence_class}`.
     "absent from new version: review". It is carried forward with its
     earlier provenance, and is **never deleted or removed automatically**.
   - Only an explicit admin action, `retire` with a reason, moves a fact to
-    `retired`, and that action goes through four-eyes.
+    `retired`, and that action ~~goes through four-eyes~~ is taken by an
+    authorised administrator (SD-13).
 - **Rollback:** reactivating an earlier approved version is audited and
   needs the approver role.
 - **Protected manual corrections:** an admin edit is stored as a
@@ -274,10 +343,10 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
   `kb_auditor`. Every user is scoped to countries, and optionally to
   applications. A request outside that scope returns 404 and is logged, as
   `_foreign` does today.
-- **Four-eyes:** the approver of a version must not be the editor of any
+- **Four-eyes (superseded by SD-13):** the approver of a version must not be the editor of any
   fact, correction or answer in that version's diff. This reuses the
   `workflow.py` rule.
-- **AP-4 (decided):** whoever activates or rolls back to a version must not
+- **AP-4 (superseded by SD-13; the rollback reason and audit entry remain):** whoever activates or rolls back to a version must not
   be the person who created it. A rollback also needs a reason and an audit
   entry.
 - **Shared CIs:** approval follows `owning_country` (§2.1).
@@ -377,7 +446,7 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
 
 ## 10. Rulings on 062443e (Adam, 2026-12-25)
 
-- **R-1 The three-person rule is kept, and no person is faked.**
+- **R-1 (superseded by SD-13; see the note at the top).** The three-person rule is kept, and no person is faked.
   - Compiled reference data goes through the existing `approval` validator
     unchanged (`reference.py:181`).
   - It maps to `submitted_by = kb_version.created_by`,
@@ -399,7 +468,7 @@ ActiveKB.neighbours(entity_id, types: tuple[str, ...] = ()) -> list[dict]
     corrected or answered anything in the diff; sorted and de-duplicated),
     `validated_by`, `approved_by`, `activated_by`, and `reason` for
     activation and rollback.
-  - Four-eyes: `approved_by` is not in `editors[]` and not `created_by`, and
+  - (Superseded by SD-13. `validated_by` is optional.) Four-eyes: `approved_by` is not in `editors[]` and not `created_by`, and
     `activated_by` is not `created_by` (AP-4).
   - Entity field: `owning_country`, required when `country` is null.
   - Every mutating body carries `actor: {name, role}`. The audit record

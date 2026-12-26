@@ -189,6 +189,10 @@ def read_json(data: bytes, x: Extraction, limits: Limits = Limits()) -> None:
         doc = json.loads(text)  # data only: json never evaluates
     except (json.JSONDecodeError, RecursionError):
         raise IngestError("corrupt", "the JSON is not well formed") from None
+    from cmon.kb.legacy import read_legacy, schema_of  # SD-14: an existing CMON reference file
+    if schema_of(doc):
+        read_legacy(doc, x, limits)
+        return
     if isinstance(doc, dict) and len(doc) == 1 and isinstance(next(iter(doc.values())), list):
         x.meta["json_root_key"] = next(iter(doc))
         doc = next(iter(doc.values()))

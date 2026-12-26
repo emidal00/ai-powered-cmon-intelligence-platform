@@ -28,7 +28,9 @@ where = ["src"]
           "scenarios/mobile_banking/variants/*.json",
           # Sprint 1 synthetic intake samples and KB proposals (Dev-2).
           "fixtures/intake/*/*.json", "fixtures/intake/*/mappings/*.json", "fixtures/intake/*/mappings/*/*.csv",
-          "fixtures/intake/*/sources/*", "fixtures/kb/*/*.json"]
+          "fixtures/intake/*/sources/*", "fixtures/kb/*/*.json",
+          # SD-14 acceptance samples an administrator can upload (synthetic)
+          "kb/samples/consolidation/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

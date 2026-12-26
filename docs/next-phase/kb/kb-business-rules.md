@@ -29,7 +29,7 @@ Terms follow the contract:
 
 **How each source is read**
 - **Tables** (Excel, CSV, Word and PDF tables) are read through a confirmed mapping. Their facts are **DOCUMENTED**, with `method: TABLE_MAPPING`.
-- **Sentences** (Word or PDF text, or OCR) are read through text rules. Their facts are **INFERRED** (MEDIUM or LOW) until an editor confirms them. A confirmed text fact becomes **DOCUMENTED**; the document states it, and the review confirms the reading. Its provenance keeps `method: TEXT_RULE`.
+- **Sentences** (Word or PDF text, or OCR) are read through text rules. Their facts are **INFERRED** (MEDIUM or LOW) until an administrator confirms them. A confirmed text fact becomes **DOCUMENTED**; the document states it, and the review confirms the reading. Its provenance keeps `method: TEXT_RULE`.
 
 | Category | May be extracted (contract terms) | Not extracted |
 |---|---|---|
@@ -60,7 +60,7 @@ Terms follow the contract:
 
 **Conflicts**
 - **C-1:** Equal values from several sources corroborate (§4). That is not a conflict.
-- **C-2:** When sources disagree on a single-valued predicate, the fact is CONFLICTING. Both values are kept, a question is raised, and there is no automatic winner.
+- **C-2:** When sources disagree on a single-valued predicate, the fact is CONFLICTING. Both values are kept, a question is raised, and there is no automatic winner. An auto-activated value is withdrawn while the conflict is open (§5 AA-3).
 - **C-3:** A newer version of the **same** document supersedes only its own older facts.
 - **C-4:** A protected `correction` is never overwritten. A contradicting document raises a question (contract §2.5).
 
@@ -86,14 +86,14 @@ Terms follow the contract:
 - **Q-2 Evidence-linked:** `about` holds the fact and entity IDs; the text cites each document and locator, with the quoted value.
 - **Q-3 Answer options:** `options[]` gives the candidate values from the documents, plus "other" and "unknown". For QT-2 and QT-5 the options are "shared, owned by <country>" (one per country with documented ownership evidence), "not shared" and "unknown".
 - **Q-4 Recorded:** `asked_reason` holds QT-n or QC.
-- **Q-5 Answers:** an answer becomes an ADMIN_PROVIDED fact, which still needs approval (contract §2.4).
+- **Q-5 Answers:** an answer becomes an ADMIN_PROVIDED fact. It activates at once when the answering administrator is in scope, and for a shared item is in the owning country (§5 AA-1). Otherwise it is held for an administrator who is.
 - **Q-6 Order:** shared questions first (QT-2, QT-5), then conflicts (QC), then the rest. Within each group the order is deterministic.
 
 ## 4. Evidence classes and confidence
 
 | Class | Meaning | Reaches analysis when APPROVED and ACTIVE |
 |---|---|---|
-| DOCUMENTED | A table fact through a confirmed mapping, or a text fact the editor confirmed | Yes |
+| DOCUMENTED | A table fact through a confirmed mapping, or a text fact an administrator confirmed | Yes |
 | APPROVED_ALIAS | A confirmed `monitored_as` or alias link | Yes |
 | INFERRED | A text-rule or OCR reading not yet confirmed; or a derivation by a stated rule (for example, reached through another CI) | **No** (contract §4) |
 | ADMIN_PROVIDED | An admin entry, a correction or a clarification answer | Yes |
@@ -112,34 +112,69 @@ Example basis line: "HIGH: rg-cbs-db01 located in XA-DC1, stated in D2 §3 (conf
 
 ## 5. Approval and lifecycle (contract §2.3, §2.5, §6.2)
 
-**Roles**
-- `kb_editor` (maker): uploads, confirms mappings, reviews facts, answers questions, creates and submits a version.
-- `kb_approver` (checker): approves, rejects or activates.
+**Owner decisions SD-13 and SD-13a: an administrator's upload alone is enough.**
+- CMON maps, validates, reconciles, approves and activates **clearly supported** facts automatically.
+- There is no maker-checker step and no mandatory manual confirmation.
+- The administrator is asked only about **held** facts.
 
-**Four-eyes:** the approver must not be the editor of any fact, correction or answer in the version's diff.
+**AA-1: what "clearly supported" means.** A fact is clearly supported only when **all** of these hold:
+1. It is DOCUMENTED from a table, through a mapping suggestion of HIGH confidence.
+2. Its identity rests on an exact identifier (R-1) or an approved alias (R-3). This includes a `monitored_as` whose tool resource_id exactly equals the CI identifier in the same country.
+3. It is not in conflict, and no question is open about it.
+4. Its country is within the uploader's scope, and it is either local or a shared item owned by the uploader's country.
+5. *(gap closed)* Every entity it references is itself active or clearly supported. A relationship to a held entity is held too.
 
-**Single versus group approval**
+An ADMIN_PROVIDED answer or correction from an authorised administrator in scope is also clearly supported.
+
+**AA-2: held cases.** A held fact stays out of analysis, and CMON asks about it:
+
+| Held case | Asked as |
+|---|---|
+| A mapping column below HIGH confidence | A mapping question per column. The column's facts wait for the answer |
+| A conflict (C-2, C-4) | QC |
+| A similar-name merge (R-5) or `ASSET_AMBIGUOUS` (R-2) | A merge question; QT-4 for corroborating attributes |
+| INFERRED facts (prose, OCR or derivations) | **One confirmation item per document section**, listing its statements ("confirm all, or pick"). Not one question per sentence (P-8) |
+| An invalid value | A question about that value, with the locator |
+| A shared item owned by another country, or with an unknown owner | Held for an administrator of the owning country, or QT-2 / QT-5 |
+| An item absent from a new upload (V-2) | "Not in D4 v2: keep or retire?" The item stays active until answered |
+| QT-1, QT-3, QT-5 | As in §3. These concern missing knowledge, so nothing active is held |
+
+**AA-2a (coordinator ruling under SD-14, 2026-12-26):** an explicit single-sentence prose statement is clearly supported, not INFERRED, and auto-activates when it names two exact identifiers of entities that are themselves active or clearly supported (AA-1), uses a relationship verb from the vocabulary, has no negation, hedge or condition ("may", "probably", "usually", "if"), and conflicts with nothing. Its provenance is the sentence. Everything else from prose, all OCR text, and every derivation stays held as above. Reason: SD-14 asks only about ambiguous, uncertain or conflicting information; holding clear statements would be a restriction the Owner did not request. This supersedes kb-contract's "text-rule facts are INFERRED until reviewed" for these statements only.
+
+**AA-3: order independence (gap closed).** An auto-activated fact that later becomes CONFLICTING is withdrawn from the active version. This is audited, and the conflict is asked. The final active set therefore does not depend on upload order. An ADMIN_PROVIDED value is never withdrawn; it stays active (C-4).
+
+**AA-4: every auto-activation** creates a new ACTIVE version for that country. It is audited, echoed in analysis results, and can be rejected or rolled back like any other version.
+
+**AP-5 (for Adam):** AA-1 item 2 auto-approves exact-identifier `monitored_as` links. This changes contract I-6, which says they are proposals until confirmed.
+
+**Roles and scope**
+- An authorised KB administrator is scoped to one or more countries, and optionally to applications.
+- Viewers and auditors are read-only.
+- A request outside the administrator's scope is refused and logged.
+
+**Audit:** every action (upload, mapping change, review, answer, approve, reject, activate, rollback) writes an audit entry: actor, country, action, objects, before and after hashes, and reason.
+
+**Approval scope**
 - **A-1:** One KB version per country (OP-6 proposal, which I support).
-  - A country-local fact is approved by that country's approver.
+  - A country-local fact is approved by an administrator of that country.
   - **Shared components (Owner ruling on O-2).** Shared services are centralised, and each has an owner in one country.
     - A shared CI has an **owning country**, held as the attribute `owning_country`. It comes from documented ownership, meaning the country of the approved owning team. Otherwise an admin sets it (ADMIN_PROVIDED).
-    - The shared CI and its facts live in the owning country's version. Only that country's approver approves them, with four-eyes.
+    - The shared CI and its facts live in the owning country's version. Only an administrator of the owning country approves them.
     - Consuming countries are shown as users (`shared_by` edges). They see the CI read-only in their own view and do not approve it.
     - While `owning_country` is unknown or CONFLICTING, the `shared_by` facts cannot be approved. The QT-2 or QT-5 question asks for it.
   - **Generic.** `owning_country` is data. No country is hard-coded.
   - **Unchanged.** Country separation holds, and so does "same name is not the same infrastructure". A CI is shared only on evidence (R-6). Alerts and groups stay per country.
 
-**Rejection and return**
+**Rejection and use**
 - **A-2:** A rejection of a version or a fact needs a reason. A blank reason is refused. Rejected facts stay in history and never become active.
-- **A-3:** A returned version goes back to DRAFT, keeping the approver's comments.
+- **A-3:** Only APPROVED facts in the ACTIVE version feed analysis (P-4). Approval does not change that rule.
 
 **Versioning**
 - **V-1:** Every analysis result echoes `ActiveKB.version`.
 - **V-2 No delete on absence:** a fact whose document row is missing from a new document version is **not** removed from the draft. It is shown in the diff as "not in D4 v2 (still active)". Only an explicit reject or retire action removes it.
   - **AP-3 (for Adam):** the contract's diff `removed` must not be filled automatically from absence.
 - **V-3:** Protected corrections are re-applied to every draft (C-4).
-- **V-4 Rollback:** reactivating an earlier approved version needs the approver role, a reason and an audit entry (contract §2.5).
-  - **AP-4:** I recommend that the person reactivating differs from whoever created that version. Adam to confirm.
+- **V-4 Rollback:** an administrator of that country can reactivate an earlier approved version. A reason is required, and an audit entry is written. History is never erased.
 
 ## 6. Acceptance criteria
 
@@ -148,7 +183,7 @@ Example basis line: "HIGH: rg-cbs-db01 located in XA-DC1, stated in D2 §3 (conf
 3. The questions raised are exactly those listed in `kb-expected-outcomes.md`, each with its QT type, all cited sources and options. 0 questions from the "must not ask" list.
 4. 0 version, EOL or personal-contact values are stored. All of them are counted as `skipped` with a reason.
 5. Analysis with no ACTIVE version, or with only pending facts, is byte-identical to the no-KB run. INFERRED, CONFLICTING and UNKNOWN facts never reach `reference()`.
-6. An editor cannot approve their own diff. A rejection without a reason is refused. A shared CI is approved only by an approver of its owning country. An approver of a consuming country cannot approve it, and does not need to.
+6. An upload alone auto-activates every clearly supported fact (AA-1), with no manual step, and holds every case in AA-2. The final active set is the same in any upload order (AA-3). An authorised administrator can approve and activate held items alone (SD-13). An administrator outside the country scope is refused. A rejection or rollback without a reason is refused. A shared CI is approved only by an administrator of its owning country; an administrator of a consuming country cannot approve it, and does not need to. Every action appears in the audit.
 7. Re-uploading a document with a row removed does not deactivate that row's fact, and a protected correction survives the re-upload.
 8. The same rules and code produce the second, unrelated application's results, with no application-specific configuration.
 
