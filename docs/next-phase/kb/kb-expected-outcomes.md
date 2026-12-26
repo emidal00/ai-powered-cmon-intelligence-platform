@@ -217,11 +217,11 @@ Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-r
 - xa-mbk-api01's facts from D1, D2 and D4 (identifier, same country);
 - rg-esb-01's XA facts from D2 and D4.
 
-### Approval walkthrough (A-1 to A-3, V-1 to V-4)
+### Approval walkthrough (SD-13: an administrator alone; A-1 to A-3, V-1 to V-4)
 
-1. Editor E-XA processes D1–D6 and submits the XA draft. Editor E-XB submits the XB draft.
-   - E-XA cannot approve the XA version (four-eyes).
-   - Approver P-XA approves the XA version, and P-XB approves the XB version.
+1. Administrator ADM-XA processes D1–D6, then approves and activates the XA version **alone**; this is allowed. ADM-XB does the same for the XB version.
+   - ADM-XB trying to activate the XA version is refused (out of scope), and the attempt is logged.
+   - Every step appears in the audit.
 2. Analysis with these versions active, but Q1–Q8 open:
    - no `shared_by` for rg-esb-01 or rg-cbs-db01;
    - no owner for rg-esb-01;
@@ -229,15 +229,15 @@ Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-r
    - P4 stays as the current mapping;
    - xa-mbk-mq01 and MBKAPI-PRD-1 are not used.
    Every result echoes the KB version.
-3. E-XA answers Q3 "Regional Middleware Team", then Q1 "shared, owned by XA".
+3. ADM-XA answers Q3 "Regional Middleware Team", then Q1 "shared, owned by XA".
    - rg-esb-01 becomes one CI with `country: null` and `owning_country: XA`, plus `shared_by` edges to XA/APP-MBK-XA and XB/APP-MBK-XB (ADMIN_PROVIDED). Its XB references (D3) attach to it.
-   - **The approval is done by an XA approver (P-XA) only.** P-XB is not asked. If P-XB tries to approve, the action is refused, because P-XB is not in the owning country.
+   - **ADM-XA approves alone,** as an administrator of the owning country. ADM-XB is not asked. If ADM-XB tries to approve, the action is refused, because ADM-XB is not in the owning country.
    - The XB view shows rg-esb-01 read-only, as "used by XB, owned by XA".
 4. A re-upload of D3, still saying "XB Integration Team", gives a CONFLICTING proposal. The approved answer stays active (C-4).
 5. D4 v2 is uploaded without row 14 (xb-sso01). xb-sso01 stays active, and the diff shows "not in D4 v2 (still active)" (V-2).
 6. A rejection with a blank reason is refused. A rejection with a reason is stored, and the fact stays inactive.
-7. Rollback of the XA version to v1: the approver gives a reason, and the rollback is audited. History keeps every version.
-8. Before step 1's approvals, the analysis output is byte-identical to the run without a KB.
+7. ADM-XA rolls the XA version back to v1. A blank reason is refused. With a reason, the rollback is done and audited, and history keeps every version.
+8. Before step 1's activation, the analysis output is byte-identical to the run without a KB.
 
 ## B. Payroll (XC): the unrelated application, proving the rules are generic
 

@@ -29,7 +29,7 @@ Terms follow the contract:
 
 **How each source is read**
 - **Tables** (Excel, CSV, Word and PDF tables) are read through a confirmed mapping. Their facts are **DOCUMENTED**, with `method: TABLE_MAPPING`.
-- **Sentences** (Word or PDF text, or OCR) are read through text rules. Their facts are **INFERRED** (MEDIUM or LOW) until an editor confirms them. A confirmed text fact becomes **DOCUMENTED**; the document states it, and the review confirms the reading. Its provenance keeps `method: TEXT_RULE`.
+- **Sentences** (Word or PDF text, or OCR) are read through text rules. Their facts are **INFERRED** (MEDIUM or LOW) until an administrator confirms them. A confirmed text fact becomes **DOCUMENTED**; the document states it, and the review confirms the reading. Its provenance keeps `method: TEXT_RULE`.
 
 | Category | May be extracted (contract terms) | Not extracted |
 |---|---|---|
@@ -93,7 +93,7 @@ Terms follow the contract:
 
 | Class | Meaning | Reaches analysis when APPROVED and ACTIVE |
 |---|---|---|
-| DOCUMENTED | A table fact through a confirmed mapping, or a text fact the editor confirmed | Yes |
+| DOCUMENTED | A table fact through a confirmed mapping, or a text fact an administrator confirmed | Yes |
 | APPROVED_ALIAS | A confirmed `monitored_as` or alias link | Yes |
 | INFERRED | A text-rule or OCR reading not yet confirmed; or a derivation by a stated rule (for example, reached through another CI) | **No** (contract §4) |
 | ADMIN_PROVIDED | An admin entry, a correction or a clarification answer | Yes |
@@ -112,34 +112,36 @@ Example basis line: "HIGH: rg-cbs-db01 located in XA-DC1, stated in D2 §3 (conf
 
 ## 5. Approval and lifecycle (contract §2.3, §2.5, §6.2)
 
-**Roles**
-- `kb_editor` (maker): uploads, confirms mappings, reviews facts, answers questions, creates and submits a version.
-- `kb_approver` (checker): approves, rejects or activates.
+**Owner decision SD-13: an authorised administrator alone activates KB changes.** There is no maker-checker step for the KB. The same administrator may upload, review, answer, approve and activate.
 
-**Four-eyes:** the approver must not be the editor of any fact, correction or answer in the version's diff.
+**Roles and scope**
+- An authorised KB administrator is scoped to one or more countries, and optionally to applications.
+- Viewers and auditors are read-only.
+- A request outside the administrator's scope is refused and logged.
 
-**Single versus group approval**
+**Audit:** every action (upload, mapping change, review, answer, approve, reject, activate, rollback) writes an audit entry: actor, country, action, objects, before and after hashes, and reason.
+
+**Approval scope**
 - **A-1:** One KB version per country (OP-6 proposal, which I support).
-  - A country-local fact is approved by that country's approver.
+  - A country-local fact is approved by an administrator of that country.
   - **Shared components (Owner ruling on O-2).** Shared services are centralised, and each has an owner in one country.
     - A shared CI has an **owning country**, held as the attribute `owning_country`. It comes from documented ownership, meaning the country of the approved owning team. Otherwise an admin sets it (ADMIN_PROVIDED).
-    - The shared CI and its facts live in the owning country's version. Only that country's approver approves them, with four-eyes.
+    - The shared CI and its facts live in the owning country's version. Only an administrator of the owning country approves them.
     - Consuming countries are shown as users (`shared_by` edges). They see the CI read-only in their own view and do not approve it.
     - While `owning_country` is unknown or CONFLICTING, the `shared_by` facts cannot be approved. The QT-2 or QT-5 question asks for it.
   - **Generic.** `owning_country` is data. No country is hard-coded.
   - **Unchanged.** Country separation holds, and so does "same name is not the same infrastructure". A CI is shared only on evidence (R-6). Alerts and groups stay per country.
 
-**Rejection and return**
+**Rejection and use**
 - **A-2:** A rejection of a version or a fact needs a reason. A blank reason is refused. Rejected facts stay in history and never become active.
-- **A-3:** A returned version goes back to DRAFT, keeping the approver's comments.
+- **A-3:** Only APPROVED facts in the ACTIVE version feed analysis (P-4). Approval does not change that rule.
 
 **Versioning**
 - **V-1:** Every analysis result echoes `ActiveKB.version`.
 - **V-2 No delete on absence:** a fact whose document row is missing from a new document version is **not** removed from the draft. It is shown in the diff as "not in D4 v2 (still active)". Only an explicit reject or retire action removes it.
   - **AP-3 (for Adam):** the contract's diff `removed` must not be filled automatically from absence.
 - **V-3:** Protected corrections are re-applied to every draft (C-4).
-- **V-4 Rollback:** reactivating an earlier approved version needs the approver role, a reason and an audit entry (contract §2.5).
-  - **AP-4:** I recommend that the person reactivating differs from whoever created that version. Adam to confirm.
+- **V-4 Rollback:** an administrator of that country can reactivate an earlier approved version. A reason is required, and an audit entry is written. History is never erased.
 
 ## 6. Acceptance criteria
 
@@ -148,7 +150,7 @@ Example basis line: "HIGH: rg-cbs-db01 located in XA-DC1, stated in D2 §3 (conf
 3. The questions raised are exactly those listed in `kb-expected-outcomes.md`, each with its QT type, all cited sources and options. 0 questions from the "must not ask" list.
 4. 0 version, EOL or personal-contact values are stored. All of them are counted as `skipped` with a reason.
 5. Analysis with no ACTIVE version, or with only pending facts, is byte-identical to the no-KB run. INFERRED, CONFLICTING and UNKNOWN facts never reach `reference()`.
-6. An editor cannot approve their own diff. A rejection without a reason is refused. A shared CI is approved only by an approver of its owning country. An approver of a consuming country cannot approve it, and does not need to.
+6. An authorised administrator can upload, approve and activate alone (SD-13). An administrator outside the country scope is refused. A rejection or rollback without a reason is refused. A shared CI is approved only by an administrator of its owning country; an administrator of a consuming country cannot approve it, and does not need to. Every action appears in the audit.
 7. Re-uploading a document with a row removed does not deactivate that row's fact, and a protected correction survives the re-upload.
 8. The same rules and code produce the second, unrelated application's results, with no application-specific configuration.
 
