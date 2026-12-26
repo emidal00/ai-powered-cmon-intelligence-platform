@@ -677,3 +677,88 @@ def test_qa_byte_identical_reupload_is_already_uploaded_and_not_extracted(monkey
     assert again["status"] == "ALREADY_UPLOADED" and again["reparsed"] is False
     assert again["document"]["document_id"] == first["document"]["document_id"]
     assert again["upload"]["previous_names"] == ["inventory.xlsx"]
+
+
+# ---- kb-omar2: shared-CI, environment, site and active/standby columns ------------------------------------
+
+SHARED_CSV = ("Hostname,IP Address,Environment (PROD/DR),Site/DC,HA Role,Owning Country,Shared By\n"
+              "hub-01,192.0.2.5,PROD,XA-DC1,Active,XA,XA;XB\nhub-02,192.0.2.6,DR,XA-DC2,Standby,XA,XA;XB\n")
+
+
+def _suggest(text):
+    return ingest(text.encode(), "t.csv", ocr=NO_OCR)["suggestion"]["tables"][0]
+
+
+def test_k2_shared_ci_columns_are_suggested_with_a_basis():
+    s = _suggest(SHARED_CSV)
+    cols = {c["header"]: c for c in s["columns"]}
+    assert {h: (c["field"], c["confidence"]) for h, c in cols.items()} == {
+        "Hostname": ("hostname", "HIGH"), "IP Address": ("ip_address", "HIGH"),
+        "Environment (PROD/DR)": ("environment", "HIGH"), "Site/DC": ("site", "HIGH"),
+        "HA Role": ("ha_role", "HIGH"), "Owning Country": ("owning_country", "HIGH"),
+        "Shared By": ("shared_by", "HIGH")}
+    assert any("country code" in b for b in cols["Owning Country"]["basis"])
+    assert any("list of two-letter country codes" in b for b in cols["Shared By"]["basis"])
+    assert s["document_class"] == "inventory"       # shared-CI columns never sway the document class
+
+
+@pytest.mark.parametrize("header,field", [
+    ("Owner Country", "owning_country"), ("Home Country", "owning_country"), ("owning_country", "owning_country"),
+    ("Used By", "shared_by"), ("Consumers", "shared_by"), ("Consuming Countries", "shared_by"),
+    ("Shared With", "shared_by"), ("Env", "environment"), ("Environment Type", "environment"),
+    ("PROD/DR", "environment"), ("Data Centre", "site"), ("Site / DC", "site"), ("DC Name", "site"),
+    ("Datacentre", "site"), ("Role (Active/Standby)", "ha_role"), ("Active/Standby", "ha_role"),
+    ("Node Role", "ha_role"), ("Primary/Secondary", "ha_role"),
+])
+def test_k2_header_synonyms(header, field):
+    values = {"owning_country": "XB", "shared_by": "XA, XB", "environment": "DR", "site": "DC2",
+              "ha_role": "standby"}[field]
+    s = _suggest(f'Hostname,"{header}"\nweb-01,"{values}"\n')
+    col = next(c for c in s["columns"] if c["header"] == header)
+    assert col["field"] == field and col["confidence"] in ("HIGH", "MEDIUM"), col
+
+
+def test_k2_values_decide_between_ci_type_and_ha_role_for_a_role_header():
+    assert _cols(_suggest("Hostname,Role\nweb-01,standby\nweb-02,active\n"))["Role"] == "ha_role"
+    assert _cols(_suggest("Hostname,Role\nweb-01,database\nweb-02,web server\n"))["Role"] == "ci_type"
+
+
+def test_k2_values_alone_stay_low_and_needs_review():
+    s = _suggest("Hostname,Col B,Col C\nweb-01,XA;XB,DC1\nweb-02,XA;XC,DC2\n")
+    cols = {c["header"]: c for c in s["columns"]}
+    assert cols["Col B"]["field"] == "shared_by" and cols["Col B"]["confidence"] == "LOW"
+    assert cols["Col B"]["needs_review"] and cols["Col C"]["confidence"] == "LOW"
+
+
+def test_k2_application_serves_countries_stays_an_application_attribute():
+    s = _suggest("application_id,serves_countries\nAPP-01,XA;XB\n")
+    assert _cols(s)["serves_countries"] == "serves_countries"
+
+
+def test_k2_header_signature_is_unchanged_by_the_match_forms():
+    from cmon.kb.ingest.classify import header_signature, match_forms
+    assert match_forms("Environment (PROD/DR)") == ["environment prod/dr", "environment prod dr", "environment"]
+    assert header_signature(["Site/DC"]) != header_signature(["Site DC"])   # signature keeps "/" as written
+
+
+def test_k2_pipeline_maps_the_new_fields_to_store_fields():
+    from cmon.kb.model.pipeline import propose_mapping
+    r = ingest(SHARED_CSV.encode(), "shared.csv", ocr=NO_OCR)
+    m = propose_mapping(r["suggestion"]["tables"][0], blocks(r, "table")[0])["mapping"]
+    assert m["entity_type"] == "ci"
+    assert m["columns"] == {"Hostname": "id", "IP Address": "attr:ip_address",
+                            "Environment (PROD/DR)": "attr:environment",
+                            "Site/DC": "rel:located_in:location:datacenter", "HA Role": "attr:ha_role",
+                            "Owning Country": "owning_country", "Shared By": "shared_by"}
+
+
+def test_k2_text_classification_uses_the_kb_text_rules():
+    from cmon.kb.ingest.classify import text_cues
+    from cmon.kb.model.sentences import statements
+    text = "The gateway gw-01 depends on api-01. api-01 does not call db-09."
+    n, phrases = text_cues(text)
+    assert n == len(statements(text)[0]) == 1 and phrases == ["depends on"]
+    d = ingest(arch_docx(), "arch.docx", ocr=NO_OCR)
+    assert d["suggestion"]["document_class"] == "architecture"
+    plain = ingest(b"# Notes\n\nThe team meets on Mondays.\n", "n.md", ocr=NO_OCR)
+    assert plain["suggestion"]["document_class"] == "unknown"

@@ -70,7 +70,9 @@ class SqliteUploadRegistry(UploadRegistry):
 _INVENTORY = {"hostname": "id", "resource_id": "alias", "fqdn": "alias", "ip_address": "attr:ip_address",
               "ci_type": "subtype", "site": "rel:located_in:location:datacenter", "environment": "attr:environment",
               "status": "attr:status", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
-              "country": "country", "application_id": "rev:depends_on:application", "alias": "alias"}
+              "country": "country", "application_id": "rev:depends_on:application", "alias": "alias",
+              # shared CIs (contract v2 §2.1) and the active/standby role (kb-omar2)
+              "owning_country": "owning_country", "shared_by": "shared_by", "ha_role": "attr:ha_role"}
 _APPS = {"application_id": "id", "application_name": "name", "criticality": "attr:criticality",
          "customer_facing": "attr:customer_facing", "owner_team": "attr:owner_team", "oncall_ref": "attr:oncall_ref",
          "country": "country", "alias": "alias", "hostname": "rel:depends_on:ci", "resource_id": "rel:depends_on:ci"}

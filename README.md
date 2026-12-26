@@ -483,6 +483,13 @@ and blocks.
   code, PROD/DR...). Values alone never give HIGH or decide the class. Versions, EOL and personal contact
   columns are `not_extracted` (P-6). `header_signature` lets a confirmed mapping be reused. `rows_as_dicts()`
   turns a table block into the `intake.read_rows` shape.
+  - Shared-CI and placement columns are suggested too: `owning_country` ("Owning Country", "Owner Country"),
+    `shared_by` ("Shared By", "Used By", "Consumers", with country-list values such as `XA;XB`),
+    `environment` ("Environment (PROD/DR)", "Env"), `site` ("Site/DC", "Data Centre") and `ha_role`
+    ("HA Role", "Active/Standby", or "Role" when its values read active/standby). Headers are matched as
+    written, with "/" as a word break, and without a bracketed qualifier; `header_signature` is unchanged.
+    `owning_country` and `shared_by` never sway the document class.
+  - Text blocks are classified with the KB text rules (`cmon.kb.model.sentences`), so there is one set of rules.
 
 ```bash
 printf 'Source,Target,Port\nweb-01,db-01,1521/tcp\napi-01,mq-01,5672/tcp\n' > /tmp/flows.csv
