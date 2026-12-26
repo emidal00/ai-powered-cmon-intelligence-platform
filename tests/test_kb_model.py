@@ -603,7 +603,10 @@ def mixed_docs(s):
                                         "locator": {"image": 1, "line": 1}},
                                        {"index": 2, "text": "xa-db02", "locator": {"image": 1, "line": 2}}],
                                        "text": "xa-web01 depends on xa-db01\nxa-db02"}}])
-    return [inv, svc, arch, scan]
+    dns = upload(s, "dns.xlsx", [table("t1", INV_COLS, [  # the FQDN form of an inventoried host (I-1 first label)
+        ["xa-db01.xa.example", "db_instance", "XA", "XA-DC1", "", "XA DBA Team", "", "", "", ""],
+        ["xa-mq01.xa.example", "middleware", "XA", "XA-DC1", "", "XA Ops Team", "", "", "", ""]])])
+    return [inv, svc, arch, scan, dns]
 
 
 def state(s):
@@ -619,7 +622,7 @@ def state(s):
 def test_kb_any_processing_order_gives_the_same_facts_and_entity_ids():
     from itertools import permutations
     seen = set()
-    for order in permutations(range(4)):
+    for order in permutations(range(5)):
         s = make_store()
         docs = mixed_docs(s)
         for i in order:  # one run per document, in this order
@@ -636,6 +639,9 @@ def test_kb_any_processing_order_gives_the_same_facts_and_entity_ids():
     assert s.db.execute("SELECT type FROM entities WHERE entity_id = ?", (svc,)).fetchone()[0] == "technical_service"
     assert any(f[3] == "calls" and f[4] == svc and f[7] == "INFERRED" for f in facts)
     assert any(f[3] == "depends_on" and f[8] == "OCR" and f[7] == "INFERRED" for f in facts)
+    # primary identifier by rule: the shortest documented form; a FQDN seen alone stays the primary
+    prim = {r[0] for r in s.db.execute("SELECT primary_id FROM entities WHERE merged_into IS NULL")}
+    assert "xa-db01" in prim and "xa-db01.xa.example" not in prim and "xa-mq01.xa.example" in prim
 
 
 def test_kb_each_refusal_states_its_own_rule():

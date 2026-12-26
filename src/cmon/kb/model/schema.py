@@ -167,5 +167,12 @@ CREATE INDEX ix_document_scopes_country ON document_scopes (country, series_key)
 INSERT INTO document_scopes SELECT d.document_id, c.value, d.applications, d.series_key, d.series_seq,
     d.uploaded_by, d.uploaded_at FROM documents d, json_each(d.countries) c;
 """),
+    # 5: every identifier form an entity was named by (primary, a first-label match), and whether a documented
+    # inventory row used it, so the primary identifier is chosen deterministically whatever the order.
+    (5, """
+CREATE TABLE entity_forms (entity_id TEXT NOT NULL REFERENCES entities(entity_id), key TEXT NOT NULL,
+    display TEXT NOT NULL, documented INTEGER NOT NULL, PRIMARY KEY (entity_id, key));
+INSERT INTO entity_forms SELECT entity_id, key, primary_id, 1 FROM entities;
+"""),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]

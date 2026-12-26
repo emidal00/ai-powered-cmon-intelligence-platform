@@ -533,7 +533,8 @@ class KnowledgeStoreCore(StoreBase):
           fact with its original provenance, or (labels only) it is resolved with nothing new stated."""
         moved, resolved = 0, 0
         for _ in range(10):  # to a fixed point; each pass can only shrink the held set
-            n = self._retype_loose(country, actor) + self._resolve_candidates(country, actor)
+            n = self._retype_loose(country, actor) + self._canonicalise(country, actor) + \
+                self._resolve_candidates(country, actor)
             if not n:
                 break
             moved, resolved = moved + n, resolved
@@ -554,23 +555,66 @@ class KnowledgeStoreCore(StoreBase):
             if len({t["type"] for t in twins}) != 1:
                 continue
             target = twins[0]["entity_id"]
-            for f in self.db.execute("SELECT * FROM facts WHERE (subject = ? OR object = ?) AND status != ?",
-                                     (e["entity_id"], e["entity_id"], REJECTED)).fetchall():
-                s = target if f["subject"] == e["entity_id"] else f["subject"]
-                o = target if f["object"] == e["entity_id"] else f["object"]
-                for p in self.db.execute("SELECT * FROM provenance WHERE fact_id = ? ORDER BY id",
-                                         (f["fact_id"],)).fetchall():
-                    self.put_fact(f["kind"], s, f["predicate"], o, json.loads(f["value"]) if f["value"] else None,
-                                  json.loads(f["attributes"]), f["evidence_class"], f["method"],
-                                  json.loads(f["makers"]), {**dict(p), "locator": json.loads(p["locator"])},
-                                  confidence=f["confidence"], flags=json.loads(f["review_flags"]))
-                self._set_fact(f["fact_id"], actor, "identifier is inventoried as another type", status=REJECTED,
-                               reject_code="duplicate", reason=f"re-pointed to {twins[0]['primary_id']}")
-            self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (target, e["entity_id"]))
-            self.db.execute("UPDATE merge_proposals SET status = 'WITHDRAWN' WHERE status = 'PROPOSED' AND "
-                            "(a = ? OR b = ?)", (e["entity_id"], e["entity_id"]))
+            self._repoint(e["entity_id"], target, actor, f"re-pointed to {twins[0]['primary_id']}")
             self.audit(actor, None, country, "entity_retyped", [e["entity_id"], target],
                        reason="named by text rules first; now inventoried as " + twins[0]["type"])
+            n += 1
+        return n
+
+    def _repoint(self, old: str, target: str, actor: str, why: str) -> None:
+        """Move an entity's unapproved facts, aliases and keys to ``target``; ``old`` keeps ``merged_into``."""
+        for f in self.db.execute("SELECT * FROM facts WHERE (subject = ? OR object = ?) AND status != ?",
+                                 (old, old, REJECTED)).fetchall():
+            s = target if f["subject"] == old else f["subject"]
+            o = target if f["object"] == old else f["object"]
+            for p in self.db.execute("SELECT * FROM provenance WHERE fact_id = ? ORDER BY id",
+                                     (f["fact_id"],)).fetchall():
+                self.put_fact(f["kind"], s, f["predicate"], o, json.loads(f["value"]) if f["value"] else None,
+                              json.loads(f["attributes"]), f["evidence_class"], f["method"],
+                              json.loads(f["makers"]), {**dict(p), "locator": json.loads(p["locator"])},
+                              confidence=f["confidence"], flags=json.loads(f["review_flags"]))
+            self._set_fact(f["fact_id"], actor, why, status=REJECTED, reject_code="duplicate", reason=why)
+        for k in self.db.execute("SELECT key, kind FROM entity_keys WHERE entity_id = ?", (old,)).fetchall():
+            self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, ?)", (k["key"], target, k["kind"]))
+        for fm in self.db.execute("SELECT * FROM entity_forms WHERE entity_id = ?", (old,)).fetchall():
+            self.db.execute("INSERT INTO entity_forms VALUES (?, ?, ?, ?) ON CONFLICT (entity_id, key) DO UPDATE SET "
+                            "documented = MAX(documented, excluded.documented)",
+                            (target, fm["key"], fm["display"], fm["documented"]))
+        self.db.execute("UPDATE aliases SET entity_id = ? WHERE entity_id = ?", (target, old))
+        self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (target, old))
+        self.db.execute("UPDATE entities SET subtype = (SELECT subtype FROM entities WHERE entity_id = ?) WHERE "
+                        "entity_id = ? AND subtype IS NULL", (old, target))
+        self.db.execute("UPDATE merge_proposals SET status = 'WITHDRAWN' WHERE status = 'PROPOSED' AND (a = ? OR b = ?)",
+                        (old, old))
+
+    def _canonicalise(self, country: str, actor: str) -> int:
+        """An entity named by several forms of one identifier (``xa-db01`` and ``xa-db01.xa.example``, joined by
+        the first-label rule I-1) gets its primary by rule, not by processing order: a form a documented
+        inventory row used, then the shortest normalised form, then lexical order. The entity ID follows the
+        primary (``type|country|key``). Entities with approved facts are never re-keyed."""
+        n = 0
+        rows = self.db.execute("SELECT * FROM entities WHERE merged_into IS NULL AND (country = ? OR country IS NULL) "
+                               "AND entity_id IN (SELECT entity_id FROM entity_forms GROUP BY entity_id HAVING "
+                               "COUNT(*) > 1) ORDER BY entity_id", (country,)).fetchall()
+        for e in rows:
+            forms = self.db.execute("SELECT * FROM entity_forms WHERE entity_id = ?", (e["entity_id"],)).fetchall()
+            best = min(forms, key=lambda f: (-f["documented"], len(f["key"]), f["key"]))
+            if best["key"] == e["key"] or self.db.execute(
+                    "SELECT 1 FROM facts WHERE (subject = ? OR object = ?) AND status = ?",
+                    (e["entity_id"], e["entity_id"], APPROVED)).fetchone():
+                continue
+            target = short_hash(e["type"], e["country"] or "", best["key"])
+            t = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (target,)).fetchone()
+            if t is None:
+                self.db.execute("INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                                (target, e["type"], e["subtype"], e["country"], best["display"], best["key"],
+                                 e["name"], self._now()))
+                self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, 'primary')", (best["key"], target))
+            elif t["merged_into"] is not None:
+                self.db.execute("UPDATE entities SET merged_into = NULL WHERE entity_id = ?", (target,))
+            self._repoint(e["entity_id"], target, actor, f"primary identifier is {best['display']} (by rule)")
+            self.audit(actor, None, country, "entity_rekeyed", [e["entity_id"], target],
+                       reason=f"primary identifier chosen by rule: {best['display']}")
             n += 1
         return n
 
@@ -749,7 +793,9 @@ class KnowledgeStoreCore(StoreBase):
             return (f"ASSET_AMBIGUOUS: {ref.id} matches {', '.join(sorted(e['primary_id'] for e in cands.values()))} "
                     f"by its first label")
         if len(cands) == 1:
-            return next(iter(cands)), DOCUMENTED
+            eid = next(iter(cands))
+            self._form(eid, key, ref)  # remembered, so the primary identifier is chosen by rule, not by order
+            return eid, DOCUMENTED
         al = [dict(r) for r in self.db.execute(
             "SELECT e.* FROM aliases a JOIN entities e ON e.entity_id = a.entity_id WHERE a.alias_key = ? AND "
             "a.status = 'APPROVED' AND a.tool IS NULL AND e.type = ?", (key, ref.type))]
@@ -769,6 +815,7 @@ class KnowledgeStoreCore(StoreBase):
         self.db.execute("INSERT INTO entities VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
                         (eid, ref.type, ref.subtype, cc, norm_text(ref.id), key, None, self._now()))
         self.db.execute("INSERT INTO entity_keys VALUES (?, ?, 'primary')", (key, eid))
+        self._form(eid, key, ref)
         lab = first_label(key)
         if lab and lab != key:
             self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, 'first_label')", (lab, eid))
@@ -787,6 +834,11 @@ class KnowledgeStoreCore(StoreBase):
                         self.audit("system", None, cc, "merge_proposed", [cur.lastrowid, a, b],
                                    after={"score": s[0], "basis": s[1]})
         return eid
+
+    def _form(self, eid: str, key: str, ref: X.Ref) -> None:
+        documented = 0 if ref.loose else 1
+        self.db.execute("INSERT INTO entity_forms VALUES (?, ?, ?, ?) ON CONFLICT (entity_id, key) DO UPDATE SET "
+                        "documented = MAX(documented, excluded.documented)", (eid, key, norm_text(ref.id), documented))
 
     def _alias(self, eid: str | None, alias: str, tool: str | None, resource_id: str | None, maker: str,
                source: str) -> None:
