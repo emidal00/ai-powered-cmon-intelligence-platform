@@ -591,7 +591,8 @@ class QualityMixin:
                 self._open_question(q, country, actor)
             for c in self.db.execute("SELECT q_id, key FROM clarifications WHERE status = 'OPEN' AND (country = ? OR "
                                      "country IS NULL)", (country,)).fetchall():
-                if c["key"] not in keys and not c["key"].startswith(("RAISED|", "MAPPING|", "ABSENT|")):
+                if c["key"] not in keys and not c["key"].startswith(("RAISED|", "MAPPING|", "ABSENT|", "REFINVALID|",
+                                                                                "REFNOTACCEPTED|")):
                     self.db.execute("UPDATE clarifications SET status = 'RESOLVED_BY_DOCUMENTS' WHERE q_id = ?",
                                     (c["q_id"],))
                     self.audit(actor, None, country, "clarification_resolved_by_documents", [c["q_id"]])
@@ -721,7 +722,7 @@ class QualityMixin:
             if c is None or c["status"] != "OPEN":
                 raise KnowledgeError(f"clarification Q-{q_id} is not open")
             about = json.loads(c["about"])
-            if c["kind"] in ("MAPPING_UNCERTAIN", "ABSENT_FROM_NEW_VERSION"):
+            if c["kind"] in ("MAPPING_UNCERTAIN", "ABSENT_FROM_NEW_VERSION", "REFERENCE_NOT_ACCEPTED"):
                 return self._answer_admin_item(c, about, actor, choice)
             subj = about["entity_ids"][0]
             if self._entity(subj)["country"] is None:  # shared CI: only the owning country answers
@@ -882,6 +883,11 @@ class QualityMixin:
             ent = self._entity(subj)
             return [self._admin(subj, "is_a", value or ent["subtype"] or ent["type"], None, actor, prov,
                                 f"answer: {choice}", kind="entity")]
+        if kind == "REFERENCE_VALUE_INVALID" and choice.startswith("set ") and value not in (None, ""):
+            return [self._admin(subj, choice[4:], value, None, actor, prov, f"answer: {choice}")]
+        if kind == "REFERENCE_VALUE_INVALID" and choice.startswith("use ") and "=" in choice:
+            k, v = choice[4:].split("=", 1)
+            return [self._admin(subj, k, v, None, actor, prov, f"answer: {choice}")]
         return [self._admin(subj, "answer", value or choice, None, actor, prov, f"answer: {choice}")]
 
     def _admin(self, subject: str, predicate: str, value: Any, obj: str | None, actor: str, prov: dict, reason: str,

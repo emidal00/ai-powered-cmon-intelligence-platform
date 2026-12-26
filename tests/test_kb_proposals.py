@@ -126,7 +126,13 @@ def test_d7_d5_alias_sheet_names_its_entity():
     _, p = proposals(D5, "d5.xlsx")["Aliases"]
     assert p["mapping"] == {"entity_type": "application",
                             "columns": {"alias": "alias", "maps_to": "id", "country": "country"}}
-    assert any("confirm the entity type" in r["note"] for r in p["needs_review"])
+    # D5 ruling: every target is an application code, so the type is certain (HIGH, nothing to review)
+    assert not any("confirm the entity type" in r.get("note", "") for r in p["needs_review"])
+    assert p["column_confidence"]["maps_to"]["confidence"] == "HIGH"
+    mixed = make_xlsx([{"name": "Aliases", "rows": [["alias", "maps_to", "country"], ["PAY", "APP-XA-PAY", "XA"],
+                                                    ["GW", "xa-pay-gw01", "XA"]]}])
+    _, q = proposals(mixed, "mixed.xlsx")["Aliases"]  # variant: mixed targets: the type is asked
+    assert any("confirm the entity type" in r.get("note", "") for r in q["needs_review"])
 
 
 def test_d7_d6_mixed_types_get_one_proposal_per_entity_type():

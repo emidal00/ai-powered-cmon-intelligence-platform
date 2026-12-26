@@ -23,6 +23,7 @@ from typing import Any, Iterable
 from cmon.kb.ingest import ExtractionCache, Limits, UploadRegistry, ingest_batch
 from cmon.kb.ingest.classify import FIELDS
 from cmon.kb.model.extract import MappingError, _subtype, column_names, entity_kind, mapping_signature
+from cmon.kb.model.normalise import norm_key
 from cmon.kb.model.store import KnowledgeError, actor_of, j
 
 
@@ -101,6 +102,40 @@ _CONFIDENT = ("HIGH", "MEDIUM")
 _APP_CODE = re.compile(r"^APP-[A-Z0-9][A-Z0-9-]*$", re.I)
 
 
+_MEANING_WORDS = ("meaning", "definition", "description", "expansion", "stands_for", "full_name", "full_form")
+_PROBLEM_WORDS = ("problem", "symptom", "condition", "failure", "alarm", "alert", "issue", "state", "status")
+_CC = re.compile(r"^[A-Z]{2}$")
+
+
+def _country_codes(table: dict, block: dict, fields: dict, what: str) -> None:
+    """A country column the classifier was unsure of (a "Scope" header) whose values are all two-letter codes."""
+    for c in table["columns"]:
+        if c.get("field") == "country" and c.get("confidence") not in _CONFIDENT:
+            vals = _column_values(block, c["col"])
+            if vals and all(_CC.match(v) for v in vals):
+                fields[c["col"]] = {**c, "confidence": "HIGH", "basis": list(c.get("basis") or []) + [
+                    f"{what}: every value is a two-letter country code"]}
+
+
+def _pair(table: dict, block: dict, names: list, field: str, words: tuple, fields: dict, key_to: str,
+          other_to: str, extra: dict, what: str) -> bool:
+    """A two-column vocabulary table: the recognised column and exactly one other column whose header is one
+    of ``words`` (D5). Both become HIGH with the stated basis; False when the other header is not clear."""
+    cols = [c for c in table["columns"] if not c.get("not_extracted")]
+    key = next((c for c in cols if c.get("field") == field), None)
+    rest = [c for c in cols if c is not key]
+    if key is None or len(rest) != 1:
+        return False
+    by_col = dict(zip((h["col"] for h in block["content"]["headers"]), names))
+    if not any(w in norm_key(by_col[rest[0]["col"]]) for w in words):
+        return False
+    for c, to in ((key, key_to), (rest[0], other_to)):
+        fields[c["col"]] = {**c, "field": to.split(":")[1], "confidence": "HIGH",
+                            "basis": list(c.get("basis") or []) + [f"{what}: header {by_col[c['col']]!r}"]}
+        extra[by_col[c["col"]]] = to
+    return True
+
+
 def _column_values(block: dict, col: int, limit: int = 200) -> list[str]:
     out = []
     for r in block["content"]["rows"]:
@@ -174,6 +209,7 @@ def propose_mapping(table: dict, block: dict) -> dict:
     extra: dict[str, str] = {}  # column -> field set outside the table map
     review: list[dict] = []
     split = None
+    subject = None
     if {"source", "target"} <= picked:
         et, table_map = "ci", _DEPS
     elif "monitoring_id" in picked and picked & {"maps_to", "hostname", "resource_id"}:
@@ -192,16 +228,30 @@ def propose_mapping(table: dict, block: dict) -> dict:
             used[by_col[mon["col"]]] = "monitored_as:<tool>"
             if tool:
                 used[by_col[tool["col"]]] = "monitored_as:<tool>"
-    elif "alias" in picked and "maps_to" in picked:
+    elif "alias" in picked and picked & {"maps_to", "target"}:
         # an alias table: the row is the entity the alias names; its type follows the identifier format the
         # text rules use (an application code is an application, anything else a CI)
-        target = next(c for c in table["columns"] if c.get("field") == "maps_to")
+        target = next(c for c in table["columns"] if c.get("field") in ("maps_to", "target"))
         vals = _column_values(block, target["col"])
         et = "application" if vals and all(_APP_CODE.match(v) for v in vals) else "ci"
-        table_map = {"maps_to": "id", "alias": "alias", "country": "country"}
-        review.append({"column": by_col[target["col"]], "suggested": f"id of an {et}" if et[0] in "aeiou" else f"id of a {et}", "confidence": "MEDIUM",
-                       "basis": [f"{len(vals)} value(s); entity type from the identifier format"],
-                       "note": "confirm the entity type the aliases name"})
+        table_map = {"maps_to": "id", "target": "id", "alias": "alias", "country": "country"}
+        if et == "application":  # D5: every target is an application code, so the entity type is certain
+            fields[target["col"]] = {**target, "confidence": "HIGH", "basis": list(target.get("basis") or []) + [
+                f"alias table: all {len(vals)} target(s) are application codes"]}
+        else:
+            review.append({"column": by_col[target["col"]], "suggested": f"id of a {et}", "confidence": "MEDIUM",
+                           "basis": [f"{len(vals)} value(s); entity type from the identifier format"],
+                           "note": "confirm the entity type the aliases name"})
+        _country_codes(table, block, fields, "alias table")
+    elif "alias" in picked and _pair(table, block, names, "alias", _MEANING_WORDS, fields, "vocab:term",
+                                     "vocab:meaning", extra, "glossary table (abbreviation and meaning)"):
+        et, table_map, subject = "glossary", {}, "@glossary"
+    elif {"metric", "metric_unit"} <= picked and "monitoring_tool" not in picked:
+        et, table_map, subject = "monitoring_tool", dict(_MON), "@document_tool"
+    elif "recovery_term" in picked and "monitoring_tool" not in picked:
+        et, table_map, subject = "monitoring_tool", dict(_MON), "@document_tool"
+        _pair(table, block, names, "recovery_term", _PROBLEM_WORDS, fields, "vocab:recovery", "vocab:problem", extra,
+              "recovery table (problem and recovery)")
     elif "hostname" in picked or ("resource_id" in picked and "application_id" not in picked):
         et, table_map = "ci", dict(_INVENTORY, **({"resource_id": "id"} if "hostname" not in picked else {}))
     elif "monitoring_tool" in picked:
@@ -252,14 +302,16 @@ def propose_mapping(table: dict, block: dict) -> dict:
         else:
             cols[name] = "skip"
             review.append({"column": name, "suggested": f, "confidence": conf, "basis": s.get("basis", [])})
-    ok = et is not None and "id" in cols.values()
+    ok = et is not None and ("id" in cols.values() or (subject is not None and any(
+        str(v).startswith("vocab:") for v in cols.values())))
     conf = {name: {"field": fields.get(h["col"], {}).get("field"), "confidence": fields.get(h["col"], {}).get("confidence"),
                    "basis": list(fields.get(h["col"], {}).get("basis") or [])}
             for h, name in zip(block["content"]["headers"], names)}
     out = {"block_id": block["block_id"], "locator": block["locator"], "column_confidence": conf,
            "header_signature": mapping_signature(block["content"]["headers"]), "columns": names,
            "document_class": table.get("document_class"), "class_basis": table.get("class_basis", []),
-           "mapping": {"entity_type": et, "columns": cols} if ok else None,
+           "mapping": ({"entity_type": et, "columns": cols, **({"subject": subject} if subject else {})}
+                       if ok else None),
            "needs_review": review, "confirmed": False, "automatic": False}
     if split:
         out["split_by_type"] = split

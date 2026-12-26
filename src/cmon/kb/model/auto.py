@@ -100,7 +100,8 @@ class AutoMixin:
         if not p.get("mapping"):
             return None, []
         cols, unsure = judge(p["mapping"]["columns"])
-        if "id" not in cols.values():
+        if "id" not in cols.values() and not (p["mapping"].get("subject") and
+                                              any(str(v).startswith("vocab:") for v in cols.values())):
             return None, unsure
         return {**p["mapping"], "columns": cols}, unsure
 
@@ -111,8 +112,12 @@ class AutoMixin:
                 out.append({"block_id": p["block_id"], "mapping": "already confirmed"})
                 continue
             safe, unsure = self.mapping_decision(p)
-            if safe is None and not unsure:
-                out.append({"block_id": p["block_id"], "mapping": "no mapping proposed; listed, not asked"})
+            if safe is None and len(p.get("columns") or []) == 1:
+                out.append({"block_id": p["block_id"], "mapping": "one-column table: read as text"})
+                continue
+            if safe is None and not unsure:  # never just listed: what the table holds is asked (D5 ruling)
+                self._table_question(document_id, p, country, actor)
+                out.append({"block_id": p["block_id"], "mapping": "held", "held_columns": list(p["columns"])})
                 continue
             headers = self.blocks_headers(document_id, p["block_id"])
             if safe is not None:
@@ -137,6 +142,21 @@ class AutoMixin:
                 "asked_reason": "SD-13a: a column mapping is uncertain",
                 "evidence": [{"document": doc["name"], "document_id": document_id, "block_id": p["block_id"],
                               "columns": unsure}]}, country, actor)
+
+    def _table_question(self, document_id: str, p: dict, country: str, actor: Any) -> None:
+        doc = self.document(document_id)
+        loc = ", ".join(f"{k} {v}" for k, v in sorted((p.get("locator") or {}).items()))
+        with self.tx(), self.auto_step("mapping: a table CMON cannot map is asked, never guessed"):
+            self._open_question({
+                "key": f"MAPPING|{p['header_signature']}", "kind": "MAPPING_UNCERTAIN", "about": [], "facts": [],
+                "links": [], "priority": 30, "country": country,
+                "question": f"{doc['name']} ({loc}): CMON could not tell what the table with columns "
+                            f"{', '.join(p['columns'])} describes. It was not read. Skip it, or describe it?",
+                "options": ["skip these columns", "other", "unknown"],
+                "asked_reason": "SD-13a / D5: a table with no mapping is asked, never only listed",
+                "evidence": [{"document": doc["name"], "document_id": document_id, "block_id": p["block_id"],
+                              "columns": [{"column": c, "suggested": None} for c in p["columns"]]}]},
+                country, actor)
 
     def _answer_mapping(self, c: dict, choice: str, actor: Any) -> list[str]:
         ev = json.loads(c["evidence"])[0]
@@ -309,7 +329,49 @@ class AutoMixin:
             self.approve_version(v["version_id"], actor, AUTO)
             v = self.activate(v["version_id"], actor, AUTO)
             self._absent_questions(v, country, actor)
+            self._reference_questions(country, actor)
             return v
+
+    def _reference_questions(self, country: str, actor: Any) -> None:
+        """Active knowledge the analysis cannot use (a missing or invalid required value): asked, never left out
+        silently. A format-only difference in an application identifier is not one (it is mapped by rule)."""
+        from cmon.kb.model.active import active_kb
+        k = active_kb(self, country)
+        if k is None:
+            return
+        k.reference()
+        keys = set()
+        for x in k.reference_exclusions:
+            keys.add(f"REFINVALID|{x['entity_id']}|{'|'.join(x.get('fields') or [])}" if x.get("entity_id") else
+                     f"REFNOTACCEPTED|{country}|{x['reason'][:200]}")
+            if x.get("entity_id"):
+                fields = x.get("fields") or []
+                hint = x.get("suggested") or {}
+                self._open_question({
+                    "key": f"REFINVALID|{x['entity_id']}|{'|'.join(fields)}", "kind": "REFERENCE_VALUE_INVALID",
+                    "about": [x["entity_id"]], "facts": [], "links": [], "priority": 35, "country": country,
+                    "question": f"{x['identifier']} is active in the Knowledge Base but analysis cannot use it: "
+                                f"{x['reason']}." + "".join(f" Its owner team's {k} is {v}." for k, v in hint.items())
+                                + " Provide the value?",
+                    "options": [f"use {k}={v}" for k, v in sorted(hint.items())] + [f"set {f}" for f in fields]
+                               + ["unknown"],
+                    "asked_reason": "SD-14: knowledge the analysis cannot use is asked, never left out silently",
+                    "evidence": [{"identifier": x["identifier"], "reason": x["reason"]}]}, country, actor)
+            else:
+                self._open_question({
+                    "key": f"REFNOTACCEPTED|{country}|{x['reason'][:200]}", "kind": "REFERENCE_NOT_ACCEPTED",
+                    "about": [], "facts": [], "links": [], "priority": 35, "country": country,
+                    "question": f"The {country} Knowledge Base could not be fully compiled for analysis: "
+                                f"{x['reason']}",
+                    "options": ["noted", "unknown"],
+                    "asked_reason": "SD-14: knowledge the analysis cannot use is asked, never left out silently",
+                    "evidence": [{"reason": x["reason"]}]}, country, actor)
+        for c in self.db.execute("SELECT q_id, key FROM clarifications WHERE status = 'OPEN' AND country = ? AND "
+                                 "(key LIKE 'REFINVALID|%' OR key LIKE 'REFNOTACCEPTED|%')", (country,)).fetchall():
+            if c["key"] not in keys:  # the active knowledge now compiles: the question is closed, audited
+                self.db.execute("UPDATE clarifications SET status = 'RESOLVED_BY_DOCUMENTS' WHERE q_id = ?",
+                                (c["q_id"],))
+                self.audit(actor, None, country, "clarification_resolved_by_documents", [c["q_id"]])
 
     def _auto_withdraw(self, country: str, actor: Any) -> dict | None:
         """AA-3 for a country outside the uploader's scope: a new version that only withdraws the active facts now

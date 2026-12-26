@@ -156,9 +156,16 @@ def column_names(columns: list) -> list[str]:
 
 def _type(t: Any) -> str:
     k = norm_key(t or "")
-    if k in ENTITY_TYPES or k == "monitoring_tool":
+    if k in ENTITY_TYPES or k in VOCAB_ENTITY_TYPES:
         return k
-    raise MappingError(f"unknown entity type {t!r}; one of {', '.join(ENTITY_TYPES + ('monitoring_tool',))}")
+    raise MappingError(f"unknown entity type {t!r}; one of {', '.join(ENTITY_TYPES + VOCAB_ENTITY_TYPES)}")
+
+
+# vocabulary holders: a monitoring tool, and the country's glossary (abbreviation -> meaning, D5)
+VOCAB_ENTITY_TYPES = ("monitoring_tool", "glossary")
+# a table with no identifier column names its subject by rule (D5): the one monitoring tool the document names,
+# or the country's glossary
+SUBJECTS = ("@document_tool", "@glossary")
 
 
 # Common wording for CI types in inventories (generic vocabulary, not a scenario list).
@@ -244,9 +251,15 @@ def validate_mapping(m: dict) -> dict:
         else:
             raise MappingError(f"{h}: unknown field {f!r}")
         cols[norm_text(h)] = f
-    if "id" not in cols.values():
+    subject = m.get("subject")
+    if subject is not None and subject not in SUBJECTS:
+        raise MappingError(f"subject must be one of {', '.join(SUBJECTS)}")
+    if "id" not in cols.values() and subject is None:
         raise MappingError("a mapping needs one 'id' column")
-    return {"entity_type": et, "subtype": _subtype(et, m.get("subtype")), "columns": dict(sorted(cols.items()))}
+    out = {"entity_type": et, "subtype": _subtype(et, m.get("subtype")), "columns": dict(sorted(cols.items()))}
+    if subject is not None:
+        out["subject"] = subject
+    return out
 
 
 def _ref(d: dict) -> Ref:
@@ -260,10 +273,17 @@ def read(document_id: str, blocks: list[dict], mappings: dict[str, dict], countr
     ``{block_id, column}``. Accepts ``cmon.kb.extract/1`` blocks (``cmon.kb.ingest``) and the compact test shape."""
     items, not_extracted = [], []
     app_cc: dict[str, str] = {}  # application id -> country stated by another table of this document
+    tools: set[str] = set()  # monitoring tools the document's tables name (subject "@document_tool")
     for b in blocks:
         if b.get("kind") == "table":
             columns, sig, rows, _ = _table_rows(b.get("content") or {})
             m = mappings.get(sig)
+            for sub in ((list(m["types"].values()) if "split_by" in m else [m]) if m else []):
+                for c, fld in sub["columns"].items():
+                    if fld.startswith("monitored_as:"):
+                        tools.add(fld.split(":", 1)[1])
+                    elif fld == "id" and sub["entity_type"] == "monitoring_tool":
+                        tools |= {norm_text(dict(zip(columns, row)).get(c) or "") for row in rows} - {""}
             if m and "split_by" not in m and m["entity_type"] == "application":
                 by = {v: c for c, v in m["columns"].items()}
                 if by.get("country"):
@@ -272,6 +292,7 @@ def read(document_id: str, blocks: list[dict], mappings: dict[str, dict], countr
                         cc = norm_text(cells.get(by["country"]) or "").upper()
                         if _COUNTRY.match(cc) and cells.get(by["id"]):
                             app_cc[norm_id(cells[by["id"]])] = cc
+    app_cc["@document_tool"] = sorted(tools)
     scope = (tuple(scope), app_cc)
     for b in blocks:
         kind, bid, loc = b.get("kind"), str(b["block_id"]), dict(b.get("locator") or {})
@@ -468,7 +489,18 @@ def _row(it: Item, m: dict, cells: dict, country: str, scope: tuple = ((), {})) 
     scope, app_cc = scope
     f = {c: m["columns"].get(c, "skip") for c in cells}
     by = {v: c for c, v in f.items()}
-    ident = cells.get(by["id"], "")
+    ident = cells.get(by["id"], "") if "id" in by else ""
+    if m.get("subject") and any(v for c, v in cells.items() if f[c].startswith("vocab:")):
+        if m["subject"] == "@glossary":
+            ident = "glossary"
+        else:
+            named = app_cc.get("@document_tool") or []
+            if len(named) != 1:
+                it.close("unresolved", "TOOL_NOT_STATED",
+                         "the table names no monitoring tool and the document names " +
+                         (f"{len(named)} ({', '.join(named)})" if named else "none") + ": which tool is it for?")
+                return
+            ident = named[0]
     mon = [(f[c].split(":", 1)[1], v) for c, v in cells.items() if v and f[c].startswith("monitored_as:")]
     if not ident and not mon:
         it.close("skipped", "EMPTY", "no identifier in this row")
@@ -569,7 +601,7 @@ def _row(it: Item, m: dict, cells: dict, country: str, scope: tuple = ((), {})) 
     it.claims = claims
 
 
-VOCAB_FIELDS = ("metric", "unit", "tool_severity", "cmon_severity", "recovery")
+VOCAB_FIELDS = ("metric", "unit", "tool_severity", "cmon_severity", "recovery", "problem", "term", "meaning")
 
 
 def _vocab_claims(tool: Ref, v: dict) -> list[Claim]:
@@ -584,6 +616,11 @@ def _vocab_claims(tool: Ref, v: dict) -> list[Claim]:
     for term in _SPLIT.split(v.get("recovery") or ""):
         if term:
             out.append(Claim("attribute", tool, "recovery_terms", value=norm_text(term).casefold()))
+    if v.get("problem") and v.get("recovery"):  # a problem / recovery pair (D5 Recovery table)
+        out.append(Claim("attribute", tool, "recovery_pair",
+                         value={norm_text(v["problem"]).casefold(): norm_text(v["recovery"]).casefold()}))
+    if v.get("term") and v.get("meaning"):  # a glossary entry (D5 Abbreviations table)
+        out.append(Claim("attribute", tool, "glossary", value={norm_text(v["term"]): norm_text(v["meaning"])}))
     return out
 
 

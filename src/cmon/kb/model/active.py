@@ -13,6 +13,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
+from cmon.kb.model.normalise import norm_id
 from cmon.kb.model.schema import ACTIVE_CLASSES, ADMIN_PROVIDED, APPROVED, DOCUMENTED
 
 _APP_ID = re.compile(r"^APP-[A-Z]{2}-[A-Z0-9-]{1,40}$")
@@ -57,6 +58,9 @@ class ActiveKB:
                 self._by_object[f["object"]].append(f)
         self._ref = None
         self.reference_exclusions: list[dict] = []
+        # KB application identifier -> the catalogue ID it is analysed under (equal when it already fits
+        # APP-<CC>-...; derived by rule otherwise, never left out for its format)
+        self.identifier_map: dict[str, str] = {}
 
     @staticmethod
     def _visible(f: dict) -> bool:
@@ -142,6 +146,22 @@ class ActiveKB:
         return {k: {p: (dict(sorted(v.items())) if isinstance(v, dict) else v) for p, v in sorted(t.items())}
                 for k, t in sorted(out.items())}
 
+    def _vocab(self, etype: str, predicate: str) -> dict:
+        out: dict[str, dict] = {}
+        for f in sorted(self._facts.values(), key=lambda f: f["fact_id"]):
+            e = self.store._entity(f["subject"])
+            if e["type"] == etype and f["predicate"] == predicate and isinstance(f["value"], dict):
+                out.setdefault(e["primary_id"], {}).update(f["value"])
+        return {k: dict(sorted(v.items())) for k, v in sorted(out.items())}
+
+    def glossary(self) -> dict:
+        """The country's glossary (abbreviation -> meaning), from active ``glossary`` facts (D5)."""
+        return self._vocab("glossary", "glossary").get("glossary", {})
+
+    def recovery_pairs(self) -> dict:
+        """Per monitoring tool, problem -> recovery wording (D5 Recovery table)."""
+        return self._vocab("monitoring_tool", "recovery_pair")
+
     def understanding(self) -> list[dict]:
         """Contract 6.3: template statements over ACTIVE facts only, each with the fact IDs it rests on."""
         out = []
@@ -180,37 +200,59 @@ class ActiveKB:
         ex = self.reference_exclusions
         cc = self.country
         apps, comps, deps, dcs = [], {}, [], {}
-        for e in self.entities("application"):
-            a, pid = e["attributes"], e["identifiers"]["primary"]
-            need = {"name": a.get("name") or e["name"], "criticality": str(a.get("criticality", "")).upper(),
+        ids = self.identifier_map
+        ids.clear()
+        teams = {norm_id(t["identifiers"]["primary"]): t for t in self.entities("team")}
+        app_ents = sorted(self.entities("application"), key=lambda e: e["identifiers"]["primary"])
+        taken = {e["identifiers"]["primary"] for e in app_ents if _APP_ID.match(e["identifiers"]["primary"])
+                 and e["identifiers"]["primary"].split("-")[1] == cc}
+        for e in app_ents:
+            a, kb_id = e["attributes"], e["identifiers"]["primary"]
+            pid = catalogue_app_id(kb_id, cc, taken)
+            name = a.get("name") or e["name"]
+            if pid != kb_id:  # the KB identifier stays visible wherever the application is shown
+                name = f"{name} [{kb_id}]" if norm_id(name) != norm_id(kb_id) else kb_id
+            need = {"name": name[:120], "criticality": str(a.get("criticality", "")).upper(),
                     "customer_facing": a.get("customer_facing"), "owner_team": self.owner_team(e),
                     "oncall_ref": a.get("oncall_ref")}
-            cf = need["customer_facing"]
-            need["customer_facing"] = cf if isinstance(cf, bool) else {"yes": True, "true": True, "no": False,
-                                                                       "false": False}.get(str(cf).lower())
             miss = [k for k, v in need.items() if v in (None, "")]
-            if miss or not _APP_ID.match(pid) or pid.split("-")[1] != cc or need["criticality"] not in \
-                    ("TIER1", "TIER2", "TIER3") or not _ONCALL.match(str(need["oncall_ref"])):
-                ex.append({"entity_id": e["entity_id"], "identifier": pid,
-                           "reason": "application not compiled: " + (f"not supplied: {', '.join(miss)}" if miss else
-                                                                    "identifier, criticality or on-call format")})
+            cf = need["customer_facing"]
+            need["customer_facing"] = cf if isinstance(cf, bool) else {"yes": True, "true": True, "y": True,
+                                                                       "no": False, "false": False, "n": False
+                                                                       }.get(str(cf).strip().lower())
+            bad = [k for k, ok in (("criticality", need["criticality"] in ("TIER1", "TIER2", "TIER3")),
+                                   ("customer_facing", need["customer_facing"] is not None),
+                                   ("oncall_ref", bool(_ONCALL.match(str(need["oncall_ref"])))))
+                   if not ok and k not in miss]
+            if miss or bad:  # truly missing or invalid values only: asked in the KB (REFERENCE_VALUE_INVALID)
+                hint = {}
+                if "oncall_ref" in miss + bad and need["owner_team"]:  # offered, never applied by itself
+                    t = teams.get(norm_id(need["owner_team"]))
+                    if t and _ONCALL.match(str(t["attributes"].get("oncall_ref") or "")):
+                        hint["oncall_ref"] = t["attributes"]["oncall_ref"]
+                ex.append({"entity_id": e["entity_id"], "identifier": kb_id, "fields": miss + bad, "suggested": hint,
+                           "reason": "application not compiled: " + "; ".join(
+                               ([f"not supplied: {', '.join(miss)}"] if miss else []) +
+                               [f"{k} {str(a.get(k) if k != 'oncall_ref' else need[k])!r} is not valid" for k in bad])})
                 continue
+            ids[kb_id] = pid
             apps.append({"application_id": pid, "dictionary_id": None, "customer_impact_evidence_fields": [], **need})
-        app_ids = {a["application_id"] for a in apps}
+        app_ids = set(ids)
         by_eid = {}
         for e in self.entities("ci") + self.entities("technical_service"):
             pid = e["identifiers"]["primary"]
             a = e["attributes"]
             cat = CATEGORY_OF.get(e["subtype"] or "", "application" if e["type"] == "technical_service" else None)
             if cat is None:
-                ex.append({"entity_id": e["entity_id"], "identifier": pid, "reason": "CI type not stated"})
+                ex.append({"entity_id": e["entity_id"], "identifier": pid, "fields": ["is_a"],
+                           "reason": "CI type not stated"})
                 continue
             dc = ""
             for n in self.neighbours(e["entity_id"], ("located_in",)):
                 if n["direction"] == "out" and _DC_ID.match(n["identifier"]) and n["identifier"].startswith(cc + "-"):
                     dc = n["identifier"]
                     dcs[dc] = n["identifier"]
-            users = sorted({n["identifier"] for n in self.neighbours(e["entity_id"])
+            users = sorted({ids[n["identifier"]] for n in self.neighbours(e["entity_id"])
                             if n["entity_type"] == "application" and n["identifier"] in app_ids})
             tools = sorted({n["identifier"] for n in self.neighbours(e["entity_id"], ("monitored_as",))} |
                            set(a.get("monitored_by", [])))
@@ -249,6 +291,30 @@ class ActiveKB:
             for bad in self._ref.add_monitoring(mon, f"kb {self.version}"):
                 ex.append({"reason": f"recovery term not usable as a phrase: {bad}"})
         return self._ref
+
+
+def catalogue_app_id(kb_id: str, country: str, taken: set) -> str:
+    """The catalogue ID an application is analysed under: its own identifier when it fits ``APP-<CC>-...`` for
+    this country, else one derived by rule (deterministic, independent of order): ``APP-<CC>-`` + the identifier
+    without ``APP-`` and without a segment equal to the country (``APP-MBK-XA`` -> ``APP-XA-MBK``), cleaned to
+    the catalogue's characters; a short hash of the KB identifier is added when that is empty, too long or taken.
+    ``taken`` collects the IDs given out."""
+    import hashlib
+    if _APP_ID.match(kb_id) and kb_id.split("-")[1] == country:
+        taken.add(kb_id)
+        return kb_id
+    segs = [s for s in re.split(r"[^A-Z0-9]+", kb_id.upper()) if s]
+    if segs and segs[0] == "APP":
+        segs = segs[1:]
+    rest = [s for s in segs if s != country] or segs
+    base = f"APP-{country}-" + "-".join(rest)
+    h = hashlib.sha256(kb_id.encode()).hexdigest()[:6].upper()
+    pid = base if rest and _APP_ID.match(base) and base not in taken else f"APP-{country}-{'-'.join(rest)[:30]}-{h}" \
+        if rest else f"APP-{country}-{h}"
+    if not _APP_ID.match(pid) or pid in taken:
+        pid = f"APP-{country}-{h}"
+    taken.add(pid)
+    return pid
 
 
 # --- the compiled reference, outside the catalogue-file approval check ---------------------------------------------

@@ -547,6 +547,43 @@ class ReviewMixin:
             self._vstatus(version_id, APPROVED, approver, reason or None, approved_by=approver)
             return self._version(version_id)
 
+    def _rekey_snapshot(self, vid: str, actor: str) -> list[dict]:
+        """A restored version whose facts were re-keyed by rule since (``_canonicalise``: the same knowledge under
+        the entity's new primary identifier) gets the current copies instead of the stale ones, so a rollback never
+        re-activates facts about an entity that no longer exists. Audited with the old -> new fact IDs; a stale
+        fact with no current copy stays out and is listed."""
+        stale = [dict(r) for r in self.db.execute(
+            "SELECT f.* FROM facts f JOIN version_facts vf ON vf.fact_id = f.fact_id WHERE vf.version_id = ? AND "
+            "f.status = ? AND f.reject_code = 'duplicate' ORDER BY f.fact_id", (vid, REJECTED))]
+        if not stale:
+            return []
+        moved, lost = [], []
+        for f in stale:
+            s, o = self._follow(f["subject"]), (self._follow(f["object"]) if f["object"] else None)
+            row = self.db.execute(
+                "SELECT fact_id, status FROM facts WHERE kind = ? AND subject = ? AND predicate = ? AND object IS ? "
+                "AND value IS ? AND status != ? ORDER BY fact_id LIMIT 1",
+                (f["kind"], s, f["predicate"], o, f["value"], REJECTED)).fetchone()
+            if row is None:
+                lost.append(f["fact_id"])
+                self.db.execute("DELETE FROM version_facts WHERE version_id = ? AND fact_id = ?", (vid, f["fact_id"]))
+                continue
+            self.db.execute("INSERT OR IGNORE INTO version_facts VALUES (?, ?)", (vid, row["fact_id"]))
+            self.db.execute("DELETE FROM version_facts WHERE version_id = ? AND fact_id = ?", (vid, f["fact_id"]))
+            if row["status"] != APPROVED:
+                self.db.execute("UPDATE facts SET status = ?, approved_by = ? WHERE fact_id = ?",
+                                (APPROVED, actor, row["fact_id"]))
+            moved.append({"from": f["fact_id"], "to": row["fact_id"]})
+        v = self._version(vid)
+        diff = v["diff_summary"] or {}
+        diff["rekeyed_on_rollback"] = moved
+        diff["stale_not_restored"] = lost
+        self.db.execute("UPDATE kb_versions SET diff_summary = ? WHERE version_id = ?", (j(diff), vid))
+        self.audit(actor, "kb_approver", v["country"], "rollback_rekeyed", [vid] + [m["to"] for m in moved],
+                   before={"facts": [m["from"] for m in moved] + lost}, after={"facts": [m["to"] for m in moved]},
+                   reason="facts re-keyed by rule since this version: their current copies are restored")
+        return moved
+
     def return_version(self, version_id: str, approver: str, comments: str) -> dict:
         """A-4: back to the maker (DRAFT), with the approver's comments."""
         if not norm_text(comments):
@@ -607,6 +644,7 @@ class ReviewMixin:
                           reason=norm_text(reason))
             self.audit(actor, "kb_approver", t["country"], "rollback", [target_version_id] +
                        ([cur["version_id"]] if cur else []), reason=reason)
+            self._rekey_snapshot(target_version_id, actor)
             for d in self.db.execute("SELECT version_id FROM kb_versions WHERE country = ? AND status IN (?, ?)",
                                      (t["country"], DRAFT, PENDING_REVIEW)).fetchall():
                 dv = self._version(d["version_id"])

@@ -273,3 +273,26 @@ def test_sd14_store_api_auto_activate_run_and_compose_active_reference():
     assert run["versions"] == {"XA": "KB-XA-v1"}
     ref = compose_active_reference(s, "XA")
     assert [a.application_id for a in ref.catalogue.applications()] == ["APP-XA-PAY"]
+
+
+# --- follow-up (b): a rollback never re-activates facts about an entity re-keyed since ------------------------------
+def test_rollback_to_a_version_whose_facts_were_rekeyed_restores_the_current_copies():
+    s = store()
+    # v1: only the FQDN form is known (from a prose-free table); v2: the inventory documents the short form,
+    # which becomes the primary by rule (the entity is re-keyed and its facts copied)
+    fq = (b"hostname,ip,country,data_center,ci_type,environment,owner_team\n"
+          b"xa-db01.xa.example,192.0.2.11,XA,XA-DC1,db_instance,production,XA DBA Team\n")
+    up(s, [("dns-export.csv", fq, None)])
+    v1 = active_kb(s, "XA")._v["version_id"]
+    assert ci_names(s) == ["xa-db01.xa.example"]
+    up(s, [("inventory.csv", INV, None)])
+    assert "xa-db01" in ci_names(s) and "xa-db01.xa.example" not in ci_names(s)
+    stale = [f for f in s.facts(s._version(v1)["fact_ids"]) if f["status"] == "REJECTED"]
+    assert stale  # v1's snapshot now names facts re-keyed since
+    s.rollback(v1, "Ada Admin", "restore before the inventory")
+    k = active_kb(s, "XA")
+    assert ci_names(s) == ["xa-db01"]  # the same component, under its current identifier
+    assert all(f["status"] == "APPROVED" for f in s.facts(k._v["fact_ids"]))
+    assert k._v["diff_summary"]["rekeyed_on_rollback"]
+    assert any(a["action"] == "rollback_rekeyed" for a in s.audit_trail())
+    assert "xa-app01" not in ci_names(s)  # variant: what v1 did not hold stays out

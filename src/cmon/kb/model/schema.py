@@ -40,7 +40,7 @@ RELATIONSHIP_TYPES = ("depends_on", "hosted_on", "runs_on", "part_of", "supports
 SINGLE_VALUED_RELATIONSHIPS = ("hosted_on", "runs_on", "located_in", "owned_by")
 MULTI_VALUED_ATTRIBUTES = ("monitored_by", "ip_address", "business_services", "application_ids",
                            # monitoring_tool vocabulary: one fact per entry, merged by ActiveKB
-                           "severity_map", "metric_unit", "recovery_terms",
+                           "severity_map", "metric_unit", "recovery_terms", "recovery_pair", "glossary",
                            # CMON dictionary entries (cmon.kb.legacy): one fact per entry, keyed inside the value
                            "dictionary_entry")
 # P-6: never extracted, whatever the mapping says. Listed as "not extracted (out of scope)".
@@ -50,7 +50,7 @@ OUT_OF_SCOPE_HEADERS = ("eol", "end_of_life", "eol_date", "end_of_support", "ver
 REASON_CODES = ("UNSUPPORTED_FORMAT", "IMAGE_NOT_READ", "NO_MAPPING", "EMPTY", "DUPLICATE_ROW", "INVALID_VALUE",
                 "AMBIGUOUS_IDENTITY", "CONFLICT", "OUT_OF_SCOPE_COUNTRY", "ADMIN_SKIPPED", "OUT_OF_SCOPE_FIELD",
                 "STATEMENT_NOT_EXTRACTED", "OCR_IDENTIFIER_UNVERIFIED", "OCR_LABEL_ONLY", "PERSONAL_DATA",
-                "DIAGRAM_EDGES_NOT_READ", "TYPE_NOT_CONFIRMED", "MONITORING_UNMAPPED")
+                "DIAGRAM_EDGES_NOT_READ", "TYPE_NOT_CONFIRMED", "MONITORING_UNMAPPED", "TOOL_NOT_STATED")
 REJECT_CODES = ("incorrect", "incomplete", "duplicate", "out_of_scope", "other")  # business rules A-3
 ROLES = ("kb_viewer", "kb_editor", "kb_validator", "kb_approver", "kb_auditor", "kb_admin")
 # SD-13: the KB administrator, scoped to a country, acts alone in every KB role
