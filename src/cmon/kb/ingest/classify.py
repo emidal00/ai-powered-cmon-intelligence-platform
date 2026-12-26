@@ -46,7 +46,7 @@ FIELDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "business_service_id": ("application_dictionary", "business_service",
                             ("business service id", "service id", "bs id")),
     "serves_countries": ("application_dictionary", "application", ("serves countries", "countries served",
-                                                                   "used by countries", "shared with")),
+                                                                   "serving countries", "served countries")),
     "hostname": ("inventory", "ci", ("hostname", "host name", "host", "server", "server name", "node", "ci name",
                                      "ci", "asset name", "device", "device name", "instance", "component")),
     "resource_id": ("inventory", "ci", ("resource id", "resource", "resource name", "monitored resource",
@@ -55,9 +55,24 @@ FIELDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "ip_address": ("inventory", "ci", ("ip", "ip address", "ipv4", "ip addr", "address", "management ip")),
     "ci_type": ("inventory", "ci", ("ci type", "type", "asset type", "class", "ci class", "component type",
                                     "device type", "role")),
-    "environment": ("inventory", "location", ("environment", "env", "landscape", "stage")),
-    "site": ("inventory", "location", ("site", "datacenter", "data center", "data centre", "dc", "location",
-                                       "room", "facility")),
+    "environment": ("inventory", "location", ("environment", "env", "landscape", "stage", "environment type",
+                                              "env type", "prod/dr", "prod dr", "prod or dr", "deployment",
+                                              "deployment environment", "prod/dr/uat")),
+    "site": ("inventory", "location", ("site", "datacenter", "data center", "data centre", "datacentre", "dc",
+                                       "location", "room", "facility", "site/dc", "site dc", "dc site",
+                                       "site/data centre", "site/datacenter", "dc name", "datacenter name",
+                                       "data centre name", "hosting site", "hosting dc", "physical location",
+                                       "dc location")),
+    "ha_role": ("inventory", "ci", ("ha role", "node role", "cluster role", "redundancy role", "role",
+                                    "active/standby", "active standby", "active/passive", "primary/secondary",
+                                    "primary/standby", "standby role", "ha state", "failover role")),
+    # Shared CIs (kb-contract v2 §2.1): neutral attributes (class None), so they never sway the document class.
+    "owning_country": (None, "ci", ("owning country", "owner country", "owned by country", "home country",
+                                    "country of ownership", "ownership country", "owning market", "owner cc",
+                                    "owning cc", "primary country", "owning entity country")),
+    "shared_by": (None, "ci", ("shared by", "shared with", "used by", "used by countries", "consumers",
+                               "consuming countries", "consumer countries", "shared across", "shared countries",
+                               "sharing countries", "consumed by", "countries using", "users countries")),
     "status": ("inventory", "ci", ("status", "state", "operational status", "lifecycle status")),
     "source": ("dependency_list", "relationship", ("from", "source", "consumer", "upstream", "caller",
                                                    "source system", "source component", "from component",
@@ -111,6 +126,11 @@ _HOST = re.compile(r"^(?=.*[a-z])(?=.*\d)[a-z0-9][a-z0-9-]{1,62}(?:\.[a-z0-9-]{1
 _FQDN = re.compile(r"^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+){2,}$", re.I)
 _PORT = re.compile(r"^\d{1,5}(?:\s*/\s*(?:tcp|udp))?$|^(?:tcp|udp)\s*/?\s*\d{1,5}$", re.I)
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_COUNTRY_LIST = re.compile(r"^[A-Z]{2}(?:\s*[,;|/ ]\s*[A-Z]{2})+$")
+_SITE = re.compile(r"^(?:[A-Z]{2}[-_ ])?(?:DC|DR|DRC|SITE|DATACENT(?:ER|RE)|DATA CENT(?:ER|RE))[-_ ]?[A-Z0-9]{0,4}$|"
+                   r"^(?:[A-Z]{2}[-_ ])?(?:PRIMARY|SECONDARY|MAIN|BACKUP)[-_ ](?:DC|SITE)$", re.I)
+_HA_ROLE = re.compile(r"^(?:active|standby|passive|primary|secondary|master|slave|leader|follower|replica|"
+                      r"hot[- ]standby|warm[- ]standby|cold[- ]standby|active[/ -](?:active|standby|passive))$", re.I)
 _ENV = re.compile(r"^(?:prod|production|dr|uat|sit|dev|test|qa|preprod|pre-prod|staging|stg|drc)$", re.I)
 _TIER = re.compile(r"^(?:tier\s*-?\s*[0-4]|t[0-4]|p[1-5]|gold|silver|bronze|mission critical|critical|high|"
                    r"medium|low)$", re.I)
@@ -133,6 +153,10 @@ PATTERNS: dict[str, tuple[str, Any]] = {
     "port": ("port number (optionally /tcp or /udp)", lambda v: _PORT.match(v) and _port_ok(v)),
     "country": ("two-letter country code", _COUNTRY.match),
     "environment": ("environment word (PROD, DR, UAT...)", _ENV.match),
+    "site": ("site or data-centre code (DC1, XX-DC2, SITE-A...)", _SITE.match),
+    "ha_role": ("active/standby role word", _HA_ROLE.match),
+    "owning_country": ("two-letter country code", _COUNTRY.match),
+    "shared_by": ("list of two-letter country codes", _COUNTRY_LIST.match),
     "criticality": ("tier or criticality word", _TIER.match),
     "customer_facing": ("yes/no value", _BOOL.match),
     "tool_severity": ("severity word or level", _SEVERITY.match),
@@ -145,11 +169,6 @@ PATTERNS: dict[str, tuple[str, Any]] = {
     "target": ("hostname-like identifier", lambda v: _HOST.match(v) and not _IP.match(v)),
 }
 PERSONAL_PATTERNS = (("e-mail address", _EMAIL.match), ("phone number", _PHONE.match))
-TEXT_CUES = {
-    "architecture": re.compile(r"\b(?:depends on|runs on|hosted on|connects to|calls|communicates with|"
-                               r"failover|fails over|active[/ -](?:active|standby)|port \d+|primary|standby|"
-                               r"replicat\w+|load balanc\w+)\b", re.I),
-}
 SAMPLE = 200
 
 
@@ -168,8 +187,29 @@ def header_signature(headers: list[str]) -> str:
     return hashlib.sha256("|".join(norm(h) for h in headers).encode("utf-8")).hexdigest()[:16]
 
 
-def _header_matches(h: str) -> list[tuple[str, float, str]]:
-    """(field, score, basis) for every field whose synonyms match the normalised header."""
+def match_forms(raw: str) -> list[str]:
+    """Normalised forms of a header tried for matching (``header_signature`` keeps ``norm`` unchanged): as
+    written, with "/" read as a word break, and without a bracketed qualifier ("Environment (PROD/DR)")."""
+    h = norm(raw)
+    forms = [h, " ".join(h.replace("/", " ").split())]
+    bare = norm(re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", raw or ""))
+    if bare and bare != h:
+        forms += [bare, " ".join(bare.replace("/", " ").split())]
+    return list(dict.fromkeys(f for f in forms if f))
+
+
+def _header_matches(raw: str) -> list[tuple[str, float, str]]:
+    """(field, score, basis) for every field whose synonyms match the header, over its match forms."""
+    h = norm(raw)
+    best: dict[str, tuple[float, str]] = {}
+    for form in match_forms(raw):
+        for f, sc, basis in _form_matches(form):
+            if sc > best.get(f, (0.0, ""))[0]:
+                best[f] = (sc, basis if form == h else f'{basis} (read as "{form}")')
+    return [(f, sc, b) for f, (sc, b) in best.items()]
+
+
+def _form_matches(h: str) -> list[tuple[str, float, str]]:
     words = set(h.split())
     out = []
     for f, (_, _, syns) in list(FIELDS.items()) + [(k, (None, None, v[1])) for k, v in NOT_EXTRACTED.items()]:
@@ -232,7 +272,7 @@ def suggest_table(block: dict[str, Any]) -> dict[str, Any]:
         hn = norm(h["text"])
         vals = _values(block, h["col"])
         cands: dict[str, tuple[float, list[str]]] = {}
-        hm = {f: (s, b) for f, s, b in _header_matches(hn)}
+        hm = {f: (s, b) for f, s, b in _header_matches(h["text"])}
         vs = _value_scores(vals)
         for f in set(hm) | set(vs):
             hs, hb = hm.get(f, (0.0, ""))
@@ -256,7 +296,7 @@ def suggest_table(block: dict[str, Any]) -> dict[str, Any]:
         if c["ambiguous"]:
             continue
         for f, (s, basis) in c["candidates"].items():
-            if f in FIELDS and s >= 0.6:
+            if f in FIELDS and s >= 0.6 and FIELDS[f][0]:
                 k = FIELDS[f][0]
                 class_score[k] = class_score.get(k, 0.0) + s
                 class_basis.setdefault(k, []).append(f'"{c["header"]}" -> {f}')
@@ -296,7 +336,7 @@ def suggest_table(block: dict[str, Any]) -> dict[str, Any]:
     fields = {m["field"] for m in mapping if m.get("field") in FIELDS}
     by_class: dict[str, float] = {}
     for m in mapping:
-        if m.get("field") in FIELDS and m["confidence"] != "LOW":  # values alone never decide the class
+        if m.get("field") in FIELDS and m["confidence"] != "LOW" and FIELDS[m["field"]][0]:  # values alone never decide
             k = FIELDS[m["field"]][0]
             by_class[k] = by_class.get(k, 0.0) + m["score"]
     if {"source", "target"} <= {m["field"] for m in mapping if m["confidence"] != "LOW"}:
@@ -322,12 +362,28 @@ def _pick_class(scores: dict[str, float], basis: dict[str, list[str]]) -> tuple[
     return top, [f"{top}: {round(s, 2)}"] + basis.get(top, [])[:6]
 
 
+def text_cues(text: str) -> tuple[int, list[str]]:
+    """(relation statements, relation phrases) in the text, using Dev-2's text rules
+    (``cmon.kb.model.sentences``), so there is one set of text rules. Imported here, not at module load:
+    ``cmon.kb.model`` imports this module."""
+    from cmon.kb.model.sentences import RELATIONS, statements
+
+    found, _ = statements(text)
+    phrases = sorted({m.group(0).lower() for p, _, _ in RELATIONS for m in re.finditer(rf"\b(?:{p})\b", text, re.I)})
+    return len(found), phrases
+
+
+def _is_architecture(n_statements: int, phrases: list[str]) -> bool:
+    return n_statements >= 1 or len(phrases) >= 2
+
+
 def suggest_text(block: dict[str, Any]) -> dict[str, Any]:
-    text = block["content"]["text"]
-    hits = sorted({m.group(0).lower() for m in TEXT_CUES["architecture"].finditer(text)})
+    n, phrases = text_cues(block["content"]["text"])
+    arch = block["method"] != "OCR" and _is_architecture(n, phrases)  # OCR text never classifies a document
+    basis = ([f"{n} relation statement(s) by the KB text rules; phrases: {', '.join(phrases[:8])}"]
+             if phrases else ["no relation phrase from the KB text rules"])
     return {"block_id": block["block_id"], "locator": block["locator"],
-            "document_class": "architecture" if len(hits) >= 2 else "unknown",
-            "class_basis": [f'architecture cues: {", ".join(hits[:8])}'] if hits else ["no architecture cue"],
+            "document_class": "architecture" if arch else "unknown", "class_basis": basis,
             "method": block["method"], "automatic": False}
 
 
@@ -341,8 +397,9 @@ def suggest(extraction: dict[str, Any]) -> dict[str, Any]:
             for k in (t["class_scores"] if t["document_class"] == "mixed" else {t["document_class"]: 1}):
                 classes[k] = classes.get(k, 0) + 1
     body = "\n".join(b["content"]["text"] for b in extraction["blocks"] if b["kind"] == TEXT and b["method"] != "OCR")
-    cues = sorted({m.group(0).lower() for m in TEXT_CUES["architecture"].finditer(body)})
-    arch = [t for t in texts if t["document_class"] == "architecture"] or ([{"cues": cues}] if len(cues) >= 2 else [])
+    n_all, cues = text_cues(body)
+    arch = [t for t in texts if t["document_class"] == "architecture"] or (
+        [{"cues": cues}] if _is_architecture(n_all, cues) else [])
     if arch:
         classes["architecture"] = classes.get("architecture", 0) + 1
     if not classes:
