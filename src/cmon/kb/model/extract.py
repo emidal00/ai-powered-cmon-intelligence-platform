@@ -187,7 +187,12 @@ def read(document_id: str, blocks: list[dict], mappings: dict[str, dict], countr
         content = b.get("content") or {}
         container = {k: loc[k] for k in ("sheet", "table", "page", "section", "image", "part") if k in loc}
         ocr = b.get("method") == "OCR" or (kind == "image" and "candidates" in content)
-        if kind == "table":
+        if kind == "table" and content.get("legacy"):  # SD-14: a CMON reference file (cmon.kb.legacy)
+            from cmon.kb.legacy import legacy_items
+            got, skipped = legacy_items(document_id, b, country)
+            items += got
+            not_extracted += skipped
+        elif kind == "table":
             _table(document_id, bid, container, content, mappings, country, items, not_extracted)
         elif kind == "text" and "paragraphs" in content:
             for p in content["paragraphs"]:

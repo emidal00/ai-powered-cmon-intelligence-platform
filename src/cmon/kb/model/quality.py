@@ -128,6 +128,9 @@ class QualityMixin:
                     continue
             admin = [f for f in fs if f["evidence_class"] == ADMIN_PROVIDED or f["protected"]]
             cur = self._current([f for f in fs if f not in admin]) + admin
+            if key[0] == "entity" and key[2] == "is_a":  # a bare type ("ci", from a dependency list) agrees with
+                specific = [f for f in cur if f["value"] != self._entity(key[1])["type"]]  # any subtype of it
+                cur = specific or cur
             shown = lambda f: j(f["attributes"]) if rel_attrs else j(self._shown(f, name))  # noqa: E731
             if len({shown(f) for f in cur}) < 2:
                 continue

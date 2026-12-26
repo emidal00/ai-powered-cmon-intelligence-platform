@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 SCHEMA = "cmon.kb.extract/1"
-READER_VERSION = "1"  # bump when any reader's output changes; part of the reparse cache key
+READER_VERSION = "2"  # 2: CMON reference files (cmon.kb.legacy). Bump when any reader's output changes; part of the reparse cache key
 STATUSES = ("accepted", "rejected", "skipped", "unresolved")
 UNITS = ("document", "sheet", "page", "table", "section", "paragraph", "image", "row")
 
