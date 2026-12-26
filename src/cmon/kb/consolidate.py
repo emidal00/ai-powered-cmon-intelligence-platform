@@ -135,7 +135,8 @@ def _claims_kb_record(doc: Any) -> bool:
 
 
 def _bool(v: Any) -> Any:
-    return v if isinstance(v, bool) else {"yes": True, "true": True, "no": False, "false": False}.get(str(v).lower())
+    return v if isinstance(v, bool) else {"yes": True, "true": True, "y": True, "no": False, "false": False,
+                                          "n": False}.get(str(v).strip().lower())  # as ActiveKB.reference()
 
 
 def _kb_catalogue(kb: Any, country: str) -> dict:
@@ -208,8 +209,8 @@ def _kb_catalogue(kb: Any, country: str) -> dict:
 
 def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: list[dict],
                        dictionaries: list = ()) -> dict | None:
-    from cmon.kb.model.active import compose_reference
-    from cmon.reference import PHYSICAL_TYPES, ReferenceDataError
+    from cmon.kb.model.active import INFORMATIONAL_FIELDS, NOT_DOCUMENTED, Undocumented, compose_reference
+    from cmon.reference import CRITICALITIES, PHYSICAL_TYPES, ReferenceDataError
     held = _kb_catalogue(kb, country)
     base = copy.deepcopy(dict(legacy)) if legacy else None
     if not any(held[k] for k in ("applications", "components")) and base is None:
@@ -224,12 +225,20 @@ def _compose_catalogue(kb: Any, country: str, legacy: Mapping | None, notes: lis
             apps[pid] = {**apps[pid], **h}
             origin[("applications", pid)] = "merged"
             continue
+        info = [k for k in INFORMATIONAL_FIELDS if k not in h or (k == "criticality" and h[k] not in CRITICALITIES)
+                or (k == "oncall_ref" and not _ONCALL.match(str(h[k])))
+                or (k == "customer_facing" and not isinstance(h[k], bool))]
+        # ruling 1: compiled, marked, listed (informational); a missing name is shown as the KB identifier
+        h = {**h, **{k: pid[:120] if k == "name" else Undocumented(k) for k in info}}
         miss = [k for k in APP_REQUIRED if k not in h]
         if miss:
             notes.append({"identifier": pid, "reason": f"application not compiled: not supplied: {', '.join(miss)}"})
             continue
         apps[pid] = {"application_id": pid, "dictionary_id": None, "customer_impact_evidence_fields": [], **h}
         origin[("applications", pid)] = "kb"
+        if info:
+            notes.append({"identifier": pid, "informational": True, "fields": info,
+                          "reason": f"Missing information: {', '.join(info)} {NOT_DOCUMENTED}"})
     comps = dict(leg["components"])
     for pid, h in sorted(held["components"].items()):
         h = {**h, "application_ids": [a for a in h.get("application_ids", []) if a in apps]} \

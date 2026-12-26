@@ -572,6 +572,7 @@ class ReviewMixin:
             if bulk:  # one statement and one audit entry naming every fact (KB-D4)
                 self.db.execute("UPDATE facts SET status = ?, approved_by = ? WHERE fact_id IN "
                                 "(SELECT value FROM json_each(?))", (APPROVED, approver, j(bulk)))
+                self._facts_changed(bulk, status=APPROVED, approved_by=approver)
                 self.audit(approver, None, v["country"], "facts_approved", [version_id] + bulk,
                            before={"status": PENDING_REVIEW}, after={"status": APPROVED, "approved_by": approver})
             self._vstatus(version_id, APPROVED, approver, reason or None, approved_by=approver)
@@ -603,6 +604,7 @@ class ReviewMixin:
             if row["status"] != APPROVED:
                 self.db.execute("UPDATE facts SET status = ?, approved_by = ? WHERE fact_id = ?",
                                 (APPROVED, actor, row["fact_id"]))
+                self._facts_changed([row["fact_id"]], status=APPROVED, approved_by=actor)
             moved.append({"from": f["fact_id"], "to": row["fact_id"]})
         v = self._version(vid)
         diff = v["diff_summary"] or {}

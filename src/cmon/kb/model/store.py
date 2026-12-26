@@ -72,6 +72,20 @@ def sha(v: Any) -> str:
     return hashlib.sha256(j(v).encode()).hexdigest()
 
 
+def _fact_copy(f: dict) -> dict:
+    """A caller's own copy of a cached fact (its lists, dicts and provenance items are its own)."""
+    d = dict(f)
+    for k in ("makers", "edited_by", "confirmed_by", "review_flags"):
+        d[k] = list(d[k])
+    d["attributes"] = dict(d["attributes"])
+    v = d["value"]
+    if isinstance(v, (dict, list)):
+        d["value"] = json.loads(json.dumps(v))
+    if "provenance" in d:
+        d["provenance"] = [dict(p) for p in d["provenance"]]
+    return d
+
+
 def qin(values: Iterable[str]) -> str:
     return "(" + ",".join("'" + str(v).replace("'", "''") + "'" for v in values) + ")"
 
@@ -94,6 +108,13 @@ class StoreBase:
         self._bulk: list | None = None  # fact IDs created in the current run (one audit entry)
         self._auto: str | None = None  # SD-13a: the rule of the automatic step being audited
         self._memo: dict | None = None  # read-only memo for entities and documents during one check run
+        self._ents: dict[str, dict] = {}  # entity rows (KB-D4); every entity UPDATE drops its entry, rollback all
+        self._rcache: dict | None = None  # identifier resolutions inside one run's accept loop (KB-D4)
+        self._rstable = False
+        # parsed facts with provenance from the last load (KB-D4): every fact write in this store drops or updates
+        # its entry; a rollback, or a commit by another connection (PRAGMA data_version), drops them all
+        self._fcache: dict[str, dict] = {}
+        self._fver: int | None = None
         self._migrate()
 
     def _migrate(self) -> None:
@@ -134,6 +155,8 @@ class StoreBase:
             self.db.execute("ROLLBACK")
             self._last_hash = None
             self._ents = {}
+            self._rcache = None
+            self._fcache = {}
             raise
         else:
             self.db.execute("COMMIT")
@@ -219,6 +242,9 @@ class StoreBase:
     # --- audit (append-only, hash-chained) ---------------------------------------------------------------
     def audit(self, actor: str, role: str | None, country: str | None, action: str, object_ids: list,
               before: Any = None, after: Any = None, reason: str | None = None, **detail: Any) -> None:
+        if not isinstance(actor, str):  # an {name, role} actor (web path): its name is recorded, its role kept
+            actor, own_role = actor_of(actor)
+            role = role or own_role
         role = self.acting_role or role
         if self._bulk is not None and action == "fact_created":  # one audit entry per run for created facts
             self._bulk.append(object_ids[0])
@@ -488,14 +514,17 @@ class KnowledgeStoreCore(StoreBase):
                 for d in docs:
                     doc = self.document(d, country)
                     items, not_extracted = X.read(d, self.blocks(d), mappings, country, tuple(doc["countries"]))
+                    self._rcache = {}
                     for it in items:
                         if it.outcome is None:
                             self._accept(it, doc, country, run, actor)
+                    self._rcache = None
                     recon.append(_reconcile(doc, items, not_extracted))
                 self._reevaluate(country, actor)
                 created, self._bulk = self._bulk, None
             finally:
                 self._bulk = None
+                self._rcache = None
             if created:
                 self.audit(actor, "kb_editor", country, "facts_created", [run] + sorted(created),
                            after={"facts": len(created)})
@@ -571,8 +600,9 @@ class KnowledgeStoreCore(StoreBase):
                           {**prov, "method": c.method, **({"text": c.sentence} if c.sentence else {})},
                           confidence=c.confidence, flags=c.flags)
             if c.kind == "entity" and c.subject.subtype and cls != INFERRED:  # a documented type fills a blank one
-                self.db.execute("UPDATE entities SET subtype = ? WHERE entity_id = ? AND subtype IS NULL",
-                                (c.subject.subtype, sid))
+                if self.db.execute("UPDATE entities SET subtype = ? WHERE entity_id = ? AND subtype IS NULL",
+                                   (c.subject.subtype, sid)).rowcount:
+                    self._entity_changed(sid)
             if c.predicate == "alias" and c.kind == "attribute":
                 self._alias(sid, str(c.value), None, None, makers[0], f"document {doc['name']}")
             if c.predicate == "monitored_as":
@@ -647,6 +677,7 @@ class KnowledgeStoreCore(StoreBase):
                 if nid and nid != f["fact_id"]:  # re-keyed back to an earlier key: revive its duplicate copy
                     self.db.execute("UPDATE facts SET status = ?, reject_code = NULL, reason = NULL WHERE fact_id = ? "
                                     "AND status = ? AND reject_code = 'duplicate'", (PENDING_REVIEW, nid, REJECTED))
+                    self._facts_changed([nid])
             self._set_fact(f["fact_id"], actor, why, status=REJECTED, reject_code="duplicate", reason=why)
         for k in self.db.execute("SELECT key, kind FROM entity_keys WHERE entity_id = ?", (old,)).fetchall():
             self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, ?)", (k["key"], target, k["kind"]))
@@ -658,6 +689,7 @@ class KnowledgeStoreCore(StoreBase):
         self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (target, old))
         self.db.execute("UPDATE entities SET subtype = (SELECT subtype FROM entities WHERE entity_id = ?) WHERE "
                         "entity_id = ? AND subtype IS NULL", (old, target))
+        self._entity_changed(old, target)
         self.db.execute("UPDATE merge_proposals SET status = 'WITHDRAWN' WHERE status = 'PROPOSED' AND (a = ? OR b = ?)",
                         (old, old))
 
@@ -691,6 +723,7 @@ class KnowledgeStoreCore(StoreBase):
                 self.db.execute("INSERT OR IGNORE INTO entity_keys VALUES (?, ?, 'primary')", (best["key"], target))
             elif t["merged_into"] is not None:
                 self.db.execute("UPDATE entities SET merged_into = NULL WHERE entity_id = ?", (target,))
+                self._entity_changed(target)
             self._repoint(e["entity_id"], target, actor, f"primary identifier is {best['display']} (by rule)")
             self.audit(actor, None, country, "entity_rekeyed", [e["entity_id"], target],
                        reason=f"primary identifier chosen by rule: {best['display']}")
@@ -756,8 +789,9 @@ class KnowledgeStoreCore(StoreBase):
         fid = short_hash(kind, subject, predicate, obj, val, attrs, *(["admin"] if evidence_class == ADMIN_PROVIDED
                                                                        else []))
         if country == "subject":  # a fact belongs to its subject's country; None for a shared CI (owning country)
-            country = self._entity(subject)["country"]
-        old = self.db.execute("SELECT * FROM facts WHERE fact_id = ?", (fid,)).fetchone()
+            country = self._entity(subject, copy=False)["country"]
+        old = self.db.execute("SELECT makers, review_flags, evidence_class FROM facts WHERE fact_id = ?",
+                              (fid,)).fetchone()
         now = self._now()
         if old is None:
             self.db.execute(
@@ -766,9 +800,12 @@ class KnowledgeStoreCore(StoreBase):
                 "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?)",
                 (fid, kind, subject, predicate, obj, val, attrs, country, evidence_class, PENDING_REVIEW, confidence,
                  method, int(protected), j(sorted(set(makers))), j(sorted(set(flags))), now))
-            self.audit(makers[0], None, country, "fact_created", [fid],
-                       after={"kind": kind, "subject": subject, "predicate": predicate, "object": obj, "value": value,
-                              "evidence_class": evidence_class})
+            if self._bulk is not None:  # one audit entry per run (``audit``), without building each detail
+                self._bulk.append(fid)
+            else:
+                self.audit(makers[0], None, country, "fact_created", [fid],
+                           after={"kind": kind, "subject": subject, "predicate": predicate, "object": obj,
+                                  "value": value, "evidence_class": evidence_class})
         else:
             upd = {"makers": j(sorted(set(json.loads(old["makers"])) | set(makers))),
                    "review_flags": j(sorted(set(json.loads(old["review_flags"])) | set(flags)))}
@@ -778,6 +815,7 @@ class KnowledgeStoreCore(StoreBase):
                 upd.update(evidence_class=DOCUMENTED, method=method, confidence=confidence)
             self.db.execute("UPDATE facts SET " + ", ".join(f"{k} = ?" for k in upd) + " WHERE fact_id = ?",
                             list(upd.values()) + [fid])
+        self._facts_changed([fid])
         self.db.execute("INSERT OR IGNORE INTO provenance (fact_id, document_id, document_version, block_id, locator, "
                         "text, method, extracted_at, run_id, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (fid, prov.get("document_id"), prov.get("document_version"), prov.get("block_id"),
@@ -827,20 +865,86 @@ class KnowledgeStoreCore(StoreBase):
             return [got(i) for i in ids]
         return self._facts_load(ids, provenance)
 
+    def _facts_changed(self, ids: Iterable[str] | None = None, **cols: Any) -> None:
+        """A fact write: the cached copies are dropped, or (``cols``, a plain column update) brought up to date."""
+        if ids is None:
+            self._fcache = {}
+            return
+        for i in ids:
+            if cols and i in self._fcache:
+                self._fcache[i].update(cols)
+            else:
+                self._fcache.pop(i, None)
+
     def _facts_load(self, ids: list[str], provenance: bool) -> list[dict]:
+        if not provenance:
+            return self._facts_read(ids, False)
+        ver = self.db.execute("PRAGMA data_version").fetchone()[0]
+        if ver != self._fver:  # another connection committed: nothing cached is trusted
+            self._fcache, self._fver = {}, ver
+        cache = self._fcache
+        want = [i for i in dict.fromkeys(ids) if i not in cache]
+        got = {i: cache[i] for i in dict.fromkeys(ids) if i in cache}
+        if want:
+            got.update(zip(want, self._facts_read(want, True)))
+        self._fcache = got  # the last load only: memory stays bounded by one load
+        return [_fact_copy(got[i]) for i in ids]
+
+    def _facts_read(self, ids: list[str], provenance: bool) -> list[dict]:
+        """Same rows as ``_fact_row`` / ``_prov_row`` give, built from plain tuples (KB-D4): a JSON list of
+        names (makers, flags) repeated across facts is parsed once and each fact gets its own copy."""
         arg = j(sorted(set(ids)))
-        got = {r["fact_id"]: self._fact_row(r) for r in self.db.execute(
-            "SELECT * FROM facts WHERE fact_id IN (SELECT value FROM json_each(?))", (arg,))}
+        cur = self.db.cursor()
+        cur.row_factory = None
+        cur.execute("SELECT * FROM facts WHERE fact_id IN (SELECT value FROM json_each(?))", (arg,))
+        cols = [c[0] for c in cur.description]
+        lists = [cols.index(k) for k in ("makers", "edited_by", "confirmed_by", "review_flags")]
+        i_attr, i_val, i_prot, i_id = (cols.index(k) for k in ("attributes", "value", "protected", "fact_id"))
+        flat: dict[str, list] = {}
+        loads = json.loads
+        got = {}
+        for row in cur:
+            d = dict(zip(cols, row))
+            for i in lists:
+                s = row[i]
+                if s == "[]":
+                    d[cols[i]] = []
+                    continue
+                p = flat.get(s)
+                if p is None:
+                    p = loads(s)
+                    if isinstance(p, list) and all(isinstance(x, str) for x in p):
+                        flat[s] = p
+                        p = list(p)
+                else:
+                    p = list(p)
+                d[cols[i]] = p
+            s = row[i_attr]
+            d["attributes"] = {} if s == "{}" else loads(s)
+            v = row[i_val]
+            d["value"] = None if v is None else (v[1:-1] if v[:1] == '"' and '\\' not in v and v.count('"') == 2
+                                                 else loads(v))
+            d["protected"] = bool(row[i_prot])
+            got[row[i_id]] = d
         missing = [i for i in ids if i not in got]
         if missing:
             raise KnowledgeError(f"no fact {missing[0]}")
         if provenance:
             for d in got.values():
                 d["provenance"] = []
-            for r in self.db.execute("SELECT p.*, d.name FROM provenance p LEFT JOIN documents d ON d.document_id = "
-                                     "p.document_id WHERE p.fact_id IN (SELECT value FROM json_each(?)) ORDER BY p.id",
-                                     (arg,)):
-                got[r["fact_id"]]["provenance"].append(self._prov_row(r))
+            cur = self.db.cursor()
+            cur.row_factory = None
+            cur.execute("SELECT p.fact_id, p.document_id, d.name, p.document_version, p.block_id, p.locator, p.text, "
+                        "p.method, p.extracted_at, p.ref FROM provenance p LEFT JOIN documents d ON d.document_id = "
+                        "p.document_id WHERE p.fact_id IN (SELECT value FROM json_each(?)) ORDER BY p.id", (arg,))
+            for fid, did, name, dver, blk, loc, text, meth, at, ref in cur:
+                p = {"document_id": did, "document": name, "document_version": dver, "block_id": blk}
+                if loc != "{}":
+                    p.update(loads(loc))
+                p.update(text=text, method=meth, extracted_at=at)
+                if ref:
+                    p["ref"] = ref
+                got[fid]["provenance"].append(p)
         return [got[i] for i in ids]
 
     def fact_counts(self, country: str) -> dict:
@@ -871,19 +975,28 @@ class KnowledgeStoreCore(StoreBase):
             return
         self.db.execute("UPDATE facts SET " + ", ".join(f"{k} = ?" for k in cols) + " WHERE fact_id = ?",
                         list(cols.values()) + [fid])
+        self._facts_changed([fid])
         self.audit(actor, None, self.db.execute("SELECT country FROM facts WHERE fact_id = ?", (fid,)).fetchone()[0],
                    "fact_updated", [fid], before=before, after=cols, reason=why)
 
     # --- entity resolution (contract 3, business rules 2) --------------------------------------------------
-    def _entity(self, eid: str) -> dict:
+    def _entity(self, eid: str, *, copy: bool = True) -> dict:
         if self._memo is not None and ("e", eid) in self._memo:
             return self._memo[("e", eid)]
-        r = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (eid,)).fetchone()
-        if r is None:
-            raise KnowledgeError(f"no entity {eid}")
+        d = self._ents.get(eid)
+        if d is None:
+            r = self.db.execute("SELECT * FROM entities WHERE entity_id = ?", (eid,)).fetchone()
+            if r is None:
+                raise KnowledgeError(f"no entity {eid}")
+            d = self._ents[eid] = dict(r)
         if self._memo is not None:
-            self._memo[("e", eid)] = dict(r)
-        return dict(r)
+            self._memo[("e", eid)] = dict(d)
+            return self._memo[("e", eid)]
+        return dict(d) if copy else d
+
+    def _entity_changed(self, *eids: str) -> None:
+        for e in eids:
+            self._ents.pop(e, None)
 
     def _follow(self, eid: str) -> str:
         seen = set()
@@ -899,12 +1012,31 @@ class KnowledgeStoreCore(StoreBase):
                  create: bool = True) -> tuple[str, str] | str | None:
         """``(entity_id, evidence_class)`` or an ambiguity reason. Exact key in the same country, then a shared
         CI by exact key, then the first FQDN label (I-1, ambiguity -> ASSET_AMBIGUOUS), then an APPROVED alias
-        (R-2). Otherwise a new entity; similar identifiers in the same country only get a merge PROPOSAL."""
+        (R-2). Otherwise a new entity; similar identifiers in the same country only get a merge PROPOSAL.
+        Inside one run's accept loop an exact-key hit or a created entity is remembered per (ref, country, shared)
+        (KB-D4): nothing in that loop merges, re-keys or approves an alias, and no second entity can take the same
+        exact key, so the answer cannot change. First-label, alias and text-rule (loose) answers are never
+        remembered: an entity created later in the loop can make them ambiguous."""
+        rc = self._rcache
+        if rc is not None and not ref.loose:
+            hit = rc.get((ref, country, shared))
+            if hit is not None:
+                return hit
+            self._rstable = False
+            res = self._resolve_uncached(ref, country, shared=shared, actor=actor, create=create)
+            if self._rstable and isinstance(res, tuple):
+                rc[(ref, country, shared)] = res
+            return res
+        return self._resolve_uncached(ref, country, shared=shared, actor=actor, create=create)
+
+    def _resolve_uncached(self, ref: X.Ref, country: str, *, shared: bool, actor: str,
+                          create: bool = True) -> tuple[str, str] | str | None:
         key = norm_id(ref.id)
         if not key:
             return "empty identifier"
         if ref.type == "location" and ref.subtype == "country":  # noqa: SIM102
             cc = key.upper()
+            self._rstable = True
             return self._create(ref, cc, cc.casefold(), actor), DOCUMENTED
         cc = None if shared else (ref.country or country)
         scopes = [cc] if cc is None else [cc, None]
@@ -930,6 +1062,7 @@ class KnowledgeStoreCore(StoreBase):
             if hit:
                 if hit[0]["key"] != key and not ref.loose:  # a documented form of a re-keyed entity (AA-3)
                     self._form(hit[0]["entity_id"], key, ref)
+                self._rstable = True
                 return hit[0]["entity_id"], DOCUMENTED
         label = first_label(key)
         cands = {e["entity_id"]: e for e in (by_key(label, "primary") if label else [])}
@@ -951,6 +1084,7 @@ class KnowledgeStoreCore(StoreBase):
             return next(iter(al)), APPROVED_ALIAS
         if not create:
             return None
+        self._rstable = True
         return self._create(ref, cc, key, actor), DOCUMENTED
 
     def _create(self, ref: X.Ref, cc: str | None, key: str, actor: str) -> str:
@@ -1035,6 +1169,7 @@ class KnowledgeStoreCore(StoreBase):
                                        reject_code="duplicate", reason=f"merge proposal {proposal_id}")
                 self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (a["entity_id"],
                                                                                           b["entity_id"]))
+                self._entity_changed(b["entity_id"])
                 self.db.execute("INSERT OR IGNORE INTO aliases (entity_id, alias_key, alias_text, country, status, "
                                 "maker, approved_by, source, created_at) VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?)",
                                 (a["entity_id"], b["key"], b["primary_id"], a["country"], p["proposed_by"], actor,

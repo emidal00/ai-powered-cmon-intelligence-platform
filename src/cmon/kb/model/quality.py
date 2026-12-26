@@ -525,6 +525,31 @@ class QualityMixin:
                  "asked_reason": "QC (C-2): different documents disagree; no automatic winner",
                  "evidence": [c for f in cur for c in self._cite(f)]})
 
+        # QC (ruling 2): one abbreviation given different meanings by the documents (case and spacing aside)
+        glo = defaultdict(lambda: defaultdict(list))
+        for f in live:
+            if f["predicate"] == "glossary" and isinstance(f["value"], dict):
+                for k, v in f["value"].items():
+                    glo[(f["subject"], norm_text(k).casefold())][norm_text(v).casefold()].append(f)
+        for (subj, term), vals in sorted(glo.items()):
+            if len(vals) < 2:
+                continue
+            cur = sorted({f["fact_id"]: f for fs in vals.values() for f in fs}.values(), key=lambda f: f["fact_id"])
+            shown_term = min(k for f in cur for k in f["value"] if norm_text(k).casefold() == term)
+            meanings = {m: min(norm_text(v) for f in fs for k, v in f["value"].items()
+                               if norm_text(k).casefold() == term) for m, fs in vals.items()}
+            shown = " vs ".join(f"{meanings[m]} ({'; '.join(self._docs_of(fs))})" for m, fs in sorted(vals.items()))
+            scope = sorted({c for f in cur for p in f["provenance"] if p.get("document_id")
+                            for c in self.document(p["document_id"])["countries"]}) or [country]
+            ask({"key": f"QC-GLOSS|{term}|{j(sorted(vals))}", "kind": "GLOSSARY_CONFLICT", "about": [subj],
+                 "priority": 1, "country": scope[0],
+                 "facts": [f["fact_id"] for f in cur], "links": [f["fact_id"] for f in cur if f["status"] != APPROVED],
+                 "question": f"Glossary {shown_term}: sources give different meanings ({shown}). Which is correct?",
+                 "options": [meanings[m] for m in sorted(vals)] + OPTIONS_TAIL,
+                 "asked_reason": "QC (C-2, ruling 2): different documents disagree on an abbreviation; no automatic "
+                                 "winner",
+                 "evidence": [c for f in cur for c in self._cite(f)]})
+
         # QT-1: database servers grouped as a pair, no failover mode and no active/standby roles in any document
         groups = defaultdict(list)
         for f in live:
@@ -607,7 +632,7 @@ class QualityMixin:
             row = self.db.execute("SELECT listed FROM listed_findings WHERE country = ?", (country,)).fetchone()
             self._listed = {**getattr(self, "_listed", {}),
                             country: json.loads(row["listed"]) if row else self.run_checks(country)[1]}
-        return self._listed[country]
+        return self._listed[country] + self.active_missing(country)
 
     def _open_question(self, q: dict, country: str, actor: str) -> int:
         row = self.db.execute("SELECT q_id, status FROM clarifications WHERE key = ?", (q["key"],)).fetchone()
@@ -862,6 +887,12 @@ class QualityMixin:
             keep += [f["fact_id"] for f in held if str(next(iter(f["value"].values()))).upper() != chosen]
             return [self._admin(subj, "severity_map", {k: chosen}, None, actor, prov, f"answer: {choice}")
                     for k in sorted(keys)]
+        if kind == "GLOSSARY_CONFLICT":  # ruling 2: the chosen meaning; the other sources stay CONFLICTING
+            chosen = norm_text(value if choice == "other" else choice)
+            terms = sorted({k for f in held for k in (f["value"] or {})})
+            keep += [f["fact_id"] for f in held if any(norm_text(v).casefold() != chosen.casefold()
+                                                       for v in (f["value"] or {}).values())]
+            return [self._admin(subj, "glossary", {min(terms): chosen}, None, actor, prov, f"answer: {choice}")]
         if kind == "ROLES_UNKNOWN_PAIR":  # QT-1
             a, b = about["entity_ids"][:2]
             if choice == "active_active":

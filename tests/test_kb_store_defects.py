@@ -252,15 +252,134 @@ def test_application_identifier_outside_the_catalogue_format_is_mapped_and_kept_
     assert not [c for c in s.clarifications("XA") if c["kind"].startswith("REFERENCE")]
 
 
-def test_application_with_a_missing_required_value_is_asked_and_the_answer_makes_it_usable():
+def test_ruling1_missing_oncall_ref_is_compiled_not_documented_and_listed_never_asked():
     s = store()
     up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team\n"
                         b"APP-MBK-XA,Mobile Banking,XA,TIER1,Y,XA Mobile Team\n", None)])
     k = active_kb(s, "XA")
-    assert list(k.reference().catalogue.applications()) == [] and k.reference_exclusions[0]["fields"] == ["oncall_ref"]
+    (app,) = k.reference().catalogue.applications()
+    assert app.application_id == "APP-XA-MBK" and app.oncall_ref == "" and not app.oncall_ref  # never invented
+    assert app.criticality == "TIER1" and app.owner_team == "XA Mobile Team" and k.reference_exclusions == []
+    assert not [c for c in s.clarifications("XA") if c["kind"].startswith("REFERENCE")]  # not a question
+    (m,) = [x for x in s.listed("XA") if x["kind"] == "MISSING_INFORMATION"]
+    assert m["informational"] and m["fields"] == ["oncall_ref"] and "oncall_ref not documented in KB" in m["text"]
+    # variant: a later document supplies it, the item goes away and nothing was ever asked
+    up(s, [("oncall.csv", b"application_id,name,country,criticality,customer_facing,owner_team,oncall_ref\n"
+                          b"APP-MBK-XA,Mobile Banking,XA,TIER1,Y,XA Mobile Team,oncall-xa-mbk\n", None)])
+    (app,) = active_kb(s, "XA").reference().catalogue.applications()
+    assert app.oncall_ref == "oncall-xa-mbk"
+    assert not [x for x in s.listed("XA") if x["kind"] == "MISSING_INFORMATION"]
+
+
+def test_ruling1_missing_criticality_and_owner_are_informational():
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,customer_facing\nAPP-XA-PAY,Payroll,XA,N\n", None)])
+    k = active_kb(s, "XA")
+    (app,) = k.reference().catalogue.applications()
+    assert app.criticality == "UNKNOWN" and app.owner_team == "" and app.oncall_ref == ""
+    (m,) = [x for x in s.listed("XA") if x["kind"] == "MISSING_INFORMATION"]
+    assert m["fields"] == ["criticality", "owner_team", "oncall_ref"]
+    assert not [c for c in s.clarifications("XA") if c["kind"].startswith("REFERENCE")]
+
+
+def test_ruling1_missing_customer_facing_and_name_are_informational_and_impact_stays_unknown():
+    s = store()
+    up(s, [("apps.csv", b"application_id,country,criticality\nAPP-XA-PAY,XA,TIER2\n", None)])
+    k = active_kb(s, "XA")
+    (app,) = k.reference().catalogue.applications()
+    assert app.application_id == "APP-XA-PAY" and app.name == "APP-XA-PAY"  # shown as its identifier
+    assert app.customer_facing == "" and app.customer_impact_evidence_fields == ()  # impact stays UNKNOWN
+    assert k.reference_exclusions == [] and not [c for c in s.clarifications("XA") if c["kind"].startswith("REFER")]
+    (m,) = [x for x in s.listed("XA") if x["kind"] == "MISSING_INFORMATION"]
+    assert m["informational"] and m["fields"] == ["name", "customer_facing", "owner_team", "oncall_ref"]
+    # variant: a stated customer_facing is used as stated
+    up(s, [("apps2.csv", b"application_id,name,country,criticality,customer_facing\n"
+                         b"APP-XA-PAY,Payroll,XA,TIER2,yes\n", None)])
+    (app,) = active_kb(s, "XA").reference().catalogue.applications()
+    assert app.customer_facing is True and app.name == "Payroll"
+    (m,) = [x for x in s.listed("XA") if x["kind"] == "MISSING_INFORMATION"]
+    assert m["fields"] == ["owner_team", "oncall_ref"]
+
+
+def test_dict_actor_through_the_automatic_run_is_audited_by_name_and_role():
+    """Web path defect: an {name, role} actor reached audit() via _reference_questions -> _open_question."""
+    from cmon.kb.model.pipeline import ingest_files
+    s = store()
+    actor = {"name": "Ada Admin", "role": "kb_admin"}
+    out = ingest_files(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team\n"
+                                        b"APP-XA-MBK,Mobile Banking,XA,HIGH,Y,XA Mobile Team\n", None)],
+                       actor, ["XA"])
+    assert out["auto"]["versions"] == {"XA": "KB-XA-v1"}
     q = [c for c in s.clarifications("XA") if c["kind"] == "REFERENCE_VALUE_INVALID"]
-    assert len(q) == 1 and "set oncall_ref" in q[0]["options"]  # asked, never silently left out
-    ans = s.answer(q[0]["q_id"], "Ada Admin", "set oncall_ref", value="oncall-xa-mbk")
-    assert ans["version"]["status"] == "ACTIVE"
-    assert [a.application_id for a in active_kb(s, "XA").reference().catalogue.applications()] == ["APP-XA-MBK"]
+    assert len(q) == 1  # opened through _open_question with the dict actor
+    trail = s.audit_trail()
+    assert all(isinstance(e["actor"], str) for e in trail)
+    opened = [e for e in trail if e["action"] == "clarification_opened" or "clarification" in e["action"]]
+    assert opened and all(e["actor"] == "Ada Admin" for e in opened)
+    assert s.verify_audit()["ok"]
+
+
+def test_ruling1_a_stated_but_unusable_value_is_asked_without_holding_the_application_back():
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team\n"
+                        b"APP-XA-MBK,Mobile Banking,XA,HIGH,Y,XA Mobile Team\n", None)])
+    k = active_kb(s, "XA")
+    (app,) = k.reference().catalogue.applications()
+    assert app.criticality == "UNKNOWN"  # 'HIGH' is not a tier: not guessed, not used
+    q = [c for c in s.clarifications("XA") if c["kind"] == "REFERENCE_VALUE_INVALID"]
+    assert len(q) == 1 and "set criticality" in q[0]["options"] and "'HIGH'" in q[0]["question"]
+    s.answer(q[0]["q_id"], "Ada Admin", "set criticality", value="TIER1")
+    (app,) = active_kb(s, "XA").reference().catalogue.applications()
+    assert app.criticality == "TIER1"
     assert not [c for c in s.clarifications("XA") if c["kind"] == "REFERENCE_VALUE_INVALID"]
+
+
+def test_ruling1_a_file_null_oncall_ref_is_still_refused_by_the_file_rule():
+    """The JSON catalogue rule is unchanged: only the KB compile path accepts the not-documented marker."""
+    import copy
+    from cmon.reference import ReferenceDataError, parse_catalogue
+    from cmon.kb.model.active import Undocumented, compose_reference
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team\n"
+                        b"APP-XA-MBK,Mobile Banking,XA,TIER1,Y,XA Mobile Team\n", None)])
+    k = active_kb(s, "XA")
+    from cmon.kb import consolidate
+    doc = consolidate._compose_catalogue(k, "XA", None, [], [])
+    assert isinstance(doc["applications"][0]["oncall_ref"], Undocumented)
+    compose_reference("XA", copy.deepcopy(doc))  # the KB path accepts it
+    plain = copy.deepcopy(doc)
+    plain["applications"][0]["oncall_ref"] = None
+    with pytest.raises(ReferenceDataError, match="oncall_ref"):
+        compose_reference("XA", plain)
+    with pytest.raises(ReferenceDataError):
+        parse_catalogue(doc, "catalogue.json", "XA")  # the file parser never accepts KB output as a file
+
+
+def _glossary_book(rows):
+    from test_kb_proposals import make_xlsx
+    return make_xlsx([{"name": "Abbreviations", "rows": [["Abbreviation", "Meaning"]] + rows}])
+
+
+def test_ruling2_one_abbreviation_with_two_meanings_across_documents_is_asked():
+    s = store()
+    up(s, [("apps.csv", b"application_id,name,country,criticality,customer_facing,owner_team,oncall_ref\n"
+                        b"APP-XA-PAY,Payments,XA,TIER1,yes,XA Payments Team,oncall-xa-pay\n", None)])
+    up(s, [("glossary_a.xlsx", _glossary_book([["LB", "load balancer"], ["SSO", "single sign-on"]]), None)])
+    up(s, [("glossary_b.xlsx", _glossary_book([["LB", "local backup"], ["SSO", "Single  Sign-On"]]), None)])
+    q = [c for c in s.clarifications("XA") if c["kind"] == "GLOSSARY_CONFLICT"]
+    assert len(q) == 1, [c["question"] for c in s.clarifications("XA")]  # SSO differs only in case and spacing
+    assert "LB" in q[0]["question"] and "glossary_a.xlsx" in q[0]["question"] and "glossary_b.xlsx" in q[0]["question"]
+    assert q[0]["options"][:2] == ["load balancer", "local backup"]
+    assert "LB" not in active_kb(s, "XA").glossary()  # no automatic winner while it is open
+    assert active_kb(s, "XA").glossary()["SSO"].casefold() == "single sign-on"
+    s.answer(q[0]["q_id"], "Ada Admin", "load balancer")
+    assert active_kb(s, "XA").glossary()["LB"] == "load balancer"
+    assert not [c for c in s.clarifications("XA") if c["kind"] == "GLOSSARY_CONFLICT"]
+
+
+def test_ruling2_the_same_meaning_in_two_documents_is_not_asked():
+    s = store()
+    up(s, [("glossary_a.xlsx", _glossary_book([["LB", "load balancer"]]), None)])
+    up(s, [("glossary_b.xlsx", _glossary_book([["lb", "Load Balancer"]]), None)])
+    assert not [c for c in s.clarifications("XA") if c["kind"] == "GLOSSARY_CONFLICT"]
+    assert {k.upper(): v.casefold() for k, v in active_kb(s, "XA").glossary().items()} == {"LB": "load balancer"}

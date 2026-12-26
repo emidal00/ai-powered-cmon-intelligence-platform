@@ -319,6 +319,7 @@ class AutoMixin:
                     self.db.execute("UPDATE facts SET review_flags = (SELECT json_group_array(value) FROM json_each("
                                     "facts.review_flags) WHERE value NOT IN ('TEXT_RULE')) WHERE fact_id IN (SELECT "
                                     "value FROM json_each(?))", (j(ids),))
+                    self._facts_changed(ids)
             else:
                 raise KnowledgeError("choose confirm all, reject all or pick")
             self.refresh_checks(country, actor=actor)
@@ -355,15 +356,19 @@ class AutoMixin:
             return v
 
     def _reference_questions(self, country: str, actor: Any) -> None:
-        """Active knowledge the analysis cannot use (a missing or invalid required value): asked, never left out
-        silently. A format-only difference in an application identifier is not one (it is mapped by rule)."""
+        """Active knowledge the analysis cannot use: asked, never left out silently. A format-only difference in an
+        application identifier is not one (it is mapped by rule). Ruling 1: a non-identity value the KB does not
+        document (criticality, owner team, on-call reference) is not asked; it is listed as Missing information
+        (``listed``, kind MISSING_INFORMATION). A stated value the catalogue cannot use is asked without
+        holding the application back."""
         from cmon.kb.model.active import active_kb
         k = active_kb(self, country)
         if k is None:
             return
         k.reference()
+        self._record_missing(country, k)
         keys = set()
-        for x in k.reference_exclusions:
+        for x in k.reference_exclusions + k.reference_uncertain:
             keys.add(f"REFINVALID|{x['entity_id']}|{'|'.join(x.get('fields') or [])}" if x.get("entity_id") else
                      f"REFNOTACCEPTED|{country}|{x['reason'][:200]}")
             if x.get("entity_id"):
@@ -372,8 +377,8 @@ class AutoMixin:
                 self._open_question({
                     "key": f"REFINVALID|{x['entity_id']}|{'|'.join(fields)}", "kind": "REFERENCE_VALUE_INVALID",
                     "about": [x["entity_id"]], "facts": [], "links": [], "priority": 35, "country": country,
-                    "question": f"{x['identifier']} is active in the Knowledge Base but analysis cannot use it: "
-                                f"{x['reason']}." + "".join(f" Its owner team's {k} is {v}." for k, v in hint.items())
+                    "question": f"{x['identifier']} is active in the Knowledge Base but analysis cannot use "
+                                f"{'it' if x in k.reference_exclusions else ', '.join(fields)}: {x['reason']}." + "".join(f" Its owner team's {k} is {v}." for k, v in hint.items())
                                 + " Provide the value?",
                     "options": [f"use {k}={v}" for k, v in sorted(hint.items())] + [f"set {f}" for f in fields]
                                + ["unknown"],
@@ -394,6 +399,30 @@ class AutoMixin:
                 self.db.execute("UPDATE clarifications SET status = 'RESOLVED_BY_DOCUMENTS' WHERE q_id = ?",
                                 (c["q_id"],))
                 self.audit(actor, None, country, "clarification_resolved_by_documents", [c["q_id"]])
+
+    def _record_missing(self, country: str, k: Any) -> list[dict]:
+        """Ruling 1: the active version's Missing information items, kept with the version they describe (read
+        by ``listed``; a rollback or a new activation recomputes them)."""
+        items = [{"kind": "MISSING_INFORMATION", "about": [x["entity_id"]], "evidence_class": "UNKNOWN",
+                  "informational": True, "fields": x["fields"], "identifier": x["identifier"],
+                  "suggested": x["suggested"], "text": x["text"]} for x in k.reference_missing]
+        self.db.execute("INSERT OR REPLACE INTO listed_findings VALUES (?, ?, ?)",
+                        (f"{country}|active", j({"version_id": k._v["version_id"], "items": items}), self._now()))
+        return items
+
+    def active_missing(self, country: str) -> list[dict]:
+        """Missing information of the country's active version (informational, never asked; ruling 1)."""
+        v = self.active_version(country)
+        if v is None:
+            return []
+        row = self.db.execute("SELECT listed FROM listed_findings WHERE country = ?", (f"{country}|active",)).fetchone()
+        rec = json.loads(row["listed"]) if row else None
+        if rec and rec["version_id"] == v["version_id"]:
+            return rec["items"]
+        from cmon.kb.model.active import active_kb
+        k = active_kb(self, country)
+        k.reference()
+        return self._record_missing(country, k)
 
     def _auto_withdraw(self, country: str, actor: Any) -> dict | None:
         """AA-3 for a country outside the uploader's scope: a new version that only withdraws the active facts now

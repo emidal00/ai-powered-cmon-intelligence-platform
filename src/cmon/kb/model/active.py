@@ -23,6 +23,34 @@ CATEGORY_OF = {"server": "server", "vm": "server", "host": "server", "cluster": 
                "container_platform": "server", "virtualization": "server", "db_instance": "database",
                "middleware": "middleware", "network_device": "network", "load_balancer": "network",
                "storage": "storage"}
+# Ruling 1 (SD-13a follow-up): a value the catalogue-file format requires but that is not identity. When the KB does
+# not document it the application is still compiled, the value marked "not documented in KB" and listed as
+# Missing information (informational, never a blocking question). Identity (the identifier, and the country, which
+# is the version's own) is never missing for a compiled application. customer_facing included (coordinator
+# addition to ruling 1): customer impact stays UNKNOWN, because no evidence field is ever invented. A missing name
+# is shown as the KB identifier.
+INFORMATIONAL_FIELDS = ("name", "criticality", "customer_facing", "owner_team", "oncall_ref")
+NOT_DOCUMENTED = "not documented in KB"
+_APP_FIELD = re.compile(r"^applications\[\d+\]\.(criticality|customer_facing|owner_team|oncall_ref)$")
+
+
+class Undocumented(str):
+    """A required catalogue value the KB does not document: falsy for the owner, on-call and customer-facing fields
+    (the engines already report a missing contact; customer impact stays UNKNOWN without an evidence field),
+    ``UNKNOWN`` for criticality (never ranked). Only the KB compile path
+    (``compose_reference``) accepts it; a file's plain null or empty value is refused exactly as before."""
+    __slots__ = ()
+
+    def __new__(cls, field: str) -> "Undocumented":
+        return super().__new__(cls, "UNKNOWN" if field == "criticality" else "")
+
+    def __copy__(self) -> "Undocumented":
+        return self
+
+    def __deepcopy__(self, memo: dict) -> "Undocumented":
+        return self
+
+
 USAGE = ("depends_on", "calls", "stores_in", "hosted_on", "runs_on", "uses_storage", "routes_via",
          "load_balanced_by", "publishes_to", "consumes_from", "authenticates_via", "communicates_with", "part_of")
 
@@ -65,7 +93,9 @@ class ActiveKB:
             if f["object"]:
                 self._by_object[f["object"]].append(f)
         self._ref = None
-        self.reference_exclusions: list[dict] = []
+        self.reference_exclusions: list[dict] = []  # not compiled: asked (identity or customer_facing)
+        self.reference_uncertain: list[dict] = []  # compiled without a stated but unusable value: asked
+        self.reference_missing: list[dict] = []  # compiled, value not documented in KB: listed (informational)
         # KB application identifier -> the catalogue ID it is analysed under (equal when it already fits
         # APP-<CC>-...; derived by rule otherwise, never left out for its format)
         self.identifier_map: dict[str, str] = {}
@@ -94,7 +124,7 @@ class ActiveKB:
         fs = self._by_subject.get(entity_id)
         if not fs and entity_id not in self._by_object:
             return None
-        e = self.store._entity(entity_id)
+        e = self.store._entity(entity_id, copy=False)
         attrs: dict[str, Any] = {}
         for f in fs or []:
             if f["kind"] == "attribute":
@@ -123,7 +153,7 @@ class ActiveKB:
             if f["kind"] != "relationship" or (types and f["predicate"] not in types):
                 continue
             other = f["object"] if f["subject"] == entity_id else f["subject"]
-            o = self.store._entity(other)
+            o = self.store._entity(other, copy=False)
             out.append({"fact_id": f["fact_id"], "type": f["predicate"],
                         "direction": "out" if f["subject"] == entity_id else "in", "attributes": f["attributes"],
                         "entity_id": other, "entity_type": o["type"], "identifier": o["primary_id"],
@@ -134,7 +164,7 @@ class ActiveKB:
         """``monitored_as`` aliases only (APPROVED_ALIAS or ADMIN_PROVIDED, approved, active)."""
         for f in self._facts.values():
             if f["predicate"] == "monitored_as" and f["attributes"].get("resource_id") == resource_id and \
-                    self.store._entity(f["subject"])["primary_id"] == tool:
+                    self.store._entity(f["subject"], copy=False)["primary_id"] == tool:
                 return f["object"]
         return None
 
@@ -143,7 +173,7 @@ class ActiveKB:
         ``recovery_terms`` (sorted list). One fact per entry, so two documents never overwrite each other."""
         out: dict[str, dict] = {}
         for f in sorted(self._facts.values(), key=lambda f: f["fact_id"]):
-            e = self.store._entity(f["subject"])
+            e = self.store._entity(f["subject"], copy=False)
             if e["type"] != "monitoring_tool":
                 continue
             t = out.setdefault(e["primary_id"], {})
@@ -157,7 +187,7 @@ class ActiveKB:
     def _vocab(self, etype: str, predicate: str) -> dict:
         out: dict[str, dict] = {}
         for f in sorted(self._facts.values(), key=lambda f: f["fact_id"]):
-            e = self.store._entity(f["subject"])
+            e = self.store._entity(f["subject"], copy=False)
             if e["type"] == etype and f["predicate"] == predicate and isinstance(f["value"], dict):
                 out.setdefault(e["primary_id"], {}).update(f["value"])
         return {k: dict(sorted(v.items())) for k, v in sorted(out.items())}
@@ -176,7 +206,7 @@ class ActiveKB:
         for f in self.facts():
             if f["kind"] != "relationship":
                 continue
-            s, o = self.store._entity(f["subject"]), self.store._entity(f["object"])
+            s, o = self.store._entity(f["subject"], copy=False), self.store._entity(f["object"], copy=False)
             out.append({"label": "OBSERVED", "code": "KB-REL", "refs": [f["fact_id"]],
                         "text": f"{s['type'].replace('_', ' ').capitalize()} {s['primary_id']}"
                                 f"{' (' + s['country'] + ')' if s['country'] else ''} {f['predicate'].replace('_', ' ')} "
@@ -220,7 +250,9 @@ class ActiveKB:
             name = a.get("name") or e["name"]
             if pid != kb_id and name:  # the KB identifier stays visible wherever the application is shown
                 name = f"{name} [{kb_id}]" if norm_id(name) != norm_id(kb_id) else kb_id
-            need = {"name": name[:120] if name else None, "criticality": str(a.get("criticality", "")).upper(),
+            crit = a.get("criticality")
+            need = {"name": name[:120] if name else None,
+                    "criticality": str(crit).upper() if crit not in (None, "") else None,
                     "customer_facing": a.get("customer_facing"), "owner_team": self.owner_team(e),
                     "oncall_ref": a.get("oncall_ref")}
             miss = [k for k, v in need.items() if v in (None, "")]
@@ -232,17 +264,28 @@ class ActiveKB:
                                    ("customer_facing", need["customer_facing"] is not None),
                                    ("oncall_ref", bool(_ONCALL.match(str(need["oncall_ref"])))))
                    if not ok and k not in miss]
-            if miss or bad:  # truly missing or invalid values only: asked in the KB (REFERENCE_VALUE_INVALID)
-                hint = {}
-                if "oncall_ref" in miss + bad and need["owner_team"]:  # offered, never applied by itself
-                    t = teams.get(norm_id(need["owner_team"]))
-                    if t and _ONCALL.match(str(t["attributes"].get("oncall_ref") or "")):
-                        hint["oncall_ref"] = t["attributes"]["oncall_ref"]
-                ex.append({"entity_id": e["entity_id"], "identifier": kb_id, "fields": miss + bad, "suggested": hint,
-                           "reason": "application not compiled: " + "; ".join(
-                               ([f"not supplied: {', '.join(miss)}"] if miss else []) +
-                               [f"{k} {str(a.get(k) if k != 'oncall_ref' else need[k])!r} is not valid" for k in bad])})
-                continue
+            hint = {}
+            if "oncall_ref" in miss + bad and need["owner_team"]:  # offered, never applied by itself
+                t = teams.get(norm_id(need["owner_team"]))
+                if t and _ONCALL.match(str(t["attributes"].get("oncall_ref") or "")):
+                    hint["oncall_ref"] = t["attributes"]["oncall_ref"]
+
+            def why(ks):
+                return [f"{k} {str(a.get(k) if k != 'oncall_ref' else need[k])!r} is not valid" for k in ks]
+            info, unsure = miss, bad  # every required catalogue field is informational (ruling 1)
+            if info:  # ruling 1: compiled, listed as Missing information, never asked
+                self.reference_missing.append({
+                    "entity_id": e["entity_id"], "identifier": kb_id, "application_id": pid, "fields": info,
+                    "suggested": {k: v for k, v in hint.items() if k in info},
+                    "text": f"{kb_id}: {', '.join(info)} {NOT_DOCUMENTED}" + "".join(
+                        f" (its owner team's {k} is {v}; not applied)" for k, v in sorted(hint.items()) if k in info)})
+            if unsure:  # a stated value the catalogue cannot use: compiled without it, the value asked
+                self.reference_uncertain.append({
+                    "entity_id": e["entity_id"], "identifier": kb_id, "fields": unsure,
+                    "suggested": {k: v for k, v in hint.items() if k in unsure},
+                    "reason": "compiled without it: " + "; ".join(why(unsure))})
+            for k in info + unsure:
+                need[k] = kb_id[:120] if k == "name" else Undocumented(k)
             ids[kb_id] = pid
             apps.append({"application_id": pid, "dictionary_id": None, "customer_impact_evidence_fields": [], **need})
         app_ids = set(ids)
@@ -358,6 +401,21 @@ def compose_reference(country: str, catalogue: dict | None, **documents: Any):
     from cmon import reference as R
 
     class _KbChecker(R._Checker):
+        def string(self, value: Any, path: str, pattern: Any = None, **kw: Any) -> Any:
+            if isinstance(value, Undocumented) and _APP_FIELD.match(path):  # ruling 1: KB-compiled only
+                return value
+            return super().string(value, path, pattern, **kw)
+
+        def boolean(self, value: Any, path: str, nullable: bool = False) -> Any:
+            if isinstance(value, Undocumented) and _APP_FIELD.match(path):
+                return value
+            return super().boolean(value, path, nullable)
+
+        def enum(self, value: Any, path: str, allowed: Any) -> Any:
+            if isinstance(value, Undocumented) and _APP_FIELD.match(path):
+                return value
+            return super().enum(value, path, allowed)
+
         def approval(self, value: Any, path: str = "approval") -> dict:
             if documents and not (isinstance(value, dict) and "approval" in value):
                 return super().approval(value, path)  # a legacy file in the merge: the file rule
