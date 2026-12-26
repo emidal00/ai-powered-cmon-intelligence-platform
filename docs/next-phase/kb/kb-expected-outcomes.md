@@ -217,27 +217,56 @@ Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-r
 - xa-mbk-api01's facts from D1, D2 and D4 (identifier, same country);
 - rg-esb-01's XA facts from D2 and D4.
 
-### Approval walkthrough (SD-13: an administrator alone; A-1 to A-3, V-1 to V-4)
+### Auto-activation per document (SD-13a; rules AA-1 to AA-4)
 
-1. Administrator ADM-XA processes D1–D6, then approves and activates the XA version **alone**; this is allowed. ADM-XB does the same for the XB version.
-   - ADM-XB trying to activate the XA version is refused (out of scope), and the attempt is logged.
-   - Every step appears in the audit.
-2. Analysis with these versions active, but Q1–Q8 open:
-   - no `shared_by` for rg-esb-01 or rg-cbs-db01;
+**Uploaders:**
+- ADM-RG (scope XA+XB): D1, D4, D5, D6.
+- ADM-XA: D2.
+- ADM-XB: D3.
+- ADM-XC: D7, D8.
+
+**Mapping assumption:** every header named in this file is in the classifier's vocabulary, so each mapping is HIGH. If any header is not covered, the correct outcome is a mapping question for that column, with that column's facts held. Nour records which case applies.
+
+The result is the final state after all 8 uploads. It must be the same in any upload order (AA-3).
+
+| Doc | Auto-activated | Held, and how it is asked |
+|---|---|---|
+| D1 | 3 applications, 2 business services, 2 `supports`, 12 `part_of`, all attributes | None |
+| D2 | 10 `depends_on` and 3 `communicates_with` (the table) | **One confirmation item** for the 6 §2–§4 statements: Card Network and its edge; xa-mbk-mq01; the api active_active pair; the rg-cbs failover; the db pair; the impact. Also **QT-1** (db pair), **QT-3** (mq01), and **QC** api02 (with D4). Image: 0 facts |
+| D3 | Nothing (it is all prose) | **One confirmation item** for its 7 statements, including the DC of xb-mbk-api01, which is not asked separately. Also **QT-2** (rg-esb-01) and **QC** owner (with D4) |
+| D4 | 13 CIs, 12 `located_in`, 12 `owned_by`, statuses except api02. Row 4 is `DUPLICATE_ROW`; 42 values skipped | rg-esb-01 owner (**QC**), api02 status (**QC**, with D2) |
+| D5 | `monitored_as` rows 1 and 3 (exact identifier, AP-5); 3 aliases; 2 glossary items; 3 metric units; severity P1–P3; 2 recovery pairs | Row 2 MBKAPI-PRD-1 (**QT-4**); P4 (**QC**) |
+| D6 | 3 datacenters, 11 teams; 14 contacts skipped | None |
+| Cross-document | — | **QT-5** rg-cbs-db01 (D1 + D2 + D4). This is missing knowledge, so nothing active is held |
+| D7 | 1 application, 4 CIs, 4 `part_of`, `owned_by` XC HR Systems, 1 team; vendor_version skipped | None |
+| D8 | Nothing (it is all prose) | **One confirmation item** for its 5 statements (3 `depends_on`, xc-esb-01, single instance with impact). The version sentence is skipped. Capability line for XC |
+
+**Asks in total:**
+- Mobile Banking: 8 clarification questions (Q1–Q8 above) plus 2 confirmation items (D2, D3).
+- Payroll: 0 clarification questions plus 1 confirmation item (D8).
+
+**No manual activation step exists anywhere.**
+
+### Approval walkthrough (SD-13a, AA-1 to AA-4, V-1 to V-4)
+
+1. The uploads happen as listed above. Each upload auto-activates its clearly supported facts.
+   - Each auto-activation creates a new ACTIVE version for the affected country, audited and echoed in results.
+   - Doing the same uploads in reverse order gives the same final active set.
+2. Analysis runs at once on the auto-active facts. Held facts are not used:
+   - no `shared_by`;
    - no owner for rg-esb-01;
-   - no api02 mode;
+   - no api02 mode or status;
    - P4 stays as the current mapping;
    - xa-mbk-mq01 and MBKAPI-PRD-1 are not used.
-   Every result echoes the KB version.
-3. ADM-XA answers Q3 "Regional Middleware Team", then Q1 "shared, owned by XA".
-   - rg-esb-01 becomes one CI with `country: null` and `owning_country: XA`, plus `shared_by` edges to XA/APP-MBK-XA and XB/APP-MBK-XB (ADMIN_PROVIDED). Its XB references (D3) attach to it.
-   - **ADM-XA approves alone,** as an administrator of the owning country. ADM-XB is not asked. If ADM-XB tries to approve, the action is refused, because ADM-XB is not in the owning country.
+3. ADM-XA answers Q3 "Regional Middleware Team", then Q1 "shared, owned by XA". Both activate at once, because ADM-XA is in the owning country.
+   - rg-esb-01 becomes one CI with `country: null` and `owning_country: XA`, plus `shared_by` edges to XA/APP-MBK-XA and XB/APP-MBK-XB. Its D3 references attach to it once the D3 confirmation item is confirmed.
+   - **Variant:** ADM-XB answers Q1 instead. The answer is held for an XA administrator. ADM-XB cannot activate it.
    - The XB view shows rg-esb-01 read-only, as "used by XB, owned by XA".
-4. A re-upload of D3, still saying "XB Integration Team", gives a CONFLICTING proposal. The approved answer stays active (C-4).
-5. D4 v2 is uploaded without row 14 (xb-sso01). xb-sso01 stays active, and the diff shows "not in D4 v2 (still active)" (V-2).
-6. A rejection with a blank reason is refused. A rejection with a reason is stored, and the fact stays inactive.
-7. ADM-XA rolls the XA version back to v1. A blank reason is refused. With a reason, the rollback is done and audited, and history keeps every version.
-8. Before step 1's activation, the analysis output is byte-identical to the run without a KB.
+4. A re-upload of D3, still saying "XB Integration Team", raises QC again. The ADMIN_PROVIDED answer stays active (C-4).
+5. D4 v2 is uploaded without row 14 (xb-sso01). xb-sso01 stays active, and the question "not in D4 v2: keep or retire?" is raised (V-2, AA-2).
+6. The administrator rejects an auto-activated fact. A blank reason is refused. With a reason, the fact is withdrawn and audited.
+7. ADM-XA rolls back to an earlier version. A blank reason is refused. With a reason, the rollback is done and audited, and history keeps every version.
+8. With no upload, the analysis is byte-identical to the no-KB run.
 
 ## B. Payroll (XC): the unrelated application, proving the rules are generic
 
@@ -266,7 +295,7 @@ Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-r
 - **Relationships:** 3 `depends_on` (INFERRED MEDIUM). xc-hrp-db01 is a single instance; its documented_impact is quoted.
 - **Skipped (P-6):** the vendor_version value, and the version/EOL sentence.
 - **"ESB":** resolved by its identifier. It is not linked to anything in XA or XB, and there is no merge proposal with rg-esb-01 (R-5, across countries).
-- **Questions: 0.**
+- **Clarification questions: 0.** There is 1 confirmation item, for D8's prose statements (SD-13a).
   - QT-3 does not apply: no XC inventory was supplied.
   - QT-2 does not apply: only one application's documents mention xc-esb-01.
   - Instead there is one capability line: "XC: no infrastructure inventory, locations or monitoring dictionary supplied" (N-3).
@@ -276,7 +305,9 @@ Abd (Business Analyst), 2026-12-25. Written before any run, under `kb-business-r
 
 - Every fact has provenance, and the reconciliation invariant holds.
 - 0 merges and 0 proposals on any must-not-merge pair.
-- Questions are exactly Q1–Q8 for Mobile Banking and 0 for Payroll. Every Owner question type QT-1 to QT-5 appears at least once.
+- Questions are exactly Q1–Q8 for Mobile Banking and 0 for Payroll.
+- Confirmation items are exactly D2, D3 and D8.
+- Everything else listed as auto-activated is ACTIVE with no manual step. Every Owner question type QT-1 to QT-5 appears at least once.
 - 0 version, EOL or contact values are stored.
 - The same code path serves both applications, with no application-specific configuration.
 
