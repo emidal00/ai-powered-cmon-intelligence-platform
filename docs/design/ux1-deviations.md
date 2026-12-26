@@ -1,6 +1,14 @@
 # UX-1 deviations: current portal versus the approved master design (SD-11)
 
-Author: Lara (UI/UX), 2026-12-26. **Proposals only. Nothing here is decided.** The Owner approves or rejects each row; until then nothing is built or removed.
+Author: Lara (UI/UX), 2026-12-26. The Owner approves or rejects each row; until then nothing is built or removed.
+
+**Owner decision SD-12 (2026-12-26, recorded at 3b674e7):**
+- Approved: D-1, D-3, D-4, D-6, D-8.
+- D-7: pending clarification. No Assistant functionality is added, and the mockup's KB Assistant questions are removed.
+- D-2: moot. Only the desktop (PC) view is a deliverable now.
+- U-1: leave as UX-1 renders it.
+- D-5 needed no decision (aligned with UX-1).
+- Section B stays pending until after KB acceptance.
 
 Master design: UX-1, CMON Intelligence Hub ([`prototype/index.html`](prototype/index.html), [`design-system.md`](design-system.md), [`design-handoff.md`](design-handoff.md)). It is unchanged by this work.
 
@@ -13,16 +21,16 @@ Compared against:
 
 | # | UX-1 | KB workspace now | Proposal (pending approval) |
 |---|---|---|---|
-| D-1 | The sidebar has no Knowledge Base item | One new item, **Knowledge Base**, in the **Investigate** group after Recommendation, with a "New" tag. Order: Command (Executive overview, Alert intelligence) · Investigate (Situation investigation, Recommendation, **Knowledge Base**) · Decide (Decision records) · Concepts (Predictive insights) | **Approve the placement.** Rationale: the KB answers "what is this application and what does it depend on", which feeds investigation (the dependency graph, ownership and who to contact). Alternative: a fifth group, "Knowledge", after Decide |
-| D-2 | Six bottom-nav items on phones | Seven: Overview, Alerts, Investigate, Advice, **Knowledge**, Decisions, Concept. Labels drop from 10 px to 9.5 px | Approve 7 items, or replace Concept with a "More" sheet that holds Concept and Knowledge |
-| D-3 | Evidence labels OBSERVED / DERIVED / INFERRED / UNKNOWN | KB facts use the contract's evidence classes (ADR-014): DOCUMENTED, APPROVED ALIAS, INFERRED, ADMIN-PROVIDED, CONFLICTING, UNKNOWN. INFERRED and UNKNOWN keep UX-1's colours and border shapes (dashed and dotted); the others use existing UX-1 tokens. No new colours | Approve the different vocabulary for KB facts. It is fixed by the KB contract and kb-business-rules v2 |
-| D-4 | UX-1 has no KB-specific visuals | Elements added on existing UX-1 tokens: the five map line styles (approved solid `ok`; documented, not approved dashed `ev-observed`; inferred dotted `ev-inferred`; missing dashed `ev-unknown`; conflicting double rail `sev-major`), the amber draft state (`rec-monitor`), the shared halo (`sev-minor`) and the country-specific border (`sev-info`) | Approve. Note: `rec-monitor` and `sev-minor` mean other things on UX-1's alert screens. They never appear together with the KB map, but the Owner may prefer dedicated KB tokens |
-| D-5 | The country scope XA/XB sits in the top bar | Same. The country selector moved from KB section A to the UX-1 top bar. Section A keeps application, environment, site, version, knowledge status and acting user | None (aligned) |
-| D-6 | The top bar holds the as-of line | The as-of line shows the KB version ("as of … UTC · KB-XA-v7 active · KB-XA-v8 draft · synthetic"). It is hidden while the KB detail drawer is open on desktop, so the top bar stays on one line | Approve |
-| D-7 | The CMON Assistant answers situation questions | On the KB page it offers 3 suggested questions ("What does this application depend on?", "What is shared with other countries?", "What does CMON not know yet?"), answered from the active KB statements, each with an evidence link. Free text gets UX-1's fixed reply. No model, no network | Approve |
-| D-8 | Detail opens in the screen's own cards | KB detail opens in a right drawer (a bottom sheet on phones). Opening the Assistant closes the drawer | Approve. It is the progressive disclosure the KB brief asks for |
+| D-1 | The sidebar has no Knowledge Base item | One new item, **Knowledge Base**, in the **Investigate** group after Recommendation, with a "New" tag. Order: Command (Executive overview, Alert intelligence) · Investigate (Situation investigation, Recommendation, **Knowledge Base**) · Decide (Decision records) · Concepts (Predictive insights) | **SD-12: APPROVED.** Rationale: the KB answers "what is this application and what does it depend on", which feeds investigation (the dependency graph, ownership and who to contact). Alternative: a fifth group, "Knowledge", after Decide |
+| D-2 | Six bottom-nav items on phones | Seven: Overview, Alerts, Investigate, Advice, **Knowledge**, Decisions, Concept. Labels drop from 10 px to 9.5 px | **SD-12: MOOT.** Only the desktop view is a deliverable now; the phone layout is not reviewed |
+| D-3 | Evidence labels OBSERVED / DERIVED / INFERRED / UNKNOWN | KB facts use the contract's evidence classes (ADR-014): DOCUMENTED, APPROVED ALIAS, INFERRED, ADMIN-PROVIDED, CONFLICTING, UNKNOWN. INFERRED and UNKNOWN keep UX-1's colours and border shapes (dashed and dotted); the others use existing UX-1 tokens. No new colours | **SD-12: APPROVED.** The vocabulary It is fixed by the KB contract and kb-business-rules v2 |
+| D-4 | UX-1 has no KB-specific visuals | Elements added on existing UX-1 tokens: the five map line styles (approved solid `ok`; documented, not approved dashed `ev-observed`; inferred dotted `ev-inferred`; missing dashed `ev-unknown`; conflicting double rail `sev-major`), the amber draft state (`rec-monitor`), the shared halo (`sev-minor`) and the country-specific border (`sev-info`) | **SD-12: APPROVED.** Note: `rec-monitor` and `sev-minor` mean other things on UX-1's alert screens. They never appear together with the KB map, but the Owner may prefer dedicated KB tokens |
+| D-5 | The country scope XA/XB sits in the top bar | Same. The country selector moved from KB section A to the UX-1 top bar. Section A keeps application, environment, site, version, knowledge status and acting user | No decision needed (aligned with UX-1) |
+| D-6 | The top bar holds the as-of line | The as-of line shows the KB version ("as of … UTC · KB-XA-v7 active · KB-XA-v8 draft · synthetic"). It is hidden while the KB detail drawer is open on desktop, so the top bar stays on one line | **SD-12: APPROVED** |
+| D-7 | The CMON Assistant answers situation questions | On the KB page it offers 3 suggested questions ("What does this application depend on?", "What is shared with other countries?", "What does CMON not know yet?"), answered from the active KB statements, each with an evidence link. Free text gets UX-1's fixed reply. No model, no network | **SD-12: PENDING CLARIFICATION.** The three questions are removed from the mockup. The Assistant shows UX-1's notice and fixed reply only; no KB Assistant functionality |
+| D-8 | Detail opens in the screen's own cards | KB detail opens in a right drawer (a bottom sheet on phones). Opening the Assistant closes the drawer | **SD-12: APPROVED** |
 
-## B. Current portal versus UX-1 (integration after KB acceptance; engines unchanged)
+## B. Current portal versus UX-1 (integration after KB acceptance; engines unchanged). All rows pending
 
 | # | Element | UX-1 version | Current portal instead | Proposed placement in the UX-1 sidebar |
 |---|---|---|---|---|
@@ -41,6 +49,6 @@ Compared against:
 
 | # | Finding | Evidence | Proposal |
 |---|---|---|---|
-| U-1 | On phones (≤ 820 px) a 1 px vertical line runs down the page at x = 232 px. The `.app` background gradient that draws the sidebar divider is not reset when the sidebar is hidden | Seen in `prototype/index.html#overview` on iPhone 14 (Playwright screenshot). Computed `.app` background-image starts `linear-gradient(to right, rgb(18, 27, 46) 231px, rgb(38, 53, 79) 231px …`. The KB page inherits it | Add `.app{background:none}` inside the ≤ 820 px rule, in UX-1 and in every page built on it. **Not applied**, pending approval |
+| U-1 | On phones (≤ 820 px) a 1 px vertical line runs down the page at x = 232 px. The `.app` background gradient that draws the sidebar divider is not reset when the sidebar is hidden | Seen in `prototype/index.html#overview` on iPhone 14 (Playwright screenshot). Computed `.app` background-image starts `linear-gradient(to right, rgb(18, 27, 46) 231px, rgb(38, 53, 79) 231px …`. The KB page inherits it | **SD-12: LEAVE AS APPROVED.** No fix applied |
 
 — Lara (UI/UX)

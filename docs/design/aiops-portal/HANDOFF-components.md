@@ -259,10 +259,8 @@ One page replaces the separate `knowledge.html` mockup. Since SD-11 it is built 
   - as-of line "as of … UTC · KB-XA-v7 active · KB-XA-v8 draft · synthetic", hidden while the drawer is open on desktop (D-6);
   - theme switch (`html[data-theme]` dark | light);
   - **CMON Assistant**.
-- **CMON Assistant** (UX-1 `aside.assist`, a 380 px column; full screen on phones, with the FAB):
-  - 3 suggested questions answered from the **active** KB statements, each with an `evidence` link that closes the Assistant and opens the statement's evidence in the drawer (D-7);
-  - free text gets UX-1's fixed "needs a language model · future · needs sponsor approval" reply;
-  - opening the Assistant closes the KB drawer, and Escape closes the Assistant, then the drawer.
+- **CMON Assistant** (UX-1 `aside.assist`, 380 px column): **SD-12, D-7 pending clarification. Build no KB Assistant functionality.** The panel shows UX-1's notice ("Answers come only from CMON's own results … future · needs sponsor approval"), and any typed question gets UX-1's fixed reply. Opening the Assistant closes the KB drawer; Escape closes the Assistant, then the drawer.
+- **SD-12 scope:** D-1, D-3, D-4, D-6 and D-8 are approved. **Only the desktop (PC) view is a deliverable now**; the phone rules in this section are kept for later, are not reviewed, and D-2 is moot. U-1 is left as UX-1 renders it.
 - **Content** sits in UX-1's `main.content`: a `screen-head` with an h1 "Knowledge Base", the lead text and a "Design mockup · not built" tag; then sections A–H in UX-1 `.card`s.
 - **Class names.** UX-1 owns `.side` and `.stmt`, so the KB drawer is `#kpanel.kpanel` and KB narrative statements are `.kst`. Assistant answers use UX-1 `.stmt` rows.
 - **Breakpoint.** UX-1's 820 px, replacing the old 760 px. The sticky context bar uses `top: var(--tbh)` (57 px / 52 px).
@@ -426,7 +424,7 @@ See the hand-back for the exact output.
   - crumb and as-of line;
   - sticky offset equal to the top-bar height (57 / 52 px);
   - light theme switches the page and cards and switches back;
-  - Assistant "shared" question gives 3 statements, and its evidence link closes the Assistant and opens the statement.
+  - Assistant (SD-12): UX-1 notice only, no suggested questions; a typed question gets the fixed reply.
 - Scripted flows:
   - statement → evidence;
   - search selects a node (5 up, 8 down);
