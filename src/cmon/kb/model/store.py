@@ -169,13 +169,24 @@ class StoreBase:
             raise RoleError(f"{actor} is not scoped to {country} (prototype roles)")
         return use
 
-    @staticmethod
-    def four_eyes(checker: str, makers: Iterable[str], what: str) -> None:
+    # Refusal wording per rule (Tala's run: each refusal states its own rule).
+    SEPARATION_RULES = {
+        "approve": "{checker} made, edited, validated or submitted part of {what}, so cannot approve it (four-eyes)",
+        "validate": "{checker} created {what}, so cannot validate it: the validator is a different person from the "
+                    "creator (contract 10 R-1)",
+        "activate": "{checker} created or acted as a maker on {what}, so cannot activate it (AP-4: the activator "
+                    "is not the creator, and acts in no maker role on the same version)",
+        "rollback": "{checker} created or acted as a maker on {what}, so cannot roll back to it (AP-4: a rollback "
+                    "is not made by the target version's creator or makers)",
+    }
+
+    @classmethod
+    def four_eyes(cls, checker: str, makers: Iterable[str], what: str, rule: str = "approve") -> None:
         if not person_key(checker):
-            raise FourEyesError(f"{what}: the approver must be named")
+            raise FourEyesError(f"{what}: the person must be named")
         clash = sorted({m for m in makers if m and person_key(m) == person_key(checker)})
         if clash:
-            raise FourEyesError(f"{what}: {checker} made or edited part of it, so cannot approve it (four-eyes)")
+            raise FourEyesError(cls.SEPARATION_RULES[rule].format(checker=checker, what=what))
 
     # --- audit (append-only, hash-chained) ---------------------------------------------------------------
     def audit(self, actor: str, role: str | None, country: str | None, action: str, object_ids: list,
@@ -234,11 +245,16 @@ class KnowledgeStoreCore(StoreBase):
             self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
                                                                                            self._now())) \
                 if old else None
+            stem = norm_key((title or name).rsplit(".", 1)[0])
             if old:
                 self.audit(actor, "kb_editor", countries[0], "upload_repeated", [doc_id])
-                return {**self.document(doc_id), "duplicate": True, "message": "already uploaded",
-                        "batch_id": batch_id}
-            series = j([countries, norm_key((title or name).rsplit(".", 1)[0])])
+                added = [c for c in countries if self._link(doc_id, c, stem, applications, actor)]
+                if added:  # the same bytes from another country: its own link; existing links unchanged
+                    self.audit(actor, "kb_editor", added[0], "document_scope_added", [doc_id] + added,
+                               after={"countries": added})
+                return {**self.document(doc_id), "duplicate": True, "batch_id": batch_id, "scope_added": added,
+                        "message": "already uploaded" + (f"; scope {', '.join(added)} added" if added else "")}
+            series = j([countries, stem])
             seq = (self.db.execute("SELECT MAX(series_seq) FROM documents WHERE series_key = ?", (series,))
                    .fetchone()[0] or 0) + 1
             self.db.execute("INSERT INTO documents (document_id, name, size, type, uploaded_by, uploaded_at, countries, "
@@ -248,6 +264,8 @@ class KnowledgeStoreCore(StoreBase):
                              j(sorted({norm_text(a) for a in applications})), series, seq, DOC_UPLOADED, digest,
                              batch_id))
             self.db.execute("INSERT INTO blobs VALUES (?, ?)", (doc_id, content))
+            for c in countries:
+                self._link(doc_id, c, stem, applications, actor)
             self.db.execute("INSERT INTO uploads (document_id, actor, at) VALUES (?, ?, ?)", (doc_id, actor,
                                                                                            self._now()))
             self.audit(actor, "kb_editor", countries[0], "uploaded", [doc_id], after={"name": name, "size": len(content)})
@@ -298,11 +316,33 @@ class KnowledgeStoreCore(StoreBase):
                 "document_ids": [r[0] for r in self.db.execute("SELECT document_id FROM documents WHERE batch_id = ? "
                                                                "ORDER BY document_id", (batch_id,))]}
 
-    def document(self, doc_id: str) -> dict:
+    def _link(self, doc_id: str, country: str, stem: str, applications: Iterable[str], actor: str) -> bool:
+        """A per-country document link; its series (C-3: a newer version of the same document) is per country."""
+        if self.db.execute("SELECT 1 FROM document_scopes WHERE document_id = ? AND country = ?",
+                           (doc_id, country)).fetchone():
+            return False
+        series = j([country, stem])
+        seq = (self.db.execute("SELECT MAX(series_seq) FROM document_scopes WHERE series_key = ?",
+                               (series,)).fetchone()[0] or 0) + 1
+        self.db.execute("INSERT INTO document_scopes VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (doc_id, country, j(sorted({norm_text(a) for a in applications})), series, seq, actor,
+                         self._now()))
+        return True
+
+    def document(self, doc_id: str, country: str | None = None) -> dict:
+        """The document with its per-country ``scopes``. ``countries`` and ``applications`` are the union of
+        the links; with ``country``, ``series_key``/``series_seq``/``applications`` are that country's link."""
         r = self.db.execute("SELECT * FROM documents WHERE document_id = ?", (doc_id,)).fetchone()
         if r is None:
             raise NotFound(f"no document {doc_id}")
-        return {**dict(r), "countries": json.loads(r["countries"]), "applications": json.loads(r["applications"])}
+        scopes = [{**dict(s), "applications": json.loads(s["applications"])} for s in self.db.execute(
+            "SELECT * FROM document_scopes WHERE document_id = ? ORDER BY country", (doc_id,))]
+        d = {**dict(r), "scopes": scopes, "countries": [s["country"] for s in scopes],
+             "applications": sorted({a for s in scopes for a in s["applications"]})}
+        link = next((s for s in scopes if s["country"] == country), None)
+        if link:
+            d.update(series_key=link["series_key"], series_seq=link["series_seq"], applications=link["applications"])
+        return d
 
     def add_blocks(self, doc_id: str, blocks: list[dict], actor: str = "reader") -> None:
         """The reader's output (``cmon.kb.ingest``): UPLOADED -> PROCESSING -> EXTRACTED."""
@@ -377,7 +417,7 @@ class KnowledgeStoreCore(StoreBase):
                 raise KnowledgeError(f"a run for {country} is already in progress")
             docs = sorted({str(d) for d in document_ids})
             for d in docs:
-                doc = self.document(d)
+                doc = self.document(d, country)
                 if country not in doc["countries"]:
                     raise KnowledgeError(f"document {d[:12]} is not tagged for {country}")
                 if doc["status"] != DOC_EXTRACTED:
@@ -398,12 +438,13 @@ class KnowledgeStoreCore(StoreBase):
             skipped_docs = [d for d in docs if d in done]
             docs = [d for d in docs if d not in done]
             for d in docs:
-                doc = self.document(d)
+                doc = self.document(d, country)
                 items, not_extracted = X.read(d, self.blocks(d), mappings, country)
                 for it in items:
                     if it.outcome is None:
                         self._accept(it, doc, country, run, actor)
                 recon.append(_reconcile(doc, items, not_extracted))
+            self._reevaluate(country, actor)
             self.db.execute("UPDATE runs SET status = 'DONE', finished_at = ?, reconciliation = ? WHERE run_id = ?",
                             (self._now(), j(recon), run))
             self.audit(actor, "kb_editor", country, "run_done", [run],
@@ -482,6 +523,96 @@ class KnowledgeStoreCore(StoreBase):
         it.close("unresolved", "OCR_IDENTIFIER_UNVERIFIED",
                  f"OCR read {ident!r}, which matches no known entity; kept as an INFERRED candidate for review")
 
+    # --- order independence (Tala's run) -------------------------------------------------------------------
+    def _reevaluate(self, country: str, actor: str) -> dict:
+        """After every run, held items are judged again against the current entities, so the same documents in
+        any processing order give the same facts and entity IDs:
+        - a component named only by text rules (no inventory row yet) whose identifier is now inventoried as
+          another entity type in the same country: its INFERRED facts move to that entity (``merged_into``);
+        - an OCR candidate whose identifiers now all match known entities: its statement becomes an INFERRED
+          fact with its original provenance, or (labels only) it is resolved with nothing new stated."""
+        moved, resolved = 0, 0
+        for _ in range(10):  # to a fixed point; each pass can only shrink the held set
+            n = self._retype_loose(country, actor) + self._resolve_candidates(country, actor)
+            if not n:
+                break
+            moved, resolved = moved + n, resolved
+        return {"changed": moved}
+
+    def _retype_loose(self, country: str, actor: str) -> int:
+        n = 0
+        rows = self.db.execute(
+            "SELECT e.* FROM entities e WHERE e.type = 'ci' AND e.merged_into IS NULL AND (e.country = ? OR "
+            "e.country IS NULL) AND NOT EXISTS (SELECT 1 FROM facts f WHERE (f.subject = e.entity_id OR f.object = "
+            "e.entity_id) AND (f.method NOT IN ('TEXT_RULE', 'OCR') OR f.status = 'APPROVED')) ORDER BY e.entity_id",
+            (country,)).fetchall()
+        for e in rows:
+            twins = [t for t in self.db.execute(
+                "SELECT e.* FROM entity_keys k JOIN entities e ON e.entity_id = k.entity_id WHERE k.key = ? AND "
+                "k.kind = 'primary' AND e.merged_into IS NULL AND e.entity_id != ? AND e.type NOT IN ('ci', "
+                "'location', 'monitoring_tool') AND e.country IS ?", (e["key"], e["entity_id"], e["country"]))]
+            if len({t["type"] for t in twins}) != 1:
+                continue
+            target = twins[0]["entity_id"]
+            for f in self.db.execute("SELECT * FROM facts WHERE (subject = ? OR object = ?) AND status != ?",
+                                     (e["entity_id"], e["entity_id"], REJECTED)).fetchall():
+                s = target if f["subject"] == e["entity_id"] else f["subject"]
+                o = target if f["object"] == e["entity_id"] else f["object"]
+                for p in self.db.execute("SELECT * FROM provenance WHERE fact_id = ? ORDER BY id",
+                                         (f["fact_id"],)).fetchall():
+                    self.put_fact(f["kind"], s, f["predicate"], o, json.loads(f["value"]) if f["value"] else None,
+                                  json.loads(f["attributes"]), f["evidence_class"], f["method"],
+                                  json.loads(f["makers"]), {**dict(p), "locator": json.loads(p["locator"])},
+                                  confidence=f["confidence"], flags=json.loads(f["review_flags"]))
+                self._set_fact(f["fact_id"], actor, "identifier is inventoried as another type", status=REJECTED,
+                               reject_code="duplicate", reason=f"re-pointed to {twins[0]['primary_id']}")
+            self.db.execute("UPDATE entities SET merged_into = ? WHERE entity_id = ?", (target, e["entity_id"]))
+            self.db.execute("UPDATE merge_proposals SET status = 'WITHDRAWN' WHERE status = 'PROPOSED' AND "
+                            "(a = ? OR b = ?)", (e["entity_id"], e["entity_id"]))
+            self.audit(actor, None, country, "entity_retyped", [e["entity_id"], target],
+                       reason="named by text rules first; now inventoried as " + twins[0]["type"])
+            n += 1
+        return n
+
+    def _resolve_candidates(self, country: str, actor: str) -> int:
+        n = 0
+        for c in self.db.execute("SELECT * FROM candidates WHERE country = ? AND status = 'PENDING_REVIEW' ORDER BY "
+                                 "candidate_id", (country,)).fetchall():
+            claims = json.loads(c["claims"])
+            if claims and "labels" in claims[0]:
+                if all(isinstance(self._resolve(X.Ref("ci", t, loose=True), country, shared=False, actor=actor,
+                                                create=False), tuple) for t in claims[0]["labels"]):
+                    self._close_candidate(c, actor, "labels now match known entities; nothing new is stated")
+                    n += 1
+                continue
+            built = [X.Claim(x["kind"], X.Ref(**x["subject"]), x["predicate"],
+                             X.Ref(**x["object"]) if x["object"] else None, x["value"], x["attributes"],
+                             method="OCR", evidence_class=INFERRED, confidence="LOW", flags=("OCR",)) for x in claims]
+            refs = {}
+            for cl in built:
+                for ref in (cl.subject, cl.object):
+                    if ref is not None and ref not in refs:
+                        refs[ref] = self._resolve(ref, country, shared=False, actor=actor, create=False)
+            if not all(isinstance(v, tuple) for v in refs.values()):
+                continue
+            doc = self.document(c["document_id"], country)
+            run = self.db.execute("SELECT actor FROM runs WHERE run_id = ?", (c["run_id"],)).fetchone()
+            makers = sorted({doc["uploaded_by"], run["actor"] if run else actor})
+            prov = {"document_id": c["document_id"], "document_version": doc["series_seq"], "block_id": c["block_id"],
+                    "locator": json.loads(c["locator"]), "text": c["text"], "run_id": c["run_id"], "method": "OCR"}
+            for cl in built:
+                self.put_fact(cl.kind, refs[cl.subject][0], cl.predicate, refs[cl.object][0] if cl.object else None,
+                              cl.value, cl.attributes, INFERRED, "OCR", makers, prov, confidence="LOW", flags=("OCR",))
+            self._close_candidate(c, actor, "identifiers now match known entities; held as an INFERRED fact")
+            n += 1
+        return n
+
+    def _close_candidate(self, c: Any, actor: str, why: str) -> None:
+        self.db.execute("UPDATE candidates SET status = 'RESOLVED', decided_by = ?, decided_at = ?, reason = ? WHERE "
+                        "candidate_id = ?", (actor, self._now(), why, c["candidate_id"]))
+        self.audit(actor, None, c["country"], "ocr_candidate_resolved", [c["candidate_id"], c["document_id"]],
+                   reason=why)
+
     def candidates(self, country: str, status: str = "PENDING_REVIEW") -> list[dict]:
         """OCR candidates awaiting review (they never create components, merges or questions on their own)."""
         return [{**dict(r), "locator": json.loads(r["locator"]), "claims": json.loads(r["claims"])}
@@ -517,7 +648,9 @@ class KnowledgeStoreCore(StoreBase):
             upd = {"makers": j(sorted(set(json.loads(old["makers"])) | set(makers))),
                    "review_flags": j(sorted(set(json.loads(old["review_flags"])) | set(flags)))}
             if old["evidence_class"] == INFERRED and evidence_class == DOCUMENTED:
-                upd["evidence_class"] = DOCUMENTED  # now stated in a document as well
+                # now stated in a document as well; method and confidence follow the documented statement, so
+                # the result does not depend on which came first
+                upd.update(evidence_class=DOCUMENTED, method=method, confidence=confidence)
             self.db.execute("UPDATE facts SET " + ", ".join(f"{k} = ?" for k in upd) + " WHERE fact_id = ?",
                             list(upd.values()) + [fid])
         self.db.execute("INSERT OR IGNORE INTO provenance (fact_id, document_id, document_version, block_id, locator, "

@@ -157,5 +157,15 @@ CREATE TABLE extraction_cache (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE document_meta (document_id TEXT PRIMARY KEY REFERENCES documents(document_id), format TEXT,
     suggestion TEXT, flags TEXT NOT NULL, reconciliation TEXT NOT NULL, notes TEXT NOT NULL, upload_event TEXT);
 """),
+    # 4: per-country document links (Tala's run): one document, one scope row per country. An upload from
+    # another country adds its link and never changes an existing one. Backfilled from documents.countries.
+    (4, """
+CREATE TABLE document_scopes (document_id TEXT NOT NULL REFERENCES documents(document_id), country TEXT NOT NULL,
+    applications TEXT NOT NULL, series_key TEXT NOT NULL, series_seq INTEGER NOT NULL, added_by TEXT NOT NULL,
+    added_at TEXT NOT NULL, PRIMARY KEY (document_id, country));
+CREATE INDEX ix_document_scopes_country ON document_scopes (country, series_key);
+INSERT INTO document_scopes SELECT d.document_id, c.value, d.applications, d.series_key, d.series_seq,
+    d.uploaded_by, d.uploaded_at FROM documents d, json_each(d.countries) c;
+"""),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
