@@ -139,6 +139,8 @@ An ADMIN_PROVIDED answer or correction from an authorised administrator in scope
 | An item absent from a new upload (V-2) | "Not in D4 v2: keep or retire?" The item stays active until answered |
 | QT-1, QT-3, QT-5 | As in §3. These concern missing knowledge, so nothing active is held |
 
+**AA-2a (coordinator ruling under SD-14, 2026-12-26):** an explicit single-sentence prose statement is clearly supported, not INFERRED, and auto-activates when it names two exact identifiers of entities that are themselves active or clearly supported (AA-1), uses a relationship verb from the vocabulary, has no negation, hedge or condition ("may", "probably", "usually", "if"), and conflicts with nothing. Its provenance is the sentence. Everything else from prose, all OCR text, and every derivation stays held as above. Reason: SD-14 asks only about ambiguous, uncertain or conflicting information; holding clear statements would be a restriction the Owner did not request. This supersedes kb-contract's "text-rule facts are INFERRED until reviewed" for these statements only.
+
 **AA-3: order independence (gap closed).** An auto-activated fact that later becomes CONFLICTING is withdrawn from the active version. This is audited, and the conflict is asked. The final active set therefore does not depend on upload order. An ADMIN_PROVIDED value is never withdrawn; it stays active (C-4).
 
 **AA-4: every auto-activation** creates a new ACTIVE version for that country. It is audited, echoed in analysis results, and can be rejected or rolled back like any other version.
