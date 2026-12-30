@@ -1,0 +1,8 @@
+From,To,Interaction,Doc Section
+mb-api-01,mb-auth-01,REST CALL,§4.1
+mb-auth-01,mb-db-01,JDBC,§4.2
+mb-api-01,mb-auth-01,SAML redirect,§4.3
+mb-auth-01,mb-mq-01,MQ PUT,§4.4
+mb-auth-01,mb-vm-01,HOSTED ON VM,§5.1
+mb-api-01,mb-lb-01,BEHIND F5,§5.2
+mb-db-01,mb-vm-01,HOSTED ON VM,

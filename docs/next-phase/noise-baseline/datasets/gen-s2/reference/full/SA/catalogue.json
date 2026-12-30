@@ -1,0 +1,165 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "SA",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "SA-DC1",
+   "name": "SA data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-SA-GEN",
+   "name": "Generator application SA (synthetic)",
+   "criticality": "TIER2",
+   "customer_facing": false,
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "dictionary_id": "DICT-SA-GEN",
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "sa-app02",
+   "name": "sa-app02 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-app03",
+   "name": "sa-app03 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-mq01",
+   "name": "sa-mq01 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-mq02",
+   "name": "sa-mq02 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-mq03",
+   "name": "sa-mq03 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-stor01",
+   "name": "sa-stor01 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-stor02",
+   "name": "sa-stor02 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-stor03",
+   "name": "sa-stor03 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-sw01",
+   "name": "sa-sw01 (synthetic)",
+   "category": "network",
+   "role": "network_switch",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  },
+  {
+   "resource_id": "sa-sw03",
+   "name": "sa-sw03 (synthetic)",
+   "category": "network",
+   "role": "network_switch",
+   "application_ids": [
+    "APP-SA-GEN"
+   ],
+   "owner_team": "SA Operations Team",
+   "oncall_ref": "oncall-sa-operations-team",
+   "monitored_by": [],
+   "data_center": "SA-DC1"
+  }
+ ],
+ "dependencies": []
+}

@@ -1,0 +1,320 @@
+From e6d8fe2b61d21b45cda06bb41cbf806c5a4dc08f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:47:48 +0000
+Subject: [PATCH] WIP (paused by Owner): progressive analysis for raw alerts,
+ unfinished, untested
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VnfRDjyzYxiY6oPTCPfPWW
+---
+ src/cmon/progressive.py | 170 ++++++++++++++++++++++++++++++++++++++++
+ src/cmon/web/index.html |  30 ++++++-
+ src/cmon/web/server.py  |  24 ++++--
+ tests/test_followup.py  |   2 +-
+ 4 files changed, 214 insertions(+), 12 deletions(-)
+ create mode 100644 src/cmon/progressive.py
+
+diff --git a/src/cmon/progressive.py b/src/cmon/progressive.py
+new file mode 100644
+index 0000000..1a69c84
+--- /dev/null
++++ b/src/cmon/progressive.py
+@@ -0,0 +1,170 @@
++"""Progressive analysis by knowledge level (P2-3): display-only additions to the Situations view.
++
++Standard library only, no network, no model. Everything here reads a finished
++:class:`cmon.intelligence.CountryReport` and adds lines for the page. It never changes a
++group, a situation, a recommendation, a review tier or a trigger.
++
++Two additions:
++
++- **Knowledge basis.** The report and each situation say which knowledge was used
++  (catalogue, dictionaries, source registry, aliases) and which is missing. With no
++  catalogue the line reads ``KNOWLEDGE_NONE``.
++- **Occurred at the same time (no known relationship).** For each situation, the alerts of
++  *other* situations in the same report (one country) within the correlation window of one
++  of its alerts, where at least one of the two resources has no catalogue entry. Labelled
++  TIME ONLY, confidence LOW, and never linked (R7.11, R8.7 stay). A pair of two catalogued
++  resources is left out: the catalogue has already decided that pair.
++"""
++
++from __future__ import annotations
++
++from datetime import timedelta
++from typing import Any, Iterable
++
++KNOWLEDGE_NONE = ("Knowledge used: none — application context, dependencies, root cause and business impact "
++                  "need the catalogue")
++FROM_ALERTS = ("From the alerts alone: duplicates, groups, episodes, flapping, recurrence watch and time-only "
++               "co-occurrence (confidence LOW, never linked)")
++TIME_ONLY_HEADING = "Occurred at the same time (no known relationship)"
++TIME_ONLY_LINE = "No dependency is known between these; not linked."
++TIME_ONLY_LABEL = "TIME ONLY"
++TIME_ONLY_CONFIDENCE = "LOW"
++MISSING_CATALOGUE = ("Catalogue (applications, components and dependencies): application context, "
++                     "architecture-aware correlation, probable root cause and business impact stay UNKNOWN")
++MISSING_DICTIONARY = ("Alert dictionary: conditions are matched on title words (BASE vocabulary), "
++                      "not on defined conditions")
++MISSING_SOURCES = ("Source registry: monitoring availability stays UNKNOWN and recoveries cannot be validated")
++_KNOWLEDGE_PREFIXES = ("catalogue ", "dictionary ", "sources ", "aliases ")
++
++
++def _has_catalogue(report: Any) -> bool:
++    return any(v.startswith("catalogue ") and not v.startswith("catalogue none") for v in report.reference_versions)
++
++
++def _groups_by_id(report: Any) -> dict[str, Any]:
++    return {g.group_id: g for g in report.groups}
++
++
++def unmapped_resources(report: Any) -> list[str]:
++    """Resources with no catalogue entry: every resource without a catalogue, else those whose
++    Affected applications line is the UNKNOWN "MAP" statement (intelligence._affected_applications)."""
++    resources = sorted({g.resource_id for g in report.groups})
++    if not _has_catalogue(report):
++        return resources
++    out: set[str] = set()
++    for a in report.assessments:
++        for st in a.affected_applications:
++            if st.code == "MAP" and st.label.value == "UNKNOWN":
++                rid = st.text.split(": not in catalogue", 1)[0]
++                if rid in resources:
++                    out.add(rid)
++    return sorted(out)
++
++
++def knowledge_basis(report: Any) -> dict[str, Any]:
++    """The report-level knowledge statement: level, line, knowledge used and missing knowledge."""
++    used = [v for v in report.reference_versions
++            if v.startswith(_KNOWLEDGE_PREFIXES) and not v.startswith("catalogue none")]
++    unmapped = unmapped_resources(report)
++    missing: list[str] = []
++    if not _has_catalogue(report):
++        missing.append(MISSING_CATALOGUE)
++    elif unmapped:
++        missing.append(f"Catalogue entries for {len(unmapped)} resource(s): {', '.join(unmapped)} — application, "
++                       f"dependencies, root cause and impact UNKNOWN for them; never linked by topology")
++    if not any(v.startswith("dictionary ") for v in used):
++        missing.append(MISSING_DICTIONARY)
++    if not any(v.startswith("sources ") for v in used):
++        missing.append(MISSING_SOURCES)
++    level = "none" if not _has_catalogue(report) else ("full" if not missing else "partial")
++    line = KNOWLEDGE_NONE if level == "none" else "Knowledge used: " + "; ".join(used)
++    return {"level": level, "line": line, "used": used, "missing": missing, "from_alerts": FROM_ALERTS,
++            "unmapped_resources": unmapped}
++
++
++def _situation_knowledge(report: Any, a: Any, unmapped: set[str], groups: dict[str, Any]) -> dict[str, Any]:
++    resources = sorted({groups[g].resource_id for g in a.situation.group_ids if g in groups})
++    if not _has_catalogue(report):
++        return {"line": KNOWLEDGE_NONE, "mapped": [], "unmapped": resources}
++    cat = next(v for v in report.reference_versions if v.startswith("catalogue "))
++    mapped = [r for r in resources if r not in unmapped]
++    off = [r for r in resources if r in unmapped]
++    parts = [f"Knowledge used: {cat} for {', '.join(mapped)}" if mapped else f"Knowledge used: {cat} (no resource "
++             f"of this situation is in it)"]
++    if off:
++        parts.append(f"no catalogue entry for {', '.join(off)}: application, dependencies, root cause and impact "
++                     f"UNKNOWN for them")
++    return {"line": "; ".join(parts), "mapped": mapped, "unmapped": off}
++
++
++def _window(report: Any) -> timedelta:
++    cfg = getattr(report, "correlation_config", None)
++    return getattr(cfg, "correlation_window", None) or timedelta(minutes=10)
++
++
++def _alerts_of(a: Any, groups: dict[str, Any]) -> list[tuple[Any, str]]:
++    return sorted(((al, groups[g].resource_id) for g in a.situation.group_ids if g in groups
++                   for al in groups[g].alerts), key=lambda x: (x[0].timestamp, x[0].alert_id))
++
++
++def time_only(report: Any) -> dict[str, list[dict[str, Any]]]:
++    """Per situation key, the other situations' alerts that occurred within the correlation window
++    of one of its alerts, where at least one of the two resources is not in the catalogue.
++    Deterministic (sorted by situation key, then time and alert ID); one country by construction."""
++    groups = _groups_by_id(report)
++    unmapped = set(unmapped_resources(report))
++    w = _window(report)
++    members = {a.situation.situation_key: _alerts_of(a, groups) for a in report.assessments}
++    out: dict[str, list[dict[str, Any]]] = {}
++    for key in sorted(members):
++        mine = members[key]
++        rows = []
++        for other in sorted(members):
++            if other == key:
++                continue
++            hits = [(t, tr) for t, tr in members[other]
++                    if any(abs(t.timestamp - s.timestamp) <= w and (sr in unmapped or tr in unmapped)
++                           for s, sr in mine)]
++            if not hits:
++                continue
++            ids = [t.alert_id for t, _ in hits]
++            res = sorted({tr for _, tr in hits})
++            first, last = hits[0][0].timestamp, hits[-1][0].timestamp
++            span = first.strftime("%H:%M:%S") + ("" if first == last else "-" + last.strftime("%H:%M:%S"))
++            rows.append({"situation_key": other, "alert_ids": ids, "resource_ids": res,
++                         "label": TIME_ONLY_LABEL, "confidence": TIME_ONLY_CONFIDENCE,
++                         "text": f"{other}: {len(ids)} alert(s) on {', '.join(res)} at {span}, within "
++                                 f"{int(w.total_seconds() // 60)} min of this situation ({', '.join(ids)})"})
++        out[key] = rows
++    return out
++
++
++def enrich_view(view: dict[str, Any], report: Any, display_only: bool = False) -> dict[str, Any]:
++    """A copy of ``situations_view(report)`` with the knowledge basis and the time-only lists.
++    ``display_only``: the store is not report-backed (raw-alert datasets), so the page shows the
++    analysis but opens records from the briefing as before."""
++    groups = _groups_by_id(report)
++    unmapped = set(unmapped_resources(report))
++    by_key = {a.situation.situation_key: a for a in report.assessments}
++    tonly = time_only(report)
++    sits = []
++    for s in view["situations"]:
++        a = by_key[s["situation_key"]]
++        sits.append({**s, "knowledge": _situation_knowledge(report, a, unmapped, groups),
++                     "time_only": {"heading": TIME_ONLY_HEADING, "line": TIME_ONLY_LINE,
++                                   "empty": f"None within the {int(_window(report).total_seconds() // 60)} min "
++                                            f"correlation window.",
++                                   "items": tonly.get(s["situation_key"], [])}})
++    out = {**view, "situations": sits, "knowledge": knowledge_basis(report)}
++    if display_only:
++        out["display_only"] = True
++    return out
++
++
++def briefing_alerts(items: Iterable[Any]) -> list[Any]:
++    """Every alert of a briefing, once (the input of a display-only analysis)."""
++    seen: dict[str, Any] = {}
++    for it in items:
++        for al in it.group.alerts:
++            seen.setdefault(al.alert_id, al)
++    return list(seen.values())
+diff --git a/src/cmon/web/index.html b/src/cmon/web/index.html
+index f621701..abbba24 100644
+--- a/src/cmon/web/index.html
++++ b/src/cmon/web/index.html
+@@ -158,6 +158,8 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px
+ .sit-lbl.INFERRED{background:light-dark(#fff3dd,#3a2e17)}.sit-lbl.UNKNOWN{background:light-dark(#eee,#333)}
+ .sit-refs{color:var(--muted);font-size:13px}
+ .sit-note{color:var(--muted);font-size:14px;margin:0 0 10px}
++.sit-kb{font-size:14px;margin:0 0 10px}.sit-kb ul{margin:4px 0 0;padding-left:18px;list-style:disc}
++.sit-lbl.TIME{background:light-dark(#f3eefc,#2c2340)}
+ .sit-open{margin:14px 0 2px;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--brick);
+  background:var(--panel);color:inherit;font:inherit;font-weight:600;cursor:pointer;width:100%}
+ @media(min-width:760px){.sit-open{width:auto}}
+@@ -167,6 +169,7 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px
+   <div class="wrap">
+     <div class="sit-head"><h2 id="sit-h">Situations</h2><span class="sit-meta" id="sit-meta"></span></div>
+     <p class="sit-note" id="sit-note"></p>
++    <div class="sit-kb" id="sit-kb" hidden></div>
+     <div id="sit-list"></div>
+   </div>
+ </section>
+@@ -183,19 +186,38 @@ footer{padding-block:18px 32px;color:var(--muted);font-size:14px;border-top:1px
+     document.getElementById('sit-meta').textContent =
+       `${data.country} · as of ${data.as_of} · ${data.environment} · ${data.situations.length} situation(s)`;
+     document.getElementById('sit-note').textContent =
+-      `Read-only. Reference data: ${(data.reference_versions || []).join('; ')}. Totals are a ${data.totals?.tag || 'synthetic test result'} for ${data.country} only.`;
++      `Read-only. Reference data: ${(data.reference_versions || []).join('; ')}. Totals are a ${data.totals?.tag || 'synthetic test result'} for ${data.country} only.` +
++      (data.display_only ? ' Analysis view: decision records for this dataset are opened from the briefing groups above; the workflow is unchanged.' : '');
++    // P2-3: the knowledge basis and the missing knowledge, as computed by cmon.progressive.
++    const kb = data.knowledge;
++    if (kb) {
++      const k = document.getElementById('sit-kb');
++      k.innerHTML = `<strong>${esc(kb.line)}</strong>` + (kb.missing.length ? `<div>Missing knowledge:</div><ul>${kb.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : '') +
++        `<div class="sit-refs">${esc(kb.from_alerts)}</div>`;
++      k.hidden = false;
++    }
++    const extra = s => {
++      let h = s.knowledge ? `<h3>Knowledge basis</h3><ul><li>${esc(s.knowledge.line)}</li></ul>` : '';
++      const rw = (s.forecast && s.forecast.recurrence_watch) || [];
++      if (rw.length) h += `<h3>Recurrence watch</h3><ul>${rw.map(r => line(r.statement)).join('')}</ul>`;
++      const t = s.time_only;
++      if (t) h += `<h3>${esc(t.heading)}</h3><ul>` + (t.items.length
++        ? t.items.map(x => `<li data-time-only="${esc(x.situation_key)}"><span class="sit-lbl TIME">${esc(x.label)}</span><span class="sit-lbl UNKNOWN">confidence ${esc(x.confidence)}</span>${esc(x.text)}</li>`).join('') + `<li>${esc(t.line)}</li>`
++        : `<li>${esc(t.empty)}</li>`) + '</ul>';
++      return h;
++    };
+     document.getElementById('sit-list').innerHTML = data.situations.map((s, i) => `
+       <details class="sit-card" ${i === 0 ? 'open' : ''}>
+         <summary>
+           <span class="sit-title">${esc(s.situation_key)}${s.leading ? ` · leading probable candidate ${esc(s.leading)}` : ''}</span>
+           <span class="sit-chips">
+             <span class="sit-chip ${s.recommendation === 'call_administrator' ? 'call' : ''}">${esc(REC[s.recommendation] || s.recommendation)}</span>
+-            <span class="sit-chip" title="tier ${esc(s.review_tier)}">${esc(s.review_tier_text)}</span>
++            ${data.display_only ? '' : `<span class="sit-chip" title="tier ${esc(s.review_tier)}">${esc(s.review_tier_text)}</span>`}
+             <span class="sit-chip">${esc(s.groups)} group(s)</span>
+           </span>
+         </summary>
+-        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}
+-          <button type="button" class="sit-open" data-key="${esc(s.situation_key)}" data-groups="${esc(JSON.stringify(s.group_ids || []))}">Open decision record</button></div>
++        <div class="sit-body">${s.headings.map(h => `<h3>${esc(h.title)}</h3><ul>${h.statements.map(line).join('')}</ul>`).join('')}${extra(s)}
++          ${data.display_only ? '' : `<button type="button" class="sit-open" data-key="${esc(s.situation_key)}" data-groups="${esc(JSON.stringify(s.group_ids || []))}">Open decision record</button>`}</div>
+       </details>`).join('');
+     // The button only hands the precomputed key and group IDs to Dev-1's hook; the workflow decides.
+     document.getElementById('sit-list').addEventListener('click', ev => {
+diff --git a/src/cmon/web/server.py b/src/cmon/web/server.py
+index 1103cf7..7a88e1e 100644
+--- a/src/cmon/web/server.py
++++ b/src/cmon/web/server.py
+@@ -108,18 +108,28 @@ UNSCOPED_BANNER = "Multi-country demonstration view: not country-segregated (pro
+ def page_boot(app: "App") -> dict[str, Any]:
+     """Boot data of the served page; an unscoped server carries the R10.10 banner."""
+     boot: dict[str, Any] = {"mode": "server", "dataset": app.dataset, "country": app.country,
+-                            **situations_boot(app.store)}
++                            **situations_boot(app.store, app.country)}
+     if app.country is None:
+         boot["banner"] = UNSCOPED_BANNER
+     return boot
+ 
+ 
+-def situations_boot(store: IncidentStore) -> dict[str, Any]:
+-    """The read-only Situations view data (Dev-2's situations_view) for a report store, one country."""
+-    if store.report is None:
++def situations_boot(store: IncidentStore, country: str | None = None) -> dict[str, Any]:
++    """The read-only Situations view data (Dev-2's situations_view) for one country, with the
++    knowledge basis and the time-only lists (P2-3, ``cmon.progressive``).
++
++    A report store shows its own report. A raw-alert store (shift, demo, synthetic) scoped to one
++    country is analysed here with no reference data, for display only: its groups, IDs, lead alerts
++    and recommendations equal the briefing's, and records are still opened from the briefing.
++    An unscoped store gets no intelligence data (R10.11)."""
++    from cmon.intelligence import analyse, situations_view
++    from cmon.progressive import briefing_alerts, enrich_view
++    if store.report is not None:
++        return {"situations": enrich_view(situations_view(store.report), store.report)}
++    if not country or not store.briefing.items or any(i.group.country != country for i in store.briefing.items):
+         return {}
+-    from cmon.intelligence import situations_view
+-    return {"situations": situations_view(store.report)}
++    report = analyse(briefing_alerts(store.briefing.items))[country]
++    return {"situations": enrich_view(situations_view(report), report, display_only=True)}
+ 
+ 
+ def render_page(boot: dict[str, Any], external_fonts: bool = False) -> str:
+@@ -140,7 +150,7 @@ def export_preview(store: IncidentStore, dataset: str, web_fonts: bool = False,
+     if foreign:
+         raise ValueError(f"the store holds other countries ({', '.join(foreign)}); build it with --country")
+     return render_page({"mode": "preview", "dataset": dataset, "country": country, "state": store.to_state(),
+-                        **situations_boot(store)}, external_fonts=web_fonts)
++                        **situations_boot(store, country)}, external_fonts=web_fonts)
+ 
+ 
+ class App:
+diff --git a/tests/test_followup.py b/tests/test_followup.py
+index ea08049..2ab5c18 100644
+--- a/tests/test_followup.py
++++ b/tests/test_followup.py
+@@ -516,7 +516,7 @@ def test_r12_19_other_country_alerts_never_fire_for_xa(monkeypatch):
+ def test_r12_20_export_shows_the_flag_only_after_it_exists(monkeypatch):
+     import cmon.web.server as srv
+     from cmon.web.server import export_preview
+-    monkeypatch.setattr(srv, "situations_boot", lambda store: {})  # the stub report has no situations view
++    monkeypatch.setattr(srv, "situations_boot", lambda store, country=None: {})  # the stub report has no situations view
+     sc = Scenario(monkeypatch)
+     aid = step1(sc)
+     def boot(html):
+-- 
+2.43.0
+

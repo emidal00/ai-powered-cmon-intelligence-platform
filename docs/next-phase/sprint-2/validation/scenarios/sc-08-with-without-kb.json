@@ -1,0 +1,42 @@
+{
+  "scenario_id": "SC-08",
+  "title": "The same shifts with and without the Knowledge Base",
+  "intent": "Run SC-01 (noise) and SC-07 (gaps) again with knowledge removed. Noise detection must still run on raw alerts. What changes must be stated as missing knowledge, and nothing may be invented. Removing knowledge must never turn a CALL symptom into a false-positive candidate.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "inputs": {
+    "a": "alerts of sc-01-db-outage-cascade.json, catalogue removed (knowledge all null), as_of 2026-04-14T09:00:00Z, window 2h",
+    "b": "alerts and catalogue of sc-07-monitoring-gaps.json, Defined Alerts kept, telemetry removed, window 2h",
+    "c": "alerts of sc-07-monitoring-gaps.json, catalogue and Defined Alerts removed, window 2h"
+  },
+  "alerts": "reused from the referenced files; no new alerts",
+  "knowledge": "as stated per input",
+  "expected": {
+    "a_noise_no_kb": {
+      "summary": {"alerts": 15, "problem_alerts": 10, "recovery_alerts": 5, "problem_groups": 5, "recovery_groups": 5, "duplicates": 5, "episodes": 5, "situations_with_problem": 5, "line": "10 problem alerts -> 5 groups -> 5 situations", "grouping_reduction": "50.0%", "situation_reduction": "50.0%", "alerts_per_situation": 3.0},
+      "unchanged_vs_sc01": ["DUPLICATE 3 (db01 value 2, svc-acct 1, gw01 2)", "STORM 0", "FLAPPING 0", "REPETITIVE 0", "SELF_RECOVERED 5", "every alert ID in exactly one group"],
+      "changed_vs_sc01": ["situations 2 -> 5 (no topology, so no links)", "situation_reduction 80.0% -> 50.0%", "potential impact UNKNOWN on every finding", "cascading and application breakdown UNAVAILABLE, 'needs catalogue'", "'Knowledge missing: catalogue' line present", "db01 still CALL (Rule 1, CRITICAL)"],
+      "false_positive_candidates_business": 0,
+      "fp_withheld_by_br_v5": 4,
+      "fp_withheld_ids": ["xa-hr-app01", "xa-cb-svc-acct", "xa-cb-svc-txn", "xa-cb-gw01"],
+      "ruling_note": "BR-V5 adopted (int-s2 2ddafa8). Abd accepts 0 as the safe outcome: without a KB nothing shows hr-app01 is unrelated. Original expectations: business 1 (hr-app01), pre-ruling spec 4. Each withheld episode should state 'FP assessment withheld: overlaps CRITICAL/CALL episode xa-cb-db01 within 10 min; no catalogue to rule out a relationship'. The 4 assumes D-8 is fixed",
+      "fp_detail": "Under the current spec rules, the svc-acct (12.5 min), svc-txn (12 min) and gw01 (11.5 min) episodes qualify as FALSE_POSITIVE_CANDIDATE once the KB is removed: below CRITICAL, recovered within 15 min, no impact field, and no longer in a CALL situation. Together with hr-app01 that makes 4. The business expectation is 1 (hr-app01 only)",
+      "must_not_flag": ["svc-acct, svc-txn or gw01 as FALSE_POSITIVE_CANDIDATE: they overlap a CRITICAL CALL episode within the 10 min correlation window [BR-V5]", "any situation link without a catalogue edge", "a co-occurrence presented as a link (it may appear only as 'Occurred within 10 min; no documented dependency; not linked')"]
+    },
+    "b_gaps_no_telemetry": {
+      "difference_from_sc07_2h": "dbh-mem-01 is no longer CONFIRMED. It joins the os-agent silence summary as INSUFFICIENT_EVIDENCE, and missing_information lists 'telemetry for xa-gp-dbh01/mem.used.pct'. dbh-cpu-01 stays INSUFFICIENT",
+      "findings_total": 8,
+      "by_class": {"CONFIRMED_GAP": 4, "POTENTIAL_GAP": 0, "INSUFFICIENT_EVIDENCE": 3, "MISSING_KNOWLEDGE": 1},
+      "unchanged": ["BLIND_SPOT auth01 CONFIRMED", "COMPONENT_UNMONITORED rpt02 CONFIRMED", "RULE_CONFLICT stor-lat CONFIRMED", "THRESHOLD_SUSPECT stor-pct-a CONFIRMED (definition-only; needs no telemetry)", "ENHANCEMENT G7-01 MISSING_KNOWLEDGE"]
+    },
+    "c_gaps_no_catalogue_no_defined_alerts": {
+      "findings_total": 0,
+      "capabilities": "every alert-gaps check UNAVAILABLE, naming what enables it: 'needs Defined Alerts' and/or 'needs catalogue'",
+      "must_not_flag": ["any CONFIRMED_GAP", "any component as unmonitored (nothing says what should be monitored)"]
+    },
+    "business_challenges": [
+      "BR-V5 (for Omar and Adam): without a KB, a non-CRITICAL episode that overlaps a CRITICAL or CALL episode in the same country within the correlation window (10 min) is not a FALSE_POSITIVE_CANDIDATE. This keeps N-5 (same type counts with and without the KB) true for FP and avoids labelling outage symptoms as noise. It is the safe direction: fewer labels, nothing hidden",
+      "N-5 as written conflicts with the FP rule in this scenario. Either BR-V5 is adopted, or N-5 must exclude FALSE_POSITIVE_CANDIDATE"
+    ]
+  }
+}

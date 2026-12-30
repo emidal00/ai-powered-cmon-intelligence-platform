@@ -1,0 +1,13 @@
+EXP-F PASS gaps, no filter: 28 shown, 28 in CSV
+EXP-F PASS gaps, classification CONFIRMED_GAP: 3 shown, 3 in CSV
+EXP-F PASS gaps, classification CONFIRMED_GAP: comment row names the filter: # country XA; window 2h 2026-03-10T07:45:00Z to 2026-03-10T09:45:00Z; filter: classification=CONFIRMED_GAP type=all confidence=all; 3 of 28 
+EXP-F PASS gaps, classification POTENTIAL_GAP: 1 shown, 1 in CSV
+EXP-F PASS gaps, classification POTENTIAL_GAP: comment row names the filter: # country XA; window 2h 2026-03-10T07:45:00Z to 2026-03-10T09:45:00Z; filter: classification=POTENTIAL_GAP type=all confidence=all; 1 of 28 
+EXP-F PASS gaps, classification INSUFFICIENT_EVIDENCE: 6 shown, 6 in CSV
+EXP-F PASS gaps, classification INSUFFICIENT_EVIDENCE: comment row names the filter: # country XA; window 2h 2026-03-10T07:45:00Z to 2026-03-10T09:45:00Z; filter: classification=INSUFFICIENT_EVIDENCE type=all confidence=all; 
+EXP-F PASS gaps, classification MISSING_KNOWLEDGE: 18 shown, 18 in CSV
+EXP-F PASS gaps, classification MISSING_KNOWLEDGE: comment row names the filter: # country XA; window 2h 2026-03-10T07:45:00Z to 2026-03-10T09:45:00Z; filter: classification=MISSING_KNOWLEDGE type=all confidence=all; 18 o
+EXP-F PASS gaps, confidence HIGH: 3 shown, 3 in CSV
+EXP-F PASS noise findings, source apm-agent: 1 shown, 1 in CSV
+EXP-F PASS noise groups, source apm-agent: comment row names the filter: # country XA; window 2h 2026-03-10T07:45:00Z to 2026-03-10T09:45:00Z; filter: groups=problem application=all source=apm-agent severity=all; 
+EXP-F ALL PASS

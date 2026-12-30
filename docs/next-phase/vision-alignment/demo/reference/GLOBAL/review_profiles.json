@@ -1,0 +1,37 @@
+{
+  "schema": "cmon.review_profiles/1",
+  "file": "review_profiles",
+  "version": 1,
+  "approved_by_role": "Review standards owner (synthetic)",
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "Process Owner Hadi (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Global acknowledgement eligibility fallback (SD-7)"
+  },
+  "profiles": [
+    {
+      "profile_id": "RP-GLOBAL",
+      "application": "*",
+      "acknowledgement": {
+        "enabled": true,
+        "max_severity": "WARNING",
+        "never_class_conditions": [],
+        "max_class_size": 20,
+        "max_class_span_minutes": 60,
+        "require_impact_evidence": false,
+        "signature_attributes": []
+      },
+      "follow_up": {
+        "severity_step": 1,
+        "recurrence": {
+          "count": 5,
+          "window_minutes": 60
+        },
+        "impact_step": {}
+      }
+    }
+  ]
+}

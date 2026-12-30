@@ -1,0 +1,8 @@
+{
+  "variant": "V-NOCONFLICT",
+  "description": "Remove the array health OK event",
+  "evaluate_at": null,
+  "remove_alert_ids": [
+    "MB-006"
+  ]
+}

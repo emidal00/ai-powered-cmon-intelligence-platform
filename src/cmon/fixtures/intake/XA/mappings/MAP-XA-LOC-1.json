@@ -1,0 +1,94 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-LOC-1",
+  "source_kind": "location_mapping",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthHosting",
+  "source_format": "xlsx",
+  "source_document": "Hosting.xlsx",
+  "source_document_version": "2026-02-15",
+  "row_meaning": "one component hosted on one platform",
+  "date_format": "",
+  "time_zone": "",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "resource_id",
+   "required": "MIN",
+   "source_field": "Server",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "platform_id",
+   "required": "MIN",
+   "source_field": "Platform",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "platform_type",
+   "required": "MIN",
+   "source_field": "Platform Type",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-HOST",
+   "default": "other",
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "cluster",
+   "required": "OPT",
+   "source_field": "Cluster",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "site",
+   "required": "OPT",
+   "source_field": "Site",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "country",
+   "required": "OPT",
+   "source_field": "Country",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-HOST": {
+   "field": "platform_type",
+   "values": {
+    "POWER LPAR": "power_host",
+    "HCI NODE": "hci_node"
+   },
+   "unlisted": "OTHER",
+   "notes": "BQ-31 hosting roles"
+  }
+ }
+}

@@ -1,0 +1,27 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic.",
+  "documented": [
+    "xa-vd-gw01 -[calls]-> xa-vd-auth01",
+    "xa-vd-gw01 -[calls]-> xa-vd-xfer01",
+    "xa-vd-gw01 -[calls]-> xa-vd-stmt01",
+    "xa-vd-xfer01 -[stores_in]-> xa-vd-db01",
+    "xa-vd-xfer01 -[publishes_to]-> xa-vd-mq01",
+    "xa-vd-stmt01 -[stores_in]-> xa-vd-db02",
+    "xa-vd-db01 -[uses_storage]-> xa-vd-stor01",
+    "xa-vd-db02 -[uses_storage]-> xa-vd-stor02",
+    "xa-vd-auth01 -[runs_on]-> xa-vd-vm01",
+    "xa-vd-xfer01 -[runs_on]-> xa-vd-vm01",
+    "xa-vd-stmt01 -[runs_on]-> xa-vd-vm01",
+    "xa-vd-vm01 -[routes_via]-> xa-vd-sw01",
+    "xa-vd-vm01 -[runs_on]-> xa-vd-hci01",
+    "xa-vd-crm01 -[runs_on]-> xa-vd-crmvm01",
+    "xa-vd-crmvm01 -[runs_on]-> xa-vd-hci01"
+  ],
+  "missing": [
+    {
+      "resource_id": "xa-vd-fraud01",
+      "reason": "listed in the Application Dictionary, absent from the architecture document (no edges)"
+    }
+  ],
+  "inferred_for_validation": []
+}

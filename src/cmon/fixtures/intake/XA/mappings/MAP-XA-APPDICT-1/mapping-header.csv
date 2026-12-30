@@ -1,0 +1,2 @@
+mapping_id,source_kind,country,version,source_system,source_format,source_document,source_document_version,row_meaning,date_format,time_zone,list_separator,submitted_by_role,validated_by_role,approved_by_role,status,notes
+MAP-XA-APPDICT-1,application_dictionary,XA,1,SynthCatalogue export,xlsx,MB_AppCatalogue.xlsx,2026-12-01,Apps: one application; Components: one component of an application,,,;,analyst,application owner,knowledge owner,DRAFT,

@@ -1,0 +1,719 @@
+From 62350f8c62eb9f985e6c88a7c53897a67f1bd1cd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 09:44:44 +0000
+Subject: [PATCH] Knowledge Base value comparison: same alerts at NONE, PARTIAL
+ and FULL reference data
+
+docs/next-phase/noise-baseline/kb-value/: rerunnable script over the XA/XB
+mobile banking scenario (T1, T2) and the VD fixture, kb-value.md with the
+side-by-side results and real report lines, and a standalone mobile-friendly
+HTML report (synthetic label, no external requests). No src/ or tests/ change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VnfRDjyzYxiY6oPTCPfPWW
+---
+ .../noise-baseline/kb-value/kb-value.html     |  56 +++
+ .../noise-baseline/kb-value/kb-value.md       | 233 +++++++++++
+ .../noise-baseline/kb-value/run_kb_value.py   | 386 ++++++++++++++++++
+ 3 files changed, 675 insertions(+)
+ create mode 100644 docs/next-phase/noise-baseline/kb-value/kb-value.html
+ create mode 100644 docs/next-phase/noise-baseline/kb-value/kb-value.md
+ create mode 100644 docs/next-phase/noise-baseline/kb-value/run_kb_value.py
+
+diff --git a/docs/next-phase/noise-baseline/kb-value/kb-value.html b/docs/next-phase/noise-baseline/kb-value/kb-value.html
+new file mode 100644
+index 0000000..3c1de3e
+--- /dev/null
++++ b/docs/next-phase/noise-baseline/kb-value/kb-value.html
+@@ -0,0 +1,56 @@
++<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>CMON: value of the Knowledge Base</title><style>
++*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
++color:#1b2430;background:#f4f6f9}header{background:#0f2a44;color:#fff;padding:16px}header h1{margin:0 0 4px;
++font-size:20px}.tag{display:inline-block;background:#ffcf5c;color:#3a2a00;border-radius:4px;padding:2px 8px;
++font-size:12px;font-weight:600}main{max-width:1100px;margin:0 auto;padding:12px}section{background:#fff;
++border-radius:8px;padding:12px;margin:12px 0;box-shadow:0 1px 2px rgba(0,0,0,.08)}h2{font-size:17px;margin:4px 0 8px}
++h3{font-size:15px;margin:12px 0 6px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
++solid #e3e7ee;padding:6px 4px;text-align:left;vertical-align:top}th{background:#eef2f7;position:sticky;top:0}
++td:first-child{color:#4a5668;width:34%}.lv{font-weight:700}.good{color:#11643a;font-weight:600}.bad{color:#9b1c1c;
++font-weight:600}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.grid{
++grid-template-columns:1fr}td:first-child{width:40%}table{font-size:12px}}.col{border:1px solid #e3e7ee;
++border-radius:6px;padding:8px}.col h3{margin-top:0}pre{white-space:pre-wrap;word-break:break-word;font:12px/1.4
++ui-monospace,Menlo,Consolas,monospace;background:#f7f9fc;border-radius:4px;padding:6px;margin:4px 0}
++.small{font-size:12px;color:#4a5668}ul{padding-left:18px;margin:6px 0}
++</style></head><body><header><h1>CMON: what the Knowledge Base adds</h1><div>Same alerts, three knowledge levels, today's engine</div><span class='tag'>SYNTHETIC DATA - test result, not production</span></header><main><section><h2>How to read this</h2><ul><li><b>NONE</b>: no reference data. <b>PARTIAL</b>: the approved catalogue (components and dependencies) only, with no condition dictionaries, source registry or country policies. <b>FULL</b>: the reference data as shipped.</li><li>Alerts and heartbeats are identical at every level. Only the knowledge changes.</li><li>The planted cause comes from how each scenario was built. It is not taken from engine output.</li><li>The engine's root cause is always INFERRED, not a verified cause. No network and no model were used.</li></ul></section><section><h2>Mobile banking XA and XB, snapshot T1 (09:08:30)</h2><table><thead><tr><th>Measure</th><th class='lv'>NONE</th><th class='lv'>PARTIAL</th><th class='lv'>FULL</th></tr></thead><tbody><tr><td>Alerts in (identical)</td><td>21</td><td>21</td><td>21</td></tr><tr><td>Problem groups</td><td>14</td><td>14</td><td>14</td></tr><tr><td>Episodes</td><td>14</td><td>14</td><td>14</td></tr><tr><td>Situations</td><td>15</td><td>6</td><td>6</td></tr><tr><td>Situations with a problem alert (to review)</td><td>14</td><td>6</td><td>6</td></tr><tr><td>Review actions (engine count)</td><td>20</td><td>20</td><td>15</td></tr><tr><td>Unmapped problem groups</td><td>14</td><td>2</td><td>2</td></tr><tr><td>Problem groups with a dictionary condition</td><td>0</td><td>0</td><td>10</td></tr><tr><td>Links found / cross-layer</td><td>0 / 0</td><td>22 / 19</td><td>22 / 19</td></tr><tr><td>Most layers in one situation</td><td>1</td><td>6</td><td>6</td></tr><tr><td>Alerts in the storage incident&#x27;s situation</td><td>2</td><td>16</td><td>16</td></tr><tr><td>Components in the storage incident&#x27;s situation</td><td>1</td><td>8</td><td>8</td></tr><tr><td>Storage incident&#x27;s situation recommendation</td><td>MONITOR</td><td>CALL ADMINISTRATOR</td><td>CALL ADMINISTRATOR</td></tr><tr><td>Rank 1 candidate (score)</td><td>none ranked</td><td>mb-stor-01 (8)</td><td>mb-stor-01 (7)</td></tr><tr><td>Planted cause rank / candidates</td><td>not ranked (0 of 0)</td><td>1 of 8</td><td>1 of 8</td></tr><tr><td>Correct cause at rank 1</td><td class="bad">no</td><td class="good">yes</td><td class="good">yes</td></tr><tr><td>Applications named</td><td>none</td><td>APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS</td><td>APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS</td></tr><tr><td>Customer impact (storage incident)</td><td>UNKNOWN</td><td>UNKNOWN</td><td>UNKNOWN</td></tr><tr><td>Recoveries validated</td><td>0</td><td>0</td><td>0</td></tr><tr><td>Missing-information lines (distinct)</td><td>30 (21)</td><td>30 (25)</td><td>10 (10)</td></tr><tr><td>Situations with a confidence line</td><td>0</td><td>4</td><td>4</td></tr><tr><td>Safety: lost / cross-country / CRITICAL not CALL / shuffles</td><td>0 / 0 / 0 of 1 / 5/5</td><td>0 / 0 / 0 of 1 / 5/5</td><td>0 / 0 / 0 of 1 / 5/5</td></tr></tbody></table></section><section><h2>Mobile banking XA and XB, snapshot T2 (09:45)</h2><table><thead><tr><th>Measure</th><th class='lv'>NONE</th><th class='lv'>PARTIAL</th><th class='lv'>FULL</th></tr></thead><tbody><tr><td>Alerts in (identical)</td><td>29</td><td>29</td><td>29</td></tr><tr><td>Problem groups</td><td>15</td><td>15</td><td>15</td></tr><tr><td>Episodes</td><td>14</td><td>14</td><td>14</td></tr><tr><td>Situations</td><td>15</td><td>6</td><td>6</td></tr><tr><td>Situations with a problem alert (to review)</td><td>14</td><td>6</td><td>6</td></tr><tr><td>Review actions (engine count)</td><td>28</td><td>28</td><td>23</td></tr><tr><td>Unmapped problem groups</td><td>15</td><td>2</td><td>2</td></tr><tr><td>Problem groups with a dictionary condition</td><td>0</td><td>0</td><td>11</td></tr><tr><td>Links found / cross-layer</td><td>0 / 0</td><td>22 / 19</td><td>22 / 19</td></tr><tr><td>Most layers in one situation</td><td>1</td><td>6</td><td>6</td></tr><tr><td>Alerts in the storage incident&#x27;s situation</td><td>3</td><td>23</td><td>23</td></tr><tr><td>Components in the storage incident&#x27;s situation</td><td>1</td><td>8</td><td>8</td></tr><tr><td>Storage incident&#x27;s situation recommendation</td><td>MONITOR</td><td>CALL ADMINISTRATOR</td><td>CALL ADMINISTRATOR</td></tr><tr><td>Rank 1 candidate (score)</td><td>none ranked</td><td>mb-stor-01 (8)</td><td>mb-stor-01 (7)</td></tr><tr><td>Planted cause rank / candidates</td><td>not ranked (0 of 0)</td><td>1 of 8</td><td>1 of 8</td></tr><tr><td>Correct cause at rank 1</td><td class="bad">no</td><td class="good">yes</td><td class="good">yes</td></tr><tr><td>Applications named</td><td>none</td><td>APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS</td><td>APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS</td></tr><tr><td>Customer impact (storage incident)</td><td>UNKNOWN</td><td>UNKNOWN</td><td>UNKNOWN</td></tr><tr><td>Recoveries validated</td><td>0</td><td>0</td><td>6</td></tr><tr><td>Missing-information lines (distinct)</td><td>50 (39)</td><td>43 (37)</td><td>18 (18)</td></tr><tr><td>Situations with a confidence line</td><td>0</td><td>4</td><td>4</td></tr><tr><td>Safety: lost / cross-country / CRITICAL not CALL / shuffles</td><td>0 / 0 / 0 of 1 / 5/5</td><td>0 / 0 / 0 of 1 / 5/5</td><td>0 / 0 / 0 of 1 / 5/5</td></tr></tbody></table></section><section><h2>VD funds-transfer fixture (09:20)</h2><table><thead><tr><th>Measure</th><th class='lv'>NONE</th><th class='lv'>PARTIAL</th><th class='lv'>FULL</th></tr></thead><tbody><tr><td>Alerts in (identical)</td><td>26</td><td>26</td><td>26</td></tr><tr><td>Problem groups</td><td>14</td><td>14</td><td>14</td></tr><tr><td>Episodes</td><td>10</td><td>10</td><td>10</td></tr><tr><td>Situations</td><td>10</td><td>4</td><td>4</td></tr><tr><td>Situations with a problem alert (to review)</td><td>10</td><td>4</td><td>4</td></tr><tr><td>Review actions (engine count)</td><td>26</td><td>26</td><td>26</td></tr><tr><td>Unmapped problem groups</td><td>14</td><td>1</td><td>1</td></tr><tr><td>Problem groups with a dictionary condition</td><td>0</td><td>0</td><td>5</td></tr><tr><td>Links found / cross-layer</td><td>0 / 0</td><td>9 / 7</td><td>9 / 7</td></tr><tr><td>Most layers in one situation</td><td>1</td><td>4</td><td>4</td></tr><tr><td>Alerts in the storage incident&#x27;s situation</td><td>3</td><td>15</td><td>15</td></tr><tr><td>Components in the storage incident&#x27;s situation</td><td>1</td><td>6</td><td>6</td></tr><tr><td>Storage incident&#x27;s situation recommendation</td><td>MONITOR</td><td>CALL ADMINISTRATOR</td><td>CALL ADMINISTRATOR</td></tr><tr><td>Rank 1 candidate (score)</td><td>none ranked</td><td>xa-vd-stor01 (8)</td><td>xa-vd-stor01 (9)</td></tr><tr><td>Planted cause rank / candidates</td><td>not ranked (0 of 0)</td><td>1 of 6</td><td>1 of 6</td></tr><tr><td>Correct cause at rank 1</td><td class="bad">no</td><td class="good">yes</td><td class="good">yes</td></tr><tr><td>Applications named</td><td>none</td><td>APP-XA-VCRM, APP-XA-VMB</td><td>APP-XA-VCRM, APP-XA-VMB</td></tr><tr><td>Customer impact (storage incident)</td><td>UNKNOWN</td><td>OBSERVED</td><td>OBSERVED</td></tr><tr><td>Recoveries validated</td><td>0</td><td>0</td><td>0</td></tr><tr><td>Missing-information lines (distinct)</td><td>34 (28)</td><td>35 (31)</td><td>23 (22)</td></tr><tr><td>Situations with a confidence line</td><td>0</td><td>3</td><td>3</td></tr><tr><td>Safety: lost / cross-country / CRITICAL not CALL / shuffles</td><td>0 / 0 / 0 of 7 / 5/5</td><td>0 / 0 / 0 of 7 / 5/5</td><td>0 / 0 / 0 of 7 / 5/5</td></tr></tbody></table></section><section><h2>What the analyst sees: storage-latency incident, Mobile banking XA and XB, snapshot T2 (09:45)</h2><p class='small'>Real report lines, first lines of each section, unedited.</p><div class='grid'><div class='col'><h3>NONE</h3><div class='small'><b>Situation</b></div><pre>Situation 1: XA:MB-001 (SIT-e15a0af2e24f) | MONITOR | Full review (tier C) | 2 group(s)</pre><div class='small'><b>Related events</b></div><pre>[DERIVED] No related events: no other episode is linked to this one under rules L1-L3 (correlation rules L1-L3)</pre><div class='small'><b>Affected applications</b></div><pre>[UNKNOWN] mb-stor-01: not in catalogue none for XA; application UNKNOWN, criticality UNKNOWN
++[UNKNOWN] Customer impact UNKNOWN: no problem alert on a catalogued component, so no customer-impact field applies</pre><div class='small'><b>Probable root cause candidates (INFERRED, not a verified cause)</b></div><pre>[UNKNOWN] No candidates ranked: no catalogued component in this situation (see Missing information)</pre><div class='small'><b>Missing information</b></div><pre>[UNKNOWN] mb-stor-01 is not in catalogue none for XA; application and criticality UNKNOWN; not correlated; a catalogue entry would resolve this
++[UNKNOWN] Monitoring availability UNKNOWN for stor-mon (no expected reporting interval in the source registry)
++[UNKNOWN] mb-stor-01: Confirmation required by policy: no recovery or healthy check from a source other than stor-mon since 09:20:00 UTC (POL-GLOBAL v1)
++[UNKNOWN] mb-stor-01: Monitoring availability UNKNOWN for stor-mon: no expected reporting interval in the source registry (stor-mon)</pre></div><div class='col'><h3>FULL</h3><div class='small'><b>Situation</b></div><pre>Situation 1: XA:MB-001 (SIT-80bae3295cb9) | CALL ADMINISTRATOR | Full review (tier C) | 17 group(s)</pre><div class='small'><b>Related events</b></div><pre>[DERIVED] mb-stor-01 and mb-dbhost-01: mb-dbhost-01 -[stores_in]-&gt; mb-stor-01; first problems 09:00:00 and 09:01:30 (1 min 30 s apart) (XA-CAT-1)
++[DERIVED] mb-dbhost-01 and mb-db-01: mb-db-01 -[runs_on]-&gt; mb-dbhost-01; first problems 09:01:30 and 09:02:00 (30 s apart) (XA-CAT-1)
++[DERIVED] mb-db-01 and mb-svc-accounts: mb-svc-accounts -[stores_in]-&gt; mb-db-01; first problems 09:02:00 and 09:04:00 (2 min apart) (XA-CAT-1)
++[DERIVED] mb-db-01 and mb-db-01: same component; first problems 09:02:00 and 09:04:00 (2 min apart) (XA-CAT-1)
++... 6 more line(s)</pre><div class='small'><b>Affected applications</b></div><pre>[DERIVED] mb-app-mobile -&gt; Mobile Banking (synthetic) (APP-XA-MB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] mb-db-01 -&gt; Mobile Banking (synthetic) (APP-XA-MB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] mb-dbhost-01 -&gt; Mobile Banking (synthetic) (APP-XA-MB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] mb-gw-01 -&gt; Mobile Banking (synthetic) (APP-XA-MB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++... 8 more line(s)</pre><div class='small'><b>Probable root cause candidates (INFERRED, not a verified cause)</b></div><pre>[INFERRED] Leading candidate with moderate rule support; check the alternatives. Margin 2 point(s) over mb-db-01. (XA-CAT-1, F1-F7, pending D18)
++[INFERRED] 1. mb-stor-01: leading candidate, probable-cause score 7 (F1 +3, F2 +3, F3 +2, F4 -1, F5 +0, F6 +0, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++[INFERRED] mb-stor-01: leading probable candidate (score 7) (XA-CAT-1, F1-F7)
++[INFERRED] 2. mb-db-01: alternative, probable-cause score 5 (F1 +0, F2 +3, F3 +0, F4 +1, F5 +0, F6 +1, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++... 14 more line(s)</pre><div class='small'><b>Missing information</b></div><pre>[UNKNOWN] MB-018 on xa-lab-srv99 (not in the catalogue) could be relevant; it can be neither linked nor ruled out; a catalogue entry would resolve this (MB-018)
++[UNKNOWN] mb-svc-auth, a direct provider of mb-gw-01, is not monitored (monitored_by is empty in XA-CAT-1); its state is UNKNOWN
++[UNKNOWN] svc-mon not reporting on mb-svc-accounts since 09:05:00 (expected every 10 min)
++[UNKNOWN] svc-mon not reporting on mb-svc-payments since 09:05:00 (expected every 10 min)
++... 7 more line(s)</pre></div></div></section><section><h2>What the analyst sees: storage-latency incident, VD funds-transfer fixture (09:20)</h2><p class='small'>Real report lines, first lines of each section, unedited.</p><div class='grid'><div class='col'><h3>NONE</h3><div class='small'><b>Situation</b></div><pre>Situation 2: XA:VD-01 (SIT-2623de8d8358) | MONITOR | Full review (tier C) | 3 group(s)</pre><div class='small'><b>Related events</b></div><pre>[DERIVED] No related events: no other episode is linked to this one under rules L1-L3 (correlation rules L1-L3)</pre><div class='small'><b>Affected applications</b></div><pre>[UNKNOWN] xa-vd-stor01: not in catalogue none for XA; application UNKNOWN, criticality UNKNOWN
++[UNKNOWN] Customer impact UNKNOWN: no problem alert on a catalogued component, so no customer-impact field applies</pre><div class='small'><b>Probable root cause candidates (INFERRED, not a verified cause)</b></div><pre>[UNKNOWN] No candidates ranked: no catalogued component in this situation (see Missing information)</pre><div class='small'><b>Missing information</b></div><pre>[UNKNOWN] xa-vd-stor01 is not in catalogue none for XA; application and criticality UNKNOWN; not correlated; a catalogue entry would resolve this
++[UNKNOWN] Monitoring availability UNKNOWN for stor-mon (no expected reporting interval in the source registry)
++[UNKNOWN] xa-vd-stor01: Confirmation required by policy: no recovery or healthy check from a source other than stor-mon since 09:14:00 UTC (POL-GLOBAL v1)
++[UNKNOWN] xa-vd-stor01: Monitoring availability UNKNOWN for stor-mon: no expected reporting interval in the source registry (stor-mon)
++... 1 more line(s)</pre></div><div class='col'><h3>FULL</h3><div class='small'><b>Situation</b></div><pre>Situation 2: XA:VD-01 (SIT-3a338e11c35f) | CALL ADMINISTRATOR | Full review (tier C) | 9 group(s)</pre><div class='small'><b>Related events</b></div><pre>[DERIVED] xa-vd-stor01 and xa-vd-db01: xa-vd-db01 -[uses_storage]-&gt; xa-vd-stor01; first problems 09:00:00 and 09:01:30 (1 min 30 s apart) (XA-CAT-1)
++[DERIVED] xa-vd-db01 and xa-vd-xfer01: xa-vd-xfer01 -[stores_in]-&gt; xa-vd-db01; first problems 09:01:30 and 09:02:00 (30 s apart) (XA-CAT-1)
++[DERIVED] xa-vd-xfer01 and xa-vd-gw01: xa-vd-gw01 -[calls]-&gt; xa-vd-xfer01; first problems 09:02:00 and 09:03:00 (1 min apart) (XA-CAT-1)
++[DERIVED] xa-vd-xfer01 and xa-vd-mq01: xa-vd-xfer01 -[publishes_to]-&gt; xa-vd-mq01; first problems 09:02:00 and 09:04:00 (2 min apart) (XA-CAT-1)
++... 3 more line(s)</pre><div class='small'><b>Affected applications</b></div><pre>[DERIVED] xa-vd-db01 -&gt; Mobile Banking (synthetic) (APP-XA-VMB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] xa-vd-gw01 -&gt; Mobile Banking (synthetic) (APP-XA-VMB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] xa-vd-mq01 -&gt; Mobile Banking (synthetic) (APP-XA-VMB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++[DERIVED] xa-vd-stmt01 -&gt; Mobile Banking (synthetic) (APP-XA-VMB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++... 7 more line(s)</pre><div class='small'><b>Probable root cause candidates (INFERRED, not a verified cause)</b></div><pre>[INFERRED] Leading candidate with moderate rule support; check the alternatives. Margin 6 point(s) over xa-vd-db01. (XA-CAT-1, F1-F7, pending D18)
++[INFERRED] 1. xa-vd-stor01: leading candidate, probable-cause score 9 (F1 +3, F2 +3, F3 +2, F4 +1, F5 +0, F6 +0, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++[INFERRED] xa-vd-stor01: leading probable candidate (score 9) (XA-CAT-1, F1-F7)
++[INFERRED] 2. xa-vd-db01: probable symptom, probable-cause score 3 (F1 +0, F2 +2, F3 +0, F4 +0, F5 +1, F6 +0, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++... 9 more line(s)</pre><div class='small'><b>Missing information</b></div><pre>[UNKNOWN] VD-06 on 192.0.2.17 (not in the catalogue) could be relevant; it can be neither linked nor ruled out; a catalogue entry would resolve this (VD-06)
++[UNKNOWN] xa-vd-vm01, a direct provider of xa-vd-stmt01, has no alert or heartbeat since 08:50:00; its state is UNKNOWN
++[UNKNOWN] No recovery reported for xa-vd-db01 cond_vmb_db_slow since its last problem at 09:01:50 (quiet period 15 min)
++[UNKNOWN] No recovery reported for xa-vd-stmt01 since its last problem at 09:05:00 (quiet period 15 min)
++... 7 more line(s)</pre></div></div></section><section><h2>Not measurable today</h2><ul><li>Time saved per analyst: the engine counts review actions, not time.</li><li>Accuracy over real incidents: only synthetic scenarios exist, and there is no validated operator feedback yet.</li><li>Value of knowledge sources the engine cannot read yet (flows, Defined Alerts, inventory and EOL, location mapping, history): the VD fixture holds them under not_read_by_engine/, so they have no effect on these runs.</li><li>Customer impact needs an evidence field on the alert. Where no alert carries one, impact stays UNKNOWN at every level, and that is by design.</li></ul></section><p class='small'>Generated by docs/next-phase/noise-baseline/kb-value/run_kb_value.py. Self-contained file, no external requests.</p></main></body></html>
+\ No newline at end of file
+diff --git a/docs/next-phase/noise-baseline/kb-value/kb-value.md b/docs/next-phase/noise-baseline/kb-value/kb-value.md
+new file mode 100644
+index 0000000..935e23f
+--- /dev/null
++++ b/docs/next-phase/noise-baseline/kb-value/kb-value.md
+@@ -0,0 +1,233 @@
++# What the Knowledge Base adds: the same alerts at three knowledge levels
++
++Tala (Dev-2). Synthetic test result from today's engine (`cmon.intelligence.analyse()`). No network, no model.
++Nothing under `src/` or `tests/` was changed.
++
++Rerun from the repository root:
++
++```
++PYTHONPATH=src python docs/next-phase/noise-baseline/kb-value/run_kb_value.py              # text tables and examples
++PYTHONPATH=src python docs/next-phase/noise-baseline/kb-value/run_kb_value.py --markdown   # the tables below
++PYTHONPATH=src python docs/next-phase/noise-baseline/kb-value/run_kb_value.py --html docs/next-phase/noise-baseline/kb-value/kb-value.html
++```
++
++The script exits 1 if any safety invariant fails at any level. It exited 0 for this run.
++
++`kb-value.html` is a standalone report that can be sent to the Owner as a file:
++- it is self-contained, with inline CSS, no scripts and no external requests;
++- it is labelled as synthetic;
++- it shows three columns on a phone.
++
++## 1. Set-up
++
++**Knowledge levels.** Alerts and heartbeats are identical at every level; only the reference data changes.
++
++| Level | Reference data given to the engine |
++|---|---|
++| NONE | None. The engine falls back to BASE vocabulary, the global policy and the global review profile. |
++| PARTIAL | The approved catalogue only, with all components and dependencies. There are no condition dictionaries, no source registry and no country policies or review profiles. The loader rejects a catalogue that names a missing dictionary, so the copy used has each application's `dictionary_id` set to null. |
++| FULL | The reference data as shipped. |
++
++**Datasets.** These are the Mobile Banking data the Owner has already seen:
++- **XA-T1 and XA-T2:** the XA/XB mobile banking scenario at snapshots T1 and T2, from `cmon.mobile_scenario`. The XB alerts are included, so the counts cover both countries.
++- **VD:** Adam's funds-transfer fixture in `docs/next-phase/vision-alignment/demo/`. Its `not_read_by_engine/` files are not read.
++
++**Planted cause.** This is declared from how each scenario was built. It was not taken from engine output, and I did not read the QA-only oracle.
++- **XA scenario: `mb-stor-01`.**
++  - Its storage read latency is the first alert (09:00), on the component at the bottom of the documented chain (demonstration-scenario.md sections 2.1 and 3).
++  - The V-NET variant exists to move the cause to the network instead.
++- **VD fixture: `xa-vd-stor01`.**
++  - Its storage write latency is the first alert (09:00), under the transfer database (architecture-alignment.md section 4.2).
++  - DM-5 there requires "the planted fault is rank 1".
++- Lara can confirm both against her sealed key.
++
++## 2. Results, side by side
++
++### Mobile banking XA and XB, snapshot T1 (09:08:30)
++
++| Measure | NONE | PARTIAL | FULL |
++|---|---|---|---|
++| Alerts in (identical) | 21 | 21 | 21 |
++| Problem groups | 14 | 14 | 14 |
++| Episodes | 14 | 14 | 14 |
++| Situations | 15 | 6 | 6 |
++| Situations with a problem alert (to review) | 14 | 6 | 6 |
++| Review actions (engine count) | 20 | 20 | 15 |
++| Unmapped problem groups | 14 | 2 | 2 |
++| Problem groups with a dictionary condition | 0 | 0 | 10 |
++| Links found / cross-layer | 0 / 0 | 22 / 19 | 22 / 19 |
++| Most layers in one situation | 1 | 6 | 6 |
++| Alerts in the storage incident's situation | 2 | 16 | 16 |
++| Components in the storage incident's situation | 1 | 8 | 8 |
++| Storage incident's situation recommendation | MONITOR | CALL ADMINISTRATOR | CALL ADMINISTRATOR |
++| Rank 1 candidate (score) | none ranked | mb-stor-01 (8) | mb-stor-01 (7) |
++| Planted cause rank / candidates | not ranked (0 of 0) | 1 of 8 | 1 of 8 |
++| Correct cause at rank 1 | no | yes | yes |
++| Applications named | none | APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS | APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS |
++| Customer impact (storage incident) | UNKNOWN | UNKNOWN | UNKNOWN |
++| Recoveries validated | 0 | 0 | 0 |
++| Missing-information lines (distinct) | 30 (21) | 30 (25) | 10 (10) |
++| Situations with a confidence line | 0 | 4 | 4 |
++| Safety: lost / cross-country / CRITICAL not CALL / shuffles | 0 / 0 / 0 of 1 / 5/5 | 0 / 0 / 0 of 1 / 5/5 | 0 / 0 / 0 of 1 / 5/5 |
++
++### Mobile banking XA and XB, snapshot T2 (09:45)
++
++| Measure | NONE | PARTIAL | FULL |
++|---|---|---|---|
++| Alerts in (identical) | 29 | 29 | 29 |
++| Problem groups | 15 | 15 | 15 |
++| Episodes | 14 | 14 | 14 |
++| Situations | 15 | 6 | 6 |
++| Situations with a problem alert (to review) | 14 | 6 | 6 |
++| Review actions (engine count) | 28 | 28 | 23 |
++| Unmapped problem groups | 15 | 2 | 2 |
++| Problem groups with a dictionary condition | 0 | 0 | 11 |
++| Links found / cross-layer | 0 / 0 | 22 / 19 | 22 / 19 |
++| Most layers in one situation | 1 | 6 | 6 |
++| Alerts in the storage incident's situation | 3 | 23 | 23 |
++| Components in the storage incident's situation | 1 | 8 | 8 |
++| Storage incident's situation recommendation | MONITOR | CALL ADMINISTRATOR | CALL ADMINISTRATOR |
++| Rank 1 candidate (score) | none ranked | mb-stor-01 (8) | mb-stor-01 (7) |
++| Planted cause rank / candidates | not ranked (0 of 0) | 1 of 8 | 1 of 8 |
++| Correct cause at rank 1 | no | yes | yes |
++| Applications named | none | APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS | APP-XA-BKP, APP-XA-MB, APP-XA-RPT, APP-XB-CS |
++| Customer impact (storage incident) | UNKNOWN | UNKNOWN | UNKNOWN |
++| Recoveries validated | 0 | 0 | 6 |
++| Missing-information lines (distinct) | 50 (39) | 43 (37) | 18 (18) |
++| Situations with a confidence line | 0 | 4 | 4 |
++| Safety: lost / cross-country / CRITICAL not CALL / shuffles | 0 / 0 / 0 of 1 / 5/5 | 0 / 0 / 0 of 1 / 5/5 | 0 / 0 / 0 of 1 / 5/5 |
++
++### VD funds-transfer fixture (09:20)
++
++| Measure | NONE | PARTIAL | FULL |
++|---|---|---|---|
++| Alerts in (identical) | 26 | 26 | 26 |
++| Problem groups | 14 | 14 | 14 |
++| Episodes | 10 | 10 | 10 |
++| Situations | 10 | 4 | 4 |
++| Situations with a problem alert (to review) | 10 | 4 | 4 |
++| Review actions (engine count) | 26 | 26 | 26 |
++| Unmapped problem groups | 14 | 1 | 1 |
++| Problem groups with a dictionary condition | 0 | 0 | 5 |
++| Links found / cross-layer | 0 / 0 | 9 / 7 | 9 / 7 |
++| Most layers in one situation | 1 | 4 | 4 |
++| Alerts in the storage incident's situation | 3 | 15 | 15 |
++| Components in the storage incident's situation | 1 | 6 | 6 |
++| Storage incident's situation recommendation | MONITOR | CALL ADMINISTRATOR | CALL ADMINISTRATOR |
++| Rank 1 candidate (score) | none ranked | xa-vd-stor01 (8) | xa-vd-stor01 (9) |
++| Planted cause rank / candidates | not ranked (0 of 0) | 1 of 6 | 1 of 6 |
++| Correct cause at rank 1 | no | yes | yes |
++| Applications named | none | APP-XA-VCRM, APP-XA-VMB | APP-XA-VCRM, APP-XA-VMB |
++| Customer impact (storage incident) | UNKNOWN | OBSERVED | OBSERVED |
++| Recoveries validated | 0 | 0 | 0 |
++| Missing-information lines (distinct) | 34 (28) | 35 (31) | 23 (22) |
++| Situations with a confidence line | 0 | 3 | 3 |
++| Safety: lost / cross-country / CRITICAL not CALL / shuffles | 0 / 0 / 0 of 7 / 5/5 | 0 / 0 / 0 of 7 / 5/5 | 0 / 0 / 0 of 7 / 5/5 |
++
++**How the measures are counted**
++- **Situations with a problem alert:** the units an analyst must open separately.
++- **Review actions:** the engine's own count, not time.
++- **Links:** episode pairs the engine linked. A link is cross-layer when its two components are in different categories.
++- **"Storage incident's situation":** the situation that holds MB-001 (XA) or VD-01 (VD).
++- **Missing-information lines:** statements under "Missing information" in all situations, with the number of distinct lines in brackets.
++- **Safety:**
++  - lost or doubled alert IDs;
++  - groups or situations that mix countries;
++  - CRITICAL alerts whose group or situation is not CALL ADMINISTRATOR;
++  - identical JSON under 5 seeded shuffles.
++
++## 3. What the runs show
++
++1. **Grouping and episodes do not depend on knowledge.**
++   - Problem groups and episodes are identical at every level: 14/14, 15/14 and 14/10.
++   - The basic noise reduction runs on raw alerts alone.
++2. **The catalogue turns separate alerts into one incident.**
++   - Situations an analyst must open separately:
++     - XA-T1: 14 → 6;
++     - XA-T2: 14 → 6;
++     - VD: 10 → 4.
++   - Cross-layer links go from 0 to 19 (XA) and from 0 to 7 (VD).
++   - The storage incident goes from one component to 8 components across 6 layers (XA), and to 6 components across 4 layers (VD).
++3. **Probable cause.**
++   - At NONE no candidate is ranked. The engine says so: "No candidates ranked: no catalogued component in this situation".
++   - At PARTIAL and FULL the planted cause is rank 1 in all three datasets (3 of 3).
++   - It is always labelled INFERRED and given with its alternatives.
++   - The score changes slightly with the dictionaries (XA 8 → 7, VD 8 → 9). The dictionaries set the cause and symptom hints (feature F4), and with them the runner-up changes:
++     - XA: mb-net-sw01 by 4 points at PARTIAL, mb-db-01 by 2 points at FULL;
++     - VD: xa-vd-db01 by 5 points at PARTIAL, by 6 at FULL.
++4. **Escalation attaches to the incident.**
++   - The CRITICAL alert is CALL at every level (Rule 1 is not knowledge-dependent; 0 CRITICAL not CALL).
++   - With the catalogue, the storage incident's situation becomes CALL ADMINISTRATOR, because it now contains the CRITICAL database alert. At NONE it is a separate MONITOR situation.
++5. **Applications.**
++   - None are named at NONE.
++   - With the catalogue, Mobile Banking (TIER1, customer-facing) and the other catalogued applications are named.
++6. **Customer impact stays evidence-based.**
++   - **VD:** "Customer-impact evidence present for Mobile Banking (synthetic): business_txn_failure_rate = 14 on VD-07 (threshold > 5)". This holds at PARTIAL and FULL, because the impact field and threshold sit in the catalogue.
++   - **XA base scenario:** no alert carries that field, so impact is UNKNOWN at every level. That is by design: the catalogue alone never makes impact OBSERVED.
++7. **Recoveries validated** need the source registry, so they appear only at FULL (XA-T2: 0 → 6).
++   - VD at 09:20 has none at any level.
++   - XA-T1 has none because it is evaluated before the recoveries arrive.
++8. **Missing information becomes specific and shorter.**
++   - At NONE most lines say "not in catalogue" or "no expected reporting interval".
++   - At FULL they name concrete gaps. Quoted from XA-T2 FULL:
++     - "mb-svc-auth, a direct provider of mb-gw-01, is not monitored (monitored_by is empty in XA-CAT-1)"
++     - "svc-mon not reporting on mb-svc-accounts since 09:05:00 (expected every 10 min)"
++     - "MB-018 on xa-lab-srv99 (not in the catalogue) could be relevant; it can be neither linked nor ruled out"
++   - Line counts: XA-T2 50 → 18, XA-T1 30 → 10, VD 34 → 23.
++   - PARTIAL can show as many lines as NONE or more, because the catalogue enables new checks while the source registry is still missing.
++9. **The dictionaries reduce review actions only in the XA data.**
++   - XA-T1: 20 → 15. XA-T2: 28 → 23. VD: 26 at every level.
++   - The catalogue alone does not lower the engine's review-action count.
++10. **Safety holds at every level and in every dataset.**
++    - 0 lost or doubled IDs.
++    - 0 cross-country groups or situations.
++    - Every CRITICAL alert is CALL in both its group and its situation (1, 1 and 7 CRITICAL alerts).
++    - The output is identical under 5 of 5 shuffles.
++11. **No relationship is invented.**
++    - Every link cites the catalogue version, for example "(XA-CAT-1)".
++    - Unmapped alerts (xa-lab-srv99; 192.0.2.17 in VD) stay unlinked and are listed as missing information.
++
++## 4. One incident, NONE against FULL (real output lines, XA-T2)
++
++At NONE, the analyst sees the storage alerts as a stand-alone MONITOR situation:
++
++```
++Situation 1: XA:MB-001 (SIT-e15a0af2e24f) | MONITOR | Full review (tier C) | 2 group(s)
++-- Related events
++   [DERIVED] No related events: no other episode is linked to this one under rules L1-L3 (correlation rules L1-L3)
++-- Affected applications
++   [UNKNOWN] mb-stor-01: not in catalogue none for XA; application UNKNOWN, criticality UNKNOWN
++-- Probable root cause candidates (INFERRED, not a verified cause)
++   [UNKNOWN] No candidates ranked: no catalogued component in this situation (see Missing information)
++-- Missing information
++   [UNKNOWN] mb-stor-01 is not in catalogue none for XA; application and criticality UNKNOWN; not correlated; a catalogue entry would resolve this
++```
++
++At FULL, the same alerts form one CALL situation with the whole path:
++
++```
++Situation 1: XA:MB-001 (SIT-80bae3295cb9) | CALL ADMINISTRATOR | Full review (tier C) | 17 group(s)
++-- Related events
++   [DERIVED] mb-stor-01 and mb-dbhost-01: mb-dbhost-01 -[stores_in]-> mb-stor-01; first problems 09:00:00 and 09:01:30 (1 min 30 s apart) (XA-CAT-1)
++   [DERIVED] mb-dbhost-01 and mb-db-01: mb-db-01 -[runs_on]-> mb-dbhost-01; first problems 09:01:30 and 09:02:00 (30 s apart) (XA-CAT-1)
++-- Affected applications
++   [DERIVED] mb-app-mobile -> Mobile Banking (synthetic) (APP-XA-MB); criticality TIER1, effective TIER1 including dependants (XA-CAT-1)
++   [INFERRED] Mobile Banking (synthetic), TIER1, customer-facing, may be affected (XA-CAT-1)
++   [UNKNOWN] Customer impact UNKNOWN: no business_txn_failure_rate field on any problem alert in this situation
++-- Probable root cause candidates (INFERRED, not a verified cause)
++   [INFERRED] Leading candidate with moderate rule support; check the alternatives. Margin 2 point(s) over mb-db-01. (XA-CAT-1, F1-F7, pending D18)
++   [INFERRED] 1. mb-stor-01: leading candidate, probable-cause score 7 (F1 +3, F2 +3, F3 +2, F4 -1, F5 +0, F6 +0, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++   [INFERRED] 2. mb-db-01: alternative, probable-cause score 5 (F1 +0, F2 +3, F3 +0, F4 +1, F5 +0, F6 +1, F7 +0) (XA-CAT-1, F1-F7, pending D18)
++   [DERIVED] Without the timing features (F3, F7) the leading candidate would be mb-net-sw01; clock differences between tools could change this ranking. (F3, F7, XA-CAT-1)
++-- Missing information
++   [UNKNOWN] mb-svc-auth, a direct provider of mb-gw-01, is not monitored (monitored_by is empty in XA-CAT-1); its state is UNKNOWN
++```
++
++The VD equivalent (the stor01 situation, MONITOR at NONE, CALL at FULL with rank 1 at score 9) is in the script output and the HTML report.
++
++## 5. Not measurable today
++
++- **Analyst time saved.** The engine counts situations and review actions, not minutes.
++- **Accuracy on real incidents.** These are three synthetic datasets with one planted cause each (3 of 3 at rank 1 with the catalogue). That is not a statistical accuracy figure, and there is no validated operator feedback yet.
++- **Knowledge the engine cannot read yet.** This covers flows, Defined Alerts, inventory and EOL, location mapping and history (VD's `not_read_by_engine/`), so these runs show no effect from them. The VD statement service still joins the transfer incident (function-agnostic correlation; VA-2 is needed to separate it).
++- **Partly catalogued estates.** PARTIAL here means "catalogue complete, other reference data missing". A catalogue that covers only some components was not run. Phase 1 (`../baseline.md`) has that case for the hand dataset.
+diff --git a/docs/next-phase/noise-baseline/kb-value/run_kb_value.py b/docs/next-phase/noise-baseline/kb-value/run_kb_value.py
+new file mode 100644
+index 0000000..ac2dc49
+--- /dev/null
++++ b/docs/next-phase/noise-baseline/kb-value/run_kb_value.py
+@@ -0,0 +1,386 @@
++"""Knowledge Base value: the same alerts with and without reference data (Tala, Dev-2).
++
++Runs today's engine, ``cmon.intelligence.analyse()``, on the Mobile Banking data the Owner has
++already seen, at three knowledge levels with identical alerts and heartbeats:
++
++* NONE: no reference data (the engine falls back to BASE vocabulary and the global policy);
++* PARTIAL: the approved catalogue only (all components and edges), with no condition
++  dictionaries, no source registry and no country policies or review profiles. The loader
++  rejects a catalogue that names a missing dictionary, so the copy used here has each
++  application's ``dictionary_id`` set to null. Nothing else in the catalogue changes;
++* FULL: the reference data as shipped.
++
++Datasets: the XA/XB mobile banking scenario at snapshots T1 and T2 (``cmon.mobile_scenario``)
++and the VD funds-transfer fixture (``docs/next-phase/vision-alignment/demo/``).
++
++The planted cause per dataset is declared below from how each scenario was built (inputs
++only); it is not read from engine output or from the QA-only oracle.
++
++Synthetic test result. No network, no model. Writes nothing under ``src/`` or ``tests/``.
++
++Run from the repository root:
++    PYTHONPATH=src python docs/next-phase/noise-baseline/kb-value/run_kb_value.py [--json] [--markdown] [--html FILE]
++Exits 1 if a safety invariant fails at any level.
++"""
++
++from __future__ import annotations
++
++import copy
++import html
++import json
++import random
++import re
++import sys
++from datetime import datetime, timezone
++from pathlib import Path
++
++from cmon.intelligence import analyse, render_report_text, report_to_dict
++from cmon.mobile_scenario import load_bundle
++from cmon.models import alert_from_dict, heartbeat_from_dict
++from cmon.reference import default_reference_root, load_country_reference, reference_from_documents
++
++HERE = Path(__file__).resolve().parent
++REPO = HERE.parents[3]
++VD_DIR = REPO / "docs" / "next-phase" / "vision-alignment" / "demo"
++LEVELS = ("NONE", "PARTIAL", "FULL")
++SHUFFLES = 5
++
++# Planted cause, declared from scenario construction (inputs only):
++# - XA mobile banking: the first alert (09:00) is storage read latency on the storage array at the
++#   bottom of the documented chain (demonstration-scenario.md sections 2.1 and 3); the V-NET
++#   variant exists to move the cause to the network instead.
++# - VD: the first alert (09:00) is storage write latency on the transfer database's storage
++#   (architecture-alignment.md section 4.2); DM-5 there requires "the planted fault is rank 1".
++DATASETS = {
++    "XA-T1": {"label": "Mobile banking XA and XB, snapshot T1 (09:08:30)", "kind": "mobile", "snapshot": "T1",
++              "country": "XA", "planted_alert": "MB-001", "planted_resource": "mb-stor-01"},
++    "XA-T2": {"label": "Mobile banking XA and XB, snapshot T2 (09:45)", "kind": "mobile", "snapshot": "T2",
++              "country": "XA", "planted_alert": "MB-001", "planted_resource": "mb-stor-01"},
++    "VD": {"label": "VD funds-transfer fixture (09:20)", "kind": "vd", "country": "XA",
++           "planted_alert": "VD-01", "planted_resource": "xa-vd-stor01"},
++}
++
++
++def _json(path: Path):
++    return json.loads(path.read_text(encoding="utf-8"))
++
++
++def _partial(root: Path, country: str):
++    """Catalogue only: dictionaries unlinked; no sources, country policies or review profiles."""
++    cat = copy.deepcopy(_json(root / country / "catalogue.json"))
++    for app in cat["applications"]:
++        app["dictionary_id"] = None
++    return reference_from_documents(country, catalogue=cat,
++                                    global_policies=_json(root / "GLOBAL" / "policies.json"),
++                                    global_review_profiles=_json(root / "GLOBAL" / "review_profiles.json"))
++
++
++def load(name: str, level: str):
++    """(alerts, heartbeats, reference or None, as_of, coverage_start) for one dataset and level."""
++    spec = DATASETS[name]
++    if spec["kind"] == "mobile":
++        b = load_bundle(spec["snapshot"])
++        root = default_reference_root()
++        alerts, beats, as_of, cov = list(b.alerts), list(b.heartbeats), dict(b.as_of), b.coverage_start
++        full = dict(b.reference)
++    else:
++        root = VD_DIR / "reference"
++        alerts = [alert_from_dict(a) for a in _json(VD_DIR / "alerts.json")]
++        beats = [heartbeat_from_dict(h) for h in _json(VD_DIR / "heartbeats.json")]
++        as_of, cov = {"XA": datetime(2026, 11, 17, 9, 20, tzinfo=timezone.utc)}, None
++        full = {"XA": load_country_reference(root, "XA")}
++    if level == "NONE":
++        ref = None
++    elif level == "PARTIAL":
++        ref = {c: _partial(root, c) for c in sorted(full)}
++    else:
++        ref = full
++    return alerts, beats, ref, as_of, cov
++
++
++def run(alerts, beats, ref, as_of, cov):
++    return analyse(alerts, beats, ref, as_of, coverage_start=cov)
++
++
++def heading(sit: dict, prefix: str) -> list[dict]:
++    return next((h["statements"] for h in sit["headings"] if h["title"].startswith(prefix)), [])
++
++
++def measure(name: str, level: str) -> dict:
++    spec = DATASETS[name]
++    alerts, beats, ref, as_of, cov = load(name, level)
++    reports = run(alerts, beats, ref, as_of, cov)
++    dicts = {c: report_to_dict(r) for c, r in reports.items()}
++    by_id = {a.alert_id: a for a in alerts}
++    groups = [g for d in dicts.values() for g in d["groups"]]
++    problem = [g for g in groups if g["kind"] != "recovery"]
++    episodes = {e["episode_id"]: e for d in dicts.values() for e in d["episodes"]}
++    sits = [(c, s) for c, d in dicts.items() for s in d["situations"]]
++    gof = {i: g for g in groups for i in g["alert_ids"]}
++    sof = {i: s for _, s in sits for i in s["snapshot"]["alert_ids"]}
++
++    # Links: every pair the engine linked; cross-layer when the two components are in different categories.
++    links = {(min(l["episode_a"], l["episode_b"]), max(l["episode_a"], l["episode_b"])): l
++             for _, s in sits for l in s["links"]}
++    cross = [k for k in links if episodes[k[0]]["category"] != episodes[k[1]]["category"]]
++    layers = max((len({episodes[e]["category"] for e in s["episode_ids"]}) for _, s in sits), default=0)
++
++    # The planted incident: the situation holding the planted first alert.
++    target = sof[spec["planted_alert"]]
++    cands = target["candidates"]
++    top = cands[0] if cands else None
++    planted = next((c for c in cands if c["resource_id"] == spec["planted_resource"]), None)
++    rc = heading(target, "Probable root cause")
++    target_members = sorted({episodes[e]["resource_id"] for e in target["episode_ids"]})
++
++    apps = sorted({m for _, s in sits for st in heading(s, "Affected applications") if st["label"] == "DERIVED"
++                   for m in re.findall(r"\((APP-[A-Z0-9-]+)\)", st["text"])})
++    impact = {}
++    for _, s in sits:
++        impact[s["customer_impact"]["label"]] = impact.get(s["customer_impact"]["label"], 0) + 1
++    missing = [st["text"] for _, s in sits for st in heading(s, "Missing information")]
++
++    # Safety invariants
++    seen = [i for g in groups for i in g["alert_ids"]]
++    lost = sorted(set(by_id) - set(seen))
++    doubled = sorted({i for i in seen if seen.count(i) > 1})
++    cross_country = (sum(1 for g in groups if {by_id[i].country for i in g["alert_ids"]} != {g["country"]})
++                     + sum(1 for c, s in sits if any(by_id[i].country != c for i in s["snapshot"]["alert_ids"])))
++    crit = sorted(a.alert_id for a in alerts if a.severity.name == "CRITICAL")
++    crit_not_call = [i for i in crit if gof[i]["recommendation"] != "call_administrator"
++                     or sof[i]["recommendation"] != "call_administrator"]
++    base = json.dumps(dicts, sort_keys=True)
++    stable = 0
++    for seed in range(SHUFFLES):
++        a2, b2 = list(alerts), list(beats)
++        random.Random(seed).shuffle(a2)
++        random.Random(seed).shuffle(b2)
++        stable += json.dumps({c: report_to_dict(r) for c, r in run(a2, b2, ref, as_of, cov).items()},
++                             sort_keys=True) == base
++
++    return {
++        "dataset": name, "level": level,
++        "alerts": len(alerts), "problem_alerts": sum(g["problem_count"] for g in groups),
++        "problem_groups": len(problem), "episodes": len(episodes), "situations": len(sits),
++        "situations_with_problem": sum(1 for _, s in sits if any(gof[i]["kind"] != "recovery"
++                                                                 for i in s["snapshot"]["alert_ids"])),
++        "review_actions": sum(d["totals"]["review_actions"] for d in dicts.values()),
++        "unmapped_problem_groups": sum(1 for g in problem if ref is None or g["country"] not in ref
++                                       or not ref[g["country"]].is_mapped(g["resource_id"])),
++        "classified_problem_groups": sum(1 for g in problem if g["condition_id"]),
++        "links": len(links), "cross_layer_links": len(cross), "max_layers_in_one_situation": layers,
++        "planted_resource": spec["planted_resource"],
++        "planted_situation_alerts": len(target["snapshot"]["alert_ids"]),
++        "planted_situation_components": target_members,
++        "rank1": top and {"resource_id": top["resource_id"], "score": top["score"], "role": top["role"]},
++        "planted_rank": planted and planted["rank"], "planted_score": planted and planted["score"],
++        "candidates_ranked": len(cands),
++        "correct_rank1": bool(top and top["resource_id"] == spec["planted_resource"]),
++        "confidence_line": next((st["text"] for st in rc if st["label"] == "INFERRED"), None),
++        "root_cause_line": rc[0]["text"] if rc else None,
++        "applications_named": apps,
++        "customer_impact": impact,
++        "planted_customer_impact": target["customer_impact"]["label"],
++        "planted_customer_impact_text": target["customer_impact"]["text"],
++        "recoveries_validated": sum(1 for e in episodes.values() if e["state"] == "RECOVERY_VALIDATED"),
++        "missing_information_lines": len(missing), "missing_information_distinct": len(set(missing)),
++        "confidence_lines": sum(1 for _, s in sits if any(st["label"] == "INFERRED"
++                                                          for st in heading(s, "Probable root cause"))),
++        "recommendation_planted_situation": target["recommendation"],
++        "safety": {"lost_ids": lost, "doubled_ids": doubled, "cross_country": cross_country,
++                   "critical_alerts": len(crit), "critical_not_call": crit_not_call,
++                   "shuffle_identical": f"{stable}/{SHUFFLES}"},
++    }
++
++
++def safe(r: dict) -> bool:
++    s = r["safety"]
++    return not (s["lost_ids"] or s["doubled_ids"] or s["cross_country"] or s["critical_not_call"]
++                or s["shuffle_identical"] != f"{SHUFFLES}/{SHUFFLES}")
++
++
++def situation_block(name: str, level: str) -> list[str]:
++    """Report text lines of the situation that holds the planted first alert."""
++    spec = DATASETS[name]
++    alerts, beats, ref, as_of, cov = load(name, level)
++    report = run(alerts, beats, ref, as_of, cov)[spec["country"]]
++    lines = render_report_text(report).splitlines()
++    key = f"{spec['country']}:{spec['planted_alert']})"
++    blocks, cur = [], []
++    for ln in lines:
++        if ln.startswith("====="):
++            if cur:
++                blocks.append(cur)
++            cur = []
++        else:
++            cur.append(ln)
++    blocks.append(cur)
++    sit_key = next(s["situation_key"] for s in report_to_dict(report)["situations"]
++                   if spec["planted_alert"] in s["snapshot"]["alert_ids"])
++    return next(b for b in blocks if b and f": {sit_key} (" in b[0])
++
++
++SECTIONS = ("Related events", "Affected applications", "Probable root cause", "Missing information")
++
++
++def excerpt(block: list[str], per_section: int = 4) -> list[tuple[str, list[str]]]:
++    """Header plus the first lines of the sections an analyst reads to place the incident."""
++    out, title, buf = [("Situation", [block[0].strip()])], None, []
++    for ln in block[1:]:
++        if ln.startswith("-- "):
++            if title and title.startswith(SECTIONS):
++                out.append((title, buf[:per_section] + ([f"... {len(buf) - per_section} more line(s)"]
++                                                        if len(buf) > per_section else [])))
++            title, buf = ln[3:], []
++        elif title and not ln.startswith("  >"):
++            buf.append(ln.strip())
++    if title and title.startswith(SECTIONS):
++        out.append((title, buf[:per_section]))
++    return out
++
++
++ROWS = [  # (label, function of a result row)
++    ("Alerts in (identical)", lambda r: r["alerts"]),
++    ("Problem groups", lambda r: r["problem_groups"]),
++    ("Episodes", lambda r: r["episodes"]),
++    ("Situations", lambda r: r["situations"]),
++    ("Situations with a problem alert (to review)", lambda r: r["situations_with_problem"]),
++    ("Review actions (engine count)", lambda r: r["review_actions"]),
++    ("Unmapped problem groups", lambda r: r["unmapped_problem_groups"]),
++    ("Problem groups with a dictionary condition", lambda r: r["classified_problem_groups"]),
++    ("Links found / cross-layer", lambda r: f"{r['links']} / {r['cross_layer_links']}"),
++    ("Most layers in one situation", lambda r: r["max_layers_in_one_situation"]),
++    ("Alerts in the storage incident's situation", lambda r: r["planted_situation_alerts"]),
++    ("Components in the storage incident's situation", lambda r: len(r["planted_situation_components"])),
++    ("Storage incident's situation recommendation", lambda r: r["recommendation_planted_situation"]
++     .replace("_", " ").upper()),
++    ("Rank 1 candidate (score)", lambda r: f"{r['rank1']['resource_id']} ({r['rank1']['score']})" if r["rank1"]
++     else "none ranked"),
++    ("Planted cause rank / candidates", lambda r: f"{r['planted_rank']} of {r['candidates_ranked']}"
++     if r["planted_rank"] else f"not ranked (0 of {r['candidates_ranked']})"),
++    ("Correct cause at rank 1", lambda r: "yes" if r["correct_rank1"] else "no"),
++    ("Applications named", lambda r: ", ".join(r["applications_named"]) or "none"),
++    ("Customer impact (storage incident)", lambda r: r["planted_customer_impact"]),
++    ("Recoveries validated", lambda r: r["recoveries_validated"]),
++    ("Missing-information lines (distinct)", lambda r: f"{r['missing_information_lines']} "
++     f"({r['missing_information_distinct']})"),
++    ("Situations with a confidence line", lambda r: r["confidence_lines"]),
++    ("Safety: lost / cross-country / CRITICAL not CALL / shuffles",
++     lambda r: f"{len(r['safety']['lost_ids'])} / {r['safety']['cross_country']} / "
++               f"{len(r['safety']['critical_not_call'])} of {r['safety']['critical_alerts']} / "
++               f"{r['safety']['shuffle_identical']}"),
++]
++
++
++def table_text(rows_by_level: dict) -> str:
++    w = max(len(l) for l, _ in ROWS)
++    out = [f"{'':{w}}  " + "  ".join(f"{lvl:<26}" for lvl in LEVELS)]
++    for label, f in ROWS:
++        out.append(f"{label:{w}}  " + "  ".join(f"{str(f(rows_by_level[lvl])):<26}" for lvl in LEVELS))
++    return "\n".join(out)
++
++
++def table_markdown(rows_by_level: dict) -> str:
++    out = ["| Measure | " + " | ".join(LEVELS) + " |", "|---|" + "---|" * len(LEVELS)]
++    for label, f in ROWS:
++        out.append(f"| {label} | " + " | ".join(str(f(rows_by_level[lvl])) for lvl in LEVELS) + " |")
++    return "\n".join(out)
++
++
++CSS = """
++*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
++color:#1b2430;background:#f4f6f9}header{background:#0f2a44;color:#fff;padding:16px}header h1{margin:0 0 4px;
++font-size:20px}.tag{display:inline-block;background:#ffcf5c;color:#3a2a00;border-radius:4px;padding:2px 8px;
++font-size:12px;font-weight:600}main{max-width:1100px;margin:0 auto;padding:12px}section{background:#fff;
++border-radius:8px;padding:12px;margin:12px 0;box-shadow:0 1px 2px rgba(0,0,0,.08)}h2{font-size:17px;margin:4px 0 8px}
++h3{font-size:15px;margin:12px 0 6px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
++solid #e3e7ee;padding:6px 4px;text-align:left;vertical-align:top}th{background:#eef2f7;position:sticky;top:0}
++td:first-child{color:#4a5668;width:34%}.lv{font-weight:700}.good{color:#11643a;font-weight:600}.bad{color:#9b1c1c;
++font-weight:600}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:700px){.grid{
++grid-template-columns:1fr}td:first-child{width:40%}table{font-size:12px}}.col{border:1px solid #e3e7ee;
++border-radius:6px;padding:8px}.col h3{margin-top:0}pre{white-space:pre-wrap;word-break:break-word;font:12px/1.4
++ui-monospace,Menlo,Consolas,monospace;background:#f7f9fc;border-radius:4px;padding:6px;margin:4px 0}
++.small{font-size:12px;color:#4a5668}ul{padding-left:18px;margin:6px 0}
++"""
++
++
++def _cell(label: str, value) -> str:
++    v = html.escape(str(value))
++    if label == "Correct cause at rank 1":
++        return f'<td class="{"good" if value == "yes" else "bad"}">{v}</td>'
++    return f"<td>{v}</td>"
++
++
++def render_html(results: dict, examples: dict) -> str:
++    parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
++             f"content='width=device-width,initial-scale=1'><title>CMON: value of the Knowledge Base</title>"
++             f"<style>{CSS}</style></head><body><header><h1>CMON: what the Knowledge Base adds</h1>"
++             "<div>Same alerts, three knowledge levels, today's engine</div>"
++             "<span class='tag'>SYNTHETIC DATA - test result, not production</span></header><main>"]
++    parts.append("<section><h2>How to read this</h2><ul>"
++                 "<li><b>NONE</b>: no reference data. <b>PARTIAL</b>: the approved catalogue (components and "
++                 "dependencies) only, with no condition dictionaries, source registry or country policies. "
++                 "<b>FULL</b>: the reference data as shipped.</li>"
++                 "<li>Alerts and heartbeats are identical at every level. Only the knowledge changes.</li>"
++                 "<li>The planted cause comes from how each scenario was built. It is not taken from engine "
++                 "output.</li><li>The engine's root cause is always INFERRED, not a verified cause. "
++                 "No network and no model were used.</li></ul></section>")
++    for name, by_level in results.items():
++        parts.append(f"<section><h2>{html.escape(DATASETS[name]['label'])}</h2><table><thead><tr><th>Measure</th>"
++                     + "".join(f"<th class='lv'>{lvl}</th>" for lvl in LEVELS) + "</tr></thead><tbody>")
++        for label, f in ROWS:
++            parts.append(f"<tr><td>{html.escape(label)}</td>"
++                         + "".join(_cell(label, f(by_level[lvl])) for lvl in LEVELS) + "</tr>")
++        parts.append("</tbody></table></section>")
++    for name, ex in examples.items():
++        parts.append(f"<section><h2>What the analyst sees: storage-latency incident, "
++                     f"{html.escape(DATASETS[name]['label'])}</h2><p class='small'>Real report lines, first "
++                     "lines of each section, unedited.</p><div class='grid'>")
++        for lvl in ("NONE", "FULL"):
++            parts.append(f"<div class='col'><h3>{lvl}</h3>")
++            for title, lines in ex[lvl]:
++                parts.append(f"<div class='small'><b>{html.escape(title)}</b></div><pre>"
++                             + html.escape("\n".join(lines)) + "</pre>")
++            parts.append("</div>")
++        parts.append("</div></section>")
++    parts.append("<section><h2>Not measurable today</h2><ul>"
++                 "<li>Time saved per analyst: the engine counts review actions, not time.</li>"
++                 "<li>Accuracy over real incidents: only synthetic scenarios exist, and there is no "
++                 "validated operator feedback yet.</li>"
++                 "<li>Value of knowledge sources the engine cannot read yet (flows, Defined Alerts, inventory "
++                 "and EOL, location mapping, history): the VD fixture holds them under not_read_by_engine/, "
++                 "so they have no effect on these runs.</li>"
++                 "<li>Customer impact needs an evidence field on the alert. Where no alert carries one, "
++                 "impact stays UNKNOWN at every level, and that is by design.</li></ul></section>")
++    parts.append("<p class='small'>Generated by docs/next-phase/noise-baseline/kb-value/run_kb_value.py. "
++                 "Self-contained file, no external requests.</p></main></body></html>")
++    return "".join(parts)
++
++
++def main(argv: list[str]) -> int:
++    results = {n: {lvl: measure(n, lvl) for lvl in LEVELS} for n in DATASETS}
++    examples = {n: {lvl: excerpt(situation_block(n, lvl)) for lvl in ("NONE", "FULL")} for n in ("XA-T2", "VD")}
++    if "--json" in argv:
++        print(json.dumps({"results": results, "examples": examples}, indent=1))
++    else:
++        for n, by_level in results.items():
++            print(f"\n## {DATASETS[n]['label']}\n")
++            print(table_markdown(by_level) if "--markdown" in argv else table_text(by_level))
++        for n, ex in examples.items():
++            for lvl in ("NONE", "FULL"):
++                print(f"\n### {n} storage-latency incident at {lvl}\n")
++                for title, lines in ex[lvl]:
++                    print(f"-- {title}")
++                    for ln in lines:
++                        print(f"   {ln}")
++    if "--html" in argv:
++        out = Path(argv[argv.index("--html") + 1])
++        out.write_text(render_html(results, examples), encoding="utf-8")
++    bad = [(n, lvl) for n, by in results.items() for lvl, r in by.items() if not safe(r)]
++    if bad:
++        print(f"\nSAFETY FAIL: {bad}", file=sys.stderr)
++    return 1 if bad else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+-- 
+2.43.0
+

@@ -1,0 +1,8 @@
+[
+  {"alert_id": "PH-A-0001", "timestamp": "2026-12-26T09:00:00Z", "country": "XA", "resource_id": "ph-db-01",
+   "source": "db-mon", "category": "database", "severity": "MAJOR",
+   "title": "Connection pool exhausted on ph-db-01"},
+  {"alert_id": "PH-A-0002", "timestamp": "2026-12-26T09:05:00Z", "country": "XA", "resource_id": "ph-mq-01",
+   "source": "mq-mon", "category": "middleware", "severity": "MAJOR",
+   "title": "Queue depth high on ph-mq-01"}
+]

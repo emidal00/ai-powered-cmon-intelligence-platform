@@ -1,0 +1,32 @@
+{
+  "scenario_id": "SC-11",
+  "title": "Near-identical titles for different conditions, and one condition worded differently by two tools",
+  "intent": "Two different ports or paths that differ only by an identifier must not be merged as duplicates. The same CPU condition worded differently by two tools stays separate without an alias or dictionary; that is safe degradation with a stated reason. Nothing is invented.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-23T10:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "A-01", "timestamp": "2026-04-23T09:00:00Z", "country": "XA", "resource_id": "xa-ta-sw01", "source": "net-mon", "category": "network", "severity": "major", "title": "Interface Gi1/0/1 down", "description": "uplink to 203.0.113.21", "location": null, "state": "PROBLEM"},
+    {"alert_id": "A-02", "timestamp": "2026-04-23T09:01:00Z", "country": "XA", "resource_id": "xa-ta-sw01", "source": "net-mon", "category": "network", "severity": "major", "title": "Interface Gi1/0/2 down", "description": "uplink to 203.0.113.22", "location": null, "state": "PROBLEM"},
+    {"alert_id": "A-03", "timestamp": "2026-04-23T09:10:00Z", "country": "XA", "resource_id": "xa-ta-srv05", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /var above 90%", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "A-04", "timestamp": "2026-04-23T09:11:00Z", "country": "XA", "resource_id": "xa-ta-srv05", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /var/log above 90%", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "A-05", "timestamp": "2026-04-23T09:20:00Z", "country": "XA", "resource_id": "xa-ta-srv06", "source": "os-agent", "category": "server", "severity": "major", "title": "CPU utilisation high", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "A-06", "timestamp": "2026-04-23T09:21:00Z", "country": "XA", "resource_id": "xa-ta-srv06", "source": "apm-agent", "category": "server", "severity": "major", "title": "Processor load above threshold", "description": "", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null},
+  "expected": {
+    "noise_business": {
+      "summary": {"alerts": 6, "problem_alerts": 6, "problem_groups": 6, "duplicates": 0},
+      "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+      "details": {
+        "A-01 / A-02": "two groups: different ports are different faults",
+        "A-03 / A-04": "two groups: different paths are different file systems",
+        "A-05 / A-06": "two groups (no alias or dictionary). A missing-knowledge line may say 'an alias table or dictionary would recognise one condition'. Not a DUPLICATE"
+      }
+    },
+    "acceptable_degradation": "If the engine's title matching drops or ignores identifier tokens, A-01/A-02 and A-03/A-04 will merge, giving 4 groups and DUPLICATE 2. That is not an evidence loss, because all IDs are kept. But it is a business FAIL (B-7): the DUPLICATE recommendation 'review its re-notification' would be wrong for two real faults. Minimum acceptable while B-7 is open: the group shows both distinct titles, and no DUPLICATE finding is raised when the member titles differ in an identifier token",
+    "must_not_flag": ["A-01/A-02 or A-03/A-04 as re-notification duplicates", "A-05/A-06 as cross-source duplicates (no alias supplied)", "any alert ID lost or hidden behind a lead title"],
+    "business_challenges": ["B-7 (proposed): identifier tokens (interface names such as Gi1/0/1, paths such as /var/log, volume or queue names) take part in title matching. Two titles differing only in such a token are different conditions"]
+  }
+}

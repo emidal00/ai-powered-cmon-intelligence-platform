@@ -1,0 +1,10 @@
+{
+  "variant": "V-IMPACT-LO",
+  "description": "The response time alert carries a business transaction failure rate below the threshold",
+  "evaluate_at": null,
+  "set_attributes": {
+    "MB-014": {
+      "business_txn_failure_rate": "0.5"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schema": "cmon.review_profiles/1",
+  "file": "review_profiles",
+  "country": "XA",
+  "version": 1,
+  "approved_by_role": "Service owner (synthetic)",
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Application acknowledgement eligibility and follow-up thresholds (SD-7, SD-8)"
+  },
+  "profiles": [
+    {
+      "profile_id": "RP-XA-MB",
+      "application": "APP-XA-MB",
+      "acknowledgement": {
+        "enabled": true,
+        "max_severity": "MAJOR",
+        "never_class_conditions": ["db_conn_pool_exhausted"],
+        "max_class_size": 20,
+        "max_class_span_minutes": 60,
+        "require_impact_evidence": false,
+        "signature_attributes": []
+      },
+      "follow_up": {
+        "severity_step": 1,
+        "recurrence": {"count": 3, "window_minutes": 30},
+        "impact_step": {"business_txn_failure_rate": "5"}
+      }
+    },
+    {
+      "profile_id": "RP-XA-RPT",
+      "application": "APP-XA-RPT",
+      "acknowledgement": {
+        "enabled": true,
+        "max_severity": "MAJOR",
+        "never_class_conditions": [],
+        "max_class_size": 20,
+        "max_class_span_minutes": 60,
+        "require_impact_evidence": false,
+        "signature_attributes": []
+      },
+      "follow_up": {
+        "severity_step": 2,
+        "recurrence": {"count": 10, "window_minutes": 60},
+        "impact_step": {}
+      }
+    },
+    {
+      "profile_id": "RP-XA-BKP",
+      "application": "APP-XA-BKP",
+      "acknowledgement": {
+        "enabled": false,
+        "max_severity": "MAJOR",
+        "never_class_conditions": [],
+        "max_class_size": 20,
+        "max_class_span_minutes": 60,
+        "require_impact_evidence": false,
+        "signature_attributes": []
+      },
+      "follow_up": {
+        "severity_step": 1,
+        "recurrence": {"count": 5, "window_minutes": 60},
+        "impact_step": {}
+      }
+    }
+  ]
+}

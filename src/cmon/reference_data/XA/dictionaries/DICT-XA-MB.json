@@ -1,0 +1,143 @@
+{
+  "schema": "cmon.dictionary/1",
+  "dictionary_id": "DICT-XA-MB",
+  "country": "XA",
+  "version": 1,
+  "owner": {
+    "team": "XA Mobile App Support",
+    "contact_ref": "team-xa-mb-ops"
+  },
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Mobile banking conditions for the synthetic demonstration"
+  },
+  "synonyms": {},
+  "noise_words": [],
+  "problem_phrases": [],
+  "recovery_phrases": [
+    {
+      "text": "normal",
+      "match": "tokens"
+    },
+    {
+      "text": "back to normal",
+      "match": "tokens"
+    },
+    {
+      "text": "recovered",
+      "match": "tokens"
+    }
+  ],
+  "conditions": [
+    {
+      "condition_id": "storage_read_latency",
+      "name": "Storage read latency",
+      "condition_class": "latency",
+      "match_tokens": [
+        [
+          "read",
+          "latency"
+        ]
+      ],
+      "categories": [
+        "storage"
+      ]
+    },
+    {
+      "condition_id": "disk_io_wait",
+      "name": "Host disk I/O wait",
+      "condition_class": "resource_saturation",
+      "match_tokens": [
+        [
+          "filesystem",
+          "wait"
+        ]
+      ],
+      "categories": [
+        "server"
+      ]
+    },
+    {
+      "condition_id": "slow_query",
+      "name": "Slow database queries",
+      "condition_class": "latency",
+      "match_tokens": [
+        [
+          "latency",
+          "query"
+        ]
+      ],
+      "categories": [
+        "database"
+      ]
+    },
+    {
+      "condition_id": "db_conn_pool_exhausted",
+      "name": "Database connection pool exhausted",
+      "condition_class": "resource_exhaustion",
+      "match_tokens": [
+        [
+          "connection",
+          "pool"
+        ]
+      ],
+      "categories": [
+        "database"
+      ]
+    },
+    {
+      "condition_id": "downstream_timeout",
+      "name": "Downstream call timeouts",
+      "condition_class": "error_rate",
+      "match_tokens": [
+        [
+          "downstream",
+          "timeout"
+        ]
+      ],
+      "categories": [
+        "application"
+      ]
+    },
+    {
+      "condition_id": "http_5xx",
+      "name": "HTTP 5xx error rate",
+      "condition_class": "error_rate",
+      "match_tokens": [
+        [
+          "http",
+          "xx"
+        ]
+      ]
+    },
+    {
+      "condition_id": "interface_errors",
+      "name": "Network interface errors",
+      "condition_class": "connectivity",
+      "match_tokens": [
+        [
+          "link",
+          "error"
+        ]
+      ],
+      "categories": [
+        "network"
+      ]
+    },
+    {
+      "condition_id": "response_time",
+      "name": "Response time",
+      "condition_class": "latency",
+      "match_tokens": [
+        [
+          "response",
+          "time"
+        ]
+      ]
+    }
+  ]
+}

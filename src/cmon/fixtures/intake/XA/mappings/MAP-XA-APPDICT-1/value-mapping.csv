@@ -1,0 +1,22 @@
+mapping_id,value_map_id,cmon_field,source_value,cmon_value,notes
+MAP-XA-APPDICT-1,VM-TIER,criticality,GOLD,TIER1,
+MAP-XA-APPDICT-1,VM-TIER,criticality,SILVER,TIER2,
+MAP-XA-APPDICT-1,VM-TIER,criticality,BRONZE,TIER3,
+MAP-XA-APPDICT-1,VM-TIER,criticality,*,UNKNOWN,unlisted values
+MAP-XA-APPDICT-1,VM-YN,customer_facing,Y,true,
+MAP-XA-APPDICT-1,VM-YN,customer_facing,N,false,
+MAP-XA-APPDICT-1,VM-YN,customer_facing,*,UNKNOWN,unlisted values
+MAP-XA-APPDICT-1,VM-ROLE,role,API GW,api_gateway,
+MAP-XA-APPDICT-1,VM-ROLE,role,MICROSVC,microservice,
+MAP-XA-APPDICT-1,VM-ROLE,role,ORACLE DB,database,
+MAP-XA-APPDICT-1,VM-ROLE,role,MQ,message_queue,
+MAP-XA-APPDICT-1,VM-ROLE,role,LINUX VM,os_host,
+MAP-XA-APPDICT-1,VM-ROLE,role,F5,load_balancer,
+MAP-XA-APPDICT-1,VM-ROLE,role,*,OTHER,unlisted values
+MAP-XA-APPDICT-1,VM-CATEGORY,category,API GW,middleware,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,MICROSVC,application,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,ORACLE DB,database,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,MQ,middleware,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,LINUX VM,server,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,F5,network,
+MAP-XA-APPDICT-1,VM-CATEGORY,category,*,REFUSE,unlisted values

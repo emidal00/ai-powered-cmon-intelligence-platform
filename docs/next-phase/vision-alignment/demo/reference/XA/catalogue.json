@@ -1,0 +1,378 @@
+{
+  "schema": "cmon.catalogue/1",
+  "country": "XA",
+  "version": 1,
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-11-01T09:00:00Z",
+    "change_reason": "Synthetic reference data for the vision-alignment Mobile Banking demonstration"
+  },
+  "data_centers": [
+    {
+      "dc_id": "XA-DC1",
+      "name": "XA data centre 1 (synthetic)"
+    }
+  ],
+  "applications": [
+    {
+      "application_id": "APP-XA-VMB",
+      "name": "Mobile Banking (synthetic)",
+      "criticality": "TIER1",
+      "customer_facing": true,
+      "owner_team": "XA Mobile App Support",
+      "oncall_ref": "oncall-xa-mobile-app",
+      "dictionary_id": "DICT-XA-VMB",
+      "customer_impact_evidence_fields": [
+        {
+          "field": "business_txn_failure_rate",
+          "description": "Share of failed business transactions, in percent",
+          "threshold": 5,
+          "comparison": "gt"
+        }
+      ]
+    },
+    {
+      "application_id": "APP-XA-VCRM",
+      "name": "CRM (synthetic)",
+      "criticality": "TIER3",
+      "customer_facing": false,
+      "owner_team": "XA CRM Support",
+      "oncall_ref": "oncall-xa-crm",
+      "dictionary_id": null,
+      "customer_impact_evidence_fields": []
+    }
+  ],
+  "business_services": [
+    {
+      "service_id": "BS-XA-VTRANSFER",
+      "name": "Funds transfer",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "customer_facing": true
+    },
+    {
+      "service_id": "BS-XA-VSTMT",
+      "name": "View statement",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "customer_facing": true
+    },
+    {
+      "service_id": "BS-XA-VCRM",
+      "name": "Customer records",
+      "application_ids": [
+        "APP-XA-VCRM"
+      ],
+      "customer_facing": false
+    }
+  ],
+  "components": [
+    {
+      "resource_id": "xa-vd-gw01",
+      "name": "Mobile API gateway",
+      "category": "application",
+      "role": "api_gateway",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-auth01",
+      "name": "Authentication service",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-xfer01",
+      "name": "Funds transfer service",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-stmt01",
+      "name": "Statement service",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-fraud01",
+      "name": "Fraud screening for transfers",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Mobile Services Team",
+      "oncall_ref": "oncall-xa-mobile-svc",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-mq01",
+      "name": "Transfer outbound queue",
+      "category": "middleware",
+      "role": "message_queue",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Integration Team",
+      "oncall_ref": "oncall-xa-integration",
+      "monitored_by": [
+        "mq-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-db01",
+      "name": "Transfers database",
+      "category": "database",
+      "role": "database",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Database Team",
+      "oncall_ref": "oncall-xa-database",
+      "monitored_by": [
+        "db-mon",
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-db02",
+      "name": "Statements database",
+      "category": "database",
+      "role": "database",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Database Team",
+      "oncall_ref": "oncall-xa-database",
+      "monitored_by": [
+        "db-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-vm01",
+      "name": "Application VM",
+      "category": "server",
+      "role": "os_host",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Unix Team",
+      "oncall_ref": "oncall-xa-unix",
+      "monitored_by": [
+        "infra-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-hci01",
+      "name": "HCI cluster XA-HCI-A",
+      "category": "server",
+      "role": "other",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB",
+        "APP-XA-VCRM"
+      ],
+      "owner_team": "XA Hosting Team",
+      "oncall_ref": "oncall-xa-hosting",
+      "monitored_by": []
+    },
+    {
+      "resource_id": "xa-vd-stor01",
+      "name": "Array for transfers",
+      "category": "storage",
+      "role": "storage_array",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Storage Team",
+      "oncall_ref": "oncall-xa-storage",
+      "monitored_by": [
+        "stor-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-stor02",
+      "name": "Array for statements",
+      "category": "storage",
+      "role": "storage_array",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Storage Team",
+      "oncall_ref": "oncall-xa-storage",
+      "monitored_by": [
+        "stor-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-sw01",
+      "name": "Top-of-rack switch",
+      "category": "network",
+      "role": "network_switch",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VMB"
+      ],
+      "owner_team": "XA Network Team",
+      "oncall_ref": "oncall-xa-network",
+      "monitored_by": [
+        "net-mon"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-crm01",
+      "name": "CRM service",
+      "category": "application",
+      "role": "microservice",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VCRM"
+      ],
+      "owner_team": "XA CRM Support",
+      "oncall_ref": "oncall-xa-crm",
+      "monitored_by": [
+        "apm"
+      ]
+    },
+    {
+      "resource_id": "xa-vd-crmvm01",
+      "name": "CRM VM",
+      "category": "server",
+      "role": "os_host",
+      "data_center": "XA-DC1",
+      "application_ids": [
+        "APP-XA-VCRM"
+      ],
+      "owner_team": "XA Unix Team",
+      "oncall_ref": "oncall-xa-unix",
+      "monitored_by": [
+        "infra-mon"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "xa-vd-gw01",
+      "to": "xa-vd-auth01",
+      "type": "calls"
+    },
+    {
+      "from": "xa-vd-gw01",
+      "to": "xa-vd-xfer01",
+      "type": "calls"
+    },
+    {
+      "from": "xa-vd-gw01",
+      "to": "xa-vd-stmt01",
+      "type": "calls"
+    },
+    {
+      "from": "xa-vd-xfer01",
+      "to": "xa-vd-db01",
+      "type": "stores_in"
+    },
+    {
+      "from": "xa-vd-xfer01",
+      "to": "xa-vd-mq01",
+      "type": "publishes_to"
+    },
+    {
+      "from": "xa-vd-stmt01",
+      "to": "xa-vd-db02",
+      "type": "stores_in"
+    },
+    {
+      "from": "xa-vd-db01",
+      "to": "xa-vd-stor01",
+      "type": "uses_storage"
+    },
+    {
+      "from": "xa-vd-db02",
+      "to": "xa-vd-stor02",
+      "type": "uses_storage"
+    },
+    {
+      "from": "xa-vd-auth01",
+      "to": "xa-vd-vm01",
+      "type": "runs_on"
+    },
+    {
+      "from": "xa-vd-xfer01",
+      "to": "xa-vd-vm01",
+      "type": "runs_on"
+    },
+    {
+      "from": "xa-vd-stmt01",
+      "to": "xa-vd-vm01",
+      "type": "runs_on"
+    },
+    {
+      "from": "xa-vd-vm01",
+      "to": "xa-vd-sw01",
+      "type": "routes_via"
+    },
+    {
+      "from": "xa-vd-vm01",
+      "to": "xa-vd-hci01",
+      "type": "runs_on"
+    },
+    {
+      "from": "xa-vd-crm01",
+      "to": "xa-vd-crmvm01",
+      "type": "runs_on"
+    },
+    {
+      "from": "xa-vd-crmvm01",
+      "to": "xa-vd-hci01",
+      "type": "runs_on"
+    }
+  ]
+}

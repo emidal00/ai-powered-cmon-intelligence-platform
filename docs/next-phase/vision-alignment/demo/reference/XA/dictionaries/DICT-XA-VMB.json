@@ -1,0 +1,73 @@
+{
+  "schema": "cmon.dictionary/1",
+  "dictionary_id": "DICT-XA-VMB",
+  "country": "XA",
+  "version": 1,
+  "owner": {
+    "team": "XA Mobile App Support",
+    "contact_ref": "team-xa-vmb-ops"
+  },
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-11-01T09:00:00Z",
+    "change_reason": "Synthetic reference data for the vision-alignment Mobile Banking demonstration"
+  },
+  "synonyms": {},
+  "noise_words": [],
+  "problem_phrases": [],
+  "recovery_phrases": [],
+  "conditions": [
+    {
+      "condition_id": "cond_vmb_stor_lat",
+      "name": "Volume write latency (COND-VMB-STOR-LAT)",
+      "condition_class": "latency",
+      "cause_hint": "cause",
+      "match_tokens": [
+        [
+          "filesystem",
+          "write",
+          "latency"
+        ]
+      ]
+    },
+    {
+      "condition_id": "cond_vmb_db_slow",
+      "name": "Slow queries (COND-VMB-DB-SLOW)",
+      "condition_class": "latency",
+      "cause_hint": "neutral",
+      "match_tokens": [
+        [
+          "latency",
+          "queries"
+        ]
+      ]
+    },
+    {
+      "condition_id": "cond_vmb_timeout",
+      "name": "Timeout (COND-VMB-TIMEOUT)",
+      "condition_class": "availability",
+      "cause_hint": "symptom",
+      "match_tokens": [
+        [
+          "timeout"
+        ]
+      ]
+    },
+    {
+      "condition_id": "cond_vmb_5xx",
+      "name": "5xx error rate (COND-VMB-5XX)",
+      "condition_class": "availability",
+      "cause_hint": "symptom",
+      "match_tokens": [
+        [
+          "xx",
+          "error",
+          "rate"
+        ]
+      ]
+    }
+  ]
+}

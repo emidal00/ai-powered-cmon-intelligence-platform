@@ -1,0 +1,196 @@
+{
+ "schema": "cmon.dictionary/1",
+ "dictionary_id": "DICT-SA-GEN",
+ "country": "SA",
+ "version": 1,
+ "owner": {
+  "team": "SA Operations Team",
+  "contact_ref": "team-sa-ops"
+ },
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "synonyms": {},
+ "noise_words": [],
+ "problem_phrases": [],
+ "recovery_phrases": [],
+ "conditions": [
+  {
+   "condition_id": "gen_http_5xx",
+   "name": "Generator condition http_5xx",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "error",
+     "http",
+     "xx"
+    ]
+   ],
+   "categories": [
+    "application"
+   ]
+  },
+  {
+   "condition_id": "gen_response_time",
+   "name": "Generator condition response_time",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "response",
+     "time"
+    ]
+   ],
+   "categories": [
+    "application"
+   ]
+  },
+  {
+   "condition_id": "gen_conn_pool",
+   "name": "Generator condition conn_pool",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "connection",
+     "database",
+     "exhausted",
+     "pool"
+    ]
+   ],
+   "categories": [
+    "database"
+   ]
+  },
+  {
+   "condition_id": "gen_replication_lag",
+   "name": "Generator condition replication_lag",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "lag",
+     "replication"
+    ]
+   ],
+   "categories": [
+    "database"
+   ]
+  },
+  {
+   "condition_id": "gen_cert_expiry",
+   "name": "Generator condition cert_expiry",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "certificate",
+     "expiry"
+    ]
+   ],
+   "categories": [
+    "middleware"
+   ]
+  },
+  {
+   "condition_id": "gen_queue_backlog",
+   "name": "Generator condition queue_backlog",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "backlog",
+     "queue"
+    ]
+   ],
+   "categories": [
+    "middleware"
+   ]
+  },
+  {
+   "condition_id": "gen_link_down",
+   "name": "Generator condition link_down",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "down",
+     "link"
+    ]
+   ],
+   "categories": [
+    "network"
+   ]
+  },
+  {
+   "condition_id": "gen_packet_loss",
+   "name": "Generator condition packet_loss",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "loss",
+     "packet"
+    ]
+   ],
+   "categories": [
+    "network"
+   ]
+  },
+  {
+   "condition_id": "gen_cpu",
+   "name": "Generator condition cpu",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "cpu",
+     "usage"
+    ]
+   ],
+   "categories": [
+    "server"
+   ]
+  },
+  {
+   "condition_id": "gen_memory",
+   "name": "Generator condition memory",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "memory",
+     "usage"
+    ]
+   ],
+   "categories": [
+    "server"
+   ]
+  },
+  {
+   "condition_id": "gen_backup",
+   "name": "Generator condition backup",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "backup",
+     "down",
+     "job"
+    ]
+   ],
+   "categories": [
+    "storage"
+   ]
+  },
+  {
+   "condition_id": "gen_fs_full",
+   "name": "Generator condition fs_full",
+   "condition_class": "other",
+   "match_tokens": [
+    [
+     "filesystem",
+     "usage"
+    ]
+   ],
+   "categories": [
+    "storage"
+   ]
+  }
+ ]
+}

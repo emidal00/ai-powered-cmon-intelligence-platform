@@ -1,0 +1,144 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-SAPM-1",
+  "source_kind": "actual_alerts",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthAPM",
+  "source_format": "json",
+  "source_document": "SynthAPM event export",
+  "source_document_version": "2025-12-30",
+  "row_meaning": "one alert event",
+  "date_format": "",
+  "time_zone": "",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "alert_id",
+   "required": "MIN",
+   "source_field": "eventId",
+   "transform": "prefix",
+   "args": [
+    "SAPM-"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "timestamp",
+   "required": "MIN",
+   "source_field": "ts",
+   "transform": "epoch_ms_to_utc",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "country",
+   "required": "MIN",
+   "source_field": null,
+   "transform": "constant",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "resource_id",
+   "required": "MIN",
+   "source_field": "host",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "source",
+   "required": "MIN",
+   "source_field": null,
+   "transform": "constant",
+   "args": [],
+   "value_map_id": null,
+   "default": "synthapm",
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "category",
+   "required": "MIN",
+   "source_field": null,
+   "transform": "constant",
+   "args": [],
+   "value_map_id": null,
+   "default": "application",
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "severity",
+   "required": "MIN",
+   "source_field": "sev",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-SEV-APM",
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "title",
+   "required": "MIN",
+   "source_field": "msg",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "state",
+   "required": "OPT",
+   "source_field": "status",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-STATE-APM",
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "tool_rule_id",
+   "required": "OPT",
+   "source_field": "ruleRef",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-SEV-APM": {
+   "field": "severity",
+   "values": {
+    "CRITICAL": "CRITICAL",
+    "MAJOR": "MAJOR",
+    "WARNING": "WARNING"
+   },
+   "unlisted": "REFUSE"
+  },
+  "VM-STATE-APM": {
+   "field": "state",
+   "values": {
+    "OPEN": "PROBLEM",
+    "CLOSED": "RESOLVED"
+   },
+   "unlisted": "REFUSE"
+  }
+ }
+}

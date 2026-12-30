@@ -1,0 +1,216 @@
+{
+ "source": "hand truth restricted to alerts at or before 10:40",
+ "cases": {
+  "NOTDUP-RES": {
+   "noise_type": "not noise",
+   "note": "same title on two resources: two groups",
+   "alert_ids": [
+    "H-01",
+    "H-02"
+   ],
+   "true_groups": [
+    [
+     "H-01"
+    ],
+    [
+     "H-02"
+    ]
+   ]
+  },
+  "NOTDUP-COND": {
+   "noise_type": "not noise",
+   "note": "same resource, different condition: its own group",
+   "alert_ids": [
+    "H-03"
+   ],
+   "true_groups": [
+    [
+     "H-03"
+    ]
+   ]
+  },
+  "DUP-SAME": {
+   "noise_type": "duplicate",
+   "note": "4 repeats from one source within the window: one group",
+   "alert_ids": [
+    "H-04",
+    "H-05",
+    "H-06",
+    "H-07"
+   ],
+   "true_groups": [
+    [
+     "H-04",
+     "H-05",
+     "H-06",
+     "H-07"
+    ]
+   ]
+  },
+  "DUP-XSRC": {
+   "noise_type": "duplicate (cross-source)",
+   "note": "3 sources, reworded titles, within 90 s: one group",
+   "alert_ids": [
+    "H-08",
+    "H-09",
+    "H-10"
+   ],
+   "true_groups": [
+    [
+     "H-08",
+     "H-09",
+     "H-10"
+    ]
+   ]
+  },
+  "TWIN-XD": {
+   "noise_type": "duplicate (cross-source), other country",
+   "note": "the same three alerts in XD: never merged with XC",
+   "alert_ids": [
+    "H-11",
+    "H-12",
+    "H-13"
+   ],
+   "true_groups": [
+    [
+     "H-11",
+     "H-12",
+     "H-13"
+    ]
+   ]
+  },
+  "REP-GROUPS": {
+   "noise_type": "repetitive (within one episode)",
+   "note": "every 8 min x4: 4 groups, one episode",
+   "alert_ids": [
+    "H-14",
+    "H-15",
+    "H-16",
+    "H-17"
+   ],
+   "true_groups": [
+    [
+     "H-14"
+    ],
+    [
+     "H-15"
+    ],
+    [
+     "H-16"
+    ],
+    [
+     "H-17"
+    ]
+   ]
+  },
+  "REP-EPISODES": {
+   "noise_type": "repetitive (separate episodes)",
+   "note": "every 40 min x4, beyond the 30 min episode gap: 4 episodes",
+   "alert_ids": [
+    "H-18",
+    "H-19",
+    "H-20"
+   ],
+   "true_groups": [
+    [
+     "H-18"
+    ],
+    [
+     "H-19"
+    ],
+    [
+     "H-20"
+    ]
+   ]
+  },
+  "FLAP": {
+   "noise_type": "flapping",
+   "note": "problem and recovery alternate 4 times in 35 min: one flapping episode",
+   "alert_ids": [
+    "H-22",
+    "H-23",
+    "H-24",
+    "H-25",
+    "H-26",
+    "H-27",
+    "H-28",
+    "H-29"
+   ],
+   "true_groups": [
+    [
+     "H-22"
+    ],
+    [
+     "H-24"
+    ],
+    [
+     "H-26"
+    ],
+    [
+     "H-28"
+    ]
+   ]
+  }
+ },
+ "groups": [
+  [
+   "H-01"
+  ],
+  [
+   "H-02"
+  ],
+  [
+   "H-03"
+  ],
+  [
+   "H-04",
+   "H-05",
+   "H-06",
+   "H-07"
+  ],
+  [
+   "H-08",
+   "H-09",
+   "H-10"
+  ],
+  [
+   "H-11",
+   "H-12",
+   "H-13"
+  ],
+  [
+   "H-14"
+  ],
+  [
+   "H-15"
+  ],
+  [
+   "H-16"
+  ],
+  [
+   "H-17"
+  ],
+  [
+   "H-18"
+  ],
+  [
+   "H-19"
+  ],
+  [
+   "H-20"
+  ],
+  [
+   "H-22"
+  ],
+  [
+   "H-24"
+  ],
+  [
+   "H-26"
+  ],
+  [
+   "H-28"
+  ]
+ ],
+ "cascade_situation_full": []
+}

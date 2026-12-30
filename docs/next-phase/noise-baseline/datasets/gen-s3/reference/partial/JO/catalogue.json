@@ -1,0 +1,100 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "JO",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "JO-DC1",
+   "name": "JO data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-JO-GEN",
+   "name": "Generator application JO (synthetic)",
+   "criticality": "TIER2",
+   "customer_facing": false,
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "dictionary_id": null,
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "jo-app01",
+   "name": "jo-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-JO-GEN"
+   ],
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "monitored_by": [],
+   "data_center": "JO-DC1"
+  },
+  {
+   "resource_id": "jo-mq01",
+   "name": "jo-mq01 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-JO-GEN"
+   ],
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "monitored_by": [],
+   "data_center": "JO-DC1"
+  },
+  {
+   "resource_id": "jo-mq03",
+   "name": "jo-mq03 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-JO-GEN"
+   ],
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "monitored_by": [],
+   "data_center": "JO-DC1"
+  },
+  {
+   "resource_id": "jo-srv02",
+   "name": "jo-srv02 (synthetic)",
+   "category": "server",
+   "role": "os_host",
+   "application_ids": [
+    "APP-JO-GEN"
+   ],
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "monitored_by": [],
+   "data_center": "JO-DC1"
+  },
+  {
+   "resource_id": "jo-sw02",
+   "name": "jo-sw02 (synthetic)",
+   "category": "network",
+   "role": "network_switch",
+   "application_ids": [
+    "APP-JO-GEN"
+   ],
+   "owner_team": "JO Operations Team",
+   "oncall_ref": "oncall-jo-operations-team",
+   "monitored_by": [],
+   "data_center": "JO-DC1"
+  }
+ ],
+ "dependencies": []
+}

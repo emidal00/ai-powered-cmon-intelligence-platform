@@ -1,0 +1,42 @@
+{
+  "scenario_id": "SC-06",
+  "title": "Recovery whose problem started before the analysis window",
+  "intent": "In the default 2h window, a recovery arrives for a problem that began before the window. It must read 'problem outside window', must not be SELF_RECOVERED, and must not be shown as confirmed recovery. Widening the window to include the problem changes this, and an empty 15m window reads 'No alerts in window'.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-18T09:00:00Z",
+  "windows_to_run": ["2h", "15m", "custom 06:00Z-09:00Z"],
+  "alerts": [
+    {"alert_id": "W-01", "timestamp": "2026-04-18T06:30:00Z", "country": "XA", "resource_id": "xa-web-01", "source": "apm-agent", "category": "application", "severity": "major", "title": "Service response time high", "description": "vip 203.0.113.80", "location": null, "state": "PROBLEM"},
+    {"alert_id": "W-02", "timestamp": "2026-04-18T07:20:00Z", "country": "XA", "resource_id": "xa-web-01", "source": "apm-agent", "category": "application", "severity": "major", "title": "Service response time normal", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "W-03", "timestamp": "2026-04-18T08:10:00Z", "country": "XA", "resource_id": "xa-web-02", "source": "apm-agent", "category": "application", "severity": "warning", "title": "Service error rate above 2%", "description": "vip 203.0.113.81", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null, "heartbeats": null},
+  "expected": {
+    "noise": {
+      "2h": {
+        "window": "[07:00Z, 09:00Z]",
+        "summary": {"alerts": 2, "problem_alerts": 1, "recovery_alerts": 1, "problem_groups": 1, "recovery_groups": 1, "duplicates": 0, "situations_with_problem": 1, "grouping_reduction": "0.0%", "situation_reduction": "0.0%", "alerts_per_situation": 2.0},
+        "by_type": {"DUPLICATE": 0, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+        "w02_display": "W-02 reads 'problem outside window' (S2-10). It is counted in recovery_alerts = 1. It is never 'recovery confirmed'"
+      },
+      "15m": {"window": "[08:45Z, 09:00Z]", "summary": {"alerts": 0, "problem_alerts": 0, "grouping_reduction": "n/a", "situation_reduction": "n/a", "alerts_per_situation": null}, "message": "No alerts in window", "findings": []},
+      "custom_06_09": {
+        "window": "[06:00Z, 09:00Z]",
+        "summary": {"alerts": 3, "problem_alerts": 2, "recovery_alerts": 1, "problem_groups": 2, "duplicates": 0, "situations_with_problem": 2},
+        "by_type": {"SELF_RECOVERED": 1, "FALSE_POSITIVE_CANDIDATE": 0},
+        "findings": [{"type": "SELF_RECOVERED", "component": "xa-web-01", "duration_minutes": 50, "status": "recovery reported, not confirmed", "confidence": "MEDIUM"}],
+        "note": "Not a FALSE_POSITIVE_CANDIDATE: 50 min exceeds 15 min"
+      },
+      "savings_spec_formula": {"2h": {"alerts_avoided_review": 0, "minutes_saved": 0}}
+    },
+    "alert_gaps": {"findings": [], "capabilities": "UNAVAILABLE: needs Defined Alerts or a catalogue"},
+    "must_not_flag": [
+      "W-02 as SELF_RECOVERED in the 2h window",
+      "W-02 linked to an in-window problem (xa-web-02 is a different resource)",
+      "a ratio of 0% in the 15m window (it must read n/a)",
+      "W-01 in the 2h output"
+    ],
+    "business_challenges": []
+  }
+}

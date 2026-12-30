@@ -1,0 +1,120 @@
+{
+ "size": 100000,
+ "alerts": 100000,
+ "load_s": 0.84,
+ "runs": [
+  {
+   "window": "whole",
+   "variant": "full",
+   "noise": {
+    "DUPLICATE": {
+     "tp": 60,
+     "allowed": 54,
+     "planted": 60
+    },
+    "FALSE_POSITIVE_CANDIDATE": {
+     "tp": 90,
+     "allowed": 30,
+     "planted": 30
+    },
+    "FLAPPING": {
+     "tp": 30,
+     "planted": 30
+    },
+    "REPETITIVE": {
+     "tp": 30,
+     "allowed": 30,
+     "planted": 30
+    },
+    "SELF_RECOVERED": {
+     "tp": 30,
+     "allowed": 150,
+     "planted": 30
+    },
+    "STORM": {
+     "tp": 30,
+     "planted": 30
+    }
+   },
+   "gaps": {
+    "COMPONENT_UNMONITORED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_CONFLICT": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_DUPLICATE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_CONFIRMED": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT_NO_TELEMETRY": {
+     "tp": 30,
+     "planted": 30
+    },
+    "THRESHOLD_SUSPECT_IMPOSSIBLE": {
+     "tp": 30,
+     "planted": 30
+    },
+    "RULE_SILENT": {
+     "allowed": 60
+    }
+   },
+   "noise_s": 1243.01,
+   "gaps_s": 1080.14,
+   "traps": [],
+   "fp_list": [],
+   "missed": [],
+   "gap_fp_list": [],
+   "gap_missed": [],
+   "bg_mc10": 99370,
+   "gap_classes": {
+    "CONFIRMED_GAP": 150,
+    "MISSING_KNOWLEDGE": 99370,
+    "POTENTIAL_GAP": 60,
+    "INSUFFICIENT_EVIDENCE": 30
+   },
+   "not_assessable": {},
+   "summary": {
+    "alerts": 100000,
+    "problem_alerts": 99700,
+    "problem_groups": 99490,
+    "duplicates": 210,
+    "situations": 99460,
+    "noise_findings": 474
+   },
+   "rco_ok": null,
+   "caps_noise": {
+    "DUPLICATE": "available",
+    "FALSE_POSITIVE_CANDIDATE": "available",
+    "FALSE_POSITIVE_CANDIDATE at HIGH confidence": "unavailable",
+    "FLAPPING": "available",
+    "REPETITIVE": "available",
+    "SELF_RECOVERED": "available",
+    "SELF_RECOVERED confirmation": "available",
+    "STORM": "available",
+    "application breakdown": "limited",
+    "cascading": "limited",
+    "potential impact": "available"
+   },
+   "caps_gaps": {
+    "BLIND_SPOT": "available",
+    "COMPONENT_UNMONITORED": "available",
+    "COVERAGE_MISSING": "limited",
+    "ENHANCEMENT": "available",
+    "RULE_CONFLICT": "available",
+    "RULE_DUPLICATE": "limited",
+    "RULE_SILENT": "limited",
+    "THRESHOLD_SUSPECT": "limited"
+   },
+   "folded_in_storm": 26,
+   "window_echo_agree": true
+  }
+ ],
+ "peak_rss_mb": 731.3
+}

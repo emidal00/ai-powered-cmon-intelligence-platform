@@ -1,0 +1,38 @@
+{
+  "schema": "cmon.dictionary/1",
+  "dictionary_id": "DICT-XA-RPT",
+  "country": "XA",
+  "version": 1,
+  "owner": {
+    "team": "XA Reporting Team",
+    "contact_ref": "team-xa-reporting"
+  },
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Reporting host conditions for the synthetic demonstration"
+  },
+  "synonyms": {},
+  "noise_words": [],
+  "problem_phrases": [],
+  "recovery_phrases": [],
+  "conditions": [
+    {
+      "condition_id": "filesystem_usage",
+      "name": "Filesystem usage",
+      "condition_class": "capacity",
+      "match_tokens": [
+        [
+          "filesystem",
+          "usage"
+        ]
+      ],
+      "categories": [
+        "server"
+      ]
+    }
+  ]
+}

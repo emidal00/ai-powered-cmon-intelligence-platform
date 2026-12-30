@@ -1,0 +1,8 @@
+{"day_ending": "2026-12-02T10:00:00Z", "alerts": 6231, "fp_episodes": 515, "keys": 374, "medium": 30, "low": 344, "max_episodes_per_key": 10, "errors": []}
+{"day_ending": "2026-12-01T10:00:00Z", "alerts": 6126, "fp_episodes": 459, "keys": 329, "medium": 26, "low": 303, "max_episodes_per_key": 8, "errors": []}
+{"day_ending": "2026-11-30T10:00:00Z", "alerts": 5092, "fp_episodes": 401, "keys": 308, "medium": 18, "low": 290, "max_episodes_per_key": 6, "errors": []}
+{"day_ending": "2026-11-29T10:00:00Z", "alerts": 4175, "fp_episodes": 416, "keys": 314, "medium": 20, "low": 294, "max_episodes_per_key": 6, "errors": []}
+{"day_ending": "2026-11-28T10:00:00Z", "alerts": 5163, "fp_episodes": 418, "keys": 308, "medium": 22, "low": 286, "max_episodes_per_key": 7, "errors": []}
+{"day_ending": "2026-11-27T10:00:00Z", "alerts": 6167, "fp_episodes": 464, "keys": 339, "medium": 26, "low": 313, "max_episodes_per_key": 6, "errors": []}
+{"day_ending": "2026-11-26T10:00:00Z", "alerts": 5830, "fp_episodes": 466, "keys": 321, "medium": 28, "low": 293, "max_episodes_per_key": 6, "errors": []}
+{"days": 7, "medium_per_day": [18, 30], "medium_mean": 24.3, "fp_episodes_mean": 448.4, "keys_mean": 327.6, "errors": 0}

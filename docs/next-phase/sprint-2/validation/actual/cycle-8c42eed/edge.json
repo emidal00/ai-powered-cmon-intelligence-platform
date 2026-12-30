@@ -1,0 +1,62 @@
+[
+ {
+  "case": "E1 missing fields",
+  "expected": "A row without Text, Node or Raised, or with an unlisted priority, is refused with a reason naming the field; the other rows load. Nothing is invented or silently dropped.",
+  "verdict": "CORRECT",
+  "actual": "loaded 1, refused [('row 3', [\"required field resource_id is empty (source 'Node')\"]), ('row 4', [\"required field timestamp is empty (source 'Raised')\"]), ('row 2', [\"required field title is empty (source 'Text')\"]), ('row 5', [\"severity 'Sev-2' not in VM-PRIO\"])]"
+ },
+ {
+  "case": "E2 inconsistent severities",
+  "expected": "MINOR, MAJOR then CRITICAL re-notifications of one condition within 5 min form one group (DUPLICATE value 2); the episode is never a FALSE_POSITIVE_CANDIDATE although it recovers in 4 min (max severity CRITICAL).",
+  "verdict": "CORRECT",
+  "actual": "DUPLICATE values [2]; FP 0"
+ },
+ {
+  "case": "E3 recovery without problem",
+  "expected": "A CLEAR with no RAISE in the data counts as a recovery alert (R=1, P=0); no SELF_RECOVERED and no FP candidate.",
+  "verdict": "CORRECT",
+  "actual": "R=1 P=0; SR/FP 0"
+ },
+ {
+  "case": "E4 look-alike titles",
+  "expected": "'Interface Gi1/0/1 down' vs 'Interface Gi1/0/2 down' on one switch, and '/var' vs '/data' filesystem alerts on one host, are different conditions: 4 groups, no DUPLICATE.",
+  "verdict": "CORRECT",
+  "actual": "switch groups 2, host groups 2; DUPLICATE []"
+ },
+ {
+  "case": "E5 clock skew and order",
+  "expected": "Shuffled input gives identical findings. A CLEAR stamped 1 min before its RAISE does not close it (no SELF_RECOVERED). An alert stamped after as_of is excluded, not analysed.",
+  "verdict": "CORRECT",
+  "actual": "order-invariant True; skewed CLEAR closes problem False; future alert analysed False; excluded 1"
+ },
+ {
+  "case": "E6 duplicate IDs",
+  "expected": "Two rows with the same EvtRef are both refused (DUPLICATE_KEY, MR-7); on the JSON engine path a duplicate alert_id raises an error. Never silently merged.",
+  "verdict": "CORRECT",
+  "actual": "loaded 1, refused codes ['DUPLICATE_KEY', 'DUPLICATE_KEY']; engine raises True"
+ },
+ {
+  "case": "E7 unknown source",
+  "expected": "An alert from an unknown tool ('mysteryprobe') is analysed like any other (DUPLICATE 1); nothing claims the tool is approved or monitors the resource.",
+  "verdict": "CORRECT",
+  "actual": "loaded 2; DUPLICATE 1; claim False"
+ },
+ {
+  "case": "E8 casing and languages",
+  "expected": "'DISK USAGE HIGH' and 'disk usage high' within 2 min group together (DUPLICATE). 'Mémoire élevée' and 'Speicher hoch' stay separate and keep their accents.",
+  "verdict": "CORRECT",
+  "actual": "casing grouped; languages separate; accents kept"
+ },
+ {
+  "case": "E9 near-threshold storms",
+  "expected": "19 problem alerts in 4 min: no STORM. 20 within 299 s: one STORM value 20. 20 over 301 s: no STORM. 20 over exactly 300 s: SPEC_GAP, behaviour recorded.",
+  "verdict": "CORRECT",
+  "actual": "{'19/240s': (0, []), '20/299s': (1, [20]), '20/300s': (1, [20]), '20/301s': (0, [])}; 20 over exactly 300 s is the SPEC_GAP point"
+ },
+ {
+  "case": "E10 flapping at the boundaries",
+  "expected": "3 cycles, first recovery exactly at as_of - 60:00: FLAPPING, value 3 (inclusive, timed by recovery). First recovery at as_of - 60:01: no FLAPPING. 2 cycles: no FLAPPING.",
+  "verdict": "CORRECT",
+  "actual": "at -60:00 (1, [3], ['em-recovery cycles in the 60 min before as_of']); at -60:01 (0, [], []); 2 cycles (0, [], [])"
+ }
+]

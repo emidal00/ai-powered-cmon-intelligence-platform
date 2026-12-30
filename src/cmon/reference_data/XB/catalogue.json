@@ -1,0 +1,50 @@
+{
+  "schema": "cmon.catalogue/1",
+  "country": "XB",
+  "version": 1,
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Synthetic reference data for the mobile banking demonstration"
+  },
+  "data_centers": [
+    {
+      "dc_id": "XB-DC1",
+      "name": "XB data centre 1 (synthetic)"
+    }
+  ],
+  "applications": [
+    {
+      "application_id": "APP-XB-CS",
+      "name": "Card Services (synthetic)",
+      "criticality": "TIER2",
+      "customer_facing": false,
+      "owner_team": "XB Database Team",
+      "oncall_ref": "oncall-xb-database",
+      "dictionary_id": null,
+      "customer_impact_evidence_fields": []
+    }
+  ],
+  "business_services": [],
+  "components": [
+    {
+      "resource_id": "mb-db-01",
+      "name": "Card services database",
+      "category": "database",
+      "role": "database",
+      "data_center": "XB-DC1",
+      "application_ids": [
+        "APP-XB-CS"
+      ],
+      "owner_team": "XB Database Team",
+      "oncall_ref": "oncall-xb-database",
+      "monitored_by": [
+        "db-mon"
+      ]
+    }
+  ],
+  "dependencies": []
+}

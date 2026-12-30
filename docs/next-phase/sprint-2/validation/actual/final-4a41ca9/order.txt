@@ -1,0 +1,12 @@
+== base
+[["CALL ADMINISTRATOR",true],["MONITOR",false],["MONITOR",false],["NO ACTION",false]]
+ORDER PASS
+== V-CAT
+[["CALL ADMINISTRATOR",true],["MONITOR",false],["MONITOR",false],["MONITOR",false],["NO ACTION",false]]
+ORDER PASS
+== V-DB
+[["CALL ADMINISTRATOR",true]]
+ORDER PASS
+== V-NET
+[["CALL ADMINISTRATOR",true],["MONITOR",false],["MONITOR",false],["NO ACTION",false],["NO ACTION",false]]
+ORDER PASS

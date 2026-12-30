@@ -1,0 +1,6 @@
+S12 avoided 1
+S12 PASS S-2 floor label
+S12 PASS S-1 rate on placeholder -> no cost, note shown
+S12 PASS S-1 minutes 4 + rate 60 -> cost 4 (expected 4), labelled entered on screen
+S12 PASS S-1 clearing minutes withdraws the cost
+S12 ALL PASS

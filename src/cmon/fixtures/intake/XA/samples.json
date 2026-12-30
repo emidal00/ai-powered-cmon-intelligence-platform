@@ -1,0 +1,84 @@
+{
+ "schema": "cmon.intake-samples-index/1",
+ "note": "Synthetic samples only; documentation IP ranges (192.0.2.x, 198.51.100.x, 203.0.113.x).",
+ "samples": [
+  {
+   "title": "Application Dictionary (two sheets, templates 4.1)",
+   "mapping": "MAP-XA-APPDICT-1.json",
+   "sources": [
+    {
+     "file": "MB_AppCatalogue.Apps.csv",
+     "format": "csv",
+     "sheet": "Apps"
+    },
+    {
+     "file": "MB_AppCatalogue.Components.csv",
+     "format": "csv",
+     "sheet": "Components"
+    }
+   ]
+  },
+  {
+   "title": "Application Architecture (transcription sheet, templates 4.2)",
+   "mapping": "MAP-XA-ARCH-1.json",
+   "sources": [
+    {
+     "file": "MB_Architecture.Interactions.csv",
+     "format": "csv"
+    }
+   ]
+  },
+  {
+   "title": "Defined Alerts, SynthMon monitors (templates 4.4)",
+   "mapping": "MAP-XA-DEFALERTS-1.json",
+   "sources": [
+    {
+     "file": "SynthMon_monitors.csv",
+     "format": "csv"
+    }
+   ]
+  },
+  {
+   "title": "Infrastructure Assets, versions and EOL (templates 4.5; lifecycle fields are P4)",
+   "mapping": "MAP-XA-INV-1.json",
+   "sources": [
+    {
+     "file": "CMDB_Extract.csv",
+     "format": "csv"
+    }
+   ]
+  },
+  {
+   "title": "Infrastructure Location Mapping (templates 4.6)",
+   "mapping": "MAP-XA-LOC-1.json",
+   "sources": [
+    {
+     "file": "Hosting.csv",
+     "format": "csv"
+    }
+   ]
+  },
+  {
+   "title": "Actual alerts, SynthAPM JSON (templates 4.7, stretch)",
+   "mapping": "MAP-XA-SAPM-1.json",
+   "stretch": true,
+   "sources": [
+    {
+     "file": "SynthAPM_events.json",
+     "format": "json"
+    }
+   ]
+  },
+  {
+   "title": "Actual alerts, SynthInfra CSV, inverted 1-5 severity, +03:00 (templates 4.7, stretch)",
+   "mapping": "MAP-XA-SINF-1.json",
+   "stretch": true,
+   "sources": [
+    {
+     "file": "SynthInfra_alerts.csv",
+     "format": "csv"
+    }
+   ]
+  }
+ ]
+}

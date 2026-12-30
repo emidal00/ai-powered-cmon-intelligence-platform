@@ -1,0 +1,64 @@
+{
+  "variant": "V-NET",
+  "description": "Network fault variant (demonstration-scenario.md section 6)",
+  "evaluate_at": "T1",
+  "remove_alert_ids": [
+    "MB-001",
+    "MB-002",
+    "MB-003",
+    "MB-005",
+    "MB-020",
+    "MB-021"
+  ],
+  "add_alerts": [
+    {
+      "alert_id": "MBN-1",
+      "timestamp": "2026-03-10T08:59:00Z",
+      "country": "XA",
+      "resource_id": "mb-net-sw01",
+      "source": "net-mon",
+      "category": "network",
+      "severity": "major",
+      "title": "Interface error count high port 12",
+      "description": "",
+      "location": null
+    },
+    {
+      "alert_id": "MBN-2",
+      "timestamp": "2026-03-10T09:00:00Z",
+      "country": "XA",
+      "resource_id": "mb-net-sw01",
+      "source": "net-mon",
+      "category": "network",
+      "severity": "major",
+      "title": "Interface error count high port 12",
+      "description": "",
+      "location": null
+    },
+    {
+      "alert_id": "MBN-3",
+      "timestamp": "2026-03-10T09:01:00Z",
+      "country": "XA",
+      "resource_id": "mb-net-sw01",
+      "source": "net-mon",
+      "category": "network",
+      "severity": "major",
+      "title": "Interface error count high port 12",
+      "description": "",
+      "location": null
+    },
+    {
+      "alert_id": "MBN-4",
+      "timestamp": "2026-03-10T09:01:30Z",
+      "country": "XA",
+      "resource_id": "mb-dbhost-01",
+      "source": "os-agent",
+      "category": "server",
+      "severity": "major",
+      "title": "Packet retransmission rate high",
+      "description": "",
+      "location": null,
+      "state": "PROBLEM"
+    }
+  ]
+}

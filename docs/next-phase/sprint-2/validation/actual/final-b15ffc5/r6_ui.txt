@@ -1,0 +1,10 @@
+R6 XA 24h: engine keys 45 (MEDIUM 8, LOW 37), FP episodes 49; headline 8
+R6 PASS
+R6 XA 2h: engine keys 9 (MEDIUM 0, LOW 9), FP episodes 11; headline 0
+R6 PASS
+R6 XA 1h: engine keys 4 (MEDIUM 0, LOW 4), FP episodes 5; headline 0
+R6 PASS
+R6 XA 24h: engine keys 0 (MEDIUM 0, LOW 0), FP episodes 0; headline 0
+R6 PASS (no keys in this window)
+R6 XA 2h: engine keys 0 (MEDIUM 0, LOW 0), FP episodes 0; headline 0
+R6 PASS (no keys in this window)

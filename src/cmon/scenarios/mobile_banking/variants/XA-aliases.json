@@ -1,0 +1,21 @@
+{
+  "schema": "cmon.aliases/1",
+  "country": "XA",
+  "version": 1,
+  "approval": {
+    "status": "APPROVED",
+    "submitted_by": "Analyst Rana (synthetic)",
+    "validated_by": "App Owner Sami (synthetic)",
+    "approved_by": "Knowledge Owner Lina (synthetic)",
+    "approved_at": "2026-03-01T09:00:00Z",
+    "change_reason": "Variant V-ALIAS: db-perf names the database MBDB01"
+  },
+  "aliases": [
+    {
+      "source": "db-perf",
+      "name": "MBDB01",
+      "resource_id": "mb-db-01",
+      "note": "db-perf host naming"
+    }
+  ]
+}

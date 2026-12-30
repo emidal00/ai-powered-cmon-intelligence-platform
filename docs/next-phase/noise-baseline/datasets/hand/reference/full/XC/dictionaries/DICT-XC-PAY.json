@@ -1,0 +1,78 @@
+{
+ "schema": "cmon.dictionary/1",
+ "dictionary_id": "DICT-XC-PAY",
+ "country": "XC",
+ "version": 1,
+ "owner": {
+  "team": "XC Payments Team",
+  "contact_ref": "team-xc-ops"
+ },
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "synonyms": {},
+ "noise_words": [],
+ "problem_phrases": [],
+ "recovery_phrases": [],
+ "conditions": [
+  {
+   "condition_id": "stor_write_latency",
+   "name": "Storage write latency",
+   "condition_class": "latency",
+   "cause_hint": "cause",
+   "match_tokens": [
+    [
+     "filesystem",
+     "write",
+     "latency"
+    ]
+   ],
+   "categories": [
+    "storage"
+   ]
+  },
+  {
+   "condition_id": "db_slow_queries",
+   "name": "Slow queries",
+   "condition_class": "latency",
+   "match_tokens": [
+    [
+     "latency",
+     "queries"
+    ]
+   ],
+   "categories": [
+    "database"
+   ]
+  },
+  {
+   "condition_id": "txn_response_time",
+   "name": "Transaction response time",
+   "condition_class": "latency",
+   "match_tokens": [
+    [
+     "response",
+     "time"
+    ]
+   ]
+  },
+  {
+   "condition_id": "link_down",
+   "name": "Interface link down",
+   "condition_class": "connectivity",
+   "match_tokens": [
+    [
+     "link"
+    ]
+   ],
+   "categories": [
+    "network"
+   ]
+  }
+ ]
+}

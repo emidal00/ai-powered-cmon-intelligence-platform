@@ -1,0 +1,52 @@
+{
+  "scenario_id": "SC-05",
+  "title": "Duplicate re-notifications, single- and cross-source, with country and condition traps",
+  "intent": "Queue-depth alerts re-notify every minute and are also reported by a second tool. They must collapse into one group. A different condition on the same queue manager must stay separate and must not count as repetitive. The identical title in country XA must never join XB's group.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-17T10:00:00Z",
+  "windows_to_run": ["2h"],
+  "alerts": [
+    {"alert_id": "D-01", "timestamp": "2026-04-17T09:00:00Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "qmgr at 198.51.100.51", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-02", "timestamp": "2026-04-17T09:01:00Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-03", "timestamp": "2026-04-17T09:02:00Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-04", "timestamp": "2026-04-17T09:02:30Z", "country": "XB", "resource_id": "xb-mq-01", "source": "apm-agent", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "seen by second tool", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-05", "timestamp": "2026-04-17T09:03:00Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-06", "timestamp": "2026-04-17T09:04:00Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-07", "timestamp": "2026-04-17T09:03:30Z", "country": "XB", "resource_id": "xb-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Channel PAY.CH1 stopped", "description": "", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-08", "timestamp": "2026-04-17T09:10:00Z", "country": "XB", "resource_id": "xb-app-02", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /var above 90%", "description": "host 198.51.100.62", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-09", "timestamp": "2026-04-17T09:12:00Z", "country": "XB", "resource_id": "xb-app-02", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /var above 90%", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-10", "timestamp": "2026-04-17T09:14:00Z", "country": "XB", "resource_id": "xb-app-02", "source": "os-agent", "category": "server", "severity": "warning", "title": "Filesystem /var above 90%", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "D-11", "timestamp": "2026-04-17T09:01:00Z", "country": "XA", "resource_id": "xa-mq-01", "source": "mq-mon", "category": "middleware", "severity": "major", "title": "Queue depth above 5000 on PAY.IN", "description": "country trap: same title in XA", "location": null, "state": "PROBLEM"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null, "heartbeats": null},
+  "expected": {
+    "noise": {
+      "XB": {
+        "window": "2h = [08:00Z, 10:00Z]",
+        "summary": {"alerts": 10, "problem_alerts": 10, "recovery_alerts": 0, "problem_groups": 3, "recovery_groups": 0, "duplicates": 7, "episodes": 2, "situations_with_problem": 2, "line": "10 problem alerts -> 3 groups -> 2 situations", "grouping_reduction": "70.0%", "situation_reduction": "80.0%", "alerts_per_situation": 5.0},
+        "by_type_business": {"DUPLICATE": 2, "REPETITIVE": 0, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+        "by_type_current_spec": {"DUPLICATE": 2, "REPETITIVE": 1, "STORM": 0, "FLAPPING": 0, "SELF_RECOVERED": 0, "FALSE_POSITIVE_CANDIDATE": 0},
+        "findings": [
+          {"type": "DUPLICATE", "component": "xb-mq-01", "value": 5, "alerts": ["D-01", "D-02", "D-03", "D-04", "D-05", "D-06"], "cross_source": true, "sources": ["apm-agent", "mq-mon"], "confidence": "HIGH", "recommendation_gist": "two sources report the same condition: review for consolidation (consolidate)"},
+          {"type": "DUPLICATE", "component": "xb-app-02", "value": 2, "alerts": ["D-08", "D-09", "D-10"], "cross_source": false, "confidence": "HIGH", "recommendation_gist": "review the re-notification interval of os-agent"}
+        ],
+        "assumption": "Episodes are per resource (R1.6), so xb-mq-01's two groups form one episode. If the engine builds episodes per condition, the expected result is 3 episodes, 3 situations and situation_reduction 70.0%, with REPETITIVE 0 under both readings. Nour records which reading applies",
+        "separate_group_expected":"D-07 (Channel PAY.CH1 stopped) is its own group on xb-mq-01",
+        "savings_spec_formula": {"alerts_avoided_review": 7, "minutes_saved": 21},
+        "savings_business_view": "Realistic. These 7 re-notifications would each have been looked at by an operator. 21 min at 3 min each is plausible, but it needs the D10 baseline"
+      },
+      "XA": {"summary": {"alerts": 1, "problem_alerts": 1, "problem_groups": 1, "duplicates": 0}, "by_type": {"DUPLICATE": 0}, "note": "D-11 is never grouped with XB's D-01..D-06"}
+    },
+    "alert_gaps": {"findings": [], "capabilities": "UNAVAILABLE: needs Defined Alerts or a catalogue"},
+    "must_not_flag": [
+      "D-07 grouped with the queue-depth alerts (different condition)",
+      "REPETITIVE on xb-mq-01 because two different conditions share one episode [BR-V3]",
+      "D-11 (XA) in any XB group, breakdown row or count",
+      "FALSE_POSITIVE_CANDIDATE (nothing recovered)"
+    ],
+    "business_challenges": [
+      "BR-V3 (spec clarification for Omar): a per-episode REPETITIVE finding needs at least 2 problem groups with the same condition key in the episode. Different conditions on one resource are not repetition"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+CORRECT          E1 missing fields: loaded 1, refused [('row 3', ["required field resource_id is empty (source 'Node')"]), ('row 4', ["required field timestamp is empty (source 'Raised')"]), ('row 2', ["required field title is empty (source 'Text')"]), ('r
+CORRECT          E2 inconsistent severities: DUPLICATE values [2]; FP 0
+CORRECT          E3 recovery without problem: R=1 P=0; SR/FP 0
+CORRECT          E4 look-alike titles: switch groups 2, host groups 2; DUPLICATE []
+CORRECT          E5 clock skew and order: order-invariant True; skewed CLEAR closes problem False; future alert analysed False; excluded 1
+CORRECT          E6 duplicate IDs: loaded 1, refused codes ['DUPLICATE_KEY', 'DUPLICATE_KEY']; engine raises True
+CORRECT          E7 unknown source: loaded 2; DUPLICATE 1; claim False
+CORRECT          E8 casing and languages: casing grouped; languages separate; accents kept
+CORRECT          E9 near-threshold storms: {'19/240s': (0, []), '20/299s': (1, [20]), '20/300s': (1, [20]), '20/301s': (0, [])}; 20 over exactly 300 s is the SPEC_GAP point
+CORRECT          E10 flapping at the boundaries: at -60:00 (1, [3], ['em-recovery cycles in the 60 min before as_of']); at -60:01 (0, [], []); 2 cycles (0, [], [])

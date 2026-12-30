@@ -1,0 +1,19 @@
+{
+  "variant": "V-NEGATION",
+  "description": "A CRITICAL negated recovery phrase at 09:30",
+  "evaluate_at": "T2",
+  "add_alerts": [
+    {
+      "alert_id": "MBX-1",
+      "timestamp": "2026-03-10T09:30:00Z",
+      "country": "XA",
+      "resource_id": "mb-db-01",
+      "source": "db-mon",
+      "category": "database",
+      "severity": "critical",
+      "title": "Connection pool not back to normal",
+      "description": "",
+      "location": null
+    }
+  ]
+}

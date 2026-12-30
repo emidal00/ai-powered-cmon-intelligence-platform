@@ -1,0 +1,15 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic. Optional excerpt.",
+  "severity_map": {
+    "P1": "CRITICAL",
+    "P2": "MAJOR",
+    "P3": "WARNING",
+    "P4": "INFO"
+  },
+  "field_map": {
+    "node": "resource_id"
+  },
+  "terms": {
+    "XFER": "funds transfer"
+  }
+}

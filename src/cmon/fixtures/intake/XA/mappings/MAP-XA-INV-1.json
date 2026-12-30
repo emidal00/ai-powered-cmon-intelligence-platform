@@ -1,0 +1,169 @@
+{
+ "schema": "cmon.mapping/1",
+ "header": {
+  "mapping_id": "MAP-XA-INV-1",
+  "source_kind": "inventory",
+  "country": "XA",
+  "version": 1,
+  "source_system": "SynthCMDB",
+  "source_format": "csv",
+  "source_document": "CMDB_Extract.csv",
+  "source_document_version": "2026-03-01",
+  "row_meaning": "one configuration item (asset)",
+  "date_format": "",
+  "time_zone": "",
+  "list_separator": ";",
+  "submitted_by_role": "analyst",
+  "validated_by_role": "application owner",
+  "approved_by_role": "knowledge owner",
+  "status": "DRAFT"
+ },
+ "fields": [
+  {
+   "cmon_field": "inventory_id",
+   "required": "MIN",
+   "source_field": "CI ID",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "hostname",
+   "required": "MIN",
+   "source_field": "CI Name",
+   "transform": "lower",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "REFUSE_ROW"
+  },
+  {
+   "cmon_field": "ip_addresses",
+   "required": "OPT",
+   "source_field": "IP",
+   "transform": "split_list",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "VISIBLE"
+  },
+  {
+   "cmon_field": "asset_type",
+   "required": "OPT",
+   "source_field": "Class",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-CLASS",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "environment",
+   "required": "OPT",
+   "source_field": "Env",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-ENV",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "status",
+   "required": "OPT",
+   "source_field": "Status",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": "VM-STATUS",
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "data_center",
+   "required": "OPT",
+   "source_field": "Location",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN"
+  },
+  {
+   "cmon_field": "product",
+   "required": "OPT",
+   "source_field": "OS",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN",
+   "phase": "P4"
+  },
+  {
+   "cmon_field": "version",
+   "required": "OPT",
+   "source_field": "OS Version",
+   "transform": "trim",
+   "args": [],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN",
+   "phase": "P4"
+  },
+  {
+   "cmon_field": "eol_date",
+   "required": "OPT",
+   "source_field": "EOS Date",
+   "transform": "to_utc",
+   "args": [
+    "YYYY-MM-DD",
+    "+00:00"
+   ],
+   "value_map_id": null,
+   "default": null,
+   "if_absent": "UNKNOWN",
+   "phase": "P4"
+  },
+  {
+   "cmon_field": "country",
+   "required": "OPT",
+   "source_field": "Country",
+   "transform": "upper",
+   "args": [],
+   "value_map_id": null,
+   "default": "XA",
+   "if_absent": "VISIBLE"
+  }
+ ],
+ "value_maps": {
+  "VM-CLASS": {
+   "field": "asset_type",
+   "values": {
+    "LINUX SERVER": "server",
+    "DATABASE": "database",
+    "APPLIANCE": "appliance",
+    "STORAGE": "storage",
+    "SWITCH": "network"
+   },
+   "unlisted": "UNKNOWN"
+  },
+  "VM-ENV": {
+   "field": "environment",
+   "values": {
+    "PRD": "production",
+    "DR": "dr",
+    "UAT": "test"
+   },
+   "unlisted": "UNKNOWN"
+  },
+  "VM-STATUS": {
+   "field": "status",
+   "values": {
+    "OPERATIONAL": "in_service",
+    "RETIRED": "decommissioned"
+   },
+   "unlisted": "UNKNOWN"
+  }
+ }
+}

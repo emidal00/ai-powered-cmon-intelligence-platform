@@ -1,0 +1,68 @@
+{
+  "_note": "NOT READ BY TODAY'S ENGINE (proposed feature, NEEDS DEVELOPMENT). Synthetic. EOL columns are not in this identity view.",
+  "records": [
+    {
+      "record_id": "CI-0101",
+      "hostname": "xavdvm01.xa.example",
+      "ip": "192.0.2.11",
+      "type": "VM",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-vm01"
+    },
+    {
+      "record_id": "CI-0102",
+      "hostname": "xavdcrmvm01.xa.example",
+      "ip": "192.0.2.12",
+      "type": "VM",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-crmvm01"
+    },
+    {
+      "record_id": "CI-0201",
+      "hostname": "xahcia.xa.example",
+      "ip": "198.51.100.20",
+      "type": "HCI cluster",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-hci01"
+    },
+    {
+      "record_id": "CI-0301",
+      "hostname": "xavdstor01.xa.example",
+      "ip": "203.0.113.31",
+      "type": "storage",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-stor01"
+    },
+    {
+      "record_id": "CI-0302",
+      "hostname": "xavdstor02.xa.example",
+      "ip": "203.0.113.32",
+      "type": "storage",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-stor02"
+    },
+    {
+      "record_id": "CI-0401",
+      "hostname": "xavdsw01.xa.example",
+      "ip": "198.51.100.41",
+      "type": "network",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": "xa-vd-sw01"
+    },
+    {
+      "record_id": "CI-0107",
+      "hostname": "xavdcache07.xa.example",
+      "ip": "192.0.2.17",
+      "type": "VM",
+      "environment": "production",
+      "status": "in service",
+      "referenced_by": null
+    }
+  ]
+}

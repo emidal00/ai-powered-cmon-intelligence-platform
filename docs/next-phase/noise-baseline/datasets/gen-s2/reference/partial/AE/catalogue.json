@@ -1,0 +1,113 @@
+{
+ "schema": "cmon.catalogue/1",
+ "country": "AE",
+ "version": 1,
+ "approval": {
+  "status": "APPROVED",
+  "submitted_by": "Analyst Rana (synthetic)",
+  "validated_by": "App Owner Sami (synthetic)",
+  "approved_by": "Knowledge Owner Lina (synthetic)",
+  "approved_at": "2026-01-01T09:00:00Z",
+  "change_reason": "Synthetic reference data for the noise-reduction baseline"
+ },
+ "data_centers": [
+  {
+   "dc_id": "AE-DC1",
+   "name": "AE data centre 1 (synthetic)"
+  }
+ ],
+ "applications": [
+  {
+   "application_id": "APP-AE-GEN",
+   "name": "Generator application AE (synthetic)",
+   "criticality": "TIER2",
+   "customer_facing": false,
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "dictionary_id": null,
+   "customer_impact_evidence_fields": []
+  }
+ ],
+ "business_services": [],
+ "components": [
+  {
+   "resource_id": "ae-app01",
+   "name": "ae-app01 (synthetic)",
+   "category": "application",
+   "role": "microservice",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  },
+  {
+   "resource_id": "ae-mq01",
+   "name": "ae-mq01 (synthetic)",
+   "category": "middleware",
+   "role": "message_queue",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  },
+  {
+   "resource_id": "ae-srv01",
+   "name": "ae-srv01 (synthetic)",
+   "category": "server",
+   "role": "os_host",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  },
+  {
+   "resource_id": "ae-srv03",
+   "name": "ae-srv03 (synthetic)",
+   "category": "server",
+   "role": "os_host",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  },
+  {
+   "resource_id": "ae-stor02",
+   "name": "ae-stor02 (synthetic)",
+   "category": "storage",
+   "role": "storage_array",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  },
+  {
+   "resource_id": "ae-sw02",
+   "name": "ae-sw02 (synthetic)",
+   "category": "network",
+   "role": "network_switch",
+   "application_ids": [
+    "APP-AE-GEN"
+   ],
+   "owner_team": "AE Operations Team",
+   "oncall_ref": "oncall-ae-operations-team",
+   "monitored_by": [],
+   "data_center": "AE-DC1"
+  }
+ ],
+ "dependencies": []
+}

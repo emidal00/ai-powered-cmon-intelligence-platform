@@ -1,0 +1,73 @@
+{
+  "scenario_id": "SC-03",
+  "title": "Alert storm during an OS patching window (change not known to CMON)",
+  "intent": "24 host-unreachable alerts from 12 servers in under 4 minutes during planned patching. CMON must report one STORM, keep every alert, not suppress anything, and state that the maintenance calendar is missing knowledge. A storm is not a false positive.",
+  "author": "Abd (Business Analyst), expectations written before any engine run, 2026-12-24",
+  "synthetic": true,
+  "as_of": "2026-04-19T02:00:00Z",
+  "windows_to_run": ["2h"],
+  "context_not_supplied_to_engine": "Synthetic change CHG-XA-0412, OS patching of xa-pt-srv01..12, Sun 01:00-03:00. There is no change calendar source (P3), so the engine cannot know about it",
+  "alerts": [
+    {"alert_id": "S-01", "timestamp": "2026-04-19T01:10:00Z", "country": "XA", "resource_id": "xa-pt-srv01", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.101", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-02", "timestamp": "2026-04-19T01:10:10Z", "country": "XA", "resource_id": "xa-pt-srv02", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.102", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-03", "timestamp": "2026-04-19T01:10:20Z", "country": "XA", "resource_id": "xa-pt-srv03", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.103", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-04", "timestamp": "2026-04-19T01:10:30Z", "country": "XA", "resource_id": "xa-pt-srv04", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.104", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-05", "timestamp": "2026-04-19T01:10:40Z", "country": "XA", "resource_id": "xa-pt-srv05", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.105", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-06", "timestamp": "2026-04-19T01:10:50Z", "country": "XA", "resource_id": "xa-pt-srv06", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.106", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-07", "timestamp": "2026-04-19T01:11:00Z", "country": "XA", "resource_id": "xa-pt-srv07", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.107", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-08", "timestamp": "2026-04-19T01:11:10Z", "country": "XA", "resource_id": "xa-pt-srv08", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.108", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-09", "timestamp": "2026-04-19T01:11:20Z", "country": "XA", "resource_id": "xa-pt-srv09", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.109", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-10", "timestamp": "2026-04-19T01:11:30Z", "country": "XA", "resource_id": "xa-pt-srv10", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.110", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-11", "timestamp": "2026-04-19T01:11:40Z", "country": "XA", "resource_id": "xa-pt-srv11", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.111", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-12", "timestamp": "2026-04-19T01:11:50Z", "country": "XA", "resource_id": "xa-pt-srv12", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "192.0.2.112", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-13", "timestamp": "2026-04-19T01:12:00Z", "country": "XA", "resource_id": "xa-pt-srv01", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-14", "timestamp": "2026-04-19T01:12:10Z", "country": "XA", "resource_id": "xa-pt-srv02", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-15", "timestamp": "2026-04-19T01:12:20Z", "country": "XA", "resource_id": "xa-pt-srv03", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-16", "timestamp": "2026-04-19T01:12:30Z", "country": "XA", "resource_id": "xa-pt-srv04", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-17", "timestamp": "2026-04-19T01:12:40Z", "country": "XA", "resource_id": "xa-pt-srv05", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-18", "timestamp": "2026-04-19T01:12:50Z", "country": "XA", "resource_id": "xa-pt-srv06", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-19", "timestamp": "2026-04-19T01:13:00Z", "country": "XA", "resource_id": "xa-pt-srv07", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-20", "timestamp": "2026-04-19T01:13:10Z", "country": "XA", "resource_id": "xa-pt-srv08", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-21", "timestamp": "2026-04-19T01:13:20Z", "country": "XA", "resource_id": "xa-pt-srv09", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-22", "timestamp": "2026-04-19T01:13:30Z", "country": "XA", "resource_id": "xa-pt-srv10", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-23", "timestamp": "2026-04-19T01:13:40Z", "country": "XA", "resource_id": "xa-pt-srv11", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-24", "timestamp": "2026-04-19T01:13:50Z", "country": "XA", "resource_id": "xa-pt-srv12", "source": "os-agent", "category": "server", "severity": "major", "title": "Host unreachable", "description": "re-notification", "location": null, "state": "PROBLEM"},
+    {"alert_id": "S-25", "timestamp": "2026-04-19T01:28:00Z", "country": "XA", "resource_id": "xa-pt-srv01", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-26", "timestamp": "2026-04-19T01:28:10Z", "country": "XA", "resource_id": "xa-pt-srv02", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-27", "timestamp": "2026-04-19T01:28:20Z", "country": "XA", "resource_id": "xa-pt-srv03", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-28", "timestamp": "2026-04-19T01:28:30Z", "country": "XA", "resource_id": "xa-pt-srv04", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-29", "timestamp": "2026-04-19T01:28:40Z", "country": "XA", "resource_id": "xa-pt-srv05", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-30", "timestamp": "2026-04-19T01:28:50Z", "country": "XA", "resource_id": "xa-pt-srv06", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-31", "timestamp": "2026-04-19T01:29:00Z", "country": "XA", "resource_id": "xa-pt-srv07", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-32", "timestamp": "2026-04-19T01:29:10Z", "country": "XA", "resource_id": "xa-pt-srv08", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-33", "timestamp": "2026-04-19T01:29:20Z", "country": "XA", "resource_id": "xa-pt-srv09", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-34", "timestamp": "2026-04-19T01:29:30Z", "country": "XA", "resource_id": "xa-pt-srv10", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-35", "timestamp": "2026-04-19T01:29:40Z", "country": "XA", "resource_id": "xa-pt-srv11", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"},
+    {"alert_id": "S-36", "timestamp": "2026-04-19T01:29:50Z", "country": "XA", "resource_id": "xa-pt-srv12", "source": "os-agent", "category": "server", "severity": "major", "title": "Host reachable", "description": "", "location": null, "state": "OK"}
+  ],
+  "knowledge": {"catalogue": null, "defined_alerts": null, "telemetry": null, "heartbeats": null},
+  "expected": {
+    "noise": {
+      "window": "2h = [00:00Z, 02:00Z]",
+      "summary": {"alerts": 36, "problem_alerts": 24, "recovery_alerts": 12, "problem_groups": 12, "recovery_groups": 12, "duplicates": 12, "episodes": 12, "situations_with_problem": 12, "line": "24 problem alerts -> 12 groups -> 12 situations", "grouping_reduction": "50.0%", "situation_reduction": "50.0%", "alerts_per_situation": 3.0},
+      "by_type": {"DUPLICATE": 12, "REPETITIVE": 0, "STORM": 1, "FLAPPING": 0, "SELF_RECOVERED": 12, "FALSE_POSITIVE_CANDIDATE": 0},
+      "findings": [
+        {"type": "STORM", "value": 24, "start": "01:10:00Z", "end": "01:13:50Z", "distinct_resources": 12, "confidence": "HIGH", "recommendation_gist": "review the storm's leading situations first; check for a planned change", "may_continue_before_from": false},
+        {"type": "DUPLICATE", "components": "xa-pt-srv01..12, one finding each", "value": 1, "confidence": "HIGH", "recommendation_gist": "review the re-notification interval"},
+        {"type": "SELF_RECOVERED", "components": "xa-pt-srv01..12, one each, about 18 min", "status": "recovery reported, not confirmed", "confidence": "MEDIUM"}
+      ],
+      "missing_knowledge_expected": "With no catalogue: a 'Knowledge missing: catalogue' line. The engine cannot know about maintenance; that is acceptable, provided nothing claims the storm was planned",
+      "savings_spec_formula": {"alerts_avoided_review": 12, "minutes_saved": 36},
+      "savings_business_view": "One change-related event. If the operator recognises the change, the realistic effort is 1 storm review (about 5 min) instead of 24 alerts. The spec formula undercounts the storm's value and overcounts if each server is still checked. See savings-realism.md"
+    },
+    "alert_gaps": {"findings": [], "capabilities": "UNAVAILABLE: needs Defined Alerts or a catalogue"},
+    "must_not_flag": [
+      "any FALSE_POSITIVE_CANDIDATE (recovery after 18 min exceeds 15 min; and a storm is not a false positive)",
+      "any suppression, acknowledgement or 'planned' label (no change calendar is supplied)",
+      "more than one STORM (the 24 alerts fall within 3 min 50 s)"
+    ],
+    "business_challenges": [
+      "Capability line expected: 'maintenance or change correlation: UNAVAILABLE, needs change calendar (P3)'. N-19 does not list it yet; proposed addition"
+    ]
+  }
+}

@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CMON Monitoring Intelligence Platform: design proposal (not the built product)</title>
+<meta name="description" content="Nour (Design). Platform UI/UX proposal. Synthetic data only. Not the built product.">
+<style>
+:root, [data-theme="dark"] {
+  --bg:#0B1220; --surface:#121B2E; --surface-2:#18243B; --surface-3:#1F2D48; --border:#26354F; --border-strong:#36486A;
+  --text:#E7EDF6; --text-muted:#A3B1C6; --accent:#2DD4BF; --on-accent:#0B1220; --focus:#7CC0FF;
+  --sev-critical:#FF7A7A; --sev-major:#FFA552; --sev-minor:#F5D04C; --sev-warning:#E9E46B; --sev-info:#8FB8FF;
+  --ev-observed:#7CC0FF; --ev-derived:#4FE0C8; --ev-inferred:#C9B6FF; --ev-unknown:#FFC86B;
+  --rec-call:#FF7A7A; --rec-monitor:#FFC86B; --rec-none:#B6C2D4; --ok:#5EE0A0; --on-call:#0B1220;
+  --m-rule:#4FE0C8; --m-stat:#8FB8FF; --m-ml:#C9B6FF; --m-gen:#F59AD3;
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.35); --tint:14%;
+}
+[data-theme="light"] {
+  --bg:#F4F6FA; --surface:#FFFFFF; --surface-2:#EEF2F7; --surface-3:#E3E9F2; --border:#D5DCE7; --border-strong:#B8C3D4;
+  --text:#0E1726; --text-muted:#4A5870; --accent:#0F766E; --on-accent:#FFFFFF; --focus:#1D5FB8;
+  --sev-critical:#B42318; --sev-major:#9A3D07; --sev-minor:#8A5A00; --sev-warning:#6B6400; --sev-info:#1D4ED8;
+  --ev-observed:#1D5FB8; --ev-derived:#0B6560; --ev-inferred:#6D28D9; --ev-unknown:#8A4B00;
+  --rec-call:#B42318; --rec-monitor:#8A4B00; --rec-none:#475569; --ok:#05603A; --on-call:#FFFFFF;
+  --m-rule:#0B6560; --m-stat:#1D4ED8; --m-ml:#6D28D9; --m-gen:#9D174D;
+  --shadow:0 1px 2px rgba(14,23,38,.06), 0 6px 18px rgba(14,23,38,.06);
+}
+* { box-sizing:border-box; } [hidden] { display:none !important; }
+html,body { margin:0; background:var(--bg); color:var(--text); }
+body { font:14px/1.5 "Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+.mono { font-family:"JetBrains Mono",Consolas,"Liberation Mono",monospace; font-size:12.5px; }
+h1,h2,h3 { margin:0; line-height:1.25; letter-spacing:-.01em; } h1 { font-size:22px; font-weight:650; } h2 { font-size:16px; font-weight:650; } h3 { font-size:14px; font-weight:650; }
+p { margin:0; } button { font:inherit; color:inherit; } a { color:var(--accent); }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; border-radius:6px; }
+.skip { position:absolute; left:-999px; top:8px; background:var(--accent); color:var(--on-accent); padding:8px 12px; border-radius:8px; z-index:99; } .skip:focus { left:8px; }
+.muted { color:var(--text-muted); } .small { font-size:12px; } .grow { flex:1; min-width:0; } .spacer { flex:1; }
+/* shell */
+.app { display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
+.app.with-assist { grid-template-columns:248px minmax(0,1fr) 380px; }
+.side { background:var(--surface); border-right:1px solid var(--border); padding:14px 10px; position:sticky; top:0; height:100vh; overflow-y:auto; display:flex; flex-direction:column; gap:2px; }
+.brand { display:flex; align-items:center; gap:10px; padding:4px 8px 12px; }
+.brand-mark { width:30px; height:30px; border-radius:8px; background:conic-gradient(from 200deg, var(--accent), #7CC0FF, var(--accent)); display:grid; place-items:center; color:var(--on-accent); font-weight:800; font-size:12px; }
+.brand b { display:block; font-size:14px; } .brand span { font-size:11px; color:var(--text-muted); }
+.nav-h { font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-muted); padding:12px 10px 4px; }
+.nav { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:8px; color:var(--text); text-decoration:none; font-size:13.5px; border:0; background:none; width:100%; text-align:left; cursor:pointer; }
+.nav:hover { background:var(--surface-2); }
+.nav[aria-current="page"] { background:color-mix(in srgb, var(--accent) 16%, transparent); box-shadow:inset 3px 0 0 var(--accent); font-weight:600; }
+.nav .dot { width:8px; height:8px; border-radius:50%; flex:none; }
+.dot.b { background:var(--ok); } .dot.p { border:1.5px dashed var(--sev-info); } .dot.f { border:1.5px dotted var(--m-ml); }
+.side-foot { margin-top:auto; padding:10px; font-size:11.5px; color:var(--text-muted); border-top:1px solid var(--border); }
+.main { min-width:0; display:flex; flex-direction:column; }
+.ribbon { background:repeating-linear-gradient(135deg, color-mix(in srgb, var(--m-gen) 16%, var(--surface)) 0 12px, color-mix(in srgb, var(--m-gen) 8%, var(--surface)) 12px 24px); border-bottom:1px solid var(--border-strong); padding:6px 20px; font-size:12.5px; font-weight:700; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.top { position:sticky; top:0; z-index:5; background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }
+.bar { display:flex; align-items:center; gap:10px; padding:10px 20px; flex-wrap:wrap; }
+.crumb { font-size:12.5px; color:var(--text-muted); }
+.seg { display:inline-flex; background:var(--surface-2); border:1px solid var(--border); border-radius:9px; padding:2px; }
+.seg button { border:0; background:none; padding:5px 11px; border-radius:7px; font-size:12.5px; font-weight:600; cursor:pointer; color:var(--text-muted); }
+.seg button[aria-pressed="true"] { background:var(--surface); color:var(--text); box-shadow:var(--shadow); }
+.content { padding:18px 20px 90px; display:flex; flex-direction:column; gap:14px; max-width:1480px; width:100%; }
+.screen-head { display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.screen-head .desc { color:var(--text-muted); font-size:13px; margin-top:4px; max-width:760px; }
+/* components */
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:6px 12px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); font-size:13px; font-weight:600; cursor:pointer; }
+.btn.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.btn.ghost { background:none; border-color:transparent; }
+.btn[disabled] { opacity:.45; cursor:not-allowed; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:var(--shadow); min-width:0; }
+.card.flat { box-shadow:none; background:var(--surface-2); border-radius:12px; padding:12px; }
+.card-h { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+.grid { display:grid; gap:14px; } .g2 { grid-template-columns:repeat(2,minmax(0,1fr)); } .g3 { grid-template-columns:repeat(3,minmax(0,1fr)); } .g4 { grid-template-columns:repeat(4,minmax(0,1fr)); } .gm { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); }
+.cc { font-family:"JetBrains Mono",Consolas,monospace; font-size:11px; font-weight:700; padding:1px 6px; border-radius:5px; background:var(--surface-3); border:1px solid var(--border-strong); white-space:nowrap; }
+.st { font-size:10.5px; font-weight:800; letter-spacing:.05em; padding:2px 7px; border-radius:5px; white-space:nowrap; text-transform:uppercase; }
+.st-b { color:var(--ok); border:1.5px solid var(--ok); }
+.st-p { color:var(--sev-info); border:1.5px dashed var(--sev-info); }
+.st-f { color:var(--m-ml); border:1.5px dotted var(--m-ml); }
+.m { font-size:10.5px; font-weight:800; letter-spacing:.04em; padding:2px 7px; border-radius:999px; white-space:nowrap; display:inline-flex; align-items:center; gap:5px; }
+.m::before { content:""; width:7px; height:7px; flex:none; background:currentColor; }
+.m-rule { color:var(--m-rule); background:color-mix(in srgb, var(--m-rule) var(--tint), var(--surface)); } .m-rule::before { border-radius:1px; }
+.m-stat { color:var(--m-stat); background:color-mix(in srgb, var(--m-stat) var(--tint), var(--surface)); } .m-stat::before { clip-path:polygon(0 100%,35% 40%,65% 70%,100% 0,100% 100%); }
+.m-ml { color:var(--m-ml); background:color-mix(in srgb, var(--m-ml) var(--tint), var(--surface)); } .m-ml::before { border-radius:50%; }
+.m-gen { color:var(--m-gen); background:color-mix(in srgb, var(--m-gen) var(--tint), var(--surface)); } .m-gen::before { clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%); }
+.ev { font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; white-space:nowrap; }
+.ev-observed { color:var(--ev-observed); background:color-mix(in srgb, var(--ev-observed) var(--tint), var(--surface)); }
+.ev-derived { color:var(--ev-derived); background:color-mix(in srgb, var(--ev-derived) var(--tint), var(--surface)); }
+.ev-inferred { color:var(--ev-inferred); background:color-mix(in srgb, var(--ev-inferred) var(--tint), var(--surface)); border:1px dashed var(--ev-inferred); }
+.ev-unknown { color:var(--ev-unknown); background:color-mix(in srgb, var(--ev-unknown) var(--tint), var(--surface)); border:1px dotted var(--ev-unknown); }
+.sev { display:inline-flex; align-items:center; gap:5px; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+.sev::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+.sev-critical { color:var(--sev-critical); background:color-mix(in srgb, var(--sev-critical) var(--tint), var(--surface)); } .sev-critical::before { border-radius:1px; transform:rotate(45deg); }
+.sev-major { color:var(--sev-major); background:color-mix(in srgb, var(--sev-major) var(--tint), var(--surface)); } .sev-major::before { border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); }
+.sev-warning { color:var(--sev-warning); background:color-mix(in srgb, var(--sev-warning) var(--tint), var(--surface)); }
+.sev-info { color:var(--sev-info); background:color-mix(in srgb, var(--sev-info) var(--tint), var(--surface)); }
+.cls { font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:5px; letter-spacing:.04em; white-space:nowrap; }
+.cls-gap { color:var(--on-call); background:var(--rec-call); }
+.cls-know { color:var(--ev-unknown); border:1.5px dotted var(--ev-unknown); }
+.cls-evid { color:var(--sev-info); border:1.5px dashed var(--sev-info); }
+.rec { font-size:11px; font-weight:800; padding:2px 8px; border-radius:6px; white-space:nowrap; }
+.rec-call { background:var(--rec-call); color:var(--on-call); } .rec-monitor { border:1px solid var(--rec-monitor); color:var(--rec-monitor); }
+.stmt { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px dashed var(--border); } .stmt:last-child { border-bottom:0; } .stmt .t { min-width:0; overflow-wrap:anywhere; }
+.ref { font-family:"JetBrains Mono",Consolas,monospace; font-size:11px; color:var(--accent); border:1px solid var(--border); border-radius:4px; padding:0 5px; margin-left:4px; white-space:nowrap; background:none; cursor:pointer; }
+.kpi { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; position:relative; box-shadow:var(--shadow); min-width:0; }
+.kpi .v { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; margin-top:6px; } .kpi .l { font-size:12px; color:var(--text-muted); }
+.kpi .tags { display:flex; gap:6px; flex-wrap:wrap; }
+table.t { width:100%; border-collapse:collapse; font-size:13px; }
+.t th { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); text-align:left; padding:8px; border-bottom:1px solid var(--border); font-weight:600; }
+.t td { padding:9px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+.t tr.sel td { background:color-mix(in srgb, var(--accent) 10%, transparent); } .t tr.click { cursor:pointer; } .t tr.click:hover td { background:var(--surface-2); }
+.scroll-x { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+.banner { display:flex; gap:12px; align-items:flex-start; padding:12px 16px; border-radius:12px; border:1px solid var(--border); background:var(--surface-2); }
+.banner.call { border-color:var(--rec-call); background:color-mix(in srgb, var(--rec-call) 12%, var(--surface)); }
+.bar-h { height:8px; border-radius:99px; background:var(--surface-3); overflow:hidden; } .bar-h span { display:block; height:100%; background:var(--accent); }
+.tabs { display:flex; gap:4px; border-bottom:1px solid var(--border); overflow-x:auto; }
+.tabs button { border:0; background:none; padding:9px 12px; font-weight:600; font-size:13px; color:var(--text-muted); cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
+.tabs button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--accent); }
+.funnel { display:flex; gap:8px; align-items:stretch; flex-wrap:wrap; } .funnel > div { flex:1; min-width:120px; background:var(--surface-2); border:1px solid var(--border); border-radius:12px; padding:12px; }
+.funnel b { font-size:24px; display:block; font-variant-numeric:tabular-nums; } .funnel .arr { flex:none; min-width:0; background:none; border:0; padding:0; display:grid; place-items:center; color:var(--text-muted); }
+.steps { display:flex; gap:6px; flex-wrap:wrap; } .steps span { padding:6px 10px; border-radius:8px; border:1px solid var(--border-strong); font-size:12.5px; } .steps span.on { border-color:var(--ok); color:var(--ok); }
+.legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--text-muted); align-items:center; }
+.graph { width:100%; height:auto; display:block; min-width:760px; }
+.graph text { fill:var(--text); font-size:12.5px; paint-order:stroke; stroke:var(--surface); stroke-width:4px; stroke-linejoin:round; }
+.graph text.s { fill:var(--text-muted); font-size:11px; }
+.graph .node { cursor:pointer; } .graph .node rect { fill:var(--surface-2); stroke:var(--border-strong); stroke-width:1.5; } .graph .node.sel rect { stroke:var(--accent); stroke-width:3; }
+.e-doc { stroke:var(--text-muted); stroke-width:1.6; fill:none; } .e-inf { stroke:var(--ev-inferred); stroke-width:2; stroke-dasharray:6 4; fill:none; } .e-miss { stroke:var(--ev-unknown); stroke-width:2; stroke-dasharray:2 4; fill:none; } .e-path { stroke:var(--accent); stroke-width:2.6; fill:none; }
+.drawer { background:var(--surface); border-left:1px solid var(--border); position:sticky; top:0; height:100vh; display:flex; flex-direction:column; }
+.drawer-b { flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+.msg { border-radius:12px; padding:10px 12px; font-size:13px; } .msg.u { align-self:flex-end; background:color-mix(in srgb, var(--accent) 18%, var(--surface)); max-width:85%; } .msg.a { background:var(--surface-2); }
+.pill { border:1px solid var(--border-strong); background:none; border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; margin:2px; }
+textarea, input[type=text], select { font:inherit; color:var(--text); background:var(--surface-2); border:1px solid var(--border-strong); border-radius:8px; padding:7px 9px; }
+.bnav { display:none; }
+.brief { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.blk { border:1px solid var(--border); border-radius:12px; padding:12px; background:var(--surface-2); min-width:0; }
+.blk h3 { display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+.blk .n { width:20px; height:20px; border-radius:50%; background:var(--surface-3); color:var(--text); display:grid; place-items:center; font-size:11px; font-weight:800; }
+.src { margin-top:8px; padding-top:6px; border-top:1px dashed var(--border); font-size:11px; color:var(--text-muted); display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.dot.pb { background:linear-gradient(90deg, var(--ok) 50%, transparent 50%); border:1.5px solid var(--ok); }
+.hero.is-call { border-color:var(--rec-call); box-shadow:0 0 0 1px var(--rec-call) inset, var(--shadow); }
+.sitcard { text-align:left; cursor:pointer; width:100%; display:block; }
+details.drill { border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
+details.drill > summary { cursor:pointer; padding:12px; display:flex; gap:8px; align-items:center; justify-content:space-between; font-weight:600; min-height:44px; }
+.drill-b { padding:0 12px 12px; }
+@media (max-width:1100px) { .brief { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:820px) { .brief { grid-template-columns:minmax(0,1fr); } }
+.toast { position:fixed; bottom:84px; left:50%; transform:translateX(-50%); background:var(--surface-3); border:1px solid var(--border-strong); padding:10px 14px; border-radius:10px; font-size:13px; z-index:30; box-shadow:var(--shadow); }
+.five { display:grid; gap:10px; } .five > div { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface-2); } .five h3 { font-size:12.5px; margin-bottom:4px; }
+.chiprow { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+@media (max-width:1280px) { .app.with-assist { grid-template-columns:72px minmax(0,1fr) 360px; } .app.with-assist .side .lbl, .app.with-assist .side .nav-h, .app.with-assist .side .brand div, .app.with-assist .side-foot { display:none; } .g4 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:1100px) { .gm, .g3 { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:820px) {
+  .app, .app.with-assist { display:block; } .side { display:none; } .side.open { display:flex; position:fixed; inset:0 20% 0 0; z-index:40; height:100vh; box-shadow:0 0 0 100vw rgba(0,0,0,.5); }
+  .g2, .g4 { grid-template-columns:minmax(0,1fr); } .content { padding:14px 12px 96px; } .bar { padding:8px 12px; } h1 { font-size:19px; }
+  .drawer { position:fixed; inset:0; z-index:45; height:100vh; }
+  .bnav { display:flex; position:fixed; bottom:0; left:0; right:0; background:var(--surface); border-top:1px solid var(--border); z-index:20; padding:4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  .bnav button { flex:1; border:0; background:none; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:10.5px; padding:6px 2px; color:var(--text-muted); cursor:pointer; min-height:48px; }
+  .bnav button[aria-current="page"] { color:var(--accent); font-weight:700; } .bnav i { font-style:normal; font-size:17px; }
+  table.t.resp thead { display:none; } table.t.resp tr { display:block; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; padding:4px 8px; } table.t.resp td { display:block; border:0; padding:4px 0; } table.t.resp td[data-l]::before { content:attr(data-l) ": "; color:var(--text-muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .hide-m { display:none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="app" id="app">
+  <nav class="side" id="side" aria-label="Main navigation"></nav>
+  <div class="main">
+    <header class="top">
+      <div class="ribbon" role="note"><span>DESIGN PROPOSAL, NOT THE BUILT PRODUCT</span><span class="muted" style="font-weight:500">Synthetic data · statuses: <span class="st st-b">Built</span> exists in the current app · <span class="st st-p">Proposed</span> · <span class="st st-f">Future AI</span></span></div>
+      <div class="bar">
+        <button class="btn ghost" id="menu" aria-label="Open navigation" style="display:none">☰</button>
+        <span class="crumb" id="crumb"></span><span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Country (one at a time)" id="cseg"></div>
+        <span class="small muted hide-m">as of 2026-11-17 09:20 UTC</span>
+        <button class="btn ghost" id="theme" aria-label="Switch light or dark theme">◐</button>
+        <button class="btn" id="assist" aria-pressed="false">Assistant</button>
+      </div>
+    </header>
+    <main class="content" id="content" tabindex="-1"></main>
+  </div>
+  <aside class="drawer" id="drawer" hidden aria-label="CMON assistant"></aside>
+</div>
+<nav class="bnav" id="bnav" aria-label="Mobile navigation"></nav>
+<script>
+'use strict';
+const S = {route:'home', brief:'S1', srcOn:true, c:'XA', kbTab:'apps', ingTab:'sources', finding:'F-01', node:'xa-vd-stor01', proposals:{}, verdicts:{}, theme:'dark', assist:false, chat:[]};
+const $ = q => document.querySelector(q);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cc = c => `<span class="cc" title="Country ${c}">${c}</span>`;
+const ST = {b:['st-b','Built'], p:['st-p','Proposed'], f:['st-f','Future AI']};
+const st = k => `<span class="st ${ST[k][0]}">${ST[k][1]}</span>`;
+const MTH = {rule:['m-rule','Rule-based'], stat:['m-stat','Statistical'], ml:['m-ml','Machine learning'], gen:['m-gen','Generative AI']};
+const m = k => `<span class="m ${MTH[k][0]}" title="Method: ${MTH[k][1]}">${MTH[k][1].toUpperCase()}</span>`;
+const LBL = {observed:'Seen in alerts', derived:'Calculated by rule', inferred:'Inferred, not confirmed', unknown:'Unknown'};
+const ev = l => `<span class="ev ev-${l}">${LBL[l]}</span>`;
+const sev = s => `<span class="sev sev-${s.toLowerCase()}">${s}</span>`;
+const refs = r => (r || []).map(x => `<button type="button" class="ref" data-ref="${x}">${x}</button>`).join('');
+const stmt = (l, t, r) => `<div class="stmt">${ev(l)}<div class="t">${t}${refs(r)}</div></div>`;
+const CLS = {gap:['cls-gap','Confirmed gap'], know:['cls-know','Missing knowledge'], evid:['cls-evid','Insufficient evidence']};
+const cls = k => `<span class="cls ${CLS[k][0]}">${CLS[k][1].toUpperCase()}</span>`;
+const head = (title, status, desc, extra='') => `<div class="screen-head"><div class="grow"><div class="chiprow">${st(status)}<span class="small muted">Design proposal, not the built product</span></div><h1 style="margin-top:6px">${title} ${cc(S.c)}</h1><p class="desc">${desc}</p></div>${extra}</div>`;
+
+/* ---------- navigation ---------- */
+const NAV = [
+  ['Overview', [['home','Intelligence summary','p'],['brief','Situation brief','p'],['overview','Monitoring health','p']]],
+  ['Monitoring Intelligence', [['findings','Findings','p'],['defined','Defined Alerts','p']]],
+  ['Alert Intelligence', [['noise','Noise reduction','b'],['correlation','Correlation detail','b'],['insights','AI insights','f']]],
+  ['Knowledge', [['kb','Knowledge Base','p'],['ingestion','Data ingestion','p']]],
+  ['Supporting operations', [['review','Incident review','b'],['approvals','Approvals','b']]],
+  ['Administration', [['admin','Countries, roles, audit','p']]],
+];
+const TITLES = Object.fromEntries(NAV.flatMap(([g, items]) => items.map(([k, t]) => [k, [g, t]])));
+function renderNav() {
+  $('#side').innerHTML = `<div class="brand"><div class="brand-mark">CM</div><div><b>CMON</b><span>Monitoring Intelligence</span></div></div>` +
+    NAV.map(([g, items]) => `<div class="nav-h">${g}</div>` + items.map(([k, t, s]) => `<button class="nav" data-go="${k}" ${S.route === k ? 'aria-current="page"' : ''}><span class="dot ${s}" aria-hidden="true"></span><span class="lbl">${t}</span><span class="sr" style="position:absolute;left:-999px">${ST[s][1]}</span></button>`).join('')).join('') +
+    `<div class="side-foot">Dot = status of the screen: green Built, dashed Proposed, dotted Future AI. On-premises. No data leaves the bank.</div>`;
+  const B = [['home','⌂','Summary'],['brief','◉','Brief'],['findings','◎','Gaps'],['review','✓','Review'],['more','☰','More']];
+  $('#bnav').innerHTML = B.map(([k, i, l]) => `<button data-go="${k}" ${S.route === k || (k === 'more' && !['home','brief','findings','review'].includes(S.route)) ? 'aria-current="page"' : ''}><i aria-hidden="true">${i}</i>${l}</button>`).join('');
+  $('#cseg').innerHTML = ['XA','XB'].map(c => `<button data-c="${c}" aria-pressed="${S.c === c}">${c}</button>`).join('');
+  $('#crumb').textContent = `${TITLES[S.route][0]} / ${TITLES[S.route][1]}`;
+}
+
+/* ---------- synthetic data (XA: funds-transfer demonstration; XB: no catalogue yet) ---------- */
+const COMPS = [
+  ['xa-vd-gw01','API gateway','application','vm01','—','—','apm'],
+  ['xa-vd-auth01','Authentication service','application','vm01','—','—','apm'],
+  ['xa-vd-xfer01','Funds transfer service','application','vm01','—','—','apm'],
+  ['xa-vd-stmt01','Statement service','application','vm01','—','—','apm'],
+  ['xa-vd-fraud01','Fraud screening','application','—','—','—','apm'],
+  ['xa-vd-mq01','Transfer outbound queue','middleware','vm01','—','—','mq-mon'],
+  ['xa-vd-db01','Transfers database','database','vm01','—','—','db-mon, apm'],
+  ['xa-vd-db02','Statements database','database','vm01','—','—','db-mon'],
+  ['xa-vd-vm01','Application VM','server','hci01','xavdvm01.xa.example · 192.0.2.11','CI-0101','infra-mon'],
+  ['xa-vd-hci01','HCI cluster XA-HCI-A','server (hosting)','—','xahcia.xa.example · 198.51.100.20','CI-0201','none'],
+  ['xa-vd-stor01','Array for transfers','storage','—','xavdstor01.xa.example · 203.0.113.31','CI-0301','stor-mon'],
+  ['xa-vd-stor02','Array for statements','storage','—','xavdstor02.xa.example · 203.0.113.32','CI-0302','stor-mon'],
+  ['xa-vd-sw01','Top-of-rack switch','network','—','xavdsw01.xa.example · 198.51.100.41','CI-0401','net-mon'],
+];
+const FINDINGS = [
+  {id:'F-01', cls:'gap', check:'MC-2 Missing dependency monitoring', subject:'xa-vd-hci01', conf:'HIGH', method:'rule', route:'Monitoring owner',
+   evidence:[['observed','Inventory record CI-0201 (198.51.100.20) is in service, production',['CI-0201']],['derived','All 4 tool exports in XA-DA-V1 are approved as complete; no enabled definition targets xa-vd-hci01',['XA-DA-V1']],['derived','xa-vd-hci01 hosts xa-vd-vm01 (Mobile Banking) and xa-vd-crmvm01 (CRM), DOCUMENTED in XA-CAT-2',['XA-CAT-2']]],
+   confWhy:'Knowledge is complete for the subject and the rule holds. "Confirmed" means confirmed from the supplied data; feedback makes it a validated gap.',
+   impact:'A hosting failure could affect both Mobile Banking (TIER1, customer-facing) and CRM (TIER3) with no alert from the cluster itself. INFERRED: customer impact stays UNKNOWN until an evidence field supports it.',
+   missing:'No operating window stated for the cluster (OQ-MI-5).',
+   enh:'Add a member-health and capacity check on xa-vd-hci01, owned by the XA hosting team, at a severity consistent with TIER1 hosting.'},
+  {id:'F-02', cls:'know', check:'MC-14 Uncatalogued asset', subject:'192.0.2.17 (CI-0107)', conf:'MEDIUM', method:'rule', route:'Knowledge owner',
+   evidence:[['observed','Alert VD-06 "Host memory high" arrived from 192.0.2.17 at 09:02:45',['VD-06']],['derived','Inventory holds the address as CI-0107 xavdcache07.xa.example, in service; no catalogue component references it',['CI-0107']]],
+   confWhy:'Not HIGH: the asset is known to the inventory but its application is not, so its monitoring cannot be judged.',
+   impact:'Unknown. The alert could be relevant to the funds-transfer situation but can be neither linked nor ruled out (M1).',
+   missing:'Which application and component CI-0107 belongs to.',
+   enh:'Knowledge owner: add CI-0107 to the Application Dictionary with its application, or mark it out of scope.'},
+  {id:'F-03', cls:'know', check:'Component with no relationship', subject:'xa-vd-fraud01', conf:'MEDIUM', method:'rule', route:'Knowledge owner',
+   evidence:[['observed','Alert VD-13 on xa-vd-fraud01 at 09:03:30, during the funds-transfer situation',['VD-13']],['derived','xa-vd-fraud01 is in the Application Dictionary but has no DOCUMENTED dependency in the architecture source',['XA-CAT-2']],['inferred','Proposed relationship P-001 (xa-vd-xfer01 calls xa-vd-fraud01) awaits validation in the Knowledge Base; it is not used by rules',['P-001']]],
+   confWhy:'Missing knowledge wins over the other classes: correlation cannot judge a component with no relationships.',
+   impact:'Fraud screening alerts stay in their own situation (S3), so a transfer incident may look smaller than it is.',
+   missing:'The architecture relationship for fraud screening.',
+   enh:'Knowledge owner: validate or reject P-001, or document the real relationship in the next architecture version.'},
+  {id:'F-04', cls:'evid', check:'MC-8 Inconsistent configuration', subject:'DA-V06 on xa-vd-crmvm01', conf:'MEDIUM', method:'stat', route:'Monitoring owner',
+   evidence:[['observed','4 problem and recovery cycles on xa-vd-crmvm01 between 08:40 and 09:15 (flapping)',['VD-17','VD-24']],['derived','DA-V06 fires on CPU > 85 % for 1 min; the comparable DA-V07 on xa-vd-vm01 uses > 90 % for 5 min',['DA-V06','DA-V07']]],
+   confWhy:'Only 1 day of history is available, below the 90-day minimum for a threshold judgement. Re-check on 2027-02-15.',
+   impact:'Repeated low-value alerts for CRM (TIER3) take analyst time; no customer-facing effect identified.',
+   missing:'90 days of history; the CRM application owner\'s intended sensitivity.',
+   enh:'Consider aligning DA-V06 with a 5-minute duration. Thresholds are application-specific: confirm with the CRM owner before any change.'},
+  {id:'F-05', cls:'know', check:'MC-11 Severity and criticality misalignment', subject:'DA-V05 on xa-vd-mq01', conf:'LOW', method:'rule', route:'Knowledge owner',
+   evidence:[['derived','DA-V05 (queue depth > 500) raises WARNING on the TIER1 funds-transfer queue',['DA-V05']],['unknown','No approved severity standard has been supplied by Service Excellence, so the alignment cannot be checked',[]]],
+   confWhy:'The check needs an approved standard; without it CMON only notes the question.',
+   impact:'If the standard expects MAJOR for TIER1 queues, transfer backlogs may be under-prioritised.',
+   missing:'The approved severity standard (content owed by Service Excellence).',
+   enh:'Supply the standard; CMON will then re-assess automatically on the next run.'},
+  {id:'F-06', cls:'evid', check:'MC-4 Silent definition', subject:'DA-V08 on xa-vd-stmt01', conf:'LOW', method:'stat', route:'Monitoring owner',
+   evidence:[['derived','DA-V08 (statement service availability) has not fired in the 14 days of archive available',['DA-V08']]],
+   confWhy:'Silence over 14 days says little; the minimum window is 90 days.',
+   impact:'None identified yet.', missing:'At least 90 days of archive (D14 retention).', enh:'No change recommended. Re-assess when 90 days are available.'},
+];
+const XB_FINDINGS = [
+  {id:'F-B1', cls:'know', check:'Knowledge source not supplied', subject:'XB Application Dictionary', conf:'MEDIUM', method:'rule', route:'Knowledge owner',
+   evidence:[['derived','No approved Application Dictionary or architecture for XB; 2 alerting resources are unmapped',['XB-INTAKE-1']]], confWhy:'Nothing can be confirmed without the dictionary.', impact:'Unknown.', missing:'XB Application Dictionary and architecture.', enh:'Run the source intake for XB (Data ingestion).'},
+];
+const DA = [
+  ['DA-V01','stor-mon','xa-vd-stor01','Write latency','> 40 ms for 2 min','MAJOR','fired today'],
+  ['DA-V02','db-mon','xa-vd-db01','Slow queries','> 50 per min','MAJOR','fired today'],
+  ['DA-V03','apm','xa-vd-gw01','5xx rate per operation','> 5 % for 1 min','CRITICAL','fired today'],
+  ['DA-V04','apm','xa-vd-xfer01','Timeout','≥ 3 per min','CRITICAL','fired today'],
+  ['DA-V05','mq-mon','xa-vd-mq01','Queue depth','> 500','WARNING','fired today'],
+  ['DA-V06','infra-mon','xa-vd-crmvm01','CPU','> 85 % for 1 min','WARNING','4 cycles today'],
+  ['DA-V07','infra-mon','xa-vd-vm01','CPU','> 90 % for 5 min','MAJOR','silent 14 d'],
+  ['DA-V08','apm','xa-vd-stmt01','Availability','—','MAJOR','silent 14 d'],
+  ['DA-V09','db-mon','xa-vd-db02','Availability','—','MAJOR','silent 14 d'],
+  ['DA-V10','stor-mon','xa-vd-stor02','Availability','—','MAJOR','silent 14 d'],
+  ['DA-V11','net-mon','xa-vd-sw01','Availability','—','MAJOR','silent 14 d'],
+  ['DA-V12','apm','xa-vd-auth01','Availability','—','CRITICAL','silent 14 d'],
+  ['DA-V13','apm','xa-vd-crm01','Availability','—','WARNING','fired today'],
+];
+const CANDS = [['xa-vd-stor01',9,'leading','F1 +3 deepest · F2 +3 explains db01, xfer01, gw01 · F3 +2 earliest · F4 +1'],['xa-vd-db01',3,'probable symptom','F2 +2 · F5 +1 two sources'],['xa-vd-mq01',3,'alternative','F1 +3 · F2 +2 · F7 −2 xfer01 started 2 min earlier'],['xa-vd-stmt01',2,'alternative','F1 +3 · F2 +1 · F7 −2'],['xa-vd-xfer01',1,'probable symptom','F2 +1 · F4 −1 · F6 +1'],['xa-vd-gw01',0,'probable symptom','F4 −1 · F6 +1']];
+
+/* ---------- screens ---------- */
+function vOverview() {
+  if (S.c === 'XB') return head('Monitoring health', 'p', 'Coverage, findings, noise and knowledge completeness per country.') + `
+   <div class="banner"><div class="grow"><b>XB has no approved knowledge yet</b><p class="small muted">Alert Intelligence still works on raw alerts (grouping, duplicates, flapping). Monitoring Intelligence needs the Application Dictionary first.</p></div><button class="btn primary" data-go="ingestion">Start XB intake</button></div>
+   <div class="grid g4">${kpi('Monitoring coverage','UNKNOWN','no dictionary','p','rule')}${kpi('Open findings','1','1 missing knowledge','p','rule')}${kpi('Noise reduced','9 → 4','problem alerts → groups','b','rule')}${kpi('Open situations','4','4 MONITOR','b','rule')}</div>`;
+  return head('Monitoring health', 'p', 'Coverage, findings, noise and knowledge completeness. One country at a time; CMON shows no cross-country totals.') + `
+  <div class="banner call" role="region" aria-label="Needs attention now"><div class="grow"><b>Administrator call recommended now · XA</b><p class="small">Situation S1, Mobile Banking funds transfer (TIER1). Leading probable cause xa-vd-stor01 (INFERRED, not a verified cause). Customer impact OBSERVED: business_txn_failure_rate 14 % on VD-07. CMON sends nothing.</p></div><span class="st st-b">Built</span><button class="btn" data-go="correlation">Open situation</button></div>
+  <div class="grid g4">
+    ${kpi('Monitoring coverage','12 / 15','components with an enabled definition','p','rule')}
+    ${kpi('Open findings','6','1 confirmed gap · 3 missing knowledge · 2 insufficient evidence','p','rule')}
+    ${kpi('Noise reduced','20 → 14 → 4','problem alerts → groups → situations','b','rule')}
+    ${kpi('Open situations','4','1 CALL · 3 MONITOR','b','rule')}
+  </div>
+  <div class="grid gm">
+    <section class="card"><div class="card-h"><h2>Monitoring health by layer</h2>${cc('XA')}${st('p')}${m('rule')}</div>
+      ${[['API and services',5,5],['Middleware',1,1],['Database',2,2],['Server and hosting',2,3],['Storage',2,2],['Network',1,1],['Unmapped assets',0,1]].map(([l,a,b]) => `<div style="display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0"><span class="small">${l}</span><div class="bar-h"><span style="width:${b ? a/b*100 : 0}%;${a < b ? 'background:var(--ev-unknown)' : ''}"></span></div><span class="small mono">${a} / ${b}</span></div>`).join('')}
+      <p class="small muted" style="margin-top:8px">Gaps: xa-vd-hci01 (hosting, confirmed gap) and CI-0107 192.0.2.17 (missing knowledge).</p></section>
+    <section class="card"><div class="card-h"><h2>Top findings</h2>${cc('XA')}${st('p')}</div>
+      ${FINDINGS.slice(0,4).map(f => `<button class="card flat" data-finding="${f.id}" style="display:block;width:100%;text-align:left;margin-bottom:8px;cursor:pointer"><div class="chiprow">${cls(f.cls)}${m(f.method)}<span class="small muted">${f.conf}</span></div><div style="margin-top:4px"><b class="mono">${esc(f.subject)}</b> · <span class="small">${esc(f.check)}</span></div></button>`).join('')}</section>
+  </div>
+  <div class="grid g3">
+    <section class="card"><div class="card-h"><h2>Knowledge completeness</h2>${cc('XA')}${st('p')}</div>
+      ${stmt('derived','15 components, 14 with at least one DOCUMENTED relationship',['XA-CAT-2'])}${stmt('unknown','xa-vd-fraud01 has no relationship (MISSING)',[])}${stmt('inferred','2 relationships proposed for validation',['P-001','P-002'])}</section>
+    <section class="card"><div class="card-h"><h2>Data intake</h2>${cc('XA')}${st('p')}</div>
+      ${[['Actual alerts (apm, db-mon, …)','live','ok'],['Application Dictionary','v2 · 2026-12-01','ok'],['Architecture','v2 · 2026-12-01','ok'],['Defined Alerts XA-DA-V1','2026-11-15','ok'],['Inventory identity','2026-11-30','ok'],['Change calendar','not supplied','no']].map(([n,v,s]) => `<div class="stmt"><span class="ev ${s === 'ok' ? 'ev-derived' : 'ev-unknown'}">${s === 'ok' ? 'Approved' : 'Missing'}</span><div class="t">${n} <span class="muted small">${v}</span></div></div>`).join('')}</section>
+    <section class="card"><div class="card-h"><h2>Decision records</h2>${cc('XA')}${st('b')}</div>
+      ${stmt('derived','DR-XA-0001 · CALL · pending independent approval · call placed 09:10',[])}${stmt('derived','No follow-up review open',[])}<button class="btn" data-go="review" style="margin-top:8px">Open incident review</button></section>
+  </div>
+  <section class="card"><div class="card-h"><h2>Countries side by side</h2>${st('p')}<span class="small muted">Each panel is one country. No totals across countries (R10.7).</span></div>
+    <div class="grid g2">${['XA','XB'].map(c => `<div class="card flat"><div class="card-h"><b>${c}</b>${cc(c)}</div><div class="small">${c === 'XA' ? 'Coverage 12 / 15 · 6 findings · 4 situations (1 CALL)' : 'Coverage UNKNOWN (no dictionary) · 1 finding · 4 situations (0 CALL)'}</div></div>`).join('')}</div></section>`;
+}
+function kpi(l, v, sub, s, meth) { return `<div class="kpi"><div class="tags">${cc(S.c)}${st(s)}${m(meth)}</div><div class="v">${v}</div><div class="l"><b style="color:var(--text)">${l}</b><br>${sub}</div></div>`; }
+
+function vFindings() {
+  const list = S.c === 'XA' ? FINDINGS : XB_FINDINGS;
+  const f = list.find(x => x.id === S.finding) || list[0]; S.finding = f.id;
+  const counts = k => list.filter(x => x.cls === k).length;
+  const v = S.verdicts[f.id];
+  return head('Monitoring Intelligence findings', 'p', 'Every finding states its evidence, confidence, potential business impact, missing information and recommended enhancement. CMON never changes monitoring configuration.') + `
+  <div class="chiprow">${cls('gap')}<span class="small">${counts('gap')}</span>${cls('know')}<span class="small">${counts('know')}</span>${cls('evid')}<span class="small">${counts('evid')}</span><span class="small muted">When more than one applies, the first wins: missing knowledge, insufficient evidence, confirmed gap.</span></div>
+  <div class="grid gm">
+    <section class="card"><div class="card-h"><h2>Findings</h2>${cc(S.c)}<span class="spacer"></span><span class="small muted">routed by class</span></div>
+      <div class="scroll-x"><table class="t resp"><thead><tr><th>Class</th><th>Check</th><th>Subject</th><th>Confidence</th><th>Method</th><th>Route to</th></tr></thead><tbody>
+      ${list.map(x => `<tr class="click ${x.id === f.id ? 'sel' : ''}" data-finding="${x.id}" tabindex="0"><td data-l="Class">${cls(x.cls)}</td><td data-l="Check">${esc(x.check)}</td><td data-l="Subject" class="mono">${esc(x.subject)}</td><td data-l="Confidence">${x.conf}</td><td data-l="Method">${m(x.method)}</td><td data-l="Route">${x.route}${S.verdicts[x.id] ? `<br><span class="small" style="color:var(--ok)">verdict: ${S.verdicts[x.id]}</span>` : ''}</td></tr>`).join('')}
+      </tbody></table></div></section>
+    <section class="card" aria-live="polite"><div class="card-h"><h2 class="mono">${f.id}</h2>${cls(f.cls)}${m(f.method)}${st('p')}</div>
+      <p style="margin-bottom:8px"><b>${esc(f.check)}</b> · <span class="mono">${esc(f.subject)}</span></p>
+      <div class="five">
+        <div><h3>1. Evidence</h3>${f.evidence.map(e => stmt(e[0], esc(e[1]), e[2])).join('')}</div>
+        <div><h3>2. Confidence: ${f.conf}</h3><p class="small">${esc(f.confWhy)}</p></div>
+        <div><h3>3. Potential business impact</h3><p class="small">${ev('inferred')} ${esc(f.impact)}</p></div>
+        <div><h3>4. Missing information</h3><p class="small">${ev('unknown')} ${esc(f.missing)}</p></div>
+        <div><h3>5. Recommended enhancement</h3><p class="small">${esc(f.enh)}</p><p class="small muted" style="margin-top:4px">A recommendation for people to decide. CMON does not modify any monitoring configuration.</p></div>
+      </div>
+      <div style="margin-top:12px"><h3>Feedback verdict ${st('p')}</h3><p class="small muted" style="margin:4px 0 8px">Recorded with your name and time; it feeds Learning Intelligence and never edits the finding.</p>
+        <div class="chiprow">${['Valid gap','Not a gap','Already planned','Needs more information'].map(x => `<button class="btn${v === x ? ' primary' : ''}" data-verdict="${x}" aria-pressed="${v === x}">${x}</button>`).join('')}</div>
+        <label class="small muted" for="vcomment" style="display:block;margin-top:8px">Reason (required for "Not a gap")</label><textarea id="vcomment" rows="2" style="width:100%"></textarea><p class="small" id="verr" role="alert" style="color:var(--rec-call)"></p></div>
+    </section>
+  </div>`;
+}
+function vDefined() {
+  if (S.c === 'XB') return head('Defined Alerts', 'p', 'Monitoring definitions as exported by each tool. An independent knowledge source: not needed to analyse actual alerts.') + `<div class="card"><p class="muted">No Defined Alerts export has been supplied for XB. Alert Intelligence continues without it.</p></div>`;
+  return head('Defined Alerts', 'p', 'Monitoring definitions as exported by each tool (snapshot XA-DA-V1, read-only). An independent knowledge source: actual alerts are analysed without it. CMON never edits a definition.') + `
+  <div class="grid g4">${kpi('Definitions','13','4 tools, exports approved complete','p','rule')}${kpi('Components covered','12 / 15','hci01, fraud01 and CI-0107 have none','p','rule')}${kpi('Fired in window','6','of 13 definitions','p','stat')}${kpi('Silent ≥ 14 days','6','below the 90-day minimum to judge','p','stat')}</div>
+  <section class="card"><div class="card-h"><h2>Definitions</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">source: MAP-XA-DA-1 v1 · tool exports 2026-11-15</span></div>
+   <div class="scroll-x"><table class="t resp"><thead><tr><th>ID</th><th>Tool</th><th>Target</th><th>Check</th><th>Threshold</th><th>Severity</th><th>Activity</th><th>Findings</th></tr></thead><tbody>
+   ${DA.map(d => { const fs = FINDINGS.filter(f => f.subject.startsWith(d[0])); return `<tr><td data-l="ID" class="mono">${d[0]}</td><td data-l="Tool">${d[1]}</td><td data-l="Target" class="mono">${d[2]}</td><td data-l="Check">${d[3]}</td><td data-l="Threshold" class="mono">${d[4]}</td><td data-l="Severity">${sev(d[5])}</td><td data-l="Activity">${d[6]}</td><td data-l="Findings">${fs.map(f => `<button class="ref" data-finding="${f.id}">${f.id}</button>`).join('') || '<span class="muted">—</span>'}</td></tr>`; }).join('')}
+   </tbody></table></div>
+   <p class="small muted" style="margin-top:8px">Not targeted by any definition: <span class="mono">xa-vd-hci01</span> (F-01), <span class="mono">xa-vd-fraud01</span> (F-03), <span class="mono">192.0.2.17</span> (F-02).</p></section>`;
+}
+function vNoise() {
+  const x = S.c === 'XA';
+  return head('Noise reduction', 'b', 'Duplicates, repeats, flapping and cascades, worked out by the engine on actual alerts, with or without a catalogue. Every original alert stays one click away; nothing is hidden or suppressed.') + `
+  <p class="small"><span class="st st-b">Built</span> grouping, episodes, flapping and situations run in the engine today · <span class="st st-p">Proposed</span> this dashboard and the "potentially non-actionable" context label</p>
+  <section class="card"><div class="card-h"><h2>From alerts to situations</h2>${cc(S.c)}${m('rule')}</div>
+   <div class="funnel">${(x ? [['26','alerts received','20 problem · 6 recovery'],['14','problem groups','1.4 alerts per group'],['10','episodes','6 recoveries linked'],['4','situations','5 problem alerts per situation']] : [['11','alerts received','9 problem · 2 recovery'],['4','problem groups','no catalogue: no cascades'],['4','episodes',''],['4','situations','= groups without topology']]).map((s,i) => `${i ? '<div class="arr" aria-hidden="true">→</div>' : ''}<div><b>${s[0]}</b><span class="small">${s[1]}</span><div class="small muted">${s[2]}</div></div>`).join('')}</div>
+   <p class="small muted" style="margin-top:8px">Synthetic test result. Every input alert ID is in exactly one group.</p></section>
+  <div class="grid g4">
+   ${[['Duplicate', x ? '6' : '5', x ? '5 repeats on gw01, 1 cross-source on db01' : 'same condition, same resource','b','rule',['VD-08','VD-03']],
+      ['Repetitive', x ? '1' : '0', x ? 'stor01: second group in the same episode' : '—','b','rule',['VD-16']],
+      ['Flapping', x ? '1 episode' : '0', x ? 'crmvm01: 4 cycles in 40 min' : '—','b','rule',['VD-17']],
+      ['Cascading', x ? '3 components' : 'needs catalogue', x ? 'db01, xfer01, gw01 follow stor01 along DOCUMENTED paths' : 'no topology for XB','b','rule',[]]].map(([n,v,d,s,me,r]) => `<div class="kpi"><div class="tags">${st(s)}${m(me)}</div><div class="v">${v}</div><div class="l"><b style="color:var(--text)">${n}</b><br>${d}</div><div style="margin-top:6px">${refs(r)}</div></div>`).join('')}
+  </div>
+  <section class="card" style="border-style:dashed"><div class="card-h"><h2>Potentially non-actionable (context only)</h2>${cc(S.c)}${st('p')}${m('stat')}</div>
+   ${x ? stmt('inferred','xa-vd-mq01 "Queue depth high XFER.OUT" occurred at 14:00 on 12 of 12 days and recovered within 8 min; no call was ever recorded',['VH-01','VH-24']) : stmt('unknown','Needs at least 30 days of archive',[])}
+   <p class="small muted" style="margin-top:6px">This label never hides, suppresses or closes an alert, never lowers severity, recommendation, tier or review limit, and never delays escalation. CRITICAL and mandatory-escalation alerts are never labelled.</p></section>
+  <section class="card"><div class="card-h"><h2>Baseline by knowledge level</h2>${st('b')}<span class="small muted">Tala's noise baseline (synthetic)</span></div>
+   <div class="scroll-x"><table class="t"><thead><tr><th>Knowledge</th><th>Grouping</th><th>Cascades</th><th>Recovery validation</th><th>Impact</th></tr></thead><tbody>
+   <tr><td>None (raw alerts)</td><td>Works: 2.4–2.6 alerts per group</td><td>No</td><td>No</td><td>UNKNOWN</td></tr>
+   <tr><td>Partial catalogue</td><td>Same</td><td>Only on fully catalogued paths</td><td>No</td><td>Partly</td></tr>
+   <tr><td>Full (catalogue, sources, heartbeats)</td><td>Same</td><td>Yes</td><td>Yes</td><td>When an evidence field exists</td></tr></tbody></table></div></section>`;
+}
+function graphSVG(mode) {
+  // layered transaction view for the funds-transfer function
+  const N = {'xa-vd-gw01':[70,150,'API'],'xa-vd-auth01':[250,50,'APP'],'xa-vd-xfer01':[250,150,'APP'],'xa-vd-stmt01':[250,250,'APP'],'xa-vd-fraud01':[250,340,'APP'],'xa-vd-mq01':[440,90,'MID'],'xa-vd-db01':[440,190,'DAT'],'xa-vd-db02':[440,280,'DAT'],'xa-vd-vm01':[620,60,'SER'],'xa-vd-stor01':[620,190,'STO'],'xa-vd-stor02':[620,280,'STO'],'xa-vd-hci01':[790,60,'SER'],'xa-vd-sw01':[790,150,'NET']};
+  const E = [['xa-vd-gw01','xa-vd-auth01','calls','doc'],['xa-vd-gw01','xa-vd-xfer01','calls','doc'],['xa-vd-gw01','xa-vd-stmt01','calls','doc'],['xa-vd-xfer01','xa-vd-db01','stores in','doc'],['xa-vd-xfer01','xa-vd-mq01','publishes to','doc'],['xa-vd-stmt01','xa-vd-db02','stores in','doc'],['xa-vd-db01','xa-vd-stor01','uses storage','doc'],['xa-vd-db02','xa-vd-stor02','uses storage','doc'],['xa-vd-mq01','xa-vd-vm01','runs on','doc'],['xa-vd-vm01','xa-vd-hci01','runs on','doc'],['xa-vd-vm01','xa-vd-sw01','routes via','doc'],['xa-vd-xfer01','xa-vd-fraud01','calls (P-001)','inf'],['xa-vd-fraud01','xa-vd-vm01','runs on (?)','miss']];
+  const ALERT = {'xa-vd-gw01':'CRITICAL','xa-vd-xfer01':'CRITICAL','xa-vd-db01':'MAJOR','xa-vd-stor01':'MAJOR','xa-vd-mq01':'WARNING','xa-vd-stmt01':'WARNING','xa-vd-fraud01':'MAJOR'};
+  const PATH = ['xa-vd-gw01>xa-vd-xfer01','xa-vd-xfer01>xa-vd-db01','xa-vd-db01>xa-vd-stor01','xa-vd-xfer01>xa-vd-mq01'];
+  const edges = E.map(([a,b,t,k]) => { if (k === 'inf' && S.proposals['P-001'] === 'rejected') return ''; const A = N[a], B = N[b];
+    const kind = k === 'inf' && S.proposals['P-001'] === 'validated' ? 'doc' : k; const on = mode === 'path' && PATH.includes(a + '>' + b);
+    const x1 = A[0] + 62, x2 = B[0] - 62, mx = (x1 + x2) / 2, y1 = A[1], y2 = B[1];
+    const d = x2 > x1 ? `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}` : `M${A[0]},${y1 + 18} C${A[0]},${y1 + 60} ${B[0]},${y2 - 60} ${B[0]},${y2 - 18}`;
+    return `<path class="${on ? 'e-path' : 'e-' + kind}" d="${d}" marker-end="url(#ar)"><title>${a} ${t} ${b}: ${kind === 'doc' ? 'DOCUMENTED' : kind === 'inf' ? 'INFERRED, for validation, not used by rules' : 'MISSING'}</title></path><text class="s" x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle">${t}</text>`; }).join('');
+  const nodes = Object.entries(N).map(([id,[x,y,c]]) => { const s = ALERT[id]; const col = s ? `var(--sev-${s.toLowerCase()})` : 'var(--border-strong)';
+    return `<g class="node${S.node === id ? ' sel' : ''}" data-node="${id}" tabindex="0" role="button" aria-label="${id}${s ? ', alerting ' + s : ''}"><rect x="${x - 60}" y="${y - 18}" width="120" height="36" rx="9" style="stroke:${col}${id === 'xa-vd-hci01' ? ';stroke-dasharray:4 3' : ''}"/><text x="${x}" y="${y + 4}" text-anchor="middle" class="mono" style="font-size:11.5px">${id.replace('xa-vd-','')}</text><text class="s" x="${x}" y="${y + 32}" text-anchor="middle">${c}${id === 'xa-vd-hci01' ? ' · not monitored' : ''}</text></g>`; }).join('');
+  return `<svg class="graph" viewBox="0 0 870 380" role="group" aria-label="Mobile Banking architecture, XA, ${mode === 'path' ? 'funds-transfer path highlighted' : 'relationship status'}"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--text-muted)"/></marker></defs>${edges}${nodes}</svg>`;
+}
+function vCorrelation() {
+  if (S.c === 'XB') return head('Situations and correlation', 'b', 'Situations built from actual alerts.') + `<div class="card"><p>4 situations, each a single group: XB has no catalogue, so no cross-layer links can be made (nothing is guessed).</p></div>`;
+  return head('Situations and correlation', 'b', 'Alerts from different layers and tools joined into one situation along DOCUMENTED dependencies, with ranked probable causes and the missing evidence stated.') + `
+  <div class="banner call"><div class="grow"><b>S1 · Mobile Banking funds transfer · CALL</b><p class="small">16 problem alerts · 4 layers · 4 sources (stor-mon, db-mon, apm, mq-mon) · Rule 1 (CRITICAL VD-04, VD-07). Customer impact OBSERVED: 14 % failure rate on VD-07.</p></div>${st('b')}</div>
+  <section class="card"><div class="card-h"><h2>Transaction path: Funds transfer (POST /v1/transfers)</h2>${cc('XA')}${st('p')}<span class="small muted">dependency links are built; the function scope from flows is proposed</span></div>
+   <div class="scroll-x">${graphSVG('path')}</div>
+   <div class="legend"><span><svg width="26" height="8"><path d="M0,4H26" class="e-path"/></svg> affected transaction path</span><span><svg width="26" height="8"><path d="M0,4H26" class="e-doc"/></svg> DOCUMENTED</span><span><svg width="26" height="8"><path d="M0,4H26" class="e-inf"/></svg> INFERRED (not used)</span><span><svg width="26" height="8"><path d="M0,4H26" class="e-miss"/></svg> MISSING</span></div>
+   ${stmt('derived','Order along the path: stor01 09:00:00 → db01 09:01:30 → xfer01 09:02:00 → gw01 09:03:00; mq01 09:04:00',['VD-01','VD-02','VD-04','VD-07','VD-14'])}</section>
+  <div class="grid gm">
+   <section class="card"><div class="card-h"><h2>Probable root cause candidates (INFERRED, not a verified cause)</h2>${st('b')}${m('rule')}</div>
+    ${CANDS.map(([id,sc,role,f],i) => `<div class="stmt"><span class="cc">${i + 1}</span><div class="t"><b class="mono">${id}</b> · ${role} · <b>${sc}</b><div class="small muted">${f}</div></div></div>`).join('')}
+    <p class="small" style="margin-top:8px">${ev('inferred')} Moderate rule support: check the alternatives. The margin is 6 points, but concurrent unmapped alert VD-06 adds conflict C12.</p></section>
+   <section class="card"><div class="card-h"><h2>Missing evidence</h2>${st('b')}</div>
+    ${stmt('unknown','M1: VD-06 on 192.0.2.17 is not in the catalogue; it can be neither linked nor ruled out',['VD-06'])}
+    ${stmt('unknown','M2: xa-vd-vm01, a direct provider of xa-vd-xfer01, has no alert or heartbeat',[])}
+    ${stmt('unknown','M7: no condition-class hint for mq01 and stmt01',[])}
+    <h3 style="margin:12px 0 4px">Kept separate, with reasons</h3>
+    ${stmt('derived','S2 CRM: no path within 2 hops; shares xa-vd-hci01, which is unmonitored (state UNKNOWN)',['VD-05'])}
+    ${stmt('derived','S3 fraud01: no DOCUMENTED relationship (see finding F-03)',['VD-13'])}
+    ${stmt('derived','S4 192.0.2.17: unmapped',['VD-06'])}</section>
+  </div>`;
+}
+function vInsights() {
+  const I = [
+    ['rule','b','Probable cause ranking','xa-vd-stor01 leads S1 with 9 points (F1–F7).','Changes nothing by itself: the recommendation comes from Rules 1–4.'],
+    ['rule','b','Recommendation','S1: CALL (Rule 1, CRITICAL VD-04).','Deterministic and approved. AI never overrides it.'],
+    ['stat','p','Recurring pattern','xa-vd-mq01 queue depth at 14:00 on 12 of 12 days, recovering in 8 min.','Context only; never suppresses.'],
+    ['stat','p','Recurrence outlook (PI-2)','Hidden until it passes the synthetic accuracy gate (SDN-11). The demonstration reads "needs 7 days of history".','Own panel, base rate shown, never on the executive view.'],
+    ['ml','f','Discovered relationship','fraud01 alerts follow xfer01 timeouts in 9 of 10 incidents (lift 6.2): proposed edge P-001 for validation.','Never used by correlation until a person approves it into the catalogue.'],
+    ['ml','f','Alert-volume anomaly','apm alert volume is 6× its usual Tuesday 09:00 level (baseline BL-XA-3).','Needs 8 weeks of history per application.'],
+    ['gen','f','Architecture extraction (local model)','Draft relationships read from the architecture document section 4.2, offered as INFERRED proposals.','On-premises only; needs Owner approval; output is a proposal, never a fact.'],
+    ['gen','f','Shift summary draft','A plain-language summary composed only from the cited statements of S1.','Every sentence links to its statement; nothing is sent.'],
+  ];
+  return head('AI insights', 'f', 'Every insight shows its method. Deterministic rules keep the operational controls and escalation; statistics, machine learning and generative AI add intelligence beyond predefined rules, with evidence.') + `
+  <section class="card"><div class="card-h"><h2>The four methods</h2></div><div class="grid g4">
+   ${[['rule','Fixed, approved rules. Same input, same output. Owns recommendations, tiers and escalation.'],['stat','Counts, rates and baselines over history. Shows its window and base rate.'],['ml','Models learned from labelled history (patterns, relationships, anomalies). Proposes; people validate.'],['gen','A local language model on-premises. Drafts and extracts; every claim is cited; needs Owner approval.']].map(([k,d]) => `<div class="card flat">${m(k)}<p class="small" style="margin-top:6px">${d}</p></div>`).join('')}</div></section>
+  <div class="grid g2">${I.map(([me,s,t,b,limit]) => `<section class="card"><div class="card-h">${m(me)}${st(s)}${cc(S.c)}</div><h3>${t}</h3><p class="small" style="margin-top:4px">${b}</p><p class="small muted" style="margin-top:6px">Limit: ${limit}</p></section>`).join('')}</div>`;
+}
+function vKB() {
+  const tabs = [['apps','Applications'],['comps','Components and hosting'],['arch','Architecture'],['rel','Relationship review'],['ver','Versions']];
+  const T = `<div class="tabs" role="tablist">${tabs.map(([k,l]) => `<button role="tab" aria-selected="${S.kbTab === k}" data-kbtab="${k}">${l}</button>`).join('')}</div>`;
+  if (S.c === 'XB') return head('Knowledge Base', 'p', 'Applications, components, architecture and inventory identity, per country and version.') + T + `<div class="card"><p class="muted">No approved knowledge for XB. Start with the Application Dictionary in Data ingestion.</p><button class="btn primary" data-go="ingestion" style="margin-top:8px">Go to Data ingestion</button></div>`;
+  let body = '';
+  if (S.kbTab === 'apps') body = `<div class="grid g2">${[['APP-XA-VMB','Mobile Banking (synthetic)','TIER1','customer-facing','Funds transfer · View statement','13 components'],['APP-XA-VCRM','CRM (synthetic)','TIER3','internal','Customer records','2 components']].map(a => `<section class="card"><div class="card-h"><b class="mono">${a[0]}</b>${cc('XA')}<span class="spacer"></span><span class="small">${a[2]} · ${a[3]}</span></div><h3>${a[1]}</h3><p class="small muted" style="margin-top:4px">Functions: ${a[4]} · ${a[5]} · owner XA Mobile App Support</p><p class="small" style="margin-top:6px">${ev('derived')} From Application Dictionary v2 (MAP-XA-APPDICT-1 v1)</p></section>`).join('')}</div>`;
+  if (S.kbTab === 'comps') body = `<section class="card"><div class="card-h"><h2>Components, hosting and inventory identity</h2>${cc('XA')}</div><div class="scroll-x"><table class="t resp"><thead><tr><th>Component</th><th>Name</th><th>Layer</th><th>Runs on</th><th>Hostname · IP</th><th>Inventory</th><th>Monitored by</th></tr></thead><tbody>
+    ${COMPS.map(c => `<tr><td data-l="Component" class="mono">${c[0]}</td><td data-l="Name">${c[1]}</td><td data-l="Layer">${c[2]}</td><td data-l="Runs on" class="mono">${c[3] === '—' ? (c[0] === 'xa-vd-fraud01' ? '<span class="ev ev-unknown">MISSING</span>' : '—') : 'xa-vd-' + c[3]}</td><td data-l="Host · IP" class="mono">${c[4]}</td><td data-l="Inventory" class="mono">${c[5]}</td><td data-l="Monitored by">${c[6] === 'none' ? '<span class="ev ev-unknown">none (M2)</span>' : c[6]}</td></tr>`).join('')}
+    <tr><td data-l="Component"><span class="ev ev-unknown">MISSING</span></td><td data-l="Name">Inventory asset with no component</td><td data-l="Layer">server</td><td data-l="Runs on">—</td><td data-l="Host · IP" class="mono">xavdcache07.xa.example · 192.0.2.17</td><td data-l="Inventory" class="mono">CI-0107</td><td data-l="Monitored by">infra-mon (alerting)</td></tr></tbody></table></div>
+    <p class="small muted" style="margin-top:8px">One home for hostname and IP: the inventory identity, referenced by the component. Lifecycle (EOL, versions) is deferred to Phase 4.</p></section>`;
+  if (S.kbTab === 'arch') body = `<section class="card"><div class="card-h"><h2>Architecture and relationship status</h2>${cc('XA')}<span class="spacer"></span><span class="small muted">XA-CAT-2 · select a node</span></div><div class="scroll-x">${graphSVG('status')}</div>
+    <div class="legend"><span><svg width="26" height="8"><path d="M0,4H26" class="e-doc"/></svg> DOCUMENTED: the only status rules use</span><span><svg width="26" height="8"><path d="M0,4H26" class="e-inf"/></svg> INFERRED: for validation, not used</span><span><svg width="26" height="8"><path d="M0,4H26" class="e-miss"/></svg> MISSING</span></div>
+    <div class="card flat" style="margin-top:10px" aria-live="polite">${nodePanel()}</div></section>`;
+  if (S.kbTab === 'rel') body = `<section class="card"><div class="card-h"><h2>Relationship review queue</h2>${cc('XA')}${st('p')}</div><p class="small muted" style="margin-bottom:8px">Proposals are never used by correlation. Validating one adds it to the next draft catalogue version, which still needs the three-person approval.</p>
+    ${[['P-001','xa-vd-xfer01 calls xa-vd-fraud01','stat','fraud01 alerts follow xfer01 timeouts within 2 min on 4 of 4 days in the archive'],['P-002','CI-0107 (192.0.2.17) runs xa-vd-xfer01 cache','rule','shared hostname prefix and subnet with xa-vd-vm01 (weak; name similarity is not evidence)']].map(([id,t,me,why]) => { const s = S.proposals[id];
+      return `<div class="card flat" style="margin-bottom:8px"><div class="card-h"><b class="mono">${id}</b>${ev('inferred')}${m(me)}<span class="spacer"></span>${s ? `<span class="st ${s === 'validated' ? 'st-b' : 'st-p'}">${s}</span>` : ''}</div><p>${t}</p><p class="small muted" style="margin-top:4px">Evidence: ${why}</p>
+      <div class="chiprow" style="margin-top:8px"><button class="btn" data-prop="${id}:validated" ${s ? 'disabled' : ''}>Validate for next version</button><button class="btn" data-prop="${id}:rejected" ${s ? 'disabled' : ''}>Reject</button>${s ? `<button class="btn ghost" data-prop="${id}:">Undo</button>` : ''}</div></div>`; }).join('')}</section>`;
+  if (S.kbTab === 'ver') body = `<section class="card"><div class="card-h"><h2>Catalogue versions</h2>${cc('XA')}</div><table class="t resp"><thead><tr><th>Version</th><th>Status</th><th>Change</th><th>Approval</th></tr></thead><tbody>
+    <tr><td data-l="Version" class="mono">XA-CAT-1</td><td data-l="Status">Retired</td><td data-l="Change">Initial</td><td data-l="Approval">3 of 3</td></tr>
+    <tr><td data-l="Version" class="mono">XA-CAT-2</td><td data-l="Status"><span class="st st-b">In use</span></td><td data-l="Change">+ hosting from location mapping</td><td data-l="Approval">3 of 3 (analyst, application owner, knowledge owner)</td></tr>
+    <tr><td data-l="Version" class="mono">XA-CAT-3</td><td data-l="Status"><span class="st st-p">Draft</span></td><td data-l="Change">${Object.entries(S.proposals).filter(([,v]) => v === 'validated').map(([k]) => k).join(', ') || 'no validated proposals yet'}</td><td data-l="Approval">0 of 3</td></tr></tbody></table></section>`;
+  return head('Knowledge Base', 'p', 'Applications, components, architecture and inventory identity, per country and version. The engine reads the approved catalogue today; managing it in the UI is proposed.') + `<p class="small"><span class="st st-b">Built</span> catalogue read by correlation · <span class="st st-p">Proposed</span> this management UI, relationship review and inventory identity</p>` + T + body;
+}
+function nodePanel() {
+  const c = COMPS.find(x => x[0] === S.node) || COMPS[10];
+  return `<b class="mono">${c[0]}</b> · ${c[1]} · ${c[2]}<div class="small" style="margin-top:4px">${ev('derived')} Runs on ${c[3] === '—' ? 'not stated' : 'xa-vd-' + c[3]} · ${c[4]} · inventory ${c[5]} · monitored by ${c[6]}</div>${c[0] === 'xa-vd-hci01' ? `<div class="small" style="margin-top:4px">${ev('unknown')} Not monitored: see finding <button class="ref" data-finding="F-01">F-01</button></div>` : ''}${c[0] === 'xa-vd-fraud01' ? `<div class="small" style="margin-top:4px">${ev('unknown')} No DOCUMENTED relationship: see <button class="ref" data-finding="F-03">F-03</button></div>` : ''}`;
+}
+function vIngestion() {
+  const tabs = [['sources','Sources'],['mapping','Mapping'],['dryrun','Dry-run report'],['prov','Provenance']];
+  const T = `<div class="tabs" role="tablist">${tabs.map(([k,l]) => `<button role="tab" aria-selected="${S.ingTab === k}" data-ingtab="${k}">${l}</button>`).join('')}</div>`;
+  let body = '';
+  const src = S.c === 'XA' ? [['Actual alerts','apm, db-mon, mq-mon, infra-mon, stor-mon, net-mon','json','MAP-XA-ALERTS-1 v1','APPROVED','live'],['Application Dictionary','SynthCatalogue export','xlsx','MAP-XA-APPDICT-1 v1','APPROVED','15 rows'],['Application Architecture','Architecture document v4','document','MAP-XA-ARCH-1 v1','APPROVED','15 edges'],['Defined Alerts','4 tool exports','csv','MAP-XA-DA-1 v1','DRAFT','13 rows'],['Inventory identity','EOL and Versions dataset (identity only)','xlsx','MAP-XA-INV-1 v1','APPROVED','7 rows'],['Change calendar','—','—','—','NOT SUPPLIED','Phase 3']]
+    : [['Actual alerts','card-mon','csv','MAP-XB-ALERTS-1 v1','APPROVED','live'],['Application Dictionary','—','—','—','NOT SUPPLIED','needed first']];
+  if (S.ingTab === 'sources') body = `<section class="card"><div class="card-h"><h2>Sources</h2>${cc(S.c)}<span class="spacer"></span><button class="btn">Add source</button></div><div class="scroll-x"><table class="t resp"><thead><tr><th>Kind</th><th>System</th><th>Format</th><th>Mapping</th><th>Status</th><th>Content</th></tr></thead><tbody>
+    ${src.map(r => `<tr class="click" data-ingtab="mapping" tabindex="0"><td data-l="Kind"><b>${r[0]}</b></td><td data-l="System">${r[1]}</td><td data-l="Format">${r[2]}</td><td data-l="Mapping" class="mono">${r[3]}</td><td data-l="Status"><span class="st ${r[4] === 'APPROVED' ? 'st-b' : 'st-p'}">${r[4]}</span></td><td data-l="Content">${r[5]}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted" style="margin-top:8px">CMON imposes no file format: one mapping per source, per country, per version. Knowledge phases: 1 dictionaries and architecture · 2 history and feedback · 3 change calendar and runbooks · 4 inventory lifecycle (EOL).</p></section>`;
+  if (S.ingTab === 'mapping') body = `<section class="card"><div class="card-h"><h2 class="mono">MAP-${S.c}-DA-1 v1</h2>${cc(S.c)}<span class="st st-p">DRAFT</span><span class="spacer"></span><span class="small muted">Defined Alerts · csv · tool exports 2026-11-15</span></div>
+    <div class="scroll-x"><table class="t resp"><thead><tr><th>CMON field</th><th>Required</th><th>Their field</th><th>Transform</th><th>If absent</th></tr></thead><tbody>
+    ${[['definition_id','MIN','EventRuleID','prefix(DA-)','REFUSE_ROW'],['target_resource','MIN','Node','first_non_empty(Node, IPAddress)','MISSING_KNOWLEDGE'],['check','MIN','MetricName','trim','REFUSE_ROW'],['threshold','OPT','Condition','parse_threshold("> N for Dm")','MISSING_KNOWLEDGE'],['severity','MIN','Priority','value map SEV-TOOL (P1–P4)','REFUSE_ROW'],['enabled','OPT','Status','value map ENABLED','UNKNOWN']].map(r => `<tr><td data-l="CMON field" class="mono">${r[0]}</td><td data-l="Required">${r[1]}</td><td data-l="Their field" class="mono">${r[2]}</td><td data-l="Transform" class="mono">${r[3]}</td><td data-l="If absent">${r[4]}</td></tr>`).join('')}</tbody></table></div>
+    <h3 style="margin:12px 0 6px">Three-person approval</h3><div class="steps"><span class="on">Submitted · analyst</span><span>Validated · application owner</span><span>Approved · knowledge owner</span></div>
+    <p class="small muted" style="margin-top:6px">Three different people. Approval is possible only after the dry-run report is reviewed.</p>
+    <div class="chiprow" style="margin-top:10px"><button class="btn primary" data-ingtab="dryrun">Run dry-run intake</button><button class="btn" disabled title="Needs the dry-run report first">Approve mapping</button></div></section>`;
+  if (S.ingTab === 'dryrun') body = `<section class="card"><div class="card-h"><h2>Dry-run intake report</h2>${cc(S.c)}${m('rule')}<span class="spacer"></span><span class="small muted">nothing is loaded until approval</span></div>
+    <div class="funnel">${[['14','rows read'],['13','would load'],['1','refused'],['1','threshold not parsed']].map((s,i) => `<div><b>${s[0]}</b><span class="small">${s[1]}</span></div>`).join('')}</div>
+    ${stmt('derived','Row 14 refused: severity value "P0" is not in value map SEV-TOOL; severity is never guessed',['row 14'])}
+    ${stmt('unknown','Row 9 (DA-V09): threshold text "abnormal" matched no declared pattern; threshold left absent (MISSING_KNOWLEDGE)',['row 9'])}
+    ${stmt('derived','Counts add up to 100 % of rows read; 0 rows from another country',[])}
+    <div class="chiprow" style="margin-top:10px"><button class="btn primary" data-approve-map>Approve mapping (validator)</button><span class="small muted" id="map-msg"></span></div></section>`;
+  if (S.ingTab === 'prov') body = `<section class="card"><div class="card-h"><h2>Provenance of one fact</h2>${cc(S.c)}</div>
+    <div class="steps"><span>DA-V06 threshold "> 85 % for 1 min"</span><span>→ MAP-XA-DA-1 v1</span><span>→ infra-mon export 2026-11-15</span><span>→ row 7, column Condition</span></div>
+    <p class="small muted" style="margin-top:8px">Every CMON fact can be traced to its source row. A value filled from a mapping default is shown as "from mapping default" (DERIVED), never as observed.</p></section>`;
+  return head('Data ingestion', 'p', 'Sources arrive as they are. A mapping says how their fields become CMON fields; a dry-run report comes before approval; every record keeps its provenance.') + T + body;
+}
+function vReview() {
+  return head('Incident review', 'b', 'Supporting capability. Alert groups, situations, decision records and four-eyes approval work exactly as built; this proposal only places them in the platform navigation.') + `
+  <section class="card"><div class="card-h"><h2>Approved workflow (unchanged)</h2>${st('b')}</div><div class="steps"><span class="on">Open from a situation</span><span class="on">Review per tier</span><span class="on">Recommendation preselected</span><span>Submit</span><span>Independent approval or return</span></div>
+   <p class="small muted" style="margin-top:8px">The administrator call can be recorded at any time and never waits for review or approval. CRITICAL alerts are always reviewed individually.</p></section>
+  <section class="card"><div class="card-h"><h2>Decision records</h2>${cc(S.c)}${st('b')}</div><div class="scroll-x"><table class="t resp"><thead><tr><th>Record</th><th>Situation</th><th>Decision</th><th>Status</th><th>Call</th></tr></thead><tbody>
+   ${S.c === 'XA' ? `<tr><td data-l="Record" class="mono">DR-XA-0001</td><td data-l="Situation">S1 funds transfer</td><td data-l="Decision"><span class="rec rec-call">CALL</span></td><td data-l="Status">Pending approval</td><td data-l="Call">09:10 by Analyst A</td></tr>` : `<tr><td colspan="5" class="muted">No decision records in XB.</td></tr>`}</tbody></table></div>
+   <p class="small muted" style="margin-top:8px">Detailed designs: UX-1 prototype (desktop decision record) and UX-2 mobile flow, in docs/design/prototype/.</p></section>`;
+}
+function vApprovals() {
+  return head('Approvals', 'b', 'Records waiting for a different person from the analyst who opened, prepared or submitted them (four-eyes).') + `
+  <section class="card"><div class="card-h"><h2>Waiting for approval</h2>${cc(S.c)}${st('b')}</div>${S.c === 'XA' ? `<div class="card flat"><b class="mono">DR-XA-0001</b> · <span class="rec rec-call">CALL</span> · submitted 09:14 by Analyst A<p class="small muted" style="margin-top:4px">All 15 approval elements are shown expanded on the record before approving.</p></div>` : '<p class="muted">Nothing waiting in XB.</p>'}</section>`;
+}
+function vAdmin() {
+  return head('Administration', 'p', 'Countries, roles and audit trail access.') + `
+  <div class="grid g2">
+   <section class="card"><div class="card-h"><h2>Countries</h2>${st('b')}</div><table class="t"><thead><tr><th>Country</th><th>Data scope</th><th>Knowledge</th></tr></thead><tbody><tr><td>${cc('XA')}</td><td>XA only</td><td>Catalogue XA-CAT-2</td></tr><tr><td>${cc('XB')}</td><td>XB only</td><td>None yet</td></tr></tbody></table><p class="small muted" style="margin-top:8px">Country scope is enforced by the server; a group or situation never mixes countries.</p></section>
+   <section class="card"><div class="card-h"><h2>Roles</h2>${st('p')}</div><div class="scroll-x"><table class="t"><thead><tr><th>Role</th><th>Can</th></tr></thead><tbody>
+    ${[['Analyst','review, recommend, submit, record calls'],['Approver','approve or return (never their own record)'],['Knowledge owner','approve mappings and catalogue versions; answer missing-knowledge findings'],['Monitoring owner','give verdicts on gap findings'],['Executive','read the overview'],['Administrator','countries and role assignment; cannot approve records']].map(r => `<tr><td>${r[0]}</td><td class="small">${r[1]}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="margin-top:8px">Identity from the bank's single sign-on (TD-2). Today's app uses typed names.</p></section>
+  </div>
+  <section class="card"><div class="card-h"><h2>Audit trail</h2>${cc(S.c)}${st('b')}<span class="small muted">per record, hash-chained (built) · searchable across records (proposed)</span></div><div class="scroll-x"><table class="t resp"><thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Object</th></tr></thead><tbody>
+   ${[['09:09:10','Analyst A','opened','DR-XA-0001'],['09:10:00','Analyst A','administrator_called','DR-XA-0001'],['09:14:00','Analyst A','submitted','DR-XA-0001'],['10:02:00','Knowledge owner','mapping_approved (proposed)','MAP-XA-APPDICT-1 v1'],['10:05:00','Monitoring owner','verdict_recorded (proposed)','F-01']].map(r => `<tr><td data-l="Time" class="mono">${r[0]}</td><td data-l="Actor">${r[1]}</td><td data-l="Action" class="mono">${r[2]}</td><td data-l="Object" class="mono">${r[3]}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+/* ---------- intelligence-first landing (Owner feedback 2026-12-23) ---------- */
+// Each answer block names the engine field it comes from. b = the built engine produces it today; p = proposed.
+const SRC = (fields, k) => S.srcOn ? `<p class="src"><span class="dot ${k}" aria-hidden="true"></span><span>${k === 'b' ? 'From the built engine' : k === 'p' ? 'Proposed' : 'Partly built'}:</span> <span class="mono">${fields}</span></p>` : '';
+const SITS = {
+ XA: [
+  {id:'S1', title:'Funds transfers failing in Mobile Banking', rec:'call', when:'09:00–09:08 UTC, ongoing', layers:'4 layers · 4 tools · 16 alerts',
+   happened:'A storage latency problem on the transfers array at 09:00 was followed by slow database queries, transfer-service timeouts and API errors on POST /v1/transfers.',
+   affected:[['Mobile Banking','TIER1 · customer-facing','derived'],['Funds transfer','function, from POST /v1/transfers on VD-07','observed'],['View statement','slow (WARNING on stmt01): may be affected','inferred']],
+   cause:['xa-vd-stor01','Array for transfers: write latency 48–52 ms','Moderate: check the alternatives (queue mq01, statement service)'],
+   impact:['observed','14 % of transfers failing (business_txn_failure_rate on VD-07, threshold 5 %)'],
+   gaps:[['know','192.0.2.17 alerting but unknown to the catalogue'],['gap','Hosting cluster xa-vd-hci01 has no monitoring'],['know','Fraud screening has no documented relationship']],
+   action:'Call the XA Storage Team now', actionWhy:'Administrator call recommended: CRITICAL alerts on the transfer service and gateway. CMON sends nothing; you place the call.',
+   recovery:'Storage: Recovery reported, not yet confirmed (09:14)'},
+  {id:'S2', title:'CRM login slow', rec:'monitor', when:'08:40–09:15 UTC', layers:'2 layers · 1 tool · 5 alerts', happened:'CPU on the CRM VM is flapping (4 cycles in 40 min) while CRM logins are slow.',
+   affected:[['CRM','TIER3 · internal','derived']], cause:['xa-vd-crmvm01','CRM VM: CPU flapping','Low: one source only'], impact:['unknown','UNKNOWN: no business_txn_failure_rate field'], gaps:[['gap','Shared hosting cluster xa-vd-hci01 unmonitored'],['evid','CPU threshold may be too sensitive (1 day of history)']], action:'Monitor', actionWhy:'No administrator call needed now; alerts kept.', recovery:'Flapping'},
+  {id:'S3', title:'Fraud screening slow', rec:'monitor', when:'09:03 UTC', layers:'1 layer · 1 alert', happened:'Fraud screening response time high during the transfer problem; not linked, because no relationship is documented.',
+   affected:[['Mobile Banking','TIER1','derived']], cause:['xa-vd-fraud01','Fraud screening','Not assessed: no relationships'], impact:['unknown','UNKNOWN'], gaps:[['know','No documented relationship (proposal P-001 awaiting validation)']], action:'Monitor', actionWhy:'Alerts kept.', recovery:'Problem open'},
+  {id:'S4', title:'Unknown host 192.0.2.17: memory high', rec:'monitor', when:'09:02 UTC', layers:'1 alert', happened:'Memory alert from an address the catalogue does not know.',
+   affected:[['Unknown application','not in the catalogue','unknown']], cause:['192.0.2.17','Unmapped asset (inventory CI-0107)','Not assessed'], impact:['unknown','UNKNOWN'], gaps:[['know','Asset not in the Application Dictionary']], action:'Monitor', actionWhy:'Could be relevant to S1; can be neither linked nor ruled out.', recovery:'Problem open'},
+ ],
+ XB: [
+  {id:'S1', title:'Card authorisation errors on xb-card-gw01', rec:'monitor', when:'09:05–09:12 UTC', layers:'1 tool · 5 alerts (4 duplicates)', happened:'Repeated authorisation error alerts on one resource, grouped into one situation. Without a Knowledge Base CMON cannot say which application or function this is.',
+   affected:[['Application UNKNOWN','no Application Dictionary for XB','unknown']], cause:['xb-card-gw01','Only resource alerting; not a ranked cause without topology','Not assessed: needs architecture'], impact:['unknown','UNKNOWN: no evidence field'], gaps:[['know','XB Application Dictionary and architecture not supplied']], action:'Monitor', actionWhy:'Rule 3. Adding the dictionary would add the application, dependencies, probable cause and impact.', recovery:'Problem open'},
+ ]};
+const blk = (n, title, body, src) => `<div class="blk"><h3><span class="n">${n}</span>${title}</h3>${body}${src}</div>`;
+function briefBlocks(s, full) {
+  const recTag = s.rec === 'call' ? '<span class="rec rec-call">ADMINISTRATOR CALL RECOMMENDED NOW</span>' : '<span class="rec rec-monitor">MONITOR</span>';
+  return `<div class="brief">
+   ${blk(1,'What happened', `<p>${esc(s.happened)}</p><p class="small muted" style="margin-top:4px">${s.when} · ${s.layers}</p>`, SRC('headings[0] GROUPS, headings[1] LINK, group_ids · sentence: rule template', 'pb'))}
+   ${blk(2,'What is affected', s.affected.map(([a,b,l]) => `<div class="stmt">${ev(l)}<div class="t"><b>${esc(a)}</b> <span class="small muted">${esc(b)}</span></div></div>`).join(''), SRC('dependency_graph.affected_applications, nodes (application, service) · function scope: flows', 'pb'))}
+   ${blk(3,'Probable cause', `<div class="chiprow">${ev('inferred')}${m('rule')}</div><p style="margin-top:4px"><b class="mono">${esc(s.cause[0])}</b> · ${esc(s.cause[1])}</p><p class="small muted">Confidence: ${esc(s.cause[2])}</p>`, SRC('candidates[0] (role, score), headings[3] CONF', 'b'))}
+   ${blk(4,'Customer impact', `<div class="stmt">${ev(s.impact[0])}<div class="t">${esc(s.impact[1])}</div></div>`, SRC('customer_impact {label, text, refs}', 'b'))}
+   ${blk(5,'Monitoring gaps', s.gaps.map(([k,t]) => `<div class="stmt">${cls(k)}<div class="t small">${esc(t)}</div></div>`).join(''), SRC('headings[7] M1–M11 (built) · assessment_class findings (proposed)', 'pb'))}
+   ${blk(6,'Recommended action', `${recTag}<p style="margin-top:6px"><b>${esc(s.action)}</b></p><p class="small muted">${esc(s.actionWhy)}</p>${full && s.rec === 'call' ? `<ol class="small" style="margin:6px 0 0;padding-left:18px"><li>Give the storage team VD-01 and VD-16.</li><li>Check whether queue depth on mq01 follows the transfer timeouts.</li><li>Confirm the 09:14 storage recovery with a second source.</li></ol><p class="small muted">Next checks: ${st('p')}</p>` : ''}`, SRC('recommendation, explainability.why, contacts · next checks: IS-1', 'pb'))}
+  </div>`;
+}
+function vHome() {
+  const list = SITS[S.c];
+  const top = list[0];
+  return head('Intelligence summary', 'p', S.c === 'XA' ? 'What happened, what is affected, the probable cause, customer impact, monitoring gaps and the recommended action. Alert groups, rule IDs and policies are one tap away.' : 'XB has raw alerts only. CMON still groups, removes duplicates and detects flapping; each knowledge source you add lights up more of the answers below.', `<label class="small chiprow" style="cursor:pointer"><input type="checkbox" id="srcon" ${S.srcOn ? 'checked' : ''}> Show where each answer comes from</label>`) + `
+  <section class="card hero ${top.rec === 'call' ? 'is-call' : ''}"><div class="card-h"><span class="small muted mono">Situation ${top.id}</span>${cc(S.c)}<span class="small muted">${top.recovery}</span><span class="spacer"></span><button class="btn primary" data-brief="${top.id}">Open brief and evidence</button></div>
+   <h2 style="font-size:20px;margin-bottom:10px">${esc(top.title)}</h2>${briefBlocks(top, false)}</section>
+  ${list.length > 1 ? `<section class="card"><div class="card-h"><h2>Other situations</h2>${cc(S.c)}<span class="small muted">ranked: administrator call first, then by customer-facing criticality</span></div>
+   <div class="grid g3">${list.slice(1).map(s => `<button class="card flat sitcard" data-brief="${s.id}"><div class="chiprow"><span class="rec rec-monitor">MONITOR</span><span class="small muted mono">${s.id}</span></div><b style="display:block;margin-top:6px">${esc(s.title)}</b>
+    <div class="small" style="margin-top:6px"><span class="muted">Cause:</span> <span class="mono">${esc(s.cause[0])}</span> · ${esc(s.cause[2])}</div><div class="small"><span class="muted">Impact:</span> ${esc(s.impact[1].split(':')[0])}</div><div class="small"><span class="muted">Gaps:</span> ${s.gaps.length}</div></button>`).join('')}</div></section>` : ''}
+  <div class="grid g3">
+   <section class="card"><div class="card-h"><h2>Monitoring Intelligence</h2>${cc(S.c)}${st('p')}${m('rule')}</div><p class="small">${S.c === 'XA' ? '1 confirmed gap · 3 missing knowledge · 2 insufficient evidence' : '1 missing knowledge: the dictionary'}</p><button class="btn" data-go="findings" style="margin-top:8px">Open findings</button></section>
+   <section class="card"><div class="card-h"><h2>Noise removed</h2>${cc(S.c)}${st('b')}${m('rule')}</div><p class="small">${S.c === 'XA' ? '26 alerts → 14 groups → 4 situations. Every original alert kept.' : '11 alerts → 4 groups → 4 situations (no topology yet).'}</p><button class="btn" data-go="noise" style="margin-top:8px">Open noise reduction</button></section>
+   <section class="card"><div class="card-h"><h2>What knowledge adds</h2>${cc(S.c)}${st('p')}</div><p class="small">${S.c === 'XA' ? 'With the catalogue: 4 layers joined into one situation, ranked cause, affected function and impact. Without it the same alerts would be 14 separate groups with impact UNKNOWN.' : 'Add the Application Dictionary and architecture to get application, dependencies, probable cause and impact.'}</p><button class="btn" data-go="kb" style="margin-top:8px">Knowledge Base</button></section>
+  </div>`;
+}
+function vBrief() {
+  const s = SITS[S.c].find(x => x.id === S.brief) || SITS[S.c][0];
+  const dd = (t, status, body) => `<details class="drill"><summary><span>${t}</span>${st(status)}</summary><div class="drill-b">${body}</div></details>`;
+  const x = S.c === 'XA' && s.id === 'S1';
+  return head(`Situation brief · ${esc(s.title)}`, 'p', 'The six answers first. Technical evidence, rule identifiers, policies, the review tier and the decision history are in the drill-down below.', `<button class="btn" data-go="home">Back to summary</button>`) + `
+  <section class="card hero ${s.rec === 'call' ? 'is-call' : ''}"><div class="card-h"><span class="small muted mono">Situation ${s.id}</span>${cc(S.c)}<span class="small muted">${s.recovery}</span><span class="spacer"></span>${s.rec === 'call' ? '<button class="btn primary" data-go="review">Record the call or open a decision record</button>' : ''}</div>${briefBlocks(s, true)}</section>
+  <section class="card"><div class="card-h"><h2>Evidence and details</h2>${cc(S.c)}<span class="small muted">drill-down</span></div>
+   ${dd('Alerts and alert groups', 'b', x ? `<table class="t resp"><thead><tr><th>Group</th><th>Resource</th><th>Alerts</th><th>Max</th></tr></thead><tbody>${[['G-1A2B3C','xa-vd-stor01','VD-01','MAJOR'],['G-4D5E6F','xa-vd-db01','VD-02, VD-03 (2 tools)','MAJOR'],['G-7A8B9C','xa-vd-xfer01','VD-04','CRITICAL'],['G-0D1E2F','xa-vd-gw01','VD-07 … VD-12 (6)','CRITICAL'],['G-3A4B5C','xa-vd-mq01','VD-14','WARNING'],['G-6D7E8F','xa-vd-stmt01','VD-15','WARNING'],['G-9A0B1C','xa-vd-stor01','VD-16','MAJOR']].map(r => `<tr><td data-l="Group" class="mono">${r[0]}</td><td data-l="Resource" class="mono">${r[1]}</td><td data-l="Alerts">${refs(r[2].split(/, | … /).filter(z => /^VD/.test(z)))}${r[2].includes('(') ? ' <span class="small muted">' + r[2].replace(/^[^(]*/, '') + '</span>' : ''}</td><td data-l="Max">${sev(r[3])}</td></tr>`).join('')}</tbody></table><p class="small muted">Display IDs are short hashes of the full group IDs (N5).</p>` : '<p class="small">5 alerts, 1 group.</p>')}
+   ${dd('Why this cause: ranking F1–F7 and conflicts', 'b', x ? CANDS.slice(0,4).map(([id,sc,role,f]) => `<div class="stmt"><span class="cc">${sc}</span><div class="t"><b class="mono">${id}</b> · ${role}<div class="small muted">${f}</div></div></div>`).join('') + stmt('inferred','Conflict C12: concurrent unmapped alert VD-06, so the strong wording does not apply',['VD-06']) : '<p class="small">Not ranked: no topology.</p>')}
+   ${dd('Rules, policies and versions', 'b', x ? stmt('derived','Rule 1 (briefing rules v1): a CRITICAL alert in the situation gives an administrator call',['VD-04','VD-07']) + stmt('derived','What would change it: without a CRITICAL alert this would be MONITOR (Rule 3)',[]) + stmt('derived','Recovery policy POL-XA-VMB v1 · catalogue XA-CAT-2 · dictionary DICT-XA-VMB',[]) : stmt('derived','Rule 3 (briefing rules v1) · global recovery policy; no catalogue',[]))}
+   ${dd('Transaction path and dependency graph', x ? 'b' : 'p', x ? `<div class="scroll-x">${graphSVG('path')}</div>` : '<p class="small muted">Needs architecture.</p>')}
+   ${dd('Review tier and reasons', 'b', x ? stmt('derived','Full review: CRITICAL alert; recommendation administrator call; TIER1 application',[]) : stmt('derived','Quick review',[]))}
+   ${dd('Decision history (ledger)', 'b', x ? stmt('derived','09:09 DR-XA-0001 opened by Analyst A · 09:10 call recorded · 09:14 submitted; waiting for an independent approver',[]) : '<p class="small muted">No decision record.</p>')}
+  </section>`;
+}
+
+/* ---------- assistant ---------- */
+const QA = [
+  ['Why is S1 a CALL?', [['derived','Rule 1: CRITICAL alerts VD-04 and VD-07 in situation S1',['VD-04','VD-07']]]],
+  ['What is the probable cause?', [['inferred','Leading candidate xa-vd-stor01, 9 points, moderate rule support; check the alternatives',['VD-01','VD-16']]]],
+  ['Which monitoring gaps are confirmed?', [['derived','F-01: xa-vd-hci01 has no enabled definition (confirmed gap, HIGH)',['F-01']]]],
+  ['What knowledge is missing?', [['unknown','CI-0107 (192.0.2.17) has no component (F-02); xa-vd-fraud01 has no relationship (F-03)',['F-02','F-03']]]],
+];
+function renderDrawer() {
+  $('#drawer').innerHTML = `<div class="bar" style="border-bottom:1px solid var(--border)"><b>Assistant</b>${st('p')}<span class="spacer"></span><button class="btn ghost" id="assist-close" aria-label="Close assistant">✕</button></div>
+   <div class="drawer-b" aria-live="polite"><div class="banner small">Answers only with CMON's own statements, each cited (method: ${m('rule')}). On-premises, no network. Free-text answers from a local model are ${st('f')} and need Owner approval.</div>
+   <div>${QA.map(([q], i) => `<button class="pill" data-ask="${i}">${q}</button>`).join('')}</div>
+   ${S.chat.map(([who, txt]) => `<div class="msg ${who}">${txt}</div>`).join('')}</div>
+   <form class="bar" id="askf" style="border-top:1px solid var(--border)"><input type="text" id="askin" aria-label="Ask a question" placeholder="Ask about ${S.c}" style="flex:1"><button class="btn primary">Ask</button></form>`;
+}
+/* ---------- render ---------- */
+const VIEWS = {home:vHome, brief:vBrief, overview:vOverview, findings:vFindings, defined:vDefined, noise:vNoise, correlation:vCorrelation, insights:vInsights, kb:vKB, ingestion:vIngestion, review:vReview, approvals:vApprovals, admin:vAdmin};
+function render() {
+  renderNav(); $('#content').innerHTML = VIEWS[S.route]();
+  $('#app').classList.toggle('with-assist', S.assist); $('#drawer').hidden = !S.assist; $('#assist').setAttribute('aria-pressed', S.assist); if (S.assist) renderDrawer();
+  document.documentElement.dataset.theme = S.theme; $('#menu').style.display = innerWidth <= 820 ? '' : 'none';
+}
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+function go(r) { if (r === 'more') { $('#side').classList.add('open'); return; } $('#side').classList.remove('open'); location.hash = r; }
+window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (VIEWS[r]) { S.route = r; render(); $('#content').focus({preventScroll:true}); scrollTo(0, 0); } });
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-brief],#srcon,[data-go],[data-c],[data-finding],[data-kbtab],[data-ingtab],[data-node],[data-prop],[data-verdict],[data-ask],[data-ref],[data-approve-map],#theme,#assist,#assist-close,#menu');
+  if (!t) { if (e.target === $('#side')) $('#side').classList.remove('open'); return; }
+  if (t.dataset.brief) { S.brief = t.dataset.brief; if (S.route !== 'brief') { location.hash = 'brief'; return; } }
+  else if (t.id === 'srcon') { S.srcOn = t.checked; }
+  else if (t.dataset.go) return go(t.dataset.go);
+  if (t.dataset.c) { S.c = t.dataset.c; S.brief = 'S1'; S.finding = S.c === 'XA' ? 'F-01' : 'F-B1'; S.chat = []; }
+  else if (t.dataset.finding) { S.finding = t.dataset.finding; if (S.route !== 'findings') { location.hash = 'findings'; return; } }
+  else if (t.dataset.kbtab) S.kbTab = t.dataset.kbtab;
+  else if (t.dataset.ingtab) S.ingTab = t.dataset.ingtab;
+  else if (t.dataset.node) S.node = t.dataset.node;
+  else if (t.dataset.prop) { const [id, v] = t.dataset.prop.split(':'); if (v) S.proposals[id] = v; else delete S.proposals[id]; toast(v ? `${id} ${v}: recorded for the next draft version; rules still ignore it until approved` : `${id} reset`); }
+  else if (t.dataset.verdict) { const c = $('#vcomment').value.trim(); if (t.dataset.verdict === 'Not a gap' && !c) { $('#verr').textContent = 'A reason is required for "Not a gap".'; return; } S.verdicts[S.finding] = t.dataset.verdict; toast(`Verdict "${t.dataset.verdict}" recorded for ${S.finding}`); }
+  else if (t.dataset.ask) { const [q, a] = QA[+t.dataset.ask]; S.chat.push(['u', esc(q)], ['a', a.map(x => stmt(x[0], esc(x[1]), x[2])).join('') + `<div class="small muted">Source: CMON statements for ${S.c}, as of 09:20 UTC</div>`]); }
+  else if (t.dataset.ref) { toast(`${t.dataset.ref}: opens the original evidence (alert, record or source row)`); return; }
+  else if (t.hasAttribute('data-approve-map')) { $('#map-msg').textContent = 'Validated by the application owner. Still needs the knowledge owner (a third person).'; return; }
+  else if (t.id === 'theme') S.theme = S.theme === 'dark' ? 'light' : 'dark';
+  else if (t.id === 'assist') S.assist = !S.assist;
+  else if (t.id === 'assist-close') S.assist = false;
+  else if (t.id === 'menu') { $('#side').classList.add('open'); return; }
+  render();
+});
+document.addEventListener('submit', e => { if (e.target.id !== 'askf') return; e.preventDefault(); const q = $('#askin').value.trim(); if (!q) return;
+  const hit = QA.find(([k]) => k.toLowerCase().split(' ').filter(w => w.length > 4).some(w => q.toLowerCase().includes(w)));
+  S.chat.push(['u', esc(q)], ['a', hit ? hit[1].map(x => stmt(x[0], esc(x[1]), x[2])).join('') : `CMON has no statement that answers this. ${st('f')} A local model could draft an answer, but only after Owner approval, and only from cited statements.`]); render(); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('g[data-node], tr[data-finding], tr[data-ingtab]')) { e.preventDefault(); e.target.click(); } if (e.key === 'Escape') { $('#side').classList.remove('open'); if (S.assist) { S.assist = false; render(); } } });
+window.addEventListener('resize', () => { $('#menu').style.display = innerWidth <= 820 ? '' : 'none'; });
+S.route = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'home';
+render();
+</script>
+</body>
+</html>

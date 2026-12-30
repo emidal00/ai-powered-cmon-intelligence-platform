@@ -1,0 +1,3 @@
+Source,Target,Protocol,Port
+ph-api-01,ph-db-01,tcp,5432
+ph-web-01,ph-api-01,https,8443

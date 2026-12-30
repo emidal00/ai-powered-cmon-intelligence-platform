@@ -1,0 +1,123 @@
+CMON - Phase 1 dictionary review: worked example on the current code
+=====================================================================
+Date: 2026-12-23. Branch head 68d8663. All data synthetic (country XA,
+documentation-range IP 192.0.2.21). Nothing built; no code changed.
+Approved workflow unchanged. Causal dictionary deferred.
+
+Terminology (2026-12-23): "dictionary condition" = CMON's own optional
+classification vocabulary. It is NOT the bank's Defined Alerts (monitoring
+configurations), which are a separate source; see
+docs/next-phase/monitoring-intelligence/.
+
+QA status: Lara's latest verified result is W10d PASS at commit 4abb426.
+Her Decision Center (DC1R-02) re-test and her tests of Q7/W7c are PENDING.
+
+Scope: the two planned Phase 1 dictionary gaps only:
+  (1) map a hostname or IP to a component and application
+  (2) reuse CMON dictionary conditions across applications
+plus the evidence behind a suggested correlation link.
+
+
+1. SYNTHETIC EXAMPLE (run with existing fields; one alias entry added in a
+   scratch copy of the reference data, not in the repository)
+-----------------------------------------------------------------------
+Alias entry used:  source "db-mon", name "192.0.2.21" -> mb-db-01
+
+Alert   Time   Reported as (tool)          Resolved to          Application     Dictionary condition   Result
+P1-001  02:10  mb-stor-01 (stor-mon)        mb-stor-01           Mobile Banking  storage_read_latency   Mapped
+P1-002  02:13  192.0.2.21 (db-mon)          mb-db-01 via alias   Mobile Banking  slow_query             Mapped by alias; original IP kept
+P1-003  02:14  192.0.2.21 (os-agent)        192.0.2.21 (as is)   UNKNOWN         none                   Unmapped, still visible
+P1-004  02:15  rp-batch-07 (os-agent)       rp-batch-07          Reporting       none                   Mapped but unmatched, still visible
+
+Outcome: P1-001 and P1-002 form one incident. P1-003 and P1-004 each stay
+visible as their own incident with a "missing information" line, e.g.
+  "192.0.2.21 is not in catalogue XA-CAT-1 ... not correlated; a catalogue
+   entry would resolve this"
+  "The condition on rp-batch-07 matched no condition of DICT-XA-RPT v1 ...;
+   a dictionary condition would resolve this"
+
+
+2. HOSTNAME / IP -> COMPONENT -> APPLICATION: EXISTING FIELDS
+-------------------------------------------------------------
+Need                          Existing field / file                                  Works today?
+Name in alert -> component    Exact component resource_id (reference.py:1557)        Yes, only if the alert uses the ID
+Hostname/IP -> component      Alias table {source, name, resource_id}                PARTLY: one entry per monitoring tool;
+                              (cmon.aliases/1, reference.py:1498-1556)               none in the bundled data
+Component -> application      Component application_ids (catalogue.json)             Yes
+Server -> apps running on it  Dependency links runs_on / stores_in                   Yes
+                              (reference.py:420-425)
+Application -> dictionary     Application dictionary_id                              Yes
+
+Existing alias safeguards: duplicates refused; a name equal to a component ID
+refused; wildcards refused; unknown component refused; personal data refused.
+
+MISSING FIELDS (flagged before any proposal):
+  - No hostname or ip_addresses on components: every monitoring tool needs its
+    own alias for the same address (P1-003 shows the gap).
+  - No address kind (host / virtual IP / management): the alias owner must
+    decide by hand which component an IP means. (In this example a host IP was
+    aliased straight to the database; with a kind, a host IP would point to
+    the server mb-dbhost-01.)
+  - No address checks at load: valid format, unique per country,
+    documentation range only for synthetic data.
+
+
+3. DICTIONARY CONDITIONS REUSABLE ACROSS APPLICATIONS: EXISTING MECHANISMS
+----------------------------------------------------------------------
+Mechanism                                              Where                          Cross-application reuse?
+One dictionary per application (dictionary_id)         catalogue.json, reference.py:591   No
+Shared component gets its applications' dictionaries   reference.py:1295-1298, :854       Only for shared components
+merged; conflicts refused, naming both files
+Condition without a "categories" restriction           dictionary field                   Within its own dictionary only
+BASE vocabulary for every resource                     vocabulary.py:258                  Phrases only, NO conditions
+
+Generic conditions in DICT-XA-MB that could serve other applications:
+  disk_io_wait (filesystem wait, servers), interface_errors (link errors,
+  network), storage_read_latency, http_5xx, response_time.
+Application-specific, stay in Mobile Banking: slow_query,
+  db_conn_pool_exhausted, downstream_timeout.
+DICT-XA-RPT has only filesystem_usage.
+
+Why P1-004 is unmatched: "Filesystem wait high" fits disk_io_wait, but that
+condition lives only in Mobile Banking's dictionary.
+
+MISSING FIELD: a common dictionary per country, read by every component below
+the application dictionaries. The schema already merges several dictionaries
+and refuses conflicts, so it needs a scope marker, not a new format.
+(Not recommended: listing APP-XA-MB on the reporting server. It would make
+the condition apply but falsely claims the server belongs to Mobile Banking.)
+
+
+4. CORRELATION: WHAT SUPPORTS THE SUGGESTED LINK (P1-001 + P1-002)
+------------------------------------------------------------------
+Check                      Value in this example                              Rule / file
+Same country               XA, both alerts                                    Always required
+Both in the catalogue      mb-stor-01, mb-db-01 (P1-003 excluded)             Required
+Severity                   MAJOR and MAJOR (minimum WARNING)                  correlation.py:46
+Timing                     02:10 and 02:13, 3 min apart (window 10 min)       correlation.py:262
+Dependency                 mb-db-01 -[runs_on]-> mb-dbhost-01                 reference.py:444
+                           -[stores_in]-> mb-stor-01 (2 hops, max 2)
+
+The link is recorded with the path and the catalogue version. The engine also
+states what it cannot rule out: mb-dbhost-01 sends no signal (state UNKNOWN);
+the unmapped P1-003 "can be neither linked nor ruled out".
+Linking uses topology and time only; checking whether the two conditions are
+causally related is deferred (causal dictionary out of Phase 1).
+
+
+5. PROPOSAL FOR REVIEW (nothing built; planned Phase 1 item K-1 only)
+---------------------------------------------------------------------
+a) Addresses on components: optional hostname and ip_addresses
+   [{address, kind: host | vip | management}] on EXISTING catalogue
+   components. Lookup order: component ID, then alias, then hostname, then IP.
+   Exact match, per country, overlaps refused at load. Unmatched alerts stay
+   visible as today. Existing aliases keep working.
+b) Common dictionary per country (e.g. DICT-XA-COMMON) holding generic
+   conditions moved out of application dictionaries; application
+   dictionaries keep their specific ones; merge conflicts refused as today.
+
+Success test on this example: P1-003 resolves to the database host and joins
+the incident; P1-004 matches disk_io_wait; every other output is identical.
+Unchanged: approved workflow, country separation, no lost evidence,
+determinism, customer impact UNKNOWN without an evidence field, no
+LLM or network calls in the core.
